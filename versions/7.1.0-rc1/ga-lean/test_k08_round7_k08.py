@@ -142,7 +142,7 @@ row_re = re.compile(
     r"(?:true|false), (?:true|false), (?:true|false), \d+, "
     r"\[[0-9, ]*\], \[[0-9, ]*\], " + STR +
     r", \d+, \d+, \d+, \[[0-9, ]*\], \[[0-9, ]*\], "
-    r"\[([0-9, ]*)\], (\d+), (\d+)⟩")
+    r"\[([0-9, ]*)\], \[[0-9, ]*\], (\d+), (\d+)⟩")
 
 
 def nums(s):
@@ -496,7 +496,7 @@ check("synthetic channels: generic/surface/specific disjoint "
       f"spec={sa['pairs']}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:8000]
+head = main[:12000]  # widened round 10
 # Round7 integration: header disclosure moved from "must be
 # regenerated at integration" to the regenerated state
 # (final-spec SHA, no new pairs, re-synced). The disclosure

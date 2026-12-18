@@ -23,7 +23,8 @@ of extract_semantic71.py (reports/round9-k08.md):
   specific token or a thEmit code, 65) are enumerated as
   ambCandidatePairs and adjudicated below.  Ambiguous
   pairs sharing only a generic (218) or surface (169)
-  token are a counted UNADJUDICATED residual; pairs sharing
+  token were a counted residual in round 9, enumerated
+  and adjudicated in round 10; pairs sharing
   nothing, plain する/とする marker-less duties, and
   ambiguous forms inside already-marked segments (22)
   remain outside candidate generation.
@@ -120,8 +121,8 @@ check("ambiguous forms in marked segments 22 / in 1.2 0 "
       amb_in_marked == 22 and amb_in_mention == 0)
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
-check("strong amb pairs 65, weak residual generic 218 / "
-      "surface 169 (counted, unadjudicated)",
+check("strong amb pairs 65, weak generic 218 / "
+      "surface 169 (enumerated+adjudicated round 10)",
       len(amb_an["strong"]) == 65
       and amb_an["weak_generic"] == 218
       and amb_an["weak_surface"] == 169,
@@ -140,7 +141,7 @@ amb_row_re = re.compile(
     r"(?:true|false), (?:true|false), \d+, "
     r"\[([0-9, ]*)\], \[[0-9, ]*\], " + STR +
     r", \d+, \d+, \d+, \[[0-9, ]*\], \[([0-9, ]*)\], "
-    r"\[[0-9, ]*\], \d+, (\d+)⟩")
+    r"\[[0-9, ]*\], \[[0-9, ]*\], \d+, (\d+)⟩")
 
 
 def nums(s):
@@ -294,7 +295,7 @@ check("synthetic: promoted prohibitions counted, changelog "
       f"amb={[a['amb_name'] for a in synth_amb]}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:8000]
+head = main[:12000]  # widened round 10
 check("main header: round9 promotion + amb layer + residual "
       "UNADJUDICATED + regenerate at integration, not a proof",
       "Round 9 (K08)" in head
@@ -312,7 +313,7 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; weak amb pairs + no-shared-token residual "
+      "absorbed; surface-overflow + no-shared-token residual "
       "unadjudicated; absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

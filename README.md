@@ -13,7 +13,7 @@ This repository is being prepared as a **private working repository**.
 - The historical archive ends at TrueSharp 7.0.0-rc63.
 - TrueSharp 7.0.0-rc64, limited-frozen on 2026-12-18 as a safe-core
   specification (not GA), is imported under `versions/7.0.0-rc64/`.
-- TrueSharp 7.1.0-rc1 is an unfrozen draft snapshot (round9) under
+- TrueSharp 7.1.0-rc1 is an unfrozen draft snapshot (round10) under
   `versions/7.1.0-rc1/`, with residual FAIL items explicitly marked.
 - No GA or completion claim is made here.
 
@@ -31,7 +31,7 @@ documentation are available.
 - [`versions/7.0.0-rc64/`](versions/7.0.0-rc64/) — limited-frozen rc64
   safe-core specification and verification assets (see its `IMPORT.md`)
 - [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — unfrozen 7.1.0-rc1 draft,
-  round9 snapshot (see its `IMPORT.md`)
+  round10 snapshot (see its `IMPORT.md`)
 - [`STATUS.md`](STATUS.md) — import scope and current limitations
 
 ## Archive provenance

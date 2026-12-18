@@ -140,7 +140,8 @@ for i, line in enumerate(spec_lines, 1):
 STR = r'"((?:[^"\\]|\\.)*)"'
 # Round 6 appended subjectMask/primarySubject/condMask/
 # condNums/specificObjTokens after the excerpt and round 7
-# appended genericObjTokens/surfaceTokenMask/objTokenCount;
+# appended genericObjTokens/surfaceTokenMask/objTokenCount
+# and round 10 rareObjTokens before the mask;
 # this round-4 test still compares the original fields only
 # (the new fields are checked by test_k08_round6_k08.py and
 # test_k08_round7_k08.py).
@@ -149,7 +150,7 @@ row_re = re.compile(
     r"(true|false), (true|false), (true|false), (\d+), "
     r"\[([0-9, ]*)\], \[([0-9, ]*)\], " + STR +
     r", \d+, \d+, \d+, \[[0-9, ]*\], \[[0-9, ]*\], "
-    r"\[[0-9, ]*\], \d+, \d+⟩")
+    r"\[[0-9, ]*\], \[[0-9, ]*\], \d+, \d+⟩")
 
 
 def unesc(s):

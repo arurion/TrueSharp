@@ -62,6 +62,13 @@ material *decision* (the >=1/2-10^-9 verdict; the full coverage
 value API still evaluates every subinterval).  No vertex/candidate
 cap and no timeout diagnostic: spec 3.6.1 item 11.
 
+Performance (round10): _edge_crits prunes secant/branch-switch
+generation for pieces whose u-range is disjoint from the edge
+projection [lo, hi]; those pieces contribute only crits outside
+[lo, hi], which never enter a pair overlap, so coverage values,
+margin verdicts and extracted pairs are identical (the crit list
+loses only out-of-range crits).  See reports/round10-k04.md.
+
 Round 2 (K04 residual): coord/lo/hi/ov are exact Fractions (curve
 projection extrema included), so ordering/tie/overlap decisions
 never depend on float rounding.  Candidate identity (spec 3.6.1
@@ -1502,10 +1509,32 @@ def _epolys_cached(ctx, edge, axis_y):
 
 def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
     """Secant-line intersections + branch switches for one edge,
-    cached in the curve context."""
+    cached in the curve context.
+
+    Round10 projection-range prune: a secant crit from outline
+    piece i lies in piece i's u-range (its t root is in [0, 1]),
+    and a branch-switch crit from edge piece i lies in that
+    piece's u-range (crit u = u_i(t), t in [0, 1]).  Pieces
+    whose u-range is disjoint from the edge projection
+    [edge lo, edge hi] therefore contribute only crits outside
+    that range.  Every pair overlap using this edge is contained
+    in [lo, hi], so such crits never enter a coverage cluster;
+    their refine/debt state affects no other crit.  Dropping
+    them leaves every coverage value, margin verdict and
+    extracted pair identical (the crit list itself loses only
+    out-of-range crits; equivalence in test_k04_round10.py and
+    the updated test_k04_round5.py).  The cache key carries
+    lo/hi because the same pieces/secant could in principle be
+    reused with a different projection range."""
     pieces, polys, _crits, edge_cache, ranges = \
         _ctx if _ctx is not None else _curve_ctx(contours, axis_y)
-    key = (edge.get('curve_pieces', ()), alpha, beta)
+    edge_lo = edge.get('lo')
+    edge_hi = edge.get('hi')
+    if edge_lo is not None:
+        edge_lo = Fraction(edge_lo)
+        edge_hi = Fraction(edge_hi)
+    key = (edge.get('curve_pieces', ()), alpha, beta,
+           edge_lo, edge_hi)
     hit = edge_cache.get(key)
     if hit is not None:
         return hit
@@ -1549,6 +1578,11 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
     for i in idxs:
         (au, bu, cu), (av, bv, cv) = polys[i]
         (ulo, uhi), (vlo, vhi) = ranges[i]
+        # Round10: u-range disjoint from the edge projection
+        # (see docstring); its secant crits lie outside [lo, hi].
+        if edge_lo is not None and (uhi < edge_lo
+                                    or ulo > edge_hi):
+            continue
         # Exact prune (round5): if the piece v-range is disjoint
         # from the secant range over the piece u-range, the secant
         # poly has no root and _isolate_roots would return [].
@@ -1582,6 +1616,12 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
     # axis crits.
     for i in range(len(epolys)):
         (au, bu, cu), (av, bv, cv) = epolys[i]
+        if edge_lo is not None:
+            # Round10: crit u = u_i(t) lies in piece i's u-range.
+            i_ulo, i_uhi = _quad_range(au, bu, cu,
+                                       Fraction(0), Fraction(1))
+            if i_uhi < edge_lo or i_ulo > edge_hi:
+                continue
         wi = (av - alpha * au, bv - alpha * bu,
               cv - alpha * cu - 2 * beta)
         for j in range(i, len(epolys)):

@@ -92,7 +92,7 @@ row_re = re.compile(
     r"(?:true|false), (?:true|false), (?:true|false), \d+, "
     r"\[[0-9, ]*\], \[[0-9, ]*\], " + STR +
     r", (\d+), (\d+), (\d+), \[([0-9, ]*)\], \[([0-9, ]*)\], "
-    r"\[[0-9, ]*\], \d+, \d+⟩")
+    r"\[[0-9, ]*\], \[[0-9, ]*\], \d+, \d+⟩")
 
 
 def nums(s):
@@ -197,7 +197,7 @@ check("synthetic code-less pair eligible + class 1; "
 # --- main header disclosure + generator/sync checks ------------
 # Header window widened in round 7: the round-7 disclosure
 # paragraph pushed the not-a-proof sentence past 6000 chars.
-head = main[:8000]
+head = main[:12000]  # widened round 10
 check("main header: round6 code-less candidates + residual + "
       "not a proof",
       "code-less" in head and "UNADJUDICATED" in head

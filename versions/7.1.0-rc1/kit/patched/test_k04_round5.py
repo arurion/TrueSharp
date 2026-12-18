@@ -17,6 +17,11 @@ The speedups asserted equivalent here:
 Equivalence is checked against a verbatim copy of the round4
 Sturm _isolate_roots and against unpruned recomputation, on
 synthetic polys/contours and, when present, real DejaVu glyphs.
+Round10 note: _edge_crits now also prunes pieces u-disjoint
+from the edge projection, removing only crits outside
+[lo, hi]; the edge equivalence below is stated for crits
+intersecting [lo, hi] plus that removal restriction
+(reports/round10-k04.md).
 No GA/completion claim; residual FAILs are in the report.
 """
 import os
@@ -178,8 +183,6 @@ for trial in range(12):
             ex._curve_ctx(contours, axis_y)
         for edge in ex._candidate_edges(contours, axis_y):
             alpha, beta = ex._edge_line(edge, axis_y)
-            got = crit_signature(
-                ex._edge_crits(contours, axis_y, edge, alpha, beta))
             # Unpruned recomputation: secant isolate over all pieces
             # plus the branch-switch resultant part, verbatim.
             want_crits = []
@@ -227,7 +230,30 @@ for trial in range(12):
                     want_crits.extend(
                         ref_isolate_roots(res, (au, bu, cu)))
             compared_edge += 1
-            if got != crit_signature(want_crits):
+            # Round10: _edge_crits additionally prunes pieces
+            # whose u-range is disjoint from the edge projection
+            # [lo, hi]; those pieces contribute only crits
+            # outside [lo, hi], which never enter a pair overlap
+            # (reports/round10-k04.md).  The equivalence asserted
+            # here is therefore: crits intersecting [lo, hi] are
+            # identical (order, intervals, refine ladder) to the
+            # unpruned recomputation, and every crit the prune
+            # removed lies outside [lo, hi] (got is a subsequence
+            # of want by initial interval, with multiplicity).
+            got_list = ex._edge_crits(contours, axis_y, edge,
+                                      alpha, beta)
+            elo, ehi = edge['lo'], edge['hi']
+            got_in = [c for c in got_list
+                      if c.hi >= elo and c.lo <= ehi]
+            want_in = [c for c in want_crits
+                       if c.hi >= elo and c.lo <= ehi]
+            from collections import Counter
+            removed_ok = not (Counter((c.lo, c.hi)
+                                      for c in got_list)
+                              - Counter((c.lo, c.hi)
+                                        for c in want_crits))
+            if crit_signature(got_in) != crit_signature(want_in) \
+                    or not removed_ok:
                 bad_edge += 1
         for _ in range(20):
             u = F(rng.randrange(-100, 1500), rng.choice((1, 2, 3)))

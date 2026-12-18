@@ -121,7 +121,7 @@ for name in ("namespace V71", "touchAuthorized", "touchPairingDiag",
 # pushed the scope note past 3000 chars).
 check("lean header is 7.1.0-rc1 draft, not rc64 copy",
       "TrueSharp 7.1.0-rc1 Formal Verification Suite" in lean[:3000]
-      and "still NOT a full re-extraction" in lean[:8000])
+      and "still NOT a full re-extraction" in lean[:12000])
 check("lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", lean, re.M))
 check("lean stale counts gone (44 protected / 80 diag)",

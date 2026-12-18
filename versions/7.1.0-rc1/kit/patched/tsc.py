@@ -1,6 +1,7 @@
 import os
 # Mini TrueSharp compiler for the scalar-int subset, following spec 5.5 / 7.3 code generation rules.
 import sys
+from contextlib import contextmanager
 _BASE=os.environ.get('TS_VT_DIR',os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0,_BASE)
 from vtlib import *
@@ -15,6 +16,209 @@ def PCS(v):   # spec 5.5.3(6) PushConst32 exact (incl. (iii) w=3 form)
     return PC32(v)
 USER_FID0=20
 TZ0=60
+
+# ---- MayLeakAsm (spec 5.2 / 5.5.1; K06 round10) ----
+# A user function is MayLeakAsm when its body (transitively, via
+# user-function calls) contains a raw asm block that may leak
+# stack elements under its return value (d_leak > 0) or reset the
+# caller stack (HasAsmReset: CLEAR, unknown/reset control, or a
+# dynamic-pop loop/delta column whose net effect is not fixed).
+# Statement-level asm with a nonzero/unknown effect is TH115 in
+# Standalone (5.1 E09), so in an accepted program the reachable
+# case is a CLEAR-containing callee destroying an operand stacked
+# under the call; the protection columns of 5.5.1/5.5.2 (spill
+# the preceding operand to a scratch slot, or evaluate the
+# MayLeakAsm operand first and SWAP the following operand over
+# it) are nevertheless generated for every MayLeakAsm operand so
+# generation, scratch accounting and the peak model agree.
+# A provably balanced asm block (fixed pops/pushes, IF/ELSE/EIF
+# branches depth-matched, final net 0, never underflowing its own
+# pushes) is NOT MayLeakAsm and gets no extra column (5.5.1).
+_RAW_FIXED = {}
+def _fx(codes, pops, pushes):
+    for c in codes: _RAW_FIXED[c] = (pops, pushes)
+_fx(range(0x00, 0x06), 0, 0)          # SVTCA/SPVTCA/SFVTCA
+_fx(range(0x06, 0x0C), 2, 0)          # SPVTL/SFVTL/SPVFS/SFVFS
+_fx((0x0C, 0x0D), 0, 2)               # GPV/GFV
+_fx((0x0E,), 0, 0)                    # SFVTPV
+_fx((0x0F,), 5, 0)                    # ISECT
+_fx(range(0x10, 0x18), 1, 0)          # SRP0-2/SZP0-2/SZPS/SLOOP
+_fx((0x18, 0x19), 0, 0)               # RTG/RTHG
+_fx((0x1A,), 1, 0)                    # SMD
+_fx(range(0x1D, 0x20), 1, 0)          # SCVTCI/SSWCI/SSW
+_fx((0x20,), 1, 2)                    # DUP
+_fx((0x21,), 1, 0)                    # POP
+_fx((0x23,), 2, 2)                    # SWAP
+_fx((0x24,), 0, 1)                    # DEPTH
+_fx((0x25,), 1, 1)                    # CINDEX
+_fx((0x26,), 2, 1)                    # MINDEX
+_fx((0x27,), 2, 0)                    # ALIGNPTS
+_fx((0x29,), 1, 0)                    # UTP
+_fx((0x2E, 0x2F), 1, 0)               # MDAP
+_fx((0x30, 0x31), 0, 0)               # IUP
+_fx((0x3A, 0x3B), 2, 0)               # MSIRP
+_fx((0x3D,), 0, 0)                    # RTDG
+_fx((0x3E, 0x3F), 2, 0)               # MIAP
+_fx((0x42,), 2, 0)                    # WS
+_fx((0x43,), 1, 1)                    # RS
+_fx((0x44,), 2, 0)                    # WCVTP
+_fx((0x45,), 1, 1)                    # RCVT
+_fx((0x46, 0x47), 1, 1)               # GC
+_fx((0x48,), 2, 0)                    # SCFS
+_fx((0x49, 0x4A), 2, 1)               # MD
+_fx((0x4B, 0x4C), 0, 1)               # MPPEM/MPS
+_fx((0x4D, 0x4E), 0, 0)               # FLIPON/FLIPOFF
+_fx(range(0x50, 0x58), 2, 1)          # LT..EVEN (ODD/EVEN 1,1 below)
+_RAW_FIXED[0x56] = _RAW_FIXED[0x57] = (1, 1)
+_fx((0x5A, 0x5B), 2, 1)               # AND/OR
+_fx((0x5C,), 1, 1)                    # NOT
+_fx((0x5E, 0x5F), 1, 0)               # SDB/SDS
+_fx(range(0x60, 0x64), 2, 1)          # ADD/SUB/DIV/MUL
+_fx(range(0x64, 0x68), 1, 1)          # NEG/ABS/FLOOR/CEILING
+_fx(range(0x68, 0x70), 1, 1)          # ROUND/NROUND
+_fx((0x70,), 2, 0)                    # WCVTF
+_fx((0x76,), 1, 0)                    # SROUND
+_fx((0x7A, 0x7C, 0x7D), 0, 0)         # ROFF/RUTG/RDTG
+_fx((0x7E, 0x7F), 1, 0)               # SANGW/AA
+_fx((0x81, 0x82), 2, 0)               # FLIPRGON/FLIPRGOFF
+_fx((0x85,), 1, 0)                    # SCANCTRL
+_fx((0x86, 0x87), 2, 0)               # SDPVTL
+_fx((0x88,), 1, 1)                    # GETINFO
+_fx((0x8A,), 3, 3)                    # ROLL
+_fx((0x8B, 0x8C), 2, 1)               # MAX/MIN
+_fx((0x8D,), 1, 0)                    # SCANTYPE
+_fx((0x8E,), 2, 0)                    # INSTCTRL
+_fx(range(0xC0, 0xE0), 1, 0)          # MDRP
+_fx(range(0xE0, 0x100), 2, 0)         # MIRP
+# CLEAR, CALL/LOOPCALL, FDEF/ENDF/IDEF, JMPR/JROT/JROF,
+# DEBUG/GETVARIATION, dynamic-pop SHP/SHC/SHZ/SHPIX/IP/ALIGNRP/
+# FLIPPT/DELTAP/DELTAC and every reserved/unknown opcode are
+# absent from _RAW_FIXED and therefore MayLeakAsm (conservative:
+# such asm is TH115/TH073-diagnosed in the profiles anyway,
+# except CLEAR, which is the accepted reset case).
+
+def raw_may_leak(code):
+    """True if a raw asm byte column may leak or reset the stack."""
+    if not isinstance(code, (bytes, bytearray)):
+        return True
+    depth = 0
+    frames = []      # (depth at IF after cond pop, then-depth|None)
+    i, n = 0, len(code)
+    while i < n:
+        b = code[i]; i += 1
+        if 0xB0 <= b <= 0xB7:
+            k = b - 0xB0 + 1
+            if i + k > n: return True
+            i += k; depth += k
+        elif 0xB8 <= b <= 0xBF:
+            k = b - 0xB8 + 1
+            if i + 2 * k > n: return True
+            i += 2 * k; depth += k
+        elif b in (0x40, 0x41):
+            if i >= n: return True
+            k = code[i]; i += 1
+            w = 1 if b == 0x40 else 2
+            if i + w * k > n: return True
+            i += w * k; depth += k
+        elif b == 0x58:                    # IF
+            if depth < 1: return True
+            depth -= 1; frames.append([depth, None])
+        elif b == 0x1B:                    # ELSE
+            if not frames or frames[-1][1] is not None: return True
+            frames[-1][1] = depth; depth = frames[-1][0]
+        elif b == 0x59:                    # EIF
+            if not frames: return True
+            start, then = frames.pop()
+            if then is not None and depth != then: return True
+            if then is None and depth != start: return True
+        elif b in _RAW_FIXED:
+            pops, pushes = _RAW_FIXED[b]
+            if depth < pops: return True
+            depth += pushes - pops
+        else:
+            return True
+    return bool(frames) or depth != 0
+
+def _ast_nodes(node):
+    if isinstance(node, tuple):
+        yield node
+        for x in node[1:]:
+            yield from _ast_nodes(x)
+    elif isinstance(node, list):
+        for x in node:
+            yield from _ast_nodes(x)
+
+def may_leak_fns(functions):
+    """Names of user functions that are MayLeakAsm (transitive).
+
+    functions: name -> dict with 'body' (scalar AST) or the body
+    list itself.  A function qualifies when its body contains a
+    raw_may_leak asm column or calls a qualifying function.
+    """
+    direct, calls = set(), {}
+    for name, fn in (functions or {}).items():
+        body = fn.get('body') if isinstance(fn, dict) else fn
+        calls[name] = set()
+        for node in _ast_nodes(body or []):
+            if not node:
+                continue
+            if node[0] == 'raw' and len(node) >= 2 \
+                    and raw_may_leak(node[1]):
+                direct.add(name)
+            elif node[0] == 'call' and len(node) >= 2:
+                calls[name].add(node[1])
+    out = set(direct)
+    changed = True
+    while changed:
+        changed = False
+        for name, callees in calls.items():
+            if name not in out and callees & out:
+                out.add(name); changed = True
+    return frozenset(out)
+
+def expr_may_leak(node, may_fns):
+    """MayLeakAsm(node): contains a call to a MayLeakAsm fn."""
+    if not may_fns:
+        return False
+    return any(n and n[0] == 'call' and len(n) >= 2
+               and n[1] in may_fns for n in _ast_nodes(node))
+
+def scratch_demand(node, may_fns=frozenset()):
+    """Max simultaneously-live scratch spill slots in an AST.
+
+    Call-arg spills (arg i evaluated with i preceding spills live,
+    last arg with len-1 live) plus MayLeakAsm operand spills
+    (spec 5.2 need(): binary s_lhs live during B, tape-write
+    s_addr live during RHS, tape-compound s_addr+s_old live
+    during a MayLeakAsm RHS and s_addr live during RHS when only
+    idx is MayLeakAsm).  Assign/while protection is SWAP-only
+    and needs no slot.  Generation (Comp._spill) consumes the
+    pool with exactly this stack discipline.
+    """
+    if isinstance(node, list):
+        return max([scratch_demand(x, may_fns) for x in node] + [0])
+    if not isinstance(node, tuple) or not node:
+        return 0
+    k = node[0]
+    if k == 'call' and len(node) >= 3:
+        args = node[2]
+        return max([min(i, len(args) - 1)
+                    + scratch_demand(a, may_fns)
+                    for i, a in enumerate(args)] + [0])
+    if k == 'bin' and len(node) >= 4:
+        return max(scratch_demand(node[2], may_fns),
+                   (1 if expr_may_leak(node[3], may_fns) else 0)
+                   + scratch_demand(node[3], may_fns))
+    if k == 'twrite' and len(node) >= 4:
+        return max(scratch_demand(node[2], may_fns),
+                   (1 if expr_may_leak(node[3], may_fns) else 0)
+                   + scratch_demand(node[3], may_fns))
+    if k == 'tcompound' and len(node) >= 5:
+        live = 2 if expr_may_leak(node[4], may_fns) else \
+            1 if expr_may_leak(node[2], may_fns) else 0
+        return max(scratch_demand(node[2], may_fns),
+                   live + scratch_demand(node[4], may_fns))
+    return max([scratch_demand(x, may_fns) for x in node[1:]] + [0])
 class Fn_:
     pass
 class Comp:
@@ -26,6 +230,101 @@ class Comp:
         s.fid={n:USER_FID0+i for i,n in enumerate(fns)}
         s.fnslots={}
         s.tapes={}
+        # MayLeakAsm function set for operand-protection lowering
+        # (5.5.1/5.5.2).  Profile compilers whose fn bodies are
+        # guard-transformed override this with the set computed
+        # from the unguarded bodies.
+        s.may_leak_fns=may_leak_fns(fns)
+    def _may_leak(s,node):
+        return expr_may_leak(node,s.may_leak_fns)
+    def _scratch_pool(s,sc):
+        """Planned scratch pool (base,size) for a scope, or None
+        for fresh sequential allocation (mini compiler)."""
+        return None
+    def _scratch_overflow(s,sc):
+        """Pool exhausted: profile hook (record / diagnose)."""
+    def _note_spill(s,slot):
+        """Profile hook: record a planned spill slot as used."""
+    @contextmanager
+    def _spill(s,sc):
+        """One live scratch spill slot, stack discipline.
+
+        Nested spills (and the multi-arg call spill in the
+        profile subclasses, which shares _scratch_depth) take
+        deeper pool slots and release them in LIFO order, so
+        simultaneously-live spills never share a slot (5.5.1
+        scratch liveness) and the pool size scratch_demand()
+        plans is exactly the maximum depth reached.
+        """
+        pool=s._scratch_pool(sc)
+        if pool is None:
+            slot=s.next; s.next+=1; yield slot; return
+        base,size=pool
+        depth=getattr(s,'_scratch_depth',None)
+        if depth is None: depth=s._scratch_depth={}
+        d=depth.get(sc,0)
+        if d+1>size: s._scratch_overflow(sc)
+        slot=base+d; s._note_spill(slot)
+        depth[sc]=d+1
+        try: yield slot
+        finally: depth[sc]=d
+    def _bin_tail(s,o):
+        """Operator column with [A_val, B_val] already stacked."""
+        if o in ('+','-'): return op('ADD' if o=='+' else 'SUB')
+        cmp={'<':'LT','<=':'LTEQ','>':'GT','>=':'GTEQ','==':'EQ','!=':'NEQ'}
+        if o in cmp: return op(cmp[o])
+        if o=='*': return s.mul_stack()
+        if o in ('/','%'):
+            fn='signed_tdiv' if o=='/' else 'signed_mod'
+            return PCS(H.FID[fn])+op('CALL')
+        if o in ('&','|','^'):
+            return PCS({'&':0,'|':1,'^':2}[o])+PCS(H.FID['bitop'])+op('CALL')
+        if o=='<<':
+            return op('DUP')+pushb([0])+op('LTEQ')+op('IF')+op('POP')+op('ELSE')+op('DUP')+pushb([32])+op('GTEQ')+op('IF')+op('POP')+op('POP')+pushb([0])+op('ELSE')+PCS(H.FID['shl5'])+op('CALL')+op('EIF')+op('EIF')
+        if o=='>>':
+            return op('DUP')+pushb([0])+op('LTEQ')+op('IF')+op('POP')+op('ELSE')+op('DUP')+pushb([32])+op('GTEQ')+op('IF')+op('POP')+pushb([0])+op('LT')+op('NEG')+op('ELSE')+PCS(H.FID['ashr_spec'])+op('CALL')+op('EIF')+op('EIF')
+        raise ValueError(o)
+    def _tape_addr(s,idx,sc,base,clamp):
+        # [clamped_idx]; PUSH base; ADD -- base is pushed after
+        # idx, so a MayLeakAsm idx cannot bury it (5.5.1(2)).
+        return s.E(idx,sc)+clamp+PCS(base)+op('ADD')
+    def _tape_write(s,st,sc,base,clamp):
+        addr=s._tape_addr(st[2],sc,base,clamp)
+        if s._may_leak(st[3]):
+            # 5.5.1(2): spill address to s_addr before the
+            # MayLeakAsm RHS; reload over its result to store.
+            with s._spill(sc) as s_addr:
+                rhs=s.E(st[3],sc)
+            return (addr+PCS(s_addr)+op('SWAP')+op('WS')+rhs
+                    +PCS(s_addr)+op('RS')+op('SWAP')+op('WS'))
+        return addr+s.E(st[3],sc)+op('WS')
+    def _tape_compound(s,st,sc,base,clamp):
+        # Evaluation order (3.8): idx once -> old value -> RHS ->
+        # combine -> store.  MayLeakAsm columns (5.5.1(2)):
+        # RHS MayLeakAsm: spill s_addr and s_old (old read before
+        # RHS), reload old over RHS, combine, reload s_addr over
+        # the result to store.  Only idx MayLeakAsm: spill s_addr,
+        # reload address + old value, then RHS/combine/store.
+        # Neither: address kept on stack (E07), DUP/RS old read.
+        addr=s._tape_addr(st[2],sc,base,clamp)
+        tail=s._bin_tail(st[3])
+        if s._may_leak(st[4]):
+            with s._spill(sc) as s_addr:
+                with s._spill(sc) as s_old:
+                    rhs=s.E(st[4],sc)
+            return (addr+PCS(s_addr)+op('SWAP')+op('WS')
+                    +PCS(s_old)+PCS(s_addr)+op('RS')+op('RS')
+                    +op('WS')+rhs
+                    +PCS(s_old)+op('RS')+op('SWAP')+tail
+                    +PCS(s_addr)+op('RS')+op('SWAP')+op('WS'))
+        if s._may_leak(st[2]):
+            with s._spill(sc) as s_addr:
+                rhs=s.E(st[4],sc)
+            return (addr+PCS(s_addr)+op('SWAP')+op('WS')
+                    +PCS(s_addr)+op('RS')
+                    +PCS(s_addr)+op('RS')+op('RS')
+                    +rhs+tail+op('WS'))
+        return addr+op('DUP')+op('RS')+s.E(st[4],sc)+tail+op('WS')
     def slot(s,scope,name):
         k=(scope,name)
         if k not in s.slots: s.slots[k]=s.next; s.next+=1
@@ -38,23 +337,18 @@ class Comp:
         if t=='un':
             return s.E(e[2],sc)+(op('NEG') if e[1]=='-' else op('NOT'))
         if t=='bin':
-            o=e[1]; A=s.E(e[2],sc); B=s.E(e[3],sc)
-            if o in ('+','-'): return A+B+op('ADD' if o=='+' else 'SUB')
-            cmp={'<':'LT','<=':'LTEQ','>':'GT','>=':'GTEQ','==':'EQ','!=':'NEQ'}
-            if o in cmp: return A+B+op(cmp[o])
-            if o=='*': return A+B+s.mul_stack()
-            if o in ('/','%'):
-                # zero-divisor guard lives inside the helper only
-                # (spec 5.5.7); no caller-side guard here.
-                fn='signed_tdiv' if o=='/' else 'signed_mod'
-                return A+B+PCS(H.FID[fn])+op('CALL')
-            if o in ('&','|','^'):
-                return A+B+PCS({'&':0,'|':1,'^':2}[o])+PCS(H.FID['bitop'])+op('CALL')
-            if o=='<<':
-                return A+B+op('DUP')+pushb([0])+op('LTEQ')+op('IF')+op('POP')+op('ELSE')+op('DUP')+pushb([32])+op('GTEQ')+op('IF')+op('POP')+op('POP')+pushb([0])+op('ELSE')+PCS(H.FID['shl5'])+op('CALL')+op('EIF')+op('EIF')
-            if o=='>>':
-                return A+B+op('DUP')+pushb([0])+op('LTEQ')+op('IF')+op('POP')+op('ELSE')+op('DUP')+pushb([32])+op('GTEQ')+op('IF')+op('POP')+pushb([0])+op('LT')+op('NEG')+op('ELSE')+PCS(H.FID['ashr_spec'])+op('CALL')+op('EIF')+op('EIF')
-            raise ValueError(o)
+            o=e[1]; A=s.E(e[2],sc)
+            if s._may_leak(e[3]):
+                # 5.5.1(3): spill A to s_lhs before evaluating a
+                # MayLeakAsm B (its leak/CLEAR would otherwise
+                # bury or destroy A), then reload over B's result:
+                # [A]; PUSH s_lhs; SWAP; WS; [B]; PUSH s_lhs; RS;
+                # SWAP; <op>  ->  [..., leak..., A_val, B_val].
+                with s._spill(sc) as slot:
+                    B=s.E(e[3],sc)
+                return (A+PCS(slot)+op('SWAP')+op('WS')+B
+                        +PCS(slot)+op('RS')+op('SWAP')+s._bin_tail(o))
+            return A+s.E(e[3],sc)+s._bin_tail(o)
         if t=='tread':
             base,N=s.tapes[e[1]]
             # e[3] (optional) = lexical unsafe: clamp omitted (3.3)
@@ -108,12 +402,19 @@ class Comp:
     def S(s,st,sc,loop):
         t=st[0]
         if t in ('decl','assign'):
+            if s._may_leak(st[2]):
+                # 5.5.1(1): RHS first, then slot over its result.
+                return [s.E(st[2],sc)+PCS(s.slot(sc,st[1]))
+                        +op('SWAP')+op('WS')]
             return [PCS(s.slot(sc,st[1]))+s.E(st[2],sc)+op('WS')]
         if t=='twrite':
             base,N=s.tapes[st[1]]
             clamp=b'' if len(st)>4 and st[4] else pushb([0])+op('MAX')+PCS(N-1)+op('MIN')
-            addr=s.E(st[2],sc)+clamp+PCS(base)+op('ADD')
-            return [addr+s.E(st[3],sc)+op('WS')]
+            return [s._tape_write(st,sc,base,clamp)]
+        if t=='tcompound':
+            base,N=s.tapes[st[1]]
+            clamp=b'' if len(st)>5 and st[5] else pushb([0])+op('MAX')+PCS(N-1)+op('MIN')
+            return [s._tape_compound(st,sc,base,clamp)]
         if t=='if':
             it=[s.E(st[1],sc)+op('IF')]+s.B(st[2],sc,loop)
             if st[3]: it+= [op('ELSE')]+s.B(st[3],sc,loop)
@@ -133,7 +434,11 @@ class Comp:
     def newlab(s,p): Comp._lab+=1; return f'{p}{Comp._lab}'
     def loop(s,_,cond,update,body,sc):
         ls,lc,le=s.newlab('S'),s.newlab('C'),s.newlab('E')
-        it=[('label',ls),('jrof',le,s.E(cond,sc))]
+        # 5.5.2 case B: a MayLeakAsm condition is evaluated first
+        # and the JROF offset pushed over its result + SWAP, so a
+        # leak/CLEAR inside cond cannot bury/destroy the offset.
+        kind='jrof_prot' if s._may_leak(cond) else 'jrof'
+        it=[('label',ls),(kind,le,s.E(cond,sc))]
         it+=s.B(body,sc,(le,lc))
         it+=[('label',lc)]
         if update: it+=s.S(update,sc,(le,lc))
@@ -150,6 +455,7 @@ class Comp:
                 elif x[0]=='label': pos.append(addr); labels[x[1]]=addr
                 elif x[0]=='jmp': pos.append(addr); addr+=widths.get(k,1)+1   # push (len) + JMPR(1)
                 elif x[0]=='jrof': pos.append(addr); addr+=widths.get(k,1)+len(x[2])+1
+                elif x[0]=='jrof_prot': pos.append(addr); addr+=len(x[2])+widths.get(k,1)+2  # cond + push + SWAP + JROF
             out=bytearray(); changed=False
             for k,x in enumerate(items):
                 if isinstance(x,bytes): out+=x
@@ -166,6 +472,12 @@ class Comp:
                     push=PCS(off)
                     if len(push)!=widths.get(k,1): widths[k]=len(push); changed=True
                     out+=push+x[2]+op('JROF')
+                elif x[0]=='jrof_prot':
+                    jaddr=pos[k]+len(x[2])+widths.get(k,1)+1
+                    off=labels[x[1]]-jaddr
+                    push=PCS(off)
+                    if len(push)!=widths.get(k,1): widths[k]=len(push); changed=True
+                    out+=x[2]+push+op('SWAP')+op('JROF')
             if not changed: return bytes(out)
         raise RuntimeError('no fixpoint')
     def compile_fn(s,name):

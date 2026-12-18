@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K08 round 4/6/7/9: semantic clause segmentation + candidates.
+"""K08 round 4/6/7/9/10: semantic clause segmentation + candidates.
 
 Extends the round-3 occurrence inventory (extract_normative71.py:
 405 MUST/MUST NOT/MAY token occurrences) with a *semantic layer*:
@@ -136,6 +136,43 @@ Round 9 extension (reports/round9-k08.md):
   pairs sharing nothing, plain する/とする marker-less
   duties, and ambiguous forms inside already-marked
   segments remain outside candidate generation.
+
+Round 10 extension (reports/round10-k08.md):
+- The round-9 weak ambiguous channels are enumerated, not
+  only counted: ambWeakGenericCandidatePairs (sharing only
+  a generic backtick token) and ambWeakSurfaceCandidatePairs
+  (token-less side, sharing only a df 2..5 surface token),
+  mechanically classified and adjudicated in
+  ga-lean/test_k08_round10_k08.py.
+- df-boundary countermeasure, backtick side: a third
+  dictionary, rareTokenNames, holds every remaining backtick
+  object token (eligible-universe df 0..1, including tokens
+  that occur only in coded clauses or ambiguous segments).
+  Specific (df 2..5) / generic (df > 5) / rare (df 0..1)
+  partition ALL backtick object tokens, so an ambiguous
+  pair sharing a backtick token (or a thEmit code) stays in
+  the union of the strong / weak-generic / rare channels
+  whatever the df does; df changes only move it between
+  channels, and adjudication is keyed on the union.
+  ambRareCandidatePairs enumerates the rare channel.
+  The main code-less backtick channels already had this
+  property (sharing implies df >= 2, specific/generic
+  partition df >= 2).
+- df-boundary countermeasure, surface side: no such
+  partition is feasible (generic surface vocabulary such as
+  場合/グリフ makes the df > 5 overflow channel explode:
+  counted in the header, not enumerated).  Instead the
+  overflow destination is counted (main and ambiguous
+  pairs sharing only a df > 5 surface token), and
+  boundary-dependent pairs (every shared token at the df
+  boundary: specific/surface df 2 or 5, generic df 6) are
+  mechanically classified and counted per channel, so a
+  regeneration that drops a pair from every channel fails
+  the adjudication-union tests and forces an explicit,
+  recorded removal instead of a silent disappearance.
+  Surface pairs can still leave candidate generation when
+  their shared token crosses df 5 -> 6; that is a stated
+  residual, not a solved problem.
 
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
@@ -526,28 +563,59 @@ def extract_ambiguous(spec_text):
     return amb, n_in_marked, n_in_mention
 
 
+def boundary_dependent(pairs_tokens, dfmap, boundary_values):
+    """Count pairs whose every shared token sits at a df
+    boundary (round 10 mechanical classification): such a
+    pair leaves or changes channel when one clause edit
+    moves the token across the boundary.  Classification
+    only; it prunes nothing."""
+    return sum(1 for toks in pairs_tokens
+               if toks and all(dfmap.get(t, 0) in boundary_values
+                               for t in toks))
+
+
 def ambiguous_analysis(clauses, amb, analysis):
-    """Round 9 strong-channel ambiguous candidates plus the
-    counted weak-channel residual.  Strong: opposite main
-    modality (mentions/historical excluded on both sides)
-    sharing a specific backtick token or a thEmit code.
-    Weak residual: sharing only a generic token, or only a
-    surface token with a token-less side; counted, not
-    enumerated for adjudication in this round."""
+    """Round 9 strong-channel ambiguous candidates; round 10
+    enumerates the weak channels and adds the rare-token
+    channel (see module docstring).  Partition order:
+    strong (specific token or thEmit code) > weak-generic
+    (generic token only) > rare (rare token only: eligible
+    df 0..1) > weak-surface (token-less side, df 2..5
+    surface token only).  Pairs sharing only a df > 5
+    surface token (surface overflow) are counted, not
+    enumerated.  Also annotates rareObjTokenIds on clauses
+    and ambiguous rows (rare dictionary = every backtick
+    object token in any clause/ambiguous segment that is
+    neither specific nor generic)."""
     spec_id = {t: i for i, t in enumerate(analysis["specific"])}
     gen_id = {t: i for i, t in enumerate(analysis["generic"])}
     surf_id = {t: i for i, t in enumerate(analysis["surface"])}
+    all_tokens = set()
+    for c in clauses:
+        all_tokens |= c["obj_tokens"]
+    for a in amb:
+        all_tokens |= a["obj_tokens"]
+    rare = sorted(all_tokens - set(spec_id) - set(gen_id))
+    rare_id = {t: i for i, t in enumerate(rare)}
+    analysis["rare"] = rare
+    for c in clauses:
+        c["rare_obj_token_ids"] = sorted(
+            rare_id[t] for t in c["obj_tokens"] if t in rare_id)
     for a in amb:
         a["specific_obj_token_ids"] = sorted(
             spec_id[t] for t in a["obj_tokens"] if t in spec_id)
         a["generic_obj_token_ids"] = sorted(
             gen_id[t] for t in a["obj_tokens"] if t in gen_id)
+        a["rare_obj_token_ids"] = sorted(
+            rare_id[t] for t in a["obj_tokens"] if t in rare_id)
         a["surface_token_ids"] = sorted(
             surf_id[t] for t in a["surface_tokens"]
             if t in surf_id)
         a["surface_token_mask"] = sum(
             1 << i for i in a["surface_token_ids"])
-    strong, weak_generic, weak_surface = [], 0, 0
+    sdf = analysis["sdf"]
+    strong, weak_generic, weak_surface, rare_pairs = [], [], [], []
+    surface_overflow = 0
     for ai, a in enumerate(amb):
         if a["historical"]:
             continue
@@ -556,26 +624,56 @@ def ambiguous_analysis(clauses, amb, analysis):
             if c["modality"] != opp or c["mention"] \
                     or c["historical"]:
                 continue
-            shared_spec = sorted(
-                t for t in a["obj_tokens"] & c["obj_tokens"]
-                if t in spec_id)
+            shared = a["obj_tokens"] & c["obj_tokens"]
+            shared_spec = sorted(t for t in shared
+                                 if t in spec_id)
             shared_th = sorted(set(a["th_emit"])
                                & set(c["th_emit"]))
             if shared_spec or shared_th:
                 strong.append((ai, ci, shared_spec, shared_th))
                 continue
-            if any(t in gen_id
-                   for t in a["obj_tokens"] & c["obj_tokens"]):
-                weak_generic += 1
+            shared_gen = sorted(t for t in shared
+                                if t in gen_id)
+            if shared_gen:
+                weak_generic.append((ai, ci, shared_gen))
                 continue
-            if (not a["obj_tokens"] or not c["obj_tokens"]) \
-                    and any(t in surf_id for t in
-                            a["surface_tokens"]
-                            & c["surface_tokens"]):
-                weak_surface += 1
-    return dict(strong=strong, weak_generic=weak_generic,
-                weak_surface=weak_surface)
-
+            shared_rare = sorted(t for t in shared
+                                 if t in rare_id)
+            if shared_rare:
+                rare_pairs.append((ai, ci, shared_rare))
+                continue
+            if a["obj_tokens"] and c["obj_tokens"]:
+                continue
+            shared_surf = sorted(
+                t for t in a["surface_tokens"]
+                & c["surface_tokens"] if t in surf_id)
+            if shared_surf:
+                weak_surface.append((ai, ci, shared_surf))
+                continue
+            if any(sdf.get(t, 0) > SURFACE_DF_MAX
+                   for t in a["surface_tokens"]
+                   & c["surface_tokens"]):
+                surface_overflow += 1
+    df = analysis["df"]
+    boundary = dict(
+        strong=boundary_dependent(
+            [ss for _a, _c, ss, st in strong if ss and not st],
+            df, (2, SPECIFIC_DF_MAX)),
+        weak_generic=boundary_dependent(
+            [ts for _a, _c, ts in weak_generic],
+            df, (SPECIFIC_DF_MAX + 1,)),
+        weak_surface=boundary_dependent(
+            [ts for _a, _c, ts in weak_surface],
+            sdf, (2, SURFACE_DF_MAX)))
+    return dict(strong=strong,
+                weak_generic_pairs=weak_generic,
+                weak_surface_pairs=weak_surface,
+                rare_pairs=rare_pairs,
+                weak_generic=len(weak_generic),
+                weak_surface=len(weak_surface),
+                rare=len(rare_pairs),
+                surface_overflow=surface_overflow,
+                boundary=boundary)
 
 def candidates(clauses):
     duty, prohib = set(), set()
@@ -690,7 +788,38 @@ def codeless_analysis(clauses):
                 surface_pairs.append((a, b, shared_surf))
     tokenless = [i for i in eligible
                  if not clauses[i]["obj_tokens"]]
+    # Round 10: surface-overflow destination count (pairs
+    # sharing only a df > 5 surface token; counted, not
+    # enumerated) and boundary-dependent pair counts.
+    surface_overflow = 0
+    for a in musts:
+        for b in mustnots:
+            if clauses[a]["obj_tokens"] \
+                    & clauses[b]["obj_tokens"]:
+                continue
+            if clauses[a]["obj_tokens"] \
+                    and clauses[b]["obj_tokens"]:
+                continue
+            shared_surf = clauses[a]["surface_tokens"] \
+                & clauses[b]["surface_tokens"]
+            if any(t in surf_id for t in shared_surf):
+                continue
+            if any(sdf.get(t, 0) > SURFACE_DF_MAX
+                   for t in shared_surf):
+                surface_overflow += 1
+    boundary = dict(
+        specific=boundary_dependent(
+            [ts for _a, _b, ts in pairs], df,
+            (2, SPECIFIC_DF_MAX)),
+        generic=boundary_dependent(
+            [ts for _a, _b, ts in generic_pairs], df,
+            (SPECIFIC_DF_MAX + 1,)),
+        surface=boundary_dependent(
+            [ts for _a, _b, ts in surface_pairs], sdf,
+            (2, SURFACE_DF_MAX)))
     return dict(eligible=eligible, df=df, sdf=sdf,
+                surface_overflow=surface_overflow,
+                boundary=boundary,
                 specific=specific, generic=generic,
                 surface=surface, pairs=pairs,
                 generic_pairs=generic_pairs,
@@ -794,6 +923,17 @@ def generate(spec_text):
     amb_strong = amb_analysis["strong"]
     amb_pairs_lean = "[" + ", ".join(
         f"({a}, {b})" for a, b, _s, _t in amb_strong) + "]"
+    amb_wg_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in amb_analysis["weak_generic_pairs"]) + "]"
+    amb_ws_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in amb_analysis["weak_surface_pairs"]) + "]"
+    amb_rare_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in amb_analysis["rare_pairs"]) + "]"
+    rare_lean = "[" + ", ".join(
+        lean_str(t) for t in analysis["rare"]) + "]"
     amb_kind_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in AMB_MARKERS) + "]"
     amb_rows = []
@@ -810,6 +950,7 @@ def generate(spec_text):
             f"{a['cond_nums']}, "
             f"{a['specific_obj_token_ids']}, "
             f"{a['generic_obj_token_ids']}, "
+            f"{a['rare_obj_token_ids']}, "
             f"{a['surface_token_mask']}, "
             f"{len(a['obj_tokens'])}⟩")
     amb_rows_lean = "\n".join(f"  {r}," for r in amb_rows)
@@ -851,6 +992,7 @@ def generate(spec_text):
             f"{c['cond_nums']}, "
             f"{c['specific_obj_token_ids']}, "
             f"{c['generic_obj_token_ids']}, "
+            f"{c['rare_obj_token_ids']}, "
             f"{c['surface_token_mask']}, "
             f"{len(c['obj_tokens'])}⟩")
     chunk_src = []
@@ -880,7 +1022,7 @@ def generate(spec_text):
     assert sorted(cand_ordered) == cand
     cand_lean = "[" + ", ".join(str(x) for x in cand_ordered) + "]"
 
-    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7/9,
+    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7/9/10,
    draft,
    unfrozen).  GENERATED by ga-lean/extract_semantic71.py from
    spec/truesharp-spec-7.1.0-rc1-draft.md
@@ -945,10 +1087,36 @@ def generate(spec_text):
    Strong-channel ambiguous candidate pairs (opposite main
    modality, sharing a specific token or a thEmit code)=
    {len(amb_strong)}, enumerated as ambCandidatePairs for
-   adjudication; ambiguous pairs sharing only a generic
-   token={amb_analysis['weak_generic']} or only a surface
-   token={amb_analysis['weak_surface']} are an UNADJUDICATED
-   residual, counted here and not enumerated.  Pairs sharing
+   adjudication.  Round 10: the weak ambiguous channels are
+   enumerated as ambWeakGenericCandidatePairs (sharing only
+   a generic token={amb_analysis['weak_generic']}) and
+   ambWeakSurfaceCandidatePairs (token-less side, sharing
+   only a df 2..{SURFACE_DF_MAX} surface token=
+   {amb_analysis['weak_surface']}), and the rare-token
+   channel as ambRareCandidatePairs (sharing only a rare
+   backtick token, eligible df 0..1=
+   {amb_analysis['rare']}; rareTokenNames=
+   {len(analysis['rare'])} tokens), all for adjudication
+   (reports/round10-k08.md).  Specific/generic/rare
+   partition every backtick object token, so a pair sharing
+   a backtick token or a thEmit code stays in the union of
+   the strong/weak-generic/rare channels whatever the df
+   does.  The surface channel has no such partition: pairs
+   sharing only a df > {SURFACE_DF_MAX} surface token (surface
+   overflow, counted not enumerated) are main=
+   {analysis['surface_overflow']} and ambiguous=
+   {amb_analysis['surface_overflow']}, an UNADJUDICATED
+   residual; a surface pair still leaves candidate
+   generation when its shared token crosses the df bound.
+   Boundary-dependent pairs (every shared token at the df
+   boundary) are main specific/generic/surface=
+   {analysis['boundary']['specific']}/
+   {analysis['boundary']['generic']}/
+   {analysis['boundary']['surface']} and ambiguous
+   strong/weak-generic/weak-surface=
+   {amb_analysis['boundary']['strong']}/
+   {amb_analysis['boundary']['weak_generic']}/
+   {amb_analysis['boundary']['weak_surface']}.  Pairs sharing
    no specific/generic/surface token, pairs whose both sides
    carry unshared backtick tokens, plain marker-less
    する/とする duties and ambiguous pairs sharing nothing
@@ -994,7 +1162,11 @@ inductive SMod where
     `specificObjTokens` are indices into specificTokenNames
     (code-less df 2..5 backtick object tokens).  Round 7:
     `genericObjTokens` are indices into
-    genericTokenNames (code-less df >5 backtick tokens);
+    genericTokenNames (code-less df >5 backtick tokens).
+    Round 10: `rareObjTokens` are indices into
+    rareTokenNames (every remaining backtick object token,
+    code-less df 0..1; specific/generic/rare partition all
+    backtick object tokens);
     `surfaceTokenMask` is a bitmask over surfaceTokenNames
     (code-less df 2..5 surface tokens outside backticks,
     kind-prefixed A:/N:/K:/J:; bit i = surfaceTokenNames[i],
@@ -1021,6 +1193,7 @@ structure SClause where
   condNums : List Nat
   specificObjTokens : List Nat
   genericObjTokens : List Nat
+  rareObjTokens : List Nat
   surfaceTokenMask : Nat
   objTokenCount : Nat
   deriving DecidableEq, Repr
@@ -1042,6 +1215,16 @@ def specificTokenNames : List String := {specific_lean}
     code-less must/mustNot clauses.  Clause
     `genericObjTokens` are indices into this list. -/
 def genericTokenNames : List String := {generic_lean}
+
+/-- Round 10 rare object-token dictionary: every backtick
+    object token occurring in any clause or ambiguous
+    segment that is neither specific (code-less df 2..5)
+    nor generic (code-less df > 5), i.e. code-less df 0..1.
+    Specific/generic/rare partition all backtick object
+    tokens, so df changes move a backtick-sharing pair
+    between channels but never out of their union.  Clause
+    `rareObjTokens` are indices into this list. -/
+def rareTokenNames : List String := {rare_lean}
 
 /-- Round 7 surface-token dictionary: kind-prefixed surface
     tokens outside backtick spans (A: ASCII identifier,
@@ -1113,11 +1296,11 @@ def conflictPair (a b : SClause) : Bool :=
 
 private def synthDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 1⟩
 
 private def synthProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 1⟩
 
 /-- Non-vacuity: unlike the rc63 (subject, condKey) check
     (0 duplicate groups, never fired), this predicate fires
@@ -1201,11 +1384,11 @@ def condOverlapClass (a b : SClause) : Nat :=
 
 private def synthCodelessDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [0], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 1⟩
 
 private def synthCodelessProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, true, 0, [], [], "",
-   0, 0, 1, [], [0], [], 0, 1⟩
+   0, 0, 1, [], [0], [], [], 0, 1⟩
 
 /-- Non-vacuity of the code-less predicate, and of the
     condition-overlap classifier on the same witness. -/
@@ -1289,19 +1472,19 @@ theorem surfaceCandidatePairs_eq :
 
 private def synthGenericDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [0], 0, 1⟩
+   0, 0, 0, [], [], [0], [], 0, 1⟩
 
 private def synthGenericProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [0], 0, 1⟩
+   0, 0, 0, [], [], [0], [], 0, 1⟩
 
 private def synthSurfaceDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [], 1, 0⟩
+   0, 0, 0, [], [], [], [], 1, 0⟩
 
 private def synthSurfaceProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [], 1, 1⟩
+   0, 0, 0, [], [], [], [], 1, 1⟩
 
 /-- Non-vacuity of the round-7 predicates, and disjointness
     witnesses: the generic pair is not a specific or surface
@@ -1344,8 +1527,9 @@ def ambKindNames : List String := {amb_kind_names_lean}
     inability/ability/definition/note and a deontic
     reading.  Token ids/mask use the same code-less
     dictionaries as `SClause` (df universe is the main
-    code-less clauses; an ambiguous token outside the
-    dictionary carries no id, a stated limit). -/
+    code-less clauses; round 10 rareTokenNames covers every
+    remaining backtick token, so every backtick object
+    token carries exactly one dictionary id). -/
 structure AClause where
   idx : Nat
   secIdx : Option Nat
@@ -1363,6 +1547,7 @@ structure AClause where
   condNums : List Nat
   specificObjTokens : List Nat
   genericObjTokens : List Nat
+  rareObjTokens : List Nat
   surfaceTokenMask : Nat
   objTokenCount : Nat
   deriving DecidableEq, Repr
@@ -1397,10 +1582,10 @@ def ambOpposite (k : Nat) (m : SMod) : Bool :=
     an ambiguous segment and an opposite-modality main
     clause (mentions/historical excluded) sharing a
     specific backtick token or a thEmit diagnostic code.
-    Ambiguous pairs sharing only a generic or surface token
-    are a counted UNADJUDICATED residual in the header, not
-    enumerated here; pairs sharing nothing and plain
-    marker-less duties remain outside candidate generation.
+    Round 10 enumerates the weak-generic, rare and
+    weak-surface channels below; pairs sharing nothing,
+    surface-overflow pairs and plain marker-less duties
+    remain outside candidate generation.
     A candidate is not a contradiction, and absence of
     candidates would not prove absence of contradiction. -/
 def ambConflictPair (a : AClause) (b : SClause) : Bool :=
@@ -1434,11 +1619,11 @@ theorem ambCandidatePairs_eq :
 
 private def synthAmbProhib : AClause :=
   ⟨0, none, 0, 0, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 1⟩
 
 private def synthAmbPermit : AClause :=
   ⟨1, none, 0, 1, false, false, 0, [], [], "",
-   0, 0, 0, [], [0], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 1⟩
 
 /-- Non-vacuity of the round-9 predicate: an ambProhib
     segment fires against a must clause sharing a specific
@@ -1450,6 +1635,129 @@ theorem ambConflictPair_nonvacuous :
     ambConflictPair synthAmbProhib synthProhib = false ∧
     ambConflictPair synthAmbPermit synthProhib = true ∧
     ambConflictPair synthAmbPermit synthDuty = false := by
+  decide
+
+/-- Round 10 weak-generic ambiguous candidate predicate:
+    opposite modality, sharing a generic backtick token
+    and no specific token or thEmit code (disjoint from
+    `ambConflictPair` by construction).  A candidate is
+    not a contradiction. -/
+def ambWeakGenericConflictPair (a : AClause) (b : SClause) :
+    Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+def ambWeakGenericCandidatePairs : List (Nat × Nat) :=
+  ambClausesS.flatMap (fun a =>
+    ((if a.ambKind == 0 then ambMainMusts
+      else ambMainMustNots).filter (fun b =>
+      ambWeakGenericConflictPair a b)).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem ambWeakGenericCandidatePairs_eq :
+    ambWeakGenericCandidatePairs = {amb_wg_lean} := by
+  decide
+
+/-- Round 10 rare-token ambiguous candidate predicate:
+    opposite modality, sharing a rare backtick token
+    (code-less df 0..1) and no specific/generic token or
+    thEmit code.  With the strong and weak-generic
+    channels this makes the backtick-sharing union
+    df-independent: specific/generic/rare partition every
+    backtick object token.  A candidate is not a
+    contradiction. -/
+def ambRareConflictPair (a : AClause) (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+def ambRareCandidatePairs : List (Nat × Nat) :=
+  ambClausesS.flatMap (fun a =>
+    ((if a.ambKind == 0 then ambMainMusts
+      else ambMainMustNots).filter (fun b =>
+      ambRareConflictPair a b)).map (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem ambRareCandidatePairs_eq :
+    ambRareCandidatePairs = {amb_rare_lean} := by
+  decide
+
+/-- Round 10 weak-surface ambiguous candidate predicate:
+    opposite modality, at least one token-less side,
+    sharing a df 2..5 surface token and no
+    specific/generic/rare backtick token or thEmit code.
+    Pairs sharing only a df > 5 surface token (surface
+    overflow) remain outside candidate generation, counted
+    in the header.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence of
+    contradiction. -/
+def ambWeakSurfaceConflictPair (a : AClause) (b : SClause) :
+    Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && (a.objTokenCount == 0 || b.objTokenCount == 0)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+def ambWeakSurfaceCandidatePairs : List (Nat × Nat) :=
+  ambClausesS.flatMap (fun a =>
+    ((if a.ambKind == 0 then ambMainMusts
+      else ambMainMustNots).filter (fun b =>
+      ambWeakSurfaceConflictPair a b)).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem ambWeakSurfaceCandidatePairs_eq :
+    ambWeakSurfaceCandidatePairs = {amb_ws_lean} := by
+  decide
+
+private def synthAmbWeakGeneric : AClause :=
+  ⟨0, none, 0, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [0], [], 0, 1⟩
+
+private def synthAmbRare : AClause :=
+  ⟨0, none, 0, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [0], 0, 1⟩
+
+private def synthRareProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [],
+   "", 0, 0, 0, [], [], [], [0], 0, 1⟩
+
+private def synthAmbWeakSurface : AClause :=
+  ⟨0, none, 0, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 1, 0⟩
+
+/-- Non-vacuity and channel disjointness of the round-10
+    predicates on planted witnesses. -/
+theorem amb_weak_nonvacuous :
+    ambWeakGenericConflictPair synthAmbWeakGeneric
+        synthGenericProhib = true ∧
+    ambConflictPair synthAmbWeakGeneric
+        synthGenericProhib = false ∧
+    ambRareConflictPair synthAmbRare synthRareProhib
+        = true ∧
+    ambWeakGenericConflictPair synthAmbRare
+        synthRareProhib = false ∧
+    ambWeakSurfaceConflictPair synthAmbWeakSurface
+        synthSurfaceProhib = true ∧
+    ambWeakSurfaceConflictPair synthAmbWeakGeneric
+        synthGenericProhib = false := by
   decide
 
 end NormativeSemantic71
@@ -1480,7 +1788,14 @@ end TrueSharp
                  amb_in_mention=amb_in_mention,
                  amb_strong=len(amb_strong),
                  amb_weak_generic=amb_analysis["weak_generic"],
-                 amb_weak_surface=amb_analysis["weak_surface"])
+                 amb_weak_surface=amb_analysis["weak_surface"],
+                 amb_rare=amb_analysis["rare"],
+                 rare_tokens=len(analysis["rare"]),
+                 amb_surface_overflow=
+                 amb_analysis["surface_overflow"],
+                 surface_overflow=analysis["surface_overflow"],
+                 boundary=analysis["boundary"],
+                 amb_boundary=amb_analysis["boundary"])
     return src, stats
 
 
@@ -1506,7 +1821,10 @@ def main():
               f"amb={st['amb']} ambCounts={st['amb_counts']} "
               f"ambStrong={st['amb_strong']} "
               f"ambWeak={st['amb_weak_generic']}/"
-              f"{st['amb_weak_surface']})")
+              f"{st['amb_weak_surface']} "
+              f"ambRare={st['amb_rare']} "
+              f"overflow={st['surface_overflow']}/"
+              f"{st['amb_surface_overflow']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -1534,6 +1852,12 @@ def main():
           f"ambStrong={st['amb_strong']} "
           f"ambWeakGeneric={st['amb_weak_generic']} "
           f"ambWeakSurface={st['amb_weak_surface']} "
+          f"ambRare={st['amb_rare']} "
+          f"rareTokens={st['rare_tokens']} "
+          f"surfaceOverflow={st['surface_overflow']}/"
+          f"{st['amb_surface_overflow']} "
+          f"boundary={st['boundary']} "
+          f"ambBoundary={st['amb_boundary']} "
           f"spec_sha256={st['sha']}")
     return 0
 

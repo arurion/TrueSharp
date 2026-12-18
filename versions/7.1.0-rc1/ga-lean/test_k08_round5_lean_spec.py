@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:8000]
+head = main[:12000]  # widened round 10
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -157,11 +157,13 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # round 7 (theorem +3 / def +6: generic/surface candidate
 # layer; reports/round7-k08.md) and 871 -> 883 in round 9
 # (theorem +4 / def +7 / structure +1: ambiguous-form layer
-# ambClausesS/ambCandidatePairs; reports/round9-k08.md).
-check("header declaration snapshot 288/497/54/43/1 = 883 matches",
-      decl == {"theorem": 288, "def": 497, "inductive": 54,
+# ambClausesS/ambCandidatePairs; reports/round9-k08.md)
+# and 883 -> 894 in round 10 (theorem +4 / def +7: weak/
+# rare ambiguous channels; reports/round10-k08.md).
+check("header declaration snapshot 292/504/54/43/1 = 894 matches",
+      decl == {"theorem": 292, "def": 504, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "288/497/54/43/1 = 883" in head, str(decl))
+      and "292/504/54/43/1 = 894" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

@@ -86,9 +86,12 @@ r = show('fpgm { fn g(a: int) -> int { return a >> 3; } '
          f'fn f(a: int) -> int {{ {leak(100)} return g(a); }} }} '
          f'glyph("A") {{ {ALIGN} compute '
          '{ var y: int = f(1000000); } }')
+# round10: f is MayLeakAsm, so the assign lowers RHS-first
+# (5.5.1) and the slot no longer adds 1 under the call:
+# peak 165 -> 164.
 case('fn-leak100+nested-call-internal164',
      r.resource.get('fn_peak_internal') == {'f': 164, 'g': 64}
-     and r.resource.get('peak') == 165,
+     and r.resource.get('peak') == 164,
      f'fn={r.resource.get("fn_peak_internal")} '
      f'peak={r.resource.get("peak")}')
 # dead fn internal does not floor the total (spec 5.2)
@@ -115,9 +118,11 @@ r = show('fpgm { fn f(a: int) -> px { '
          'PUSHB[7] 1,2,3,4,5,6,7,8; } } return 1.px; } } '
          f'glyph("A") {{ {ALIGN} compute '
          '{ var d: px = f(1); } }')
-case('asm-fn-gs-exit-internal10-assign11',
+# round10: protected assign (RHS first) drops the slot-under
+# -RHS +1: peak 11 -> 10.
+case('asm-fn-gs-exit-internal10-assign10',
      r.resource.get('fn_peak_internal') == {'f': 10}
-     and r.resource.get('peak') == 11,
+     and r.resource.get('peak') == 10,
      f'fn={r.resource.get("fn_peak_internal")} '
      f'peak={r.resource.get("peak")}')
 # MayLeakAsm Shift: dx first (peak 10, net 9), s_tmp store,

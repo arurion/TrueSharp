@@ -13,8 +13,9 @@
   グリフ文脈へ伝播する。
 - 再代入・再宣言・raw・tz_*・大域を書き得る呼出での epoch
   切断は従来どおり。条件付き大域書込み、書込み後の上書き、
-  prep 外で書かれる大域の prep 等式、入れ子の型保存でない式
-  の結果関係、prep_call 生値境界は残FAILとして固定する。
+  prep 外で書かれる大域の prep 等式、prep_call 生値境界は
+  残FAILとして固定する (入れ子結果関係・選言シグネチャの
+  旧残FAIL 2件は round10 で TH104 期待へ追随済み)。
 
 失敗は FAIL 明示・非0終了。
 """
@@ -385,13 +386,17 @@ def main() -> int:
                   USE_PX('z')])]))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 入れ子 (y*z)*(a*b) の結果関係は未追跡",
+    # round10: 入れ子結果関係を一時型変数で追跡するようになった
+    # ため、旧残FAILは TH104 期待へ追随する (分母不変)。
+    expect_error("入れ子 (y*z)*(a*b) の結果関係は TH104", "TH104",
               base(prep_stmts=[
                   D0('y'), D0('z'), D0('a'), D0('b'),
                   D('x', BIN('*', BIN('*', V('y'), V('z')),
                              BIN('*', V('a'), V('b')))),
                   USE_PX('x'), USE_FU('y'), USE_INT('z')]))
-    expect_ok("残FAIL: return p*q の選言シグネチャは未追跡",
+    # round10: 選言シグネチャを追跡するようになったため、
+    # 旧残FAILは TH104 期待へ追随する (分母不変)。
+    expect_error("return p*q の選言シグネチャは TH104", "TH104",
               base(functions={'f': {
                   'params': ['p', 'q'],
                   'body': [('return', BIN('*', V('p'), V('q')))]}},

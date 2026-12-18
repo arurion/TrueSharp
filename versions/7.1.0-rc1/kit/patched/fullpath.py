@@ -55,6 +55,8 @@ from stage4_cases import Checker, sel_pair, sel_bar, edge_of, \
     baseline_cap_pts
 from vtlib import op, P, OP, pushb, pushw, PC32
 from tsc import Comp as _TscComp, PCS, tz_fpgm
+from tsc import may_leak_fns as _may_leak_fns
+from tsc import scratch_demand as _tsc_scratch_demand
 import vthelpers as _H
 import ws_guard
 
@@ -94,9 +96,15 @@ UNINTEGRATED = [
     # cross-context equality is tracked for the safe subset
     # (non-writing fn return/parameter/global relations,
     # unconditional final global writes, prep equalities over
-    # globals not written outside prep); nested
-    # non-type-preserving result relations, conditional global
-    # writes and raw asm units remain unchecked.
+    # globals not written outside prep).  Since round10 K05
+    # nested non-type-preserving results are chained through
+    # temporary type variables, body constraints are projected
+    # to disjunctive signatures over parameters / single-return
+    # value / non-written globals, and all-paths conditional
+    # global writes of the same parameter/global-derived value
+    # are tracked; raw/tz_* bodies, multi-return disjunctions,
+    # non-all-paths conditional writes and raw asm units remain
+    # unchecked.
     # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
@@ -1043,6 +1051,16 @@ class _FullComp(_TscComp):
             s.unplanned.append((scope, name))
         return super().slot(scope, name)
 
+    def _scratch_pool(s, sc):
+        # MayLeakAsm operand spills draw from the same planned
+        # pool (and _scratch_depth discipline) as call-arg spills.
+        if s.scratch_pools is None:
+            return None
+        return s.scratch_pools.get(sc, (0, 0))
+
+    def _scratch_overflow(s, sc):
+        s.unplanned.append((sc, 'scratch'))
+
     def _tape(s, scope, name):
         if s.tape_map is not None:
             for key in ((scope, name), ('global', name)):
@@ -1140,48 +1158,22 @@ class _FullComp(_TscComp):
             return s.E(inner, sc)   # identity / reinterpretation
         return super().E(e, sc)
     def _binop_tail(s, o):
-        """Operator code with A (old value) and B (rhs) already stacked."""
-        if o in ('+', '-'):
-            return op('ADD' if o == '+' else 'SUB')
-        if o == '*':
-            return s.mul_stack()
-        if o in ('/', '%'):
-            # zero-divisor guard inside the helper only (spec 5.5.7)
-            fn = 'signed_tdiv' if o == '/' else 'signed_mod'
-            return PCS(_H.FID[fn]) + op('CALL')
-        if o in ('&', '|', '^'):
-            return PCS({'&': 0, '|': 1, '^': 2}[o]) \
-                + PCS(_H.FID['bitop']) + op('CALL')
-        if o == '<<':
-            return op('DUP') + pushb([0]) + op('LTEQ') + op('IF') \
-                + op('POP') + op('ELSE') + op('DUP') + pushb([32]) \
-                + op('GTEQ') + op('IF') + op('POP') + op('POP') \
-                + pushb([0]) + op('ELSE') + PCS(_H.FID['shl5']) \
-                + op('CALL') + op('EIF') + op('EIF')
-        if o == '>>':
-            return op('DUP') + pushb([0]) + op('LTEQ') + op('IF') \
-                + op('POP') + op('ELSE') + op('DUP') + pushb([32]) \
-                + op('GTEQ') + op('IF') + op('POP') + pushb([0]) \
-                + op('LT') + op('NEG') + op('ELSE') \
-                + PCS(_H.FID['ashr_spec']) + op('CALL') + op('EIF') \
-                + op('EIF')
-        raise ValueError(o)
+        """Operator code with A (old value) and B (rhs) stacked."""
+        return s._bin_tail(o)
     def S(s, st, sc, loop):
         if st[0] == 'twrite':
             base, N = s._tape(sc, st[1])
-            addr = s.E(st[2], sc) + s._clamp(
-                N, len(st) > 4 and st[4]) + PCS(base) + op('ADD')
-            return [addr + s.E(st[3], sc) + op('WS')]
+            return [s._tape_write(
+                st, sc, base,
+                s._clamp(N, len(st) > 4 and st[4]))]
         if st[0] == 'tcompound':
-            # E07 canonical order: index evaluated once -> address kept
-            # on stack -> old value read (DUP/RS) -> rhs -> combine ->
-            # WS stores to the kept address.  Desugaring to
-            # twrite(tread(idx), rhs) would evaluate idx twice.
+            # E07 order (idx once -> old -> rhs -> combine ->
+            # store) with the 5.5.1 MayLeakAsm s_addr/s_old
+            # spill columns; see tsc.Comp._tape_compound.
             base, N = s._tape(sc, st[1])
-            addr = s.E(st[2], sc) + s._clamp(
-                N, len(st) > 5 and st[5]) + PCS(base) + op('ADD')
-            return [addr + op('DUP') + op('RS') + s.E(st[4], sc)
-                    + s._binop_tail(st[3]) + op('WS')]
+            return [s._tape_compound(
+                st, sc, base,
+                s._clamp(N, len(st) > 5 and st[5]))]
         if st[0] == 'shift':
             # Phase 3 dynamic displacement, in source order within
             # the scalar statement stream (C07 interleave): the
@@ -7597,14 +7589,19 @@ class Compiler:
         peak: canonical relative peak (leaf 1; binary
         max(relPeak(A), net(A) + relPeak(B),
         net(A) + net(B) + opRelPeak(op)), which reduces to the
-        round8 formula when both nets are 1; opRelPeak
+        round8 formula when both nets are 1; when B is
+        MayLeakAsm the 5.5.1(3) s_lhs spill column applies
+        instead (round10, as generated): max(relPeak(A),
+        net(A) + 1, net(A) - 1 + relPeak(B),
+        net(A) + net(B) + opRelPeak(op)); opRelPeak
         +,-,comparisons 0, * 3, / 4, % 5, &,|,^ 3, dynamic
         << 2, >> 62; fully constant subexpressions fold).
         net: stack height after evaluation (1 + leaked
         elements for a value expression).  may_leak:
-        MayLeakAsm -- the expression may call a function whose
-        body (transitively) contains asm / leaks / clears, so
-        operand-protection columns apply.  A user-function call
+        MayLeakAsm -- the expression may call a function that
+        (transitively) leaks or resets the stack (tsc
+        may_leak_fns; a provably balanced asm callee is not
+        MayLeakAsm), so operand-protection columns apply.  A user-function call
         composes the callee summary at the call-site base
         (round9; before, fn-body floors were entry-relative
         and the call expression counted argument evaluation
@@ -7738,8 +7735,17 @@ class Compiler:
                     rel = op_rel.get(op, 0)
                     if op == '<<' and right[3]:
                         rel = 0
-                    peak = max(left[0], left[1] + right[0],
-                               left[1] + right[1] + rel)
+                    if right[2]:
+                        # MayLeakAsm B: A spilled to s_lhs first
+                        # (spill push net(A)+1, B on the leak
+                        # base net(A)-1, reload + op tail on
+                        # net(A)+net(B)); as generated.
+                        peak = max(left[0], left[1] + 1,
+                                   left[1] - 1 + right[0],
+                                   left[1] + right[1] + rel)
+                    else:
+                        peak = max(left[0], left[1] + right[0],
+                                   left[1] + right[1] + rel)
                     net = left[1] + right[1] - 1
                 left = (peak, net, left[2] or right[2],
                         left[3] and right[3])
@@ -7774,19 +7780,13 @@ class Compiler:
                 yield from cls._ast_walk(x)
 
     @classmethod
-    def _scratch_demand(cls, node):
-        """Max simultaneously-live call-arg spill slots in an AST."""
-        if isinstance(node, list):
-            return max([cls._scratch_demand(x) for x in node] + [0])
-        if not isinstance(node, tuple):
-            return 0
-        if node and node[0] == 'call':
-            args = node[2]
-            return max([min(i, len(args) - 1) + cls._scratch_demand(a)
-                        for i, a in enumerate(args)] + [0])
-        return max([cls._scratch_demand(x) for x in node[1:]] + [0])
+    def _scratch_demand(cls, node, may_fns=frozenset()):
+        """Max simultaneously-live spill slots in an AST:
+        call-arg spills plus MayLeakAsm operand spills
+        (tsc.scratch_demand, spec 5.2 need())."""
+        return _tsc_scratch_demand(node, may_fns)
 
-    def _context_info(self, stmts):
+    def _context_info(self, stmts, may_fns=frozenset()):
         names, tapes, helpers, calls = [], [], set(), []
         for node in self._ast_walk(stmts):
             if not node:
@@ -7828,7 +7828,8 @@ class Compiler:
             elif node[0] == 'call':
                 calls.append(node[1])
         return dict(names=names, tapes=tapes, helpers=helpers,
-                    calls=calls, scratch=self._scratch_demand(stmts))
+                    calls=calls,
+                    scratch=self._scratch_demand(stmts, may_fns))
 
     # ---------- shadow identity / allocation plan ----------
     # G (global identity set) is the prep scalar globals in
@@ -7945,14 +7946,18 @@ class Compiler:
                         env=dict(zip(self.fns[n].params,
                                      self.fn_param_types.get(n, []))))
                     for n in reachable}
-        top_info = self._context_info(top_stmts)
-        prep_info = self._context_info(prep_stmts)
+        # MayLeakAsm fns (reachable bodies): operand-protection
+        # spills are part of each context's scratch demand.
+        may_fns = _may_leak_fns(
+            {n: dict(body=fn_stmts[n]) for n in reachable})
+        top_info = self._context_info(top_stmts, may_fns)
+        prep_info = self._context_info(prep_stmts, may_fns)
         prep_globals = list(dict.fromkeys(top_info['names']
                                           + prep_info['names']))
         glyph_info, stab_vars = [], {}
         stab_slots, stab_points = {}, {}
         for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
-            info = self._context_info(glyph_stmts_list[gi])
+            info = self._context_info(glyph_stmts_list[gi], may_fns)
             glyph_info.append(info)
             vars_ = []
             sinfo = self.stab_info.get(name)
@@ -8011,7 +8016,8 @@ class Compiler:
                         for o in self._when_ops_info(
                             gi, contours, binding_objs)):
                     info['scratch'] = 1
-        fn_info = {n: self._context_info(fn_stmts[n]) for n in reachable}
+        fn_info = {n: self._context_info(fn_stmts[n], may_fns)
+                   for n in reachable}
         # referenced helpers, dependency closure
         helpers = set()
         for info in [top_info, prep_info, *glyph_info,
@@ -8176,7 +8182,7 @@ class Compiler:
             glyph_lang=glyph_lang, fn_lang=fn_lang,
             global_identities=global_identities,
             language_writes=language_writes, mandatory=mandatory,
-            reachable_set=set(reachable))
+            reachable_set=set(reachable), may_leak_fns=may_fns)
         self._plan_base_cache[key] = base
         return base
 
@@ -8405,6 +8411,7 @@ class Compiler:
             restore_glyphs=[], restore_glyph_indices=[],
             tz_k=base['tz_k'], tz_helpers=base['tz_helpers'],
             glyph_effective=base['glyph_effective'],
+            may_leak_fns=base.get('may_leak_fns', frozenset()),
             stab_slots=base['stab_slots'],
             stab_points=base['stab_points'],
             regions=dict(reserved=1,
@@ -8663,14 +8670,16 @@ class Compiler:
         # of a MayLeakAsm Shift displacement; (b) Phase 2
         # SHP batches (<=254 points), Phase 5 interpolate,
         # shadow save/restore and GS-restore columns carry
-        # floors.  Remaining non-uniformity (documented, not
-        # hidden): generation does not lower MayLeakAsm
-        # protection for assign/binary/tape/condition operands
-        # (slot-first / operand-first columns are modelled as
-        # generated, which overstates the spec protection
-        # formula but matches the emitted code; a leaking or
-        # clearing callee there is TH115 / undefined-order
-        # territory, not silently peak-exact); spill/slot
+        # floors.  Round10 lowers the MayLeakAsm protection
+        # columns of 5.5.1/5.5.2 in generation (assign/decl
+        # RHS-first SWAP store, binary s_lhs spill, tape
+        # s_addr/s_old spills, while/for condition-first
+        # SWAP/JROF; if/short-circuit/unary/return/tape-read
+        # operands are already top-of-stack) and models the
+        # same columns here and in _expr_summary, with the
+        # spill slots in the planned scratch pool
+        # (tsc.scratch_demand).  Remaining non-uniformity
+        # (documented, not hidden): spill/slot
         # widths are 1 in the normal range (exact where the
         # plan gives the slot); a CLEAR inside a callee makes
         # the leak sum an overestimate; shared-helper peaks
@@ -8821,8 +8830,14 @@ class Compiler:
                         if name in fn_order else 0)
             summ = dict(
                 internal=internal, leak=leak,
-                may_leak=bool(direct_asm or scan['may']
-                              or leak > 0),
+                # Exact MayLeakAsm (tsc.may_leak_fns via the
+                # plan): a provably balanced asm callee is not
+                # MayLeakAsm and gets no protection column.
+                may_leak=bool(
+                    name in (self._plan or {}).get(
+                        'may_leak_fns', frozenset())
+                    or scan['may'] or leak > 0
+                    or (self._plan is None and direct_asm)),
                 ret=ret, prologue=prologue,
                 w_fid=self._pcs_width(fid))
             fn_visiting.discard(name)
@@ -8881,23 +8896,36 @@ class Compiler:
                     if k > i + 1:
                         v = summ(body[i + 1:k])
                         res = residual_before(rkey, t.pos)
-                        # Slot-first store as generated:
-                        # d_cur + 1 + relPeak(RHS) (spec
-                        # 5.5.1 non-leak form; the MayLeakAsm
-                        # protection form would be lower, see
-                        # the header note).  Compound assign
-                        # stacks the old value under the RHS
-                        # (scalar) or address + old value
-                        # (tape), plus the operator tail.
-                        c = res + 1 + v[0]
-                        if t.text != '=':
-                            rel = op_rel.get(t.text[:-1], 0)
-                            if i > 0 and body[i - 1].text == ']':
-                                c = max(c, res + 2 + v[0],
-                                        res + 3 + rel)
-                            else:
-                                c = max(c, res + 2 + v[0],
-                                        res + 1 + 2 + rel)
+                        # Store columns as generated (5.5.1,
+                        # round10): non-MayLeakAsm RHS is
+                        # slot/address-first (d_cur + 1 +
+                        # relPeak(RHS); compound stacks old
+                        # value, tape address + old, under the
+                        # RHS plus the operator tail).  A
+                        # MayLeakAsm RHS is evaluated first /
+                        # with s_addr/s_old spilled, so the
+                        # peak is max(relPeak(RHS), net(RHS)
+                        # + 1 [+ op tail]) on d_cur (tape
+                        # address/spill push floor 2; the idx
+                        # column itself is tape_floor).
+                        if v[2]:
+                            c = res + max(v[0], v[1] + 1)
+                            if t.text != '=':
+                                rel = op_rel.get(t.text[:-1], 0)
+                                c = res + max(2, v[0],
+                                              v[1] + 1 + rel)
+                            elif i > 0 and body[i - 1].text == ']':
+                                c = res + max(2, v[0], v[1] + 1)
+                        else:
+                            c = res + 1 + v[0]
+                            if t.text != '=':
+                                rel = op_rel.get(t.text[:-1], 0)
+                                if i > 0 and body[i - 1].text == ']':
+                                    c = max(c, res + 2 + v[0],
+                                            res + 3 + rel)
+                                else:
+                                    c = max(c, res + 2 + v[0],
+                                            res + 1 + 2 + rel)
                         cand(c, t.pos)
                         out['stmt_leak'] += max(0, v[1] - 1)
                     i = k
@@ -8923,11 +8951,18 @@ class Compiler:
                         if depth_ == 0:
                             break
                     v = summ(body[i + 2:k - 1])
-                    # while: JROF offset is pushed under the
-                    # condition column.
-                    cand(residual_before(rkey, t.pos) + v[0]
-                         + (1 if t.text == 'while' else 0),
-                         t.pos)
+                    # while: JROF offset under the condition
+                    # (case A), or condition first + offset
+                    # push/SWAP when MayLeakAsm (5.5.2 case B,
+                    # as generated).  if: IF pops the condition
+                    # on top, no offset column either way.
+                    if t.text == 'while' and v[2]:
+                        cand(residual_before(rkey, t.pos)
+                             + max(v[0], v[1] + 1), t.pos)
+                    else:
+                        cand(residual_before(rkey, t.pos) + v[0]
+                             + (1 if t.text == 'while' else 0),
+                             t.pos)
                     out['stmt_leak'] += max(0, v[1] - 1)
                     i += 1
                     continue
@@ -8950,9 +8985,16 @@ class Compiler:
                     for si, seg in enumerate(segs[1:]):
                         if seg:
                             v = summ(seg)
-                            cand(residual_before(rkey, t.pos)
-                                 + v[0] + (1 if si == 0 else 0),
-                                 t.pos)
+                            # for condition: same JROF columns
+                            # as while (5.5.2 case A/B).
+                            if si == 0 and v[2]:
+                                cand(residual_before(rkey, t.pos)
+                                     + max(v[0], v[1] + 1), t.pos)
+                            else:
+                                cand(residual_before(rkey, t.pos)
+                                     + v[0]
+                                     + (1 if si == 0 else 0),
+                                     t.pos)
                             out['stmt_leak'] += max(0, v[1] - 1)
                     i += 1
                     continue
@@ -9824,6 +9866,9 @@ class Compiler:
         comp.asm_fns = frozenset(
             n for n, fn in self.fns.items()
             if any(t.text == 'asm' for t in fn.body))
+        # Operand-protection trigger from the plan (unguarded
+        # bodies; comp.fns bodies are guard-transformed).
+        comp.may_leak_fns = plan.get('may_leak_fns', frozenset())
         prep_items = [comp.tape_init_at(name, n,
                                         plan['tape_map'][('global', name)][0])
                       for name, n in plan['global_tapes']]
@@ -10735,7 +10780,7 @@ class Compiler:
         reset = (pushb([1]) + op('SZPS') + pushb([1]) + op('SLOOP')
                  if direct_asm else b'')
         leak = any(node and node[0] == 'call'
-                   and node[1] in comp.asm_fns
+                   and node[1] in comp.may_leak_fns
                    for node in self._ast_walk(arg))
         folded = self._const_fold_ast(arg)
         dx = PCS(folded) if folded is not None else comp.E(arg, scope)

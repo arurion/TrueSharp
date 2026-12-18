@@ -97,25 +97,52 @@ def _walk(node):
             yield from _walk(x)
 
 
-def scratch_demand(node) -> int:
-    """同時に生きる呼出引数 spill スロット数の最大値。
+def _expr_may_leak(node, may_fns) -> bool:
+    if not may_fns:
+        return False
+    return any(n and n[0] == 'call' and len(n) >= 2
+               and n[1] in may_fns for n in _walk(node))
 
-    fullpath.Compiler._scratch_demand と同一式。生成側の spill
-    プール消費 (引数 i の評価中は先行 i 本の spill が生存、最後の
-    引数の評価中は len-1 本が生存) と一致する。
+
+def scratch_demand(node, may_fns=frozenset()) -> int:
+    """同時に生きる spill スロット数の最大値。
+
+    tsc.scratch_demand / fullpath.Compiler._scratch_demand と
+    同一式。呼出引数 spill (引数 i の評価中は先行 i 本、最後の
+    引数の評価中は len-1 本が生存) に加え、MayLeakAsm オペランド
+    保護 spill (二項 s_lhs、tape 書込み s_addr、tape 複合代入
+    s_addr+s_old / idx のみ MayLeakAsm 時 s_addr。仕様5.2 need()、
+    round10) を数える。may_fns は tsc.may_leak_fns で求めた
+    MayLeakAsm 関数集合 (build_plan の引数。既定は空で、その
+    場合は保護 spill を数えない)。
     """
     if isinstance(node, list):
-        return max([scratch_demand(x) for x in node] + [0])
+        return max([scratch_demand(x, may_fns) for x in node] + [0])
     if not isinstance(node, tuple) or not node:
         return 0
-    if node[0] == 'call':
+    k = node[0]
+    if k == 'call' and len(node) >= 3:
         args = node[2]
-        return max([min(i, len(args) - 1) + scratch_demand(a)
+        return max([min(i, len(args) - 1)
+                    + scratch_demand(a, may_fns)
                     for i, a in enumerate(args)] + [0])
-    return max([scratch_demand(x) for x in node[1:]] + [0])
+    if k == 'bin' and len(node) >= 4:
+        return max(scratch_demand(node[2], may_fns),
+                   (1 if _expr_may_leak(node[3], may_fns) else 0)
+                   + scratch_demand(node[3], may_fns))
+    if k == 'twrite' and len(node) >= 4:
+        return max(scratch_demand(node[2], may_fns),
+                   (1 if _expr_may_leak(node[3], may_fns) else 0)
+                   + scratch_demand(node[3], may_fns))
+    if k == 'tcompound' and len(node) >= 5:
+        live = 2 if _expr_may_leak(node[4], may_fns) else \
+            1 if _expr_may_leak(node[2], may_fns) else 0
+        return max(scratch_demand(node[2], may_fns),
+                   live + scratch_demand(node[4], may_fns))
+    return max([scratch_demand(x, may_fns) for x in node[1:]] + [0])
 
 
-def context_info(stmts) -> dict:
+def context_info(stmts, may_fns=frozenset()) -> dict:
     """1文脈 (prep / グリフ / 関数) の名前・tape・呼出・ヘルパ・asm。"""
     names, tapes, helpers, calls = [], [], set(), []
     has_asm = False
@@ -160,7 +187,8 @@ def context_info(stmts) -> dict:
         elif k == 'call' and len(node) >= 2:
             calls.append(node[1])
     return dict(names=names, tapes=tapes, helpers=helpers, calls=calls,
-                scratch=scratch_demand(stmts or []), has_asm=has_asm)
+                scratch=scratch_demand(stmts or [], may_fns),
+                has_asm=has_asm)
 
 
 @dataclass
@@ -297,7 +325,7 @@ def _language_global_access(stmts, shadow_names, scalar_ids, tape_ids):
 def build_plan(*, base_storage: int, prep_stmts, top_tapes, glyphs,
                functions, helpers, helper_sizes, helper_deps,
                stab_reserve: int = 0, prep_call_name=None,
-               root_helpers=()) -> StoragePlan:
+               root_helpers=(), may_leak_fns=frozenset()) -> StoragePlan:
     """単一割当計画を作る。
 
     glyphs: [{'scalar_stmts', 'stab' (dict|None), 'npts', 'needs_shift'}]
@@ -316,10 +344,11 @@ def build_plan(*, base_storage: int, prep_stmts, top_tapes, glyphs,
         # BaseStorage=0 では stab は予約スロット0を使う。別途確保しない。
         raise PlanError(TH073, "BaseStorage=0 で stab relocate 確保は不要")
 
-    prep_info = context_info(prep_stmts)
+    prep_info = context_info(prep_stmts, may_leak_fns)
     prep_globals = list(prep_info['names'])
-    glyph_infos = [context_info(g.get('scalar_stmts')) for g in glyphs]
-    fn_infos = {n: context_info(f.get('body'))
+    glyph_infos = [context_info(g.get('scalar_stmts'), may_leak_fns)
+                   for g in glyphs]
+    fn_infos = {n: context_info(f.get('body'), may_leak_fns)
                 for n, f in functions.items()}
 
     # 呼出先の存在と再帰 (TH019) を計画段で止める
