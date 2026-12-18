@@ -461,9 +461,19 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # 伝播し、再代入・再宣言・raw・大域を書き得る呼出・tz_* の
 # Storage 書込みで epoch を切るため、逐次再利用は誤って弾かない)、
 # tz_* カーソルの int->int 型規則。
+# round8 で等式追跡を型保存式へ広げた: 結果型が背後スロット型と
+# 常に一致する式 (加減算の両辺、剰余の左辺、int アンカーとの
+# 乗除算の相手辺、mod_mul_div/lerp32/signed_mod 等) の等式、
+# 加減算・比較の両辺同士の等式、tcompound 加減算の要素と値の
+# 等式、確定文脈の期待型の型保存式への伝播。あわせて関数
+# シグネチャの関係推論 (戻り型と一致する仮引数、本体内で型が
+# 等しくなる仮引数同士) を本体から推論し、呼出引数同士・
+# 戻り値と引数の等式を呼出側へ伝播する (呼出側の型からは
+# 推論しないため単位多相関数は多相のまま)。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
-# 同士、コピーでない式経由、raw asm 内の単位そのもの、生値境界
-# prep_call の推論型) は依然として素通りする
+# 同士、型保存でない式経由 (単位×未知の乗算・除算等)、
+# raw asm 内の単位そのもの、生値境界 prep_call の推論型) は
+# 依然として素通りする
 # (残FAIL)。必須注釈化は従来形式の直接 API 入力を壊すため採らない。
 # 注釈は検証後に除去したコピーで生成するので、計画・生成段と
 # 生成バイト列は従来と同一である。
@@ -877,33 +887,171 @@ def _break_all_alias(ctx):
     ctx.param_origin.clear()
 
 
+def _slot_type(ctx, key):
+    env, name, _token = key
+    return {'local': ctx.types, 'global': ctx.global_types,
+            'tape': ctx.tape_types,
+            'gtape': ctx.global_tape_types}[env].get(name)
+
+
+def _origin_labels(ctx, key):
+    """スロット値の型が一致する仮引数名の集合 (round7/8)。
+
+    仮引数スロット自体は代入汚染前だけ自身をラベルとし、
+    param_origin はコピー・型保存式・等式で引き継がれた分。"""
+    labels = set(ctx.param_origin.get(key, ()))
+    if key[0] == 'local' and key[2] is not None \
+            and ctx.param_tokens.get(key[1]) is key[2] \
+            and key[1] not in ctx.param_tainted:
+        labels.add(key[1])
+    return labels
+
+
 def _link_alias(ctx, dest, src):
-    """値コピーの等式を張り、仮引数由来を dest へ引き継ぐ。"""
+    """型等式を張り、仮引数由来を双方へ引き継ぐ (round7/8)。
+
+    双方の型が既に確定して食い違えば TH104 (呼出引数同士の
+    等式のように、リンク時点で初めて競合が見える場合がある)。
+    仮引数由来は対称に合併するが、仮引数スロット自身の名前は
+    自身の origin に入れない (代入汚染後の使用を呼出側の型と
+    誤って推論しないため。汚染前の自身は _origin_labels が
+    暗黙に加える)。"""
     if dest == src:
         return
+    dest_ty, src_ty = _slot_type(ctx, dest), _slot_type(ctx, src)
+    if dest_ty is not None and src_ty is not None \
+            and dest_ty != src_ty:
+        _bad(f"型等式で結ばれるスロットの型が一致しない "
+             f"({dest[1]!r}: {dest_ty} と {src[1]!r}: {src_ty})",
+             code='TH104')
     ctx.alias.setdefault(dest, set()).add(src)
     ctx.alias.setdefault(src, set()).add(dest)
-    origins = set(ctx.param_origin.get(src, ()))
-    if src[0] == 'local' and src[2] is not None \
-            and ctx.param_tokens.get(src[1]) is src[2]:
-        origins.add(src[1])
-    if origins:
-        ctx.param_origin[dest] = origins
-    else:
-        ctx.param_origin.pop(dest, None)
+    labels = _origin_labels(ctx, dest) | _origin_labels(ctx, src)
+    if len(labels) >= 2:
+        ctx.param_eq_seen.add(frozenset(labels))
+    for key in (dest, src):
+        own = {key[1]} if key[0] == 'local' and key[2] is not None \
+            and ctx.param_tokens.get(key[1]) is key[2] else set()
+        rest = labels - own
+        if rest:
+            ctx.param_origin[key] = rest
+        else:
+            ctx.param_origin.pop(key, None)
+    # 一端の型が既に確定していれば他端もその型である
+    # (呼出結果と引数の等式のように、右辺型だけでは dest が
+    # 型付けされない場合がある。round8)。
+    if dest_ty is not None and src_ty is None:
+        _refine_slot(ctx, src, dest_ty, "型等式")
+    elif src_ty is not None and dest_ty is None:
+        _refine_slot(ctx, dest, src_ty, "型等式")
 
 
-def _copy_source_key(ctx, node):
-    """右辺が値コピー (var/tread/その単項マイナス) なら元キー。"""
+def _link_sources(ctx, keys):
+    """スロットキー集合を型等式で全て結ぶ。"""
+    keys = [k for k in dict.fromkeys(keys) if _key_current(ctx, k)]
+    for other in keys[1:]:
+        _link_alias(ctx, keys[0], other)
+
+
+def _anchor_type(ctx, node):
+    """副作用なしに分かる式の確定型 (型保存判定用、round8)。
+
+    検証済み式に対してだけ使う近似であり、分からなければ None。
+    int アンカー (ppem・int 注釈 lit・int 確定スロット等) の
+    判定にだけ使うため、網羅は要らない。"""
     if not isinstance(node, tuple) or not node:
         return None
-    if node[0] == 'var' and len(node) == 2:
-        return _var_key(ctx, node[1])
-    if node[0] == 'tread' and len(node) in (3, 4):
-        return _tape_key(ctx, node[1])
-    if node[0] == 'un' and len(node) == 3 and node[1] == '-':
-        return _copy_source_key(ctx, node[2])
+    kind = node[0]
+    if kind == 'lit' and len(node) == 3:
+        return node[2] if node[2] in _SCALAR_TYPES else None
+    if kind == 'var' and len(node) == 2:
+        return ctx.var_type(node[1])
+    if kind == 'tread' and len(node) in (3, 4):
+        return ctx.tape_type(node[1])
+    if kind == 'ppem' and len(node) == 1:
+        return 'int'
+    if kind == 'rcvt' and len(node) == 2:
+        return 'px'
+    if kind == 'cast' and len(node) == 3:
+        pair = _CAST_LEGACY_TYPES.get(node[1])
+        return pair[1] if pair else None
+    if kind == 'cast2' and len(node) in (3, 4):
+        return node[1] if node[1] in _SCALAR_TYPES else None
+    if kind == 'un' and len(node) == 3:
+        return 'bool' if node[1] == '!' else _anchor_type(ctx, node[2])
+    if kind in ('and', 'or') and len(node) == 3:
+        return 'bool'
+    if kind == 'bin' and len(node) == 4:
+        if node[1] in _COMPARE_OPS:
+            return 'bool'
+        if node[1] in ('&', '|', '^', '<<', '>>'):
+            return 'int'
+        if node[1] in ('+', '-'):
+            lt = _anchor_type(ctx, node[2])
+            return lt if lt is not None else _anchor_type(ctx, node[3])
+    if kind == 'call' and len(node) == 3:
+        return ctx.fn_return_types.get(node[1])
     return None
+
+
+def _type_source_keys(ctx, node):
+    """結果型が背後スロット型と常に一致する式の元キー集合。
+
+    round7 の値コピー (var/tread/単項マイナス) に加え、round8 で
+    型保存式へ広げた: 加減算は両辺、剰余は左辺 (単位%単位・
+    単位%int・int%int のいずれも結果は左辺型)、乗算は相手が
+    int アンカーの場合の辺、除算は右辺が int アンカーの場合の
+    左辺、hcall mod_mul_div/lerp32/signed_mod は結果と同型の
+    引数、ユーザー呼出は戻り型と一致すると推論された仮引数
+    (fn_return_rel) に対応する実引数。型保存でない式
+    (未知同士の乗算・除算、比較・論理・cast 等の結果型確定式)
+    は空集合であり、等式は張らない (残FAIL)。"""
+    if not isinstance(node, tuple) or not node:
+        return set()
+    kind = node[0]
+    if kind == 'var' and len(node) == 2:
+        return {_var_key(ctx, node[1])}
+    if kind == 'tread' and len(node) in (3, 4):
+        return {_tape_key(ctx, node[1])}
+    if kind == 'un' and len(node) == 3 and node[1] == '-':
+        return _type_source_keys(ctx, node[2])
+    if kind == 'bin' and len(node) == 4:
+        op, left, right = node[1], node[2], node[3]
+        if op in ('+', '-'):
+            return _type_source_keys(ctx, left) \
+                | _type_source_keys(ctx, right)
+        if op == '%':
+            return _type_source_keys(ctx, left)
+        if op == '*':
+            if _anchor_type(ctx, right) == 'int':
+                return _type_source_keys(ctx, left)
+            if _anchor_type(ctx, left) == 'int':
+                return _type_source_keys(ctx, right)
+        if op == '/' and _anchor_type(ctx, right) == 'int':
+            return _type_source_keys(ctx, left)
+        return set()
+    if kind == 'hcall' and len(node) == 3 \
+            and isinstance(node[2], list):
+        args = node[2]
+        if node[1] in ('mod_mul_div', 'signed_mod') and args:
+            return _type_source_keys(ctx, args[0])
+        if node[1] == 'lerp32' and len(args) >= 2:
+            return _type_source_keys(ctx, args[0]) \
+                | _type_source_keys(ctx, args[1])
+        if node[1] in ('signed_tdiv', 'tdiv_pos') \
+                and len(args) >= 2 \
+                and _anchor_type(ctx, args[1]) == 'int':
+            return _type_source_keys(ctx, args[0])
+        return set()
+    if kind == 'call' and len(node) == 3 \
+            and isinstance(node[2], list):
+        rel = ctx.fn_return_rel.get(node[1]) or ()
+        keys = set()
+        for i in rel:
+            if i < len(node[2]):
+                keys |= _type_source_keys(ctx, node[2][i])
+        return keys
+    return set()
 
 
 class _AstCtx:
@@ -928,7 +1076,9 @@ class _AstCtx:
                  fn_return_types=None, return_type=None,
                  binding=None, tape_binding=None, refined=None,
                  param_tokens=None, param_use=None, param_tainted=None,
-                 collect_returns=None, alias=None, param_origin=None):
+                 collect_returns=None, alias=None, param_origin=None,
+                 fn_param_eq=None, fn_return_rel=None,
+                 param_eq_seen=None):
         self.kind = kind                # 'prep' | 'glyph' | 'fn'
         self.what = what
         self.functions = functions      # name -> params list
@@ -950,6 +1100,12 @@ class _AstCtx:
         # しないため、恒等関数等の単位多相な関数は多相のまま。
         self.fn_param_types = fn_param_types or {}
         self.fn_return_types = fn_return_types or {}
+        # 関係シグネチャ (round8): fn_param_eq は本体で型が等しく
+        # なる仮引数添字のグループ、fn_return_rel は戻り型と
+        # 一致する仮引数添字。いずれも本体から推論し、呼出側の
+        # 型からは推論しない。
+        self.fn_param_eq = fn_param_eq or {}
+        self.fn_return_rel = fn_return_rel or {}
         self.return_type = return_type  # 検証中関数の注釈/推論戻り型
         # 束縛トークン: 局所 decl の影束縛と外側スロットを区別する。
         self.binding = dict(binding) if binding else {}
@@ -977,6 +1133,11 @@ class _AstCtx:
         self.param_origin = {k: set(v)
                              for k, v in param_origin.items()} \
             if param_origin else {}
+        # 本体で一度でも型等式で結ばれた仮引数名グループ
+        # (round8)。後で epoch が切れてもシグネチャ制約として
+        # 残るため、リンク時点に記録する。
+        self.param_eq_seen = set(param_eq_seen) if param_eq_seen \
+            else set()
 
     def branch(self):
         other = _AstCtx(kind=self.kind, what=self.what,
@@ -998,7 +1159,10 @@ class _AstCtx:
                         param_tainted=self.param_tainted,
                         collect_returns=self.collect_returns,
                         alias=self.alias,
-                        param_origin=self.param_origin)
+                        param_origin=self.param_origin,
+                        fn_param_eq=self.fn_param_eq,
+                        fn_return_rel=self.fn_return_rel,
+                        param_eq_seen=self.param_eq_seen)
         return other
 
     def merge_branch(self, other, what):
@@ -1051,6 +1215,8 @@ class _AstCtx:
         for key, params in other.param_origin.items():
             if _key_current(self, key):
                 self.param_origin.setdefault(key, set()).update(params)
+        # 分岐内で成立した仮引数等式もシグネチャ制約として残る。
+        self.param_eq_seen |= other.param_eq_seen
 
     def var_type(self, name):
         if name in self.types:
@@ -1138,16 +1304,17 @@ def _refine_tape(ctx: _AstCtx, name, ty, what, code='TH104',
 
 
 def _refine_expr(ctx: _AstCtx, node, ty, what, code='TH104'):
-    """期待型 ty の文脈にある式が変数/tape 読出し/その単項マイナス
-    なら、背後のスロット型を絞り込む。それ以外は何もしない。"""
-    if ty is None or not isinstance(node, tuple) or not node:
+    """期待型 ty の文脈にある型保存式の背後スロット型を絞り込む。
+
+    round7 までは変数/tape 読出し/その単項マイナスのみだったが、
+    round8 で _type_source_keys の型保存式全般 (y+0、剰余左辺、
+    戻り型が引数と一致する呼出等) へ広げた。型保存でない式は
+    何もしない。"""
+    if ty is None:
         return
-    if node[0] == 'var' and len(node) == 2:
-        _refine_var(ctx, node[1], ty, what, code=code)
-    elif node[0] == 'tread' and len(node) in (3, 4):
-        _refine_tape(ctx, node[1], ty, what, code=code)
-    elif node[0] == 'un' and len(node) == 3 and node[1] == '-':
-        _refine_expr(ctx, node[2], ty, what, code=code)
+    for key in _type_source_keys(ctx, node):
+        if _key_current(ctx, key):
+            _refine_slot(ctx, key, ty, what, code=code)
 
 
 def _expect_expr(ctx: _AstCtx, node, actual, expected, what,
@@ -1192,11 +1359,47 @@ def _validate_call_args(name, args, ctx: _AstCtx, what):
         _bad(f"{what} 関数 {name!r} の引数数が合わない "
              f"({len(args)} != {len(ctx.functions[name])})")
     param_types = ctx.fn_param_types.get(name) or ()
+    arg_tys = []
     for i, arg in enumerate(args):
         arg_ty = _validate_expr(arg, ctx, what)
+        arg_tys.append(arg_ty)
         if i < len(param_types):
             _expect_expr(ctx, arg, arg_ty, param_types[i],
                          f"{what} 関数 {name!r} 第{i + 1}引数")
+    # 関係シグネチャ (round8): 本体で型が等しくなる仮引数同士・
+    # 戻り型と一致する仮引数同士は、実引数の背後スロット同士も
+    # 型等式で結ぶ。実引数自体の確定型 (リテラル等) が食い違えば
+    # TH104、単一に確定すれば相手引数の背後スロットも絞り込む。
+    # 戻り型が確定していれば、その仮引数に対応する実引数も
+    # 戻り型で絞り込む (本体推論と同値の伝播)。
+    def apply_group(group):
+        keys = set()
+        known = set()
+        for i in group:
+            if i < len(args):
+                keys |= _type_source_keys(ctx, args[i])
+                if arg_tys[i] is not None:
+                    known.add(arg_tys[i])
+        if len(known) > 1:
+            _bad(f"{what} 関数 {name!r} の型が等しくなければならない"
+                 f"引数同士の型が一致しない ({sorted(known)})",
+                 code='TH104')
+        _link_sources(ctx, keys)
+        if known:
+            only = next(iter(known))
+            for i in group:
+                if i < len(args):
+                    _refine_expr(ctx, args[i], only,
+                                 f"{what} 関数 {name!r} 引数等式")
+
+    for group in ctx.fn_param_eq.get(name) or ():
+        apply_group(group)
+    rel = ctx.fn_return_rel.get(name) or ()
+    if rel:
+        apply_group(rel)
+        _refine_expr(ctx, ('call', name, args),
+                     ctx.fn_return_types.get(name),
+                     f"{what} 関数 {name!r} 戻り値")
 
 
 # hcall 共有ヘルパの型規則 (round6)。ヘルパは仕様7.3 の型付き
@@ -1252,6 +1455,8 @@ def _hcall_type(name, args, arg_tys, ctx: _AstCtx, what):
                      f"{what} hcall 'lerp32' D0/D1")
         _refine_expr(ctx, args[0], arg_tys[1], what)
         _refine_expr(ctx, args[1], arg_tys[0], what)
+        _link_sources(ctx, _type_source_keys(ctx, args[0])
+                      | _type_source_keys(ctx, args[1]))
         for i in (2, 3):
             _expect_expr(ctx, args[i], arg_tys[i], 'int',
                          f"{what} hcall 'lerp32' 第{i + 1}引数")
@@ -1302,6 +1507,12 @@ def _validate_expr(e, ctx: _AstCtx, what):
         rt = _validate_expr(e[3], ctx, what)
         result_ty = _bin_type(e[1], lt, rt, f"{what} bin {e[1]!r}")
         _constrain_bin(ctx, e[1], e[2], lt, e[3], rt, what)
+        if e[1] in ('+', '-') or e[1] in _COMPARE_OPS:
+            # 加減算・比較は両辺の型が一致しなければならないため、
+            # 背後スロット同士に型等式を張る (round8)。双方とも
+            # 型不明でも、後の確定文脈使用が相手へ伝播する。
+            _link_sources(ctx, _type_source_keys(ctx, e[2])
+                          | _type_source_keys(ctx, e[3]))
         return result_ty
     elif kind in ('and', 'or'):
         if len(e) != 3:
@@ -1473,15 +1684,15 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 init_ty = _validate_expr(st[2], ctx, what)
                 _expect_expr(ctx, st[2], init_ty, ann,
                              f"{what} 変数 {st[1]!r} の初期化")
-                src_key = _copy_source_key(ctx, st[2])
+                src_keys = _type_source_keys(ctx, st[2])
                 # 再宣言・大域書込みは旧 epoch の等式を切る
                 # (兄弟再宣言の逐次再利用を誤って弾かない。round7)。
                 _break_alias(ctx, _var_key(ctx, st[1]))
                 _bind_decl_type(ctx, st[1],
                                 ann if ann is not None else init_ty, what)
                 ctx.declared.add(st[1])
-                if src_key is not None and _key_current(ctx, src_key):
-                    _link_alias(ctx, _var_key(ctx, st[1]), src_key)
+                dest_key = _var_key(ctx, st[1])
+                _link_sources(ctx, {dest_key} | src_keys)
             else:
                 if len(st) != 3:
                     _bad(f"{what} assign 文 {st!r} の形式が不正")
@@ -1489,15 +1700,15 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 rhs_ty = _validate_expr(st[2], ctx, what)
                 # 既知スロット型は右辺背後スロットも絞り込む。
                 _refine_expr(ctx, st[2], ctx.var_type(st[1]), what)
-                src_key = _copy_source_key(ctx, st[2])
+                src_keys = _type_source_keys(ctx, st[2])
                 dest_key = _var_key(ctx, st[1])
-                if src_key != dest_key:
-                    # 再代入で旧 epoch を切り、コピーなら新等式を張る。
+                if src_keys != {dest_key}:
+                    # 再代入で旧 epoch を切り、型保存式なら新等式を
+                    # 張る。自己代入・自己型保存式 (x=x+0) のみは
+                    # epoch を保つ (round7/8)。
                     _break_alias(ctx, dest_key)
                     _assign_var_type(ctx, st[1], rhs_ty, what)
-                    if src_key is not None \
-                            and _key_current(ctx, src_key):
-                        _link_alias(ctx, dest_key, src_key)
+                    _link_sources(ctx, {dest_key} | src_keys)
                 else:
                     _assign_var_type(ctx, st[1], rhs_ty, what)
         elif kind in ('twrite', 'tcompound'):
@@ -1522,20 +1733,18 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
             if kind == 'twrite':
                 _expect_expr(ctx, val_node, val_ty, elem_ty,
                              f"{what} tape {st[1]!r} 要素への代入")
-                src_key = _copy_source_key(ctx, val_node)
+                src_keys = _type_source_keys(ctx, val_node)
                 dest_key = _tape_key(ctx, st[1])
-                if src_key != dest_key:
+                if src_keys != {dest_key}:
                     # 書込みは要素 epoch を切り替える: 書込み型付けは
                     # 旧コピー先へ伝播させず (逐次再利用ガード)、
-                    # コピー書込みなら新等式を張る (round7)。
+                    # 型保存式の書込みなら新等式を張る (round7/8)。
                     _break_alias(ctx, dest_key)
                     if elem_ty is None and val_ty is not None:
                         # 型不明 tape は確定した書込み型で要素型付け
                         _refine_tape(ctx, st[1], val_ty, what,
                                      by_use=False)
-                    if src_key is not None \
-                            and _key_current(ctx, src_key):
-                        _link_alias(ctx, dest_key, src_key)
+                    _link_sources(ctx, {dest_key} | src_keys)
                 elif elem_ty is None and val_ty is not None:
                     _refine_tape(ctx, st[1], val_ty, what,
                                  by_use=False)
@@ -1555,6 +1764,12 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                     # *=単位・/=単位は、オペランド必須型と結果型が
                     # 食い違うためここで TH104 になる (round6 復旧)。
                     _refine_tape(ctx, st[1], result_ty, what)
+                if st[3] in ('+', '-'):
+                    # 加減算の複合代入は要素型と値の型が一致する
+                    # ため型等式を張る (round8)。
+                    _link_sources(
+                        ctx, {_tape_key(ctx, st[1])}
+                        | _type_source_keys(ctx, val_node))
         elif kind == 'tape':
             if len(st) not in (3, 4):
                 _bad(f"{what} tape 文 {st!r} の形式が不正")
@@ -1636,7 +1851,13 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 _bad(f"{what} return は関数内でのみ使える")
             ret_ty = _validate_expr(st[1], ctx, what)
             if ctx.collect_returns is not None:
-                ctx.collect_returns.append(ret_ty)
+                # 戻り型と一致する仮引数由来 (関係シグネチャ推論
+                # round8)。型保存式の背後スロットの由来を集める。
+                origins = set()
+                for key in _type_source_keys(ctx, st[1]):
+                    if _key_current(ctx, key):
+                        origins |= _origin_labels(ctx, key)
+                ctx.collect_returns.append((ret_ty, frozenset(origins)))
             _expect_expr(ctx, st[1], ret_ty, ctx.return_type,
                          f"{what} return", code='TH017')
         elif kind == 'returnvoid':
@@ -1712,10 +1933,14 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                          fn_return_ann, cvt_len, globals_declared,
                          global_tapes, global_types,
                          global_tape_types):
-    """未注釈関数シグネチャの本体確定分を推論する (round6)。
+    """未注釈関数シグネチャの本体確定分を推論する (round6/8)。
 
     仮引数は代入汚染前に確定文脈で使用された型、戻り型は確定した
-    return 型が単一の場合だけを固定する。呼出側の型からは推論
+    return 型が単一の場合だけを固定する。round8 で関係分も推論
+    する: 戻り型と一致する仮引数 (return 式の型保存由来) と、
+    本体内で型等式で結ばれた仮引数同士のグループ。注釈・推論
+    済み戻り型は return 文脈として本体へ適用し、戻り型と一致
+    する仮引数の型もそこから確定する。呼出側の型からは推論
     しない (恒等関数・単位多相な加算関数は多相のまま受理する)。
     本体検証は大域型環境の複写で行い、エラーは捨てる: 本診断は
     従来順序 (prep→関数→グリフ) の本検証で出すため、推論の
@@ -1724,6 +1949,8 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
     inferred_param = {name: [None] * len(params)
                       for name, params in fn_params.items()}
     inferred_return: dict = {}
+    inferred_param_eq: dict = {}
+    inferred_return_rel: dict = {}
     return_conflict: set = set()
 
     def effective():
@@ -1735,10 +1962,11 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                                                inferred_param[name])]
         eff_return = dict(inferred_return)
         eff_return.update(ann_return_types)
-        return eff_param, eff_return
+        return eff_param, eff_return, dict(inferred_param_eq), \
+            dict(inferred_return_rel)
 
     for _round in range(len(fn_params) + 2):
-        eff_param, eff_return = effective()
+        eff_param, eff_return, eff_eq, eff_rel = effective()
         changed = False
         for name, fn in program.functions.items():
             if fn_returns[name] == 'mixed':
@@ -1758,9 +1986,11 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                           global_tape_types=dict(global_tape_types),
                           fn_param_types=eff_param,
                           fn_return_types=eff_return,
-                          return_type=None,
+                          return_type=eff_return.get(name),
                           param_tokens=tokens,
-                          collect_returns=collect)
+                          collect_returns=collect,
+                          fn_param_eq=eff_eq,
+                          fn_return_rel=eff_rel)
             try:
                 for pname in params:
                     ctx.check_var_name(pname, f"関数 {name!r} 引数名")
@@ -1776,7 +2006,8 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                     changed = True
             if name not in fn_return_ann \
                     and name not in return_conflict:
-                determined = {t for t in collect if t is not None}
+                determined = {t for t, _o in collect
+                              if t is not None}
                 if len(determined) > 1:
                     return_conflict.add(name)
                     if inferred_return.pop(name, None) is not None:
@@ -1786,6 +2017,59 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                     if inferred_return.get(name) != only:
                         inferred_return[name] = only
                         changed = True
+            # 関係シグネチャ (round8): return 由来の仮引数は
+            # 戻り型と一致し、本体の型等式で結ばれたスロット
+            # 群の仮引数ラベル同士も型が等しい。代入汚染した
+            # 仮引数スロット自体はラベルにならない
+            # (_origin_labels) ため、上書き後の使用からは
+            # 誤って関係を作らない。
+            index = {pname: i for i, pname in enumerate(params)}
+            rel = frozenset(index[p] for _t, origins in collect
+                            for p in origins if p in index)
+            if rel and inferred_return_rel.get(name) != rel:
+                inferred_return_rel[name] = rel
+                changed = True
+            seen: set = set()
+            groups = [frozenset(index[p] for p in group
+                                 if p in index)
+                      for group in ctx.param_eq_seen]
+            nodes = set(ctx.alias) | set(ctx.param_origin)
+            for node in nodes:
+                if node in seen:
+                    continue
+                stack, component = [node], []
+                seen.add(node)
+                while stack:
+                    cur = stack.pop()
+                    component.append(cur)
+                    for nb in ctx.alias.get(cur, ()):
+                        if nb not in seen:
+                            seen.add(nb)
+                            stack.append(nb)
+                labels = set()
+                for key in component:
+                    labels |= _origin_labels(ctx, key)
+                group = frozenset(index[p] for p in labels
+                                  if p in index)
+                if len(group) >= 2:
+                    groups.append(group)
+            if len(rel) >= 2:
+                groups.append(rel)
+            # 重なるグループは併合して正規形にする。
+            merged: list = []
+            for group in groups:
+                rest = []
+                for kept in merged:
+                    if kept & group:
+                        group = group | kept
+                    else:
+                        rest.append(kept)
+                rest.append(group)
+                merged = rest
+            eq = tuple(sorted(merged, key=lambda g: sorted(g)))
+            if eq and inferred_param_eq.get(name) != eq:
+                inferred_param_eq[name] = eq
+                changed = True
         if not changed:
             break
     return effective()
@@ -1945,7 +2229,8 @@ def _validate_program(program, num_glyphs):
     # 生値境界検査は注釈分だけに適用するため注釈を別に保持する。
     ann_param_types = dict(fn_param_types)
     ann_return_types = dict(fn_return_types)
-    fn_param_types, fn_return_types = _infer_fn_signatures(
+    fn_param_types, fn_return_types, fn_param_eq, fn_return_rel = \
+        _infer_fn_signatures(
         program, fn_params, fn_returns, fn_param_types,
         fn_return_types, fn_return_ann, cvt_len, globals_declared,
         global_tapes, global_types, global_tape_types)
@@ -1959,7 +2244,9 @@ def _validate_program(program, num_glyphs):
                        global_types=global_types,
                        global_tape_types=global_tape_types,
                        fn_param_types=fn_param_types,
-                       fn_return_types=fn_return_types)
+                       fn_return_types=fn_return_types,
+                       fn_param_eq=fn_param_eq,
+                       fn_return_rel=fn_return_rel)
     _validate_stmts(program.prep_stmts, prep_ctx, "prep_stmts")
     for name, fn in program.functions.items():
         what = f"関数 {name!r}"
@@ -1981,11 +2268,13 @@ def _validate_program(program, num_glyphs):
                       fn_param_types=fn_param_types,
                       fn_return_types=fn_return_types,
                       return_type=fn_return_types.get(name),
-                      param_tokens=tokens, collect_returns=collect)
+                      param_tokens=tokens, collect_returns=collect,
+                      fn_param_eq=fn_param_eq,
+                      fn_return_rel=fn_return_rel)
         for p in fn_params[name]:
             ctx.check_var_name(p, f"{what} 引数名")
         _validate_stmts(fn['body'], ctx, what)
-        determined = {t for t in collect if t is not None}
+        determined = {t for t, _o in collect if t is not None}
         if len(determined) > 1 and name not in fn_return_ann:
             # 推論で単一化できなかった確定 return 型同士の競合。
             _bad(f"{what} の return 型が一致しない "
@@ -2064,7 +2353,9 @@ def _validate_program(program, num_glyphs):
                       global_types=global_types,
                       global_tape_types=global_tape_types,
                       fn_param_types=fn_param_types,
-                      fn_return_types=fn_return_types)
+                      fn_return_types=fn_return_types,
+                      fn_param_eq=fn_param_eq,
+                      fn_return_rel=fn_return_rel)
         _validate_stmts(gp.scalar_stmts, ctx, f"{what} scalar_stmts")
     _validate_stab_shift(program.stab_shift)
     if program.stab_shift is not None and not program.glyphs:
@@ -2853,10 +3144,17 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     (単点区間6・範囲区間11/区間/点。旧一律20は多区間で
     約10%過大) を再検証・是正した
     (fullpath.stab_all_estimate と同値であることは
-    test_k06_round3.py で照合する)。lerp 項は k~1e9 基準で
-    2^25 直上の中域 k では最大約15%過大 (誤警告側) のまま
-    である。ホスト時刻最悪ケース
-    (Continuous k>=2 では r_t~k/2。r_t=0.4k は実測約1-2%上)。
+    test_k06_round3.py で照合する)。lerp 項は round8 で
+    連続 log 形 (2050*max(0, log2(k)-25.5) +
+    900*frac(log2(k))) へ是正した: 旧 bitlen 段差は
+    k=2^25 で跳ぶが実測は連続で、中域 k で最大約15%
+    過大・高仮数部で過小だった。round8 格子実測
+    (k=m*2^e, e=20..30, m={1,1.25,1.5,1.75,1.99},
+    r_t={k/3,0.4k,k/2} の最悪標本) で lerp 項の
+    推定/実測比は 0.87..1.23 から 0.96..1.10 へ縮小
+    したが、未標本 r_t での数%の見逃しは残り得る。
+    ホスト時刻最悪ケースは r_t~k/2 ではなく
+    r_t=k/3..0.45k 付近である (round8 実測)。
     exc_intervals は
     (lo, hi, amp, mask) の列で mask は None/0(X)/1(Y)。
     推定は stab 断片単独で、既存ヒント・整列・when・compute・
@@ -2871,8 +3169,13 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     fields = 2 if continuous else 1
     lerp = 0
     if continuous:
+        import math
         bl = max(1, int(interval).bit_length())
-        lerp = 700 + 300 * bl + 1600 * max(0, bl - 25)
+        lg = math.log2(max(1, int(interval)))
+        lerp = 700 + 300 * bl
+        if lg > 25:
+            lerp += round(2050 * max(0.0, lg - 25.5)
+                          + 900 * (lg - int(lg)))
     def point_cost(ax, ay):
         return fields * (axis_cost(ax) + axis_cost(ay)) \
             + (2 * lerp if continuous else 0)
@@ -3458,6 +3761,7 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
 
     fpgm = helper_code
     user_fpgm = b''
+    user_fn_codes: list[bytes] = []
     prep = b''
     glyph_scalar: dict[int, bytes] = {}
     has_scalar = bool(program.functions or program.prep_stmts
@@ -3510,8 +3814,9 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
         try:
             H.FID.update({n: base_fdef + i for i, n in enumerate(helpers)})
             if program.functions:
-                user_fpgm = b''.join(comp.compile_fn(n)
-                                     for n in program.functions)
+                user_fn_codes = [comp.compile_fn(n)
+                                 for n in program.functions]
+                user_fpgm = b''.join(user_fn_codes)
                 fpgm += user_fpgm
             # prep: 大域 tape 初期化 (出現ごと・tz階層) -> prep 本体
             prep_items: list = []
@@ -3851,9 +4156,39 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
 
     # ヘルパ本体は走査せず HELPER_PEAK 表値で CALL 時に算入する
     # (ashr_spec のスタック対方式は線形走査では過大推定になる)。
-    for i, (fname, fdef) in enumerate(program.functions.items()):
+    # User-function CALL peak: the function's own CFG peak
+    # (entry-relative), composed at the call site by
+    # stackpeak, iterated to a fixpoint over the call graph
+    # (K06 round8).  The old flat 16 understated any body
+    # peaking above 16 (e.g. a >> expression at 64) when
+    # called on a nonempty stack, and overstated small
+    # bodies.  A call cycle (source route: TH019; direct
+    # API) grows every iteration and is capped at 257 so
+    # the declared-limit check below stops it as TH073.
+    fn_items = list(program.functions.items())
+    for i, (fname, fdef) in enumerate(fn_items):
         fid_peak[base_fdef + len(helpers) + i] = (
-            16, len(fdef.get('params', [])), 1)
+            0, len(fdef.get('params', [])), 1)
+    for _round in range(len(fn_items) + 2):
+        changed = False
+        for i, (fname, fdef) in enumerate(fn_items):
+            fid = base_fdef + len(helpers) + i
+            if i >= len(user_fn_codes):
+                continue
+            pk = min(static_stack_peak(user_fn_codes[i],
+                                       fid_peak), 257)
+            if pk > fid_peak[fid][0]:
+                fid_peak[fid] = (pk, fid_peak[fid][1], 1)
+                changed = True
+        if not changed:
+            break
+    else:
+        for i in range(len(fn_items)):
+            fid = base_fdef + len(helpers) + i
+            if fid_peak[fid][0] < 257:
+                # Still growing after len+2 rounds: a call
+                # cycle, not a DAG chain.
+                fid_peak[fid] = (257, fid_peak[fid][1], 1)
     peak = 0
     for chunk in [prep, user_fpgm, *glyph_instr.values()]:
         if chunk:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""K06 round7 (fullpath): TH238 estimate re-verification, asm
+"""K06 round7 (fullpath): TH238 estimate re-verification (round8 coefficient
+follow-up in test_k06_round8.py), asm
 residual-depth peak accounting, P=0 dead-clause cleanup.
 
 - TH238 coefficients re-measured at the actual completion
@@ -97,8 +98,11 @@ case('est-anchor-disc136',
      stab_all_estimate(136, 'Discrete', 10, 32) == 998400)
 case('est-anchor-cont-k10-52',
      stab_all_estimate(52, 'Continuous', 10, 32) == 968000)
+# round8: continuous-log lerp term fitted to worst sampled
+# r_t (k/3..0.45k), so the k=1e9+7 anchor estimate rises
+# from 811200 (r_t~k/2 model) to 869504.
 case('est-anchor-cont-kbig-16',
-     stab_all_estimate(16, 'Continuous', 1000000007, 32) == 811200)
+     stab_all_estimate(16, 'Continuous', 1000000007, 32) == 869504)
 case('est-anchor-amp0-200',
      stab_all_estimate(200, 'Discrete', 10, 0) == 985600)
 # Amplitude dependence: monotone falling, near-huge close to
@@ -139,20 +143,22 @@ for name, p, kw, t, warn, err in (
          False, 0),
         ('cont-k10-54', 54, dict(stepping='Continuous'), 5,
          True, 139),
+        # round8: warns from P=19 (worst r_t=k/3 exceeds the
+        # cap at P=19); at t=k/2 it still completes.
         ('cont-kbig-19', 19,
          dict(stepping='Continuous', k=1000000007),
-         500000003, False, 0),
+         500000003, True, 0),
         ('cont-kbig-20', 20,
          dict(stepping='Continuous', k=1000000007),
          500000003, True, 139),
-        # Known false-warn band: mid-range k just above 2^25,
-        # estimate over by ~15%; warns from P=29, actual
-        # completion to P=32.  Asserted as documented
-        # behaviour, not as accuracy.
-        ('cont-k33m-29-false-warn', 29,
+        # round8 continuous-log lerp term: the mid-k
+        # false-warn band shrinks; warning starts at P=32
+        # (worst sampled r_t exceeds the cap there), while
+        # at t=k/2 P=32 still completes.
+        ('cont-k33m-29-no-warn', 29,
          dict(stepping='Continuous', k=33554432),
-         16777216, True, 0),
-        ('cont-k33m-32-false-warn', 32,
+         16777216, False, 0),
+        ('cont-k33m-32-warn', 32,
          dict(stepping='Continuous', k=33554432),
          16777216, True, 0),
         ('cont-k33m-33', 33,

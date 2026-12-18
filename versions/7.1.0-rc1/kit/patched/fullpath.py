@@ -28,6 +28,11 @@ Single pipeline integrating the previously separate reference checkers:
   plus tokens/metrics/kerning ConstExpr evaluation and fpgm/prep
   scalar bytecode generation via tsc AST translation.
 
+compile_entry is the single dispatch entry: profile='standalone'
+(default) runs this pipeline; profile='modify' lazily delegates to
+modify/source.modify_source (Modify table synthesis itself still
+lives in modify/, not here -- see UNINTEGRATED).
+
 This is NOT a full TrueSharp compiler.
 Unintegrated areas are listed in UNINTEGRATED.  That list is a
 scope record only: it is not a diagnostic, compile_source does
@@ -77,8 +82,14 @@ UNINTEGRATED = [
     # Since round7 K05 value-copy aliasing is tracked (use
     # refinement propagates; reassignment/redeclaration/raw/
     # calls/tz_* writes cut the epoch so sequential slot reuse
-    # is not falsely rejected) and tz_* cursors are int->int;
-    # non-copy expressions and raw asm units remain unchecked.
+    # is not falsely rejected) and tz_* cursors are int->int.
+    # Since round8 K05 type-preserving non-copy expressions
+    # (y+0 etc.), +/- and comparison operand equality, and
+    # relational signatures (return type = a parameter, equal
+    # parameters) inferred from fn bodies are tracked through
+    # return/call arguments; non-type-preserving expressions
+    # (unknown*unknown, unknown/unknown) and raw asm units
+    # remain unchecked.
     # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
@@ -104,15 +115,28 @@ UNINTEGRATED = [
     'when the stab fragment alone is estimated over the cap '
     '-- fragment-only estimate (existing/other glyph code not '
     'counted; round7 re-measurement: ~1-2% error at the '
-    'anchored conditions, up to ~15% overestimate / false '
-    'warnings for Continuous mid-range k just above 2^25, '
-    'r_t=0.4k ~1-2% above the r_t~k/2 model), so no warning '
+    'anchored conditions; round8 continuous-log lerp term '
+    'fitted to the worst sampled r_t in {k/3, 0.4k, k/2} '
+    'over k = m*2^e, e=20..30, m in {1,1.25,1.5,1.75,1.99}: '
+    'lerp-term ratio 0.96..1.10 vs 0.87..1.23 for the old '
+    'bitlen step, so the mid-k false-warning band and the '
+    'high-mantissa under-warning both shrink but neither '
+    'vanishes), so no warning '
     'is not a '
     'completion guarantee and the warning does not make '
     'completion happen)',
     # Modify table synthesis exists, but in modify/ (source.py
     # + generate.py + modify_proto.py), not in fullpath, whose
-    # synthesis is Standalone only; that split is the residual.
+    # own synthesis is Standalone only.  Since round8 the
+    # fullpath single entry compile_entry(profile='modify')
+    # reaches that synthesis by lazy delegation (config None /
+    # dict / ModifyConfig; byte-identical to modify_source,
+    # modify/test_round8_fullpath_modify_entry.py), so the
+    # residual is the implementation split itself: synthesis
+    # code is not merged into fullpath, the direct
+    # generate.Program API still bypasses this entry, and the
+    # two profiles return different result types (Result vs
+    # generate.Generated).
     # The concrete hole found in round4 (Modify glyph total
     # 32768..65535B dying with uncaught struct.error from the
     # fontTools signed '>h' instructionLength pack, simple and
@@ -128,11 +152,16 @@ UNINTEGRATED = [
     # limit, not a synthesis gap.  Other Modify limits
     # (TH073/TH070 etc.) are documented in modify/ docstrings
     # and are not part of this item.
-    'Modify Profile table synthesis not in fullpath '
-    '(Standalone synthesis only here; Modify synthesis lives '
-    'in modify/, incl. round4 glyph instructionLength splice '
-    'for 32768..65535B simple/composite; fontTools TTFont '
-    'readback of that range still unreliable)',
+    'Modify Profile table synthesis implementation not merged '
+    'into fullpath (own synthesis Standalone only here; '
+    'compile_entry(profile="modify") reaches modify/ '
+    'synthesis by lazy delegation, byte-identical to '
+    'modify_source, but synthesis code lives in modify/, the '
+    'direct generate.Program API bypasses the entry, and '
+    'result types differ per profile; incl. round4 glyph '
+    'instructionLength splice for 32768..65535B '
+    'simple/composite; fontTools TTFont readback of that '
+    'range still unreliable)',
 ]
 
 # FreeType TT_RunIns total-instruction cap: execution stops with
@@ -201,8 +230,13 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     fields = 2 if continuous else 1
     lerp = 0
     if continuous:
+        import math
         bl = max(1, int(interval).bit_length())
-        lerp = 700 + 300 * bl + 1600 * max(0, bl - 25)
+        lg = math.log2(max(1, int(interval)))
+        lerp = 700 + 300 * bl
+        if lg > 25:
+            lerp += round(2050 * max(0.0, lg - 25.5)
+                          + 900 * (lg - int(lg)))
     def point_cost(ax, ay):
         return fields * (axis_cost(ax) + axis_cost(ay)) \
             + (2 * lerp if continuous else 0)
@@ -1259,6 +1293,12 @@ class Compiler:
         # glyph (Phase 4 when batches) are peak-accounted on
         # top of d_cur instead of at entry depth 0.
         self._asm_residual = {}
+        # (ctx, gi, fn) -> [(asm_pos, residual_after), ...] in
+        # source order, so expression/tape floors in the same
+        # context compose on the residual depth at their own
+        # position, not entry depth 0 or the final residual
+        # (K06 round8 peak uniformity).
+        self._asm_timeline = {}
         # (context, fn_name, pos, glyph_index, slot|None, seq) per
         # asm WS[] write / RS[] read; slot None = statically unknown
         # (dynamic).  seq preserves analysis order within one asm
@@ -6380,6 +6420,8 @@ class Compiler:
                         inner, accesses, unknown, zstate,
                         entry_depth=entry_depth)
                 self._asm_residual[rkey] = final_depth
+                self._asm_timeline.setdefault(rkey, []).append(
+                    (pos, final_depth))
                 if zstate['zone0']:
                     self._asm_zone0.append(
                         (ctx, fn_name, max(zstate['zone0'])))
@@ -6424,9 +6466,11 @@ class Compiler:
                     self.diag('TH047', spos, glyph=gi)
                 info = self._parse_stab(inner, spos, gi, fl)
                 if info is not None:
+                    info['_pos'] = spos
                     self.stab_info[name] = info
                     result.stab[name] = {k: v for k, v in info.items()
-                                         if k != 'exceptions'}
+                                         if k not in ('exceptions',
+                                                      '_pos')}
                     result.stab[name]['exceptions'] = [
                         (a, b) for a, b in info.get('exceptions', [])]
         for label, body in self.entries:
@@ -8521,29 +8565,254 @@ class Compiler:
             if depth > 32 and not th112_emitted:
                 self.diag('TH112', 0)
                 th112_emitted = True
-        # expression peak over decl/assign RHS in entries
+        # Static peak floors, composed uniformly on the asm
+        # residual depth d_cur at each component's execution
+        # point (spec 5.2; K06 round8).  Before round8 only
+        # the Phase 4 when batch composed on the residual:
+        # expression floors were decl/assign RHS only at entry
+        # depth 0 (conditions, return, Shift displacement,
+        # compound assign, expression statements and fn bodies
+        # were not counted at all), tape-access floors were
+        # entry depth 0, and the stabRelPeak floor (spec 5.2:
+        # 9 with a stab body) was not counted, so e.g. a
+        # 249-deep asm leak plus a >> expression (relPeak 64)
+        # reported peak 249 and no TH102.  Phase 3 scalar code
+        # runs in source order interleaved with asm, so those
+        # components take the residual of the last preceding
+        # asm block in the same context; Phase 4 when and
+        # Phase 7 stab run after Phase 3, so they take the
+        # final glyph residual regardless of source position.
+        # Tape zero-init stays entry depth 0: init is emitted
+        # at the prep/glyph head before the scalar body (and
+        # at fn entry), so no asm residual precedes it.
+        # Remaining non-uniformity (documented, not hidden):
+        # fn-body floors are relative to fn entry -- the
+        # call-site base depth is not composed (the call
+        # expression floor counts argument evaluation only);
+        # align/interpolate/shadow-restore/GS-restore columns
+        # have no floor here; MayLeakAsm operand-protection
+        # columns are not modelled.  A nonzero residual is
+        # itself TH115; peak_pos tracks the exceeding
+        # component so source order decides the first fatal
+        # diagnostic in the resource phase.
         peak = 0
-        for _label, body in self.entries:
+        peak_pos = 0
+        def consider(cand, pos):
+            nonlocal peak, peak_pos
+            if cand > peak:
+                peak, peak_pos = cand, pos
+        consider(self.asm_peak, 0)
+        def residual_before(rkey, pos):
+            res = 0
+            for apos, after in self._asm_timeline.get(rkey, ()):
+                if apos < pos:
+                    res = after
+                else:
+                    break
+            return res
+        # (body, rkey, scope) for prep/glyph entries and fns.
+        peak_contexts = []
+        glyph_entry = 0
+        for label, body in self.entries:
+            if label.startswith('glyph:'):
+                peak_contexts.append(
+                    (body, ('glyph', glyph_entry, None),
+                     label))
+                glyph_entry += 1
+            else:
+                peak_contexts.append(
+                    (body, ('prep', None, None), 'main'))
+        for fn in self.fns.values():
+            peak_contexts.append(
+                (fn.body, ('fn', None, fn.name), fn.name))
+        assign_ops = ('=', '+=', '-=', '*=', '/=', '%=',
+                      '<<=', '>>=', '&=', '|=', '^=')
+        for body, rkey, _scope in peak_contexts:
+            # when-block token spans: Shift displacement there
+            # is Phase 4 and covered by the when floor below.
+            when_spans = []
             i = 0
             while i < len(body):
-                if body[i].text == '=':
+                if body[i].text == 'when':
+                    j = i + 1
+                    while j < len(body) and body[j].text != '{':
+                        j += 1
+                    if j < len(body):
+                        end = _brace_span(body, j)
+                        if end is not None:
+                            when_spans.append((i, end))
+                            i = end
+                            continue
+                i += 1
+            def in_when(idx):
+                return any(a <= idx < b for a, b in when_spans)
+            i = 0
+            while i < len(body):
+                t = body[i]
+                if t.text in assign_ops and not in_when(i):
                     k, depth_ = i + 1, 0
-                    while k < len(body) and not (depth_ == 0 and body[k].text == ';'):
-                        if body[k].text in '([{':
+                    while k < len(body):
+                        x = body[k].text
+                        if depth_ == 0 and x in (';', ','):
+                            break
+                        if x in '([{':
                             depth_ += 1
-                        elif body[k].text in ')]}':
+                        elif x in ')]}':
+                            if depth_ == 0:
+                                break
                             depth_ -= 1
                         k += 1
-                    peak = max(peak, self._expr_peak(body[i + 1:k]))
+                    if k > i + 1:
+                        # Slot-first store: d_cur + max(w(slot),
+                        # 1 + relPeak(RHS)) (spec 5.5.1); the
+                        # 1 + relPeak term dominates w <= 2.
+                        consider(residual_before(rkey, t.pos)
+                                 + 1 + self._expr_peak(
+                                     body[i + 1:k]), t.pos)
                     i = k
+                    continue
+                if t.text == 'return' and i + 1 < len(body) \
+                        and body[i + 1].text != ';':
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        x = body[k].text
+                        if depth_ == 0 and x == ';':
+                            break
+                        if x in '([{':
+                            depth_ += 1
+                        elif x in ')]}':
+                            if depth_ == 0:
+                                break
+                            depth_ -= 1
+                        k += 1
+                    consider(residual_before(rkey, t.pos)
+                             + self._expr_peak(body[i + 1:k]),
+                             t.pos)
+                    i = k
+                    continue
+                if t.text in ('if', 'while') \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        depth_ += (body[k].text == '(') \
+                            - (body[k].text == ')')
+                        k += 1
+                        if depth_ == 0:
+                            break
+                    consider(residual_before(rkey, t.pos)
+                             + self._expr_peak(body[i + 2:k - 1]),
+                             t.pos)
+                    i += 1
+                    continue
+                if t.text == 'for' and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    # for header: init/update assigns are
+                    # scanned above; count the condition (and
+                    # any non-assign update) segment here.
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        depth_ += (body[k].text == '(') \
+                            - (body[k].text == ')')
+                        k += 1
+                        if depth_ == 0:
+                            break
+                    seg, segs = [], []
+                    for x in body[i + 2:k - 1]:
+                        if x.text == ';':
+                            segs.append(seg); seg = []
+                        else:
+                            seg.append(x)
+                    segs.append(seg)
+                    for seg in segs[1:]:
+                        if seg:
+                            consider(
+                                residual_before(rkey, t.pos)
+                                + self._expr_peak(seg), t.pos)
+                    i += 1
+                    continue
+                if t.kind == 'ident' and not in_when(i) \
+                        and (i == 0 or body[i - 1].text
+                             in (';', '{', '}')) \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text in ('(', '.'):
+                    # Expression statement (call / method
+                    # chain): argument evaluation floor.
+                    k, depth_ = i, 0
+                    while k < len(body):
+                        x = body[k].text
+                        if depth_ == 0 and x == ';':
+                            break
+                        if x in '([{':
+                            depth_ += 1
+                        elif x in ')]}':
+                            if depth_ == 0:
+                                break
+                            depth_ -= 1
+                        k += 1
+                    if not any(x.text in assign_ops
+                               for x in body[i:k]):
+                        consider(residual_before(rkey, t.pos)
+                                 + self._expr_peak(body[i:k]),
+                                 t.pos)
+                        # A Shift* displacement inside the
+                        # statement also carries the s_tmp
+                        # store / pt-first +1 (spec 5.3(3):
+                        # d_cur + max(w, 1 + relPeak(disp))).
+                        # Without this the plain receiver form
+                        # undercounted by 1 versus the
+                        # parenthesized form, which reaches
+                        # the Shift branch below (round8
+                        # integration; identical bytecode).
+                        for m in range(i, k - 1):
+                            if body[m].text in ('Shift', 'ShiftX',
+                                                'ShiftY') \
+                                    and body[m + 1].text == '(':
+                                e, depth_ = m + 1, 0
+                                while e < k:
+                                    depth_ += \
+                                        (body[e].text == '(') \
+                                        - (body[e].text == ')')
+                                    e += 1
+                                    if depth_ == 0:
+                                        break
+                                if e - 1 > m + 2:
+                                    consider(
+                                        residual_before(
+                                            rkey, body[m].pos)
+                                        + 1 + self._expr_peak(
+                                            body[m + 2:e - 1]),
+                                        body[m].pos)
+                    i = k
+                    continue
+                if t.text in ('Shift', 'ShiftX', 'ShiftY') \
+                        and not in_when(i) \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        depth_ += (body[k].text == '(') \
+                            - (body[k].text == ')')
+                        k += 1
+                        if depth_ == 0:
+                            break
+                    if k - 1 > i + 2:
+                        # s_tmp store / pt-first: d_cur +
+                        # max(w, 1 + relPeak(disp)) (5.3(3)).
+                        consider(residual_before(rkey, t.pos)
+                                 + 1 + self._expr_peak(
+                                     body[i + 2:k - 1]), t.pos)
+                    i = k
+                    continue
                 i += 1
-        peak = max(peak, self.asm_peak)
-        # Tape zero-init and tape-access column peaks (spec 3.3 /
-        # 5.5.1), as floors at entry depth 0: tz/inline init peaks
-        # at 3 (2 for a small inline tape below slot 32768); a
-        # Safe access peaks at max(2, 1+w(N-1), 1+w(base)) from
-        # the clamp column, an unsafe access (clamp omitted) at
-        # 1+w(base).  w(v) is the PushConst32 width.
+        # Tape zero-init (entry depth 0, see above) and
+        # tape-access column peaks (spec 3.3 / 5.5.1): a Safe
+        # access peaks at max(2, 1+w(N-1), 1+w(base)) from the
+        # clamp column, an unsafe access (clamp omitted) at
+        # 1+w(base), composed on the residual at the access
+        # occurrence (max over occurrences of that tape in
+        # the context; AST nodes carry no position).
+        # w(v) is the PushConst32 width.
         if self._plan is not None:
             def _w(v):
                 return 1 if v < 32768 else 2
@@ -8557,9 +8826,19 @@ class Compiler:
                 if scope != 'global' and scope not in glyph_scope_ok:
                     continue
                 if n > 16 or base + n - 1 >= 32768:
-                    peak = max(peak, 3)
+                    consider(3, 0)
                 elif n:
-                    peak = max(peak, 2)
+                    consider(2, 0)
+            # residual at tape-access occurrences, by scope
+            tape_residual = {}
+            for body, rkey, scope in peak_contexts:
+                for idx in range(len(body) - 1):
+                    if body[idx + 1].text == '[':
+                        key = (scope, body[idx].text)
+                        res = residual_before(rkey, body[idx].pos)
+                        if res > tape_residual.get(
+                                key, (-1, 0))[0]:
+                            tape_residual[key] = (res, body[idx].pos)
             contexts = [('main', self._plan['prep_stmts'])]
             contexts += [(f'glyph:{name}', stmts) for (name, _b, _t, _p), stmts
                          in zip(self.glyphs,
@@ -8583,10 +8862,13 @@ class Compiler:
                         if node[0] == 'twrite' else \
                         (len(node) > 5 and node[5])
                     if unsafe:
-                        peak = max(peak, 1 + _w(base))
+                        floor = 1 + _w(base)
                     else:
-                        peak = max(peak, 2, 1 + _w(max(n - 1, 0)),
-                                   1 + _w(base))
+                        floor = max(2, 1 + _w(max(n - 1, 0)),
+                                    1 + _w(base))
+                    res, pos = tape_residual.get(
+                        (scope, node[1]), (0, 0))
+                    consider(res + floor, pos)
         # when fragment peak (spec 5.4(5), K06): DELTAP 127-pair
         # batches peak at 255 and EdgeRef SHPIX 254-point batches
         # at <=256, so a batched when is accounted in
@@ -8598,7 +8880,10 @@ class Compiler:
         # (K06 round7; a nonzero residual is itself TH115, but
         # the peak/TH102 accounting must not understate the
         # composed depth -- spec 5.2 d_cur + (2k+1)).
-        peak_pos = 0
+        # Phase 7 stab likewise: d_cur + stabRelPeak (9 with a
+        # stab body; this generation always emits the body,
+        # even at default amplitude 0, so the glitch-only 2
+        # case does not arise here -- K06 round8).
         for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
             contours = self._contours_for(gi, name)
             if not contours:
@@ -8609,19 +8894,19 @@ class Compiler:
                     f'glyph:{name}', (1, 0))[0] or 1
             residual = self._asm_residual.get(
                 ('glyph', gi, None), 0)
+            if name in self.stab_info:
+                consider(residual + 9,
+                         self.stab_info[name].get('_pos', _p))
             binding_objs = self._binding_objs(gi, contours)
             for o in self._when_ops_info(gi, contours,
                                          binding_objs):
-                cand = residual + self._when_peak(
+                consider(residual + self._when_peak(
                     o['pts'], o['intervals'], o['disp'],
-                    s_tmp=s_tmp)
-                if cand > peak:
-                    peak, peak_pos = cand, o.get('pos', 0)
+                    s_tmp=s_tmp), o.get('pos', 0))
         if peak > 256:
-            # Position: the when fragment when it is the
-            # exceeding component (so an earlier asm TH115 in
-            # the same resource phase still wins by source
-            # order), else the historical pos=0.
+            # Position: the exceeding component (so an
+            # earlier asm TH115 in the same resource phase
+            # still wins by source order).
             self.diag('TH102', peak_pos)
         # Twilight points (spec 3.2.2): statically determined
         # Zone 0 references in prep/glyph asm and in reachable
@@ -10956,6 +11241,102 @@ class Compiler:
 
 def compile_source(src: str, contours=None) -> Result:
     return Compiler(src, contours).compile()
+
+
+def _load_modify_source():
+    """Lazily load modify/source.py (round8 single-entry wiring).
+
+    Top-level import would be circular (modify/source imports
+    fullpath.Compiler for validation) and would make every
+    Standalone compile pay for fontTools/Modify imports, so the
+    Modify route is loaded only when actually requested.  The
+    module is loaded under a private name; its own imports
+    (generate / modify_proto / storage_plan / fullpath) resolve
+    through sys.path exactly as in the existing modify/ tests.
+    A missing modify/ tree is a loud ImportError, never a silent
+    Standalone fallback."""
+    import importlib.util
+    cached = sys.modules.get('_ts_modify_source')
+    if cached is not None:
+        return cached
+    here = os.path.dirname(os.path.abspath(__file__))
+    modify_dir = os.path.normpath(os.path.join(here, '..', '..',
+                                               'modify'))
+    path = os.path.join(modify_dir, 'source.py')
+    if not os.path.isfile(path):
+        raise ImportError(
+            f'Modify Profile synthesis not found at {path}; '
+            'compile_entry(profile=\'modify\') requires the '
+            'modify/ tree beside kit/')
+    for p in (modify_dir, here):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    spec = importlib.util.spec_from_file_location(
+        '_ts_modify_source', path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules['_ts_modify_source'] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        del sys.modules['_ts_modify_source']
+        raise
+    return mod
+
+
+def compile_modify_source(src: str, input_path, output_path,
+                          config=None):
+    """Modify Profile table synthesis via the fullpath entry.
+
+    Delegates to modify/source.modify_source unchanged (same
+    validation, generation, offset planning and atomic write);
+    returns generate.Generated.  ``config`` may be None (default
+    ModifyConfig), a dict of ModifyConfig keyword arguments, or
+    a modify_proto.ModifyConfig instance -- the first two forms
+    keep callers from having to import modify/ themselves.
+    Diagnostics propagate as modify_proto.ModifyError with their
+    TH code, exactly as on the existing Modify route."""
+    srcmod = _load_modify_source()
+    if config is None or isinstance(config, dict):
+        config = srcmod.mp.ModifyConfig(**(config or {}))
+    return srcmod.modify_source(input_path, output_path, config, src)
+
+
+def compile_entry(src: str, *, profile: str = 'standalone',
+                  contours=None, input_path=None, output_path=None,
+                  config=None):
+    """Single entry point dispatching on profile (round8).
+
+    profile='standalone' (default): compile_source(src, contours)
+    -> Result; input_path/output_path/config must be omitted.
+    profile='modify': compile_modify_source(src, input_path,
+    output_path, config) -> generate.Generated, writing the
+    modified font to output_path; contours must be omitted
+    (Modify contours come from the input font, not the caller).
+    Mismatched arguments and unknown profiles are ValueError,
+    never silently ignored.  The synthesis implementation is
+    not merged: Standalone synthesis lives here, Modify
+    synthesis lives in modify/ (UNINTEGRATED)."""
+    if profile == 'standalone':
+        if input_path is not None or output_path is not None \
+                or config is not None:
+            raise ValueError(
+                'standalone profile takes no input_path/'
+                'output_path/config; use profile=\'modify\' '
+                'for Modify table synthesis')
+        return compile_source(src, contours)
+    if profile == 'modify':
+        if contours is not None:
+            raise ValueError(
+                'modify profile takes no caller contours; '
+                'contours come from the input font')
+        if input_path is None or output_path is None:
+            raise ValueError(
+                'modify profile requires input_path and '
+                'output_path')
+        return compile_modify_source(src, input_path,
+                                     output_path, config)
+    raise ValueError(f'unknown profile {profile!r}; '
+                     "expected 'standalone' or 'modify'")
 
 
 if __name__ == '__main__':

@@ -131,10 +131,11 @@ BOUNDARY = (
     ("disc-140", 140, stab(), 0, True),
     ("cont-k10-52-r5", 52, stab("Continuous"), 5, False),
     ("cont-k10-56-r5", 56, stab("Continuous"), 5, True),
+    # round8: 推定は最悪 r_t (k/3) 基準のため実測も t=k/3。
     ("cont-kbig-16", 16, stab("Continuous", k=1000000007),
-     500000003, False),
+     333333002, False),
     ("cont-kbig-20", 20, stab("Continuous", k=1000000007),
-     500000003, True),
+     333333002, True),
     ("disc-amp0-200", 200, stab(default=0), 0, False),
     ("disc-amp0-212", 212, stab(default=0), 0, True),
     ("cont-k1-136", 136, stab("Continuous", k=1), 0, False),

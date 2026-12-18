@@ -10,8 +10,9 @@ round6 残FAIL のうち、後方互換を壊さず誤拒否を増やさない�
 - raw asm 内の単位そのものは対象外のまま (等式 epoch 切断のみ)。
 
 あわせて互換ガード (逐次再利用、恒等関数の単位多相、raw/call
-後の再利用、非コピー式経由・tape 異種再利用の意図的受理=
-残FAIL) を固定する。失敗は FAIL 明示・非0終了。
+後の再利用、tape 異種再利用の意図的受理=残FAIL) を固定する。
+非コピー式経由は round8 で閉じたため TH104 期待へ追随済み。
+失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations
 
@@ -305,12 +306,15 @@ def main() -> int:
                   ('decl', 'y', ('hcall', 'tz_0', [('lit', 32)]))]))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 非コピー式 x=y+0 経由は未追跡",
-              base(prep_stmts=[
-                  ('decl', 'y', ('lit', 0)),
-                  ('decl', 'x', ('bin', '+', ('var', 'y'),
-                                 ('lit', 0))),
-                  USE_PX_Y, ('assign', 'x', FU)]))
+    # round8 追随: 非コピー式 x=y+0 経由も型保存式の等式追跡で
+    # 閉じたため TH104 期待へ変更 (分母不変、理由は
+    # reports/round8-k05.md)。
+    expect_error("round8: 非コピー式 x=y+0 経由も TH104", "TH104",
+                 base(prep_stmts=[
+                     ('decl', 'y', ('lit', 0)),
+                     ('decl', 'x', ('bin', '+', ('var', 'y'),
+                                    ('lit', 0))),
+                     USE_PX_Y, ('assign', 'x', FU)]))
     expect_ok("残FAIL: tape 異種再利用 t=y 後 px 書込み、y funits",
               base(prep_stmts=[('tape', 't', 4),
                                ('decl', 'y', ('lit', 0)),

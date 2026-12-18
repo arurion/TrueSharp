@@ -272,9 +272,14 @@ case('res-out-of-band-rect-peak-storage',
      r.resource['peak'] == 29 and r.resource['storage'] == 2,
      f"peak={r.resource['peak']} storage={r.resource['storage']}")
 # zero / fully shadowed promoted arms reserve no s_tmp
+# (round8 K06 peak uniformization: the AlignToGrid expression
+# statements now carry an expression-statement floor of 1 --
+# the generated MDAP column really pushes the point index,
+# spec 5.2 Phase 2 batch peak max((j-1)+w(pt)) >= 1 -- so
+# peak is 1, not the old undercounted 0; storage is unchanged)
 r = expect('res-zero-disp-no-s_tmp', when_src('in 8..60', '0.px'), [])
 case('res-zero-disp-storage',
-     r.resource['storage'] == 1 and r.resource['peak'] == 0,
+     r.resource['storage'] == 1 and r.resource['peak'] == 1,
      f"peak={r.resource['peak']} storage={r.resource['storage']}")
 r = expect('res-shadowed-promoted-no-s_tmp',
            f'glyph("A") {{ {ALIGN} when (ppem) {{ '
@@ -285,12 +290,13 @@ case('res-shadowed-promoted-storage',
      r.resource['storage'] == 1,
      f"storage={r.resource['storage']}")
 
-# illegal placement generates nothing: no s_tmp, no peak
+# illegal placement generates nothing: no s_tmp; peak is the
+# AlignToGrid floor 1 above, not a when contribution
 r = expect('res-illegal-placement-no-s_tmp',
            f'glyph("A") {{ {ALIGN} compute {{ when (ppem) {{ '
            f'<0x10 => {INNER}.ShiftX(1.px); }} }} }}', ['TH056'])
 case('res-illegal-placement-storage',
-     r.resource['storage'] == 1 and r.resource['peak'] == 0,
+     r.resource['storage'] == 1 and r.resource['peak'] == 1,
      f"peak={r.resource['peak']} storage={r.resource['storage']}")
 
 # 300-vertex edge: in 9..56 is not TH111 (DELTAP), promoted and

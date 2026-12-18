@@ -67,7 +67,12 @@ def case_t07():
     r = compile_source('prep { var g: int = 1; tape<int, 65534> t; }')
     assert r.codes == ['TH101'], r.codes
     # static stack peak boundary (nested expression)
-    for nest, want in ((255, []), (256, ['TH102'])):
+    # round8 K06 peak uniformization: scalar decl/assign peak is
+    # slot-first 1 + relPeak(RHS) (spec 5.5.1: PushConst32(slot_v);
+    # [RHS]; WS[]), so nest(254) peaks at 256 and nest(255) at 257.
+    # The old floor omitted the slot +1 and accepted nest(255);
+    # same follow-up as test_fullpath res-peak-256-ok/257.
+    for nest, want in ((254, []), (255, ['TH102'])):
         expr = '1'
         for _ in range(nest):
             expr = f'(1 + {expr})'

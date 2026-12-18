@@ -100,8 +100,12 @@ def nest(n):
     for _ in range(n):
         e = f'1 + ({e})'
     return f'prep {{ var x: int = {e}; }}'
-expect('res-peak-256-ok', nest(255), [])
-expect('res-peak-257', nest(256), ['TH102'])
+# round8 K06: assign peak is slot-first 1 + relPeak(RHS)
+# (spec 5.5.1), so nest(254) peaks at 256 and nest(255)
+# at 257.  The old floor omitted the +1 and accepted
+# nest(255).
+expect('res-peak-256-ok', nest(254), [])
+expect('res-peak-257', nest(255), ['TH102'])
 
 # Phase generation: scrambled source -> [2,3,4,6], byte-identical
 align = ('VerticalPair.Leftmost.Outer.AlignToGrid(); '

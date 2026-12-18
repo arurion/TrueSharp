@@ -769,6 +769,17 @@ class _CritList(list):
     scanline_cache = None
     edge_value_cache = None
     float_ranges = None
+    # Round8 interval-crit index: interval_order is intervals
+    # sorted by initial lo, interval_los the parallel initial
+    # lo list, interval_max_width the maximum initial width.
+    # Refine only shrinks a crit, so initial lo <= current lo
+    # and current width <= interval_max_width for the life of
+    # the list; _coverage_curve uses this to bisect to a
+    # superset of the overlapping interval crits instead of
+    # scanning all of them on every check.
+    interval_order = None
+    interval_los = None
+    interval_max_width = None
 
 
 def _partition_crits(crits):
@@ -777,6 +788,11 @@ def _partition_crits(crits):
                          if c.lo == c.hi and c._refine is None})
     out.intervals = [c for c in crits
                      if not (c.lo == c.hi and c._refine is None)]
+    out.interval_order = sorted(out.intervals,
+                                 key=lambda c: (c.lo, c.hi))
+    out.interval_los = [c.lo for c in out.interval_order]
+    out.interval_max_width = max(
+        (c.hi - c.lo for c in out.intervals), default=Fraction(0))
     return out
 
 
@@ -1025,34 +1041,57 @@ def _isolate_quad_irrational_templates(poly):
     if not interior:
         return ()
     eps_t = Fraction(1, 2 ** 36)
-    if len(interior) == 1:
-        # Direct dyadic interval, as in the rational path:
-        # bisection stops at [floor(r*2^36)/2^36, +2^-36).  A
-        # float guess is only a starting point; the interval is
-        # verified/adjusted exactly, with bisection fallback.
-        r = interior[0]
-        k = None
+
+    def dyadic_k(r):
+        # k with k/2^36 <= r < (k+1)/2^36, or None.  A float
+        # guess is only a starting point; the interval is
+        # verified/adjusted exactly.
         try:
             guess = float(r[0]) + float(r[1]) * sqrt(float(r[2]))
             cand = int(guess * 2 ** 36)
         except (OverflowError, ValueError):
-            cand = None
-        if cand is not None and 0 <= cand < 2 ** 36:
-            for _ in range(16):
-                if _form_cmp(r, (Fraction(cand, 2 ** 36),
-                                 Fraction(0), Fraction(0))) < 0:
-                    cand -= 1
-                elif _form_cmp(r, (Fraction(cand + 1, 2 ** 36),
-                                   Fraction(0), Fraction(0))) >= 0:
-                    cand += 1
-                else:
-                    k = cand
-                    break
-                if not 0 <= cand < 2 ** 36:
-                    break
+            return None
+        if not 0 <= cand < 2 ** 36:
+            return None
+        for _ in range(16):
+            if _form_cmp(r, (Fraction(cand, 2 ** 36),
+                             Fraction(0), Fraction(0))) < 0:
+                cand -= 1
+            elif _form_cmp(r, (Fraction(cand + 1, 2 ** 36),
+                               Fraction(0), Fraction(0))) >= 0:
+                cand += 1
+            else:
+                return cand
+            if not 0 <= cand < 2 ** 36:
+                return None
+        return None
+
+    if len(interior) == 1:
+        # Direct dyadic interval, as in the rational path:
+        # bisection stops at [floor(r*2^36)/2^36, +2^-36).
+        k = dyadic_k(interior[0])
         if k is not None:
             lo = Fraction(k, 2 ** 36)
             return (('forms', roots, lo, lo + eps_t),)
+    elif len(interior) == 2:
+        # Round8: both roots interior.  The bisection stack
+        # below explores the right half first, so it emits
+        # the larger root's crit before the smaller one's;
+        # each root's final interval is its width-2^-36
+        # dyadic cell, unless both roots share one cell, in
+        # which case bisection continues below 2^-36 to
+        # separate them.  Direct cells therefore reproduce
+        # the stack output exactly (order included) when the
+        # cells differ; shared-cell and float-guess failures
+        # fall back to the stack.
+        k_lo = dyadic_k(interior[0])
+        k_hi = dyadic_k(interior[1])
+        if k_lo is not None and k_hi is not None \
+                and k_lo != k_hi:
+            lo_hi = Fraction(k_hi, 2 ** 36)
+            lo_lo = Fraction(k_lo, 2 ** 36)
+            return (('forms', roots, lo_hi, lo_hi + eps_t),
+                    ('forms', roots, lo_lo, lo_lo + eps_t))
     stack = [(Fraction(0), Fraction(1), len(interior))]
     out = []
     while stack:
@@ -1209,6 +1248,10 @@ def _form_float(form):
     (callers verify/adjust exactly); nan when not finite."""
     p, q, d = form
     try:
+        if q == 0:
+            v = float(p)
+            return v if v == v and abs(v) != float('inf') \
+                else float('nan')
         if d < 0:
             return float('nan')
         v = float(p) + float(q) * sqrt(float(d))
@@ -1219,6 +1262,15 @@ def _form_float(form):
 
 def _form_cmp(x, y):
     """Compare (P,Q,D) forms exactly; return -1/0/1."""
+    # Round8 fast paths, exact identities: a rational x
+    # compares by negating the sign of y - x, and forms
+    # sharing the same radicand D > 0 compare as the single
+    # form (x0-y0) + (x1-y1)*sqrt(D).
+    if x[1] == 0 or x[2] == 0:
+        if y[2] >= 0:
+            return -_form_sign(y[0] - x[0], y[1], y[2])
+    elif x[2] == y[2] and x[2] > 0 and y[1] != 0:
+        return _form_sign(x[0] - y[0], x[1] - y[1], x[2])
     p = x[0] - y[0]
     if y[1] == 0 or y[2] == 0:
         return _form_sign(p, x[1], x[2])
@@ -1751,12 +1803,26 @@ def _level_position(levels, level_keys, x):
     starting point in range."""
     kx = _form_float(x)
     pos = bisect_right(level_keys, kx) if kx == kx else 0
-    while pos > 0 and _form_cmp(levels[pos - 1], x) > 0:
+    # Round8: keep the last exact comparison so the equality
+    # test does not repeat it.  cmp_prev is _form_cmp of
+    # levels[pos-1] against x whenever pos > 0 at the end:
+    # the downward loop leaves it <= 0 for the surviving
+    # pos-1, and each upward step stores the <= 0 comparison
+    # for the level just passed.
+    cmp_prev = None
+    while pos > 0:
+        cmp_prev = _form_cmp(levels[pos - 1], x)
+        if cmp_prev <= 0:
+            break
         pos -= 1
-    while pos < len(levels) and _form_cmp(levels[pos], x) <= 0:
+        cmp_prev = None
+    while pos < len(levels):
+        c = _form_cmp(levels[pos], x)
+        if c > 0:
+            break
         pos += 1
-    equal = pos > 0 and _form_cmp(levels[pos - 1], x) == 0
-    return pos, equal
+        cmp_prev = c
+    return pos, cmp_prev == 0
 
 
 def _covered_at_exact(contours, axis_y, a, b, la, lb, u,
@@ -1846,6 +1912,49 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
             i = bisect_left(pts, lo)
             j = bisect_right(pts, hi)
             ivs.extend((p, p) for p in pts[i:j])
+            if src.interval_order is not None \
+                    and eps >= src.interval_max_width:
+                # Round8 interval index.  eps >= W (the maximum
+                # initial interval width; widths only shrink)
+                # makes every debt update in this iteration
+                # irrelevant: recording debt = eps >= width can
+                # never change a later refine, since refine
+                # applies min(eps', debt) and either eps' >=
+                # width (no shrink either way) or eps' < width
+                # <= debt (min is eps' either way).  Likewise
+                # an in-range refine(eps) with eps >= width
+                # shrinks only via a recorded debt < width.
+                # So out-of-range crits need no visit at all,
+                # and in-range crits are exactly the candidates
+                # with initial lo in [lo - 2W, hi]: an
+                # overlapping crit has initial lo <= current
+                # lo <= hi and initial lo >= current lo - W
+                # >= lo - 2W (current hi >= lo and current
+                # width <= W).  Candidates are filtered
+                # exactly, so the iv set is identical; the
+                # only state difference from the full scan is
+                # debt values >= width left unrecorded, which
+                # the argument above shows cannot affect any
+                # later lo/hi or verdict.  eps < W (tiny
+                # overlap or deep refinement) falls back to
+                # the full scan below, unchanged.
+                width = src.interval_max_width
+                i = bisect_left(src.interval_los, lo - 2 * width)
+                j = bisect_right(src.interval_los, hi)
+                for cr in src.interval_order[i:j]:
+                    if cr.hi < lo or cr.lo > hi:
+                        continue
+                    if cr.debt is not None \
+                            and cr.debt < cr.hi - cr.lo:
+                        clo, chi = cr.refine(eps)
+                    else:
+                        cr.debt = None
+                        clo, chi = cr.lo, cr.hi
+                    if chi < lo or clo > hi:
+                        continue
+                    ivs.append((clo if clo > lo else lo,
+                                chi if chi < hi else hi))
+                continue
             for cr in src.intervals:
                 if cr.hi < lo or cr.lo > hi:
                     if cr.debt is None or eps < cr.debt:
@@ -1896,9 +2005,12 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
             # decided bound stays decided under further
             # sampling, and an undecided check samples every
             # gap before refining), so float widths may order
-            # the gaps.  Overflow falls back to exact widths.
+            # the gaps.  Round8 orders by float endpoint
+            # difference instead of float exact width: still
+            # only a sampling order, never a decision input.
+            # Overflow falls back to exact widths.
             try:
-                gaps.sort(key=lambda g: float(g[1] - g[0]),
+                gaps.sort(key=lambda g: float(g[1]) - float(g[0]),
                           reverse=True)
             except OverflowError:
                 gaps.sort(key=lambda g: g[1] - g[0], reverse=True)

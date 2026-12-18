@@ -199,10 +199,12 @@ for name, p, kw, t, warn in (
         ('disc-140', 140, dict(stepping='Discrete'), 0, True),
         ('cont-k10-52-r5', 52, dict(stepping='Continuous'), 5, False),
         ('cont-k10-56-r5', 56, dict(stepping='Continuous'), 5, True),
+        # round8: estimate is worst-r_t (k/3) fitted, so the
+        # INSCNT closeness check runs at t=k/3, not k/2.
         ('cont-kbig-16', 16, dict(stepping='Continuous',
-                                   k=1000000007), 500000003, False),
+                                   k=1000000007), 333333002, False),
         ('cont-kbig-20', 20, dict(stepping='Continuous',
-                                   k=1000000007), 500000003, True)):
+                                   k=1000000007), 333333002, True)):
     r = compile_p(p, **kw)
     errs, cnt = ft_err_count(r, subdiv_rect(p), t)
     est = stab_all_estimate(p, kw['stepping'], kw.get('k', 10), 32)

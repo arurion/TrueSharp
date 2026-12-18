@@ -191,8 +191,11 @@ check("marker kinds en232/ja-only72/bilingual188",
 check("mention=5 historical=1",
       sum(c[4] for c in clauses) == 5
       and sum(c[5] for c in clauses) == 1)
-check("explicit actor only 73/492 (implicit majority)",
-      sum(1 for c in clauses if c[7]) == 73)
+# round8: 73 -> 72; the TH238 clause rewording (worst r_t
+# re-measurement) dropped its explicit actor (clause 383).
+# Snapshot follow-up only; candidate sets are unchanged.
+check("explicit actor only 72/492 (implicit majority)",
+      sum(1 for c in clauses if c[7]) == 72)
 check("every excerpt verbatim substring of cited line",
       all(c[10] in spec_lines[c[1] - 1] for c in clauses))
 check("no sorry/axiom/native_decide in semantic lean",

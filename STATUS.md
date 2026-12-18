@@ -22,7 +22,7 @@ Also imported on 2026-12-19:
   verification assets, under `versions/7.0.0-rc64/` (frozen contents
   unmodified; ELF binaries and empty generated logs excluded, as recorded
   in `versions/7.0.0-rc64/IMPORT.md`). Limited freeze is not GA.
-- TrueSharp 7.1.0-rc1 unfrozen draft (round7 snapshot) under
+- TrueSharp 7.1.0-rc1 unfrozen draft (round8 snapshot) under
   `versions/7.1.0-rc1/`. It is not frozen, not GA, and not complete;
   residual FAIL and UNINTEGRATED items remain marked as FAIL there.
 

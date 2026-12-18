@@ -2,11 +2,11 @@
 
 - 対象版: TrueSharp 7.1.0-rc1（未凍結ドラフト。本報告はGA宣言ではないし、凍結宣言でもない）
 - 対象仕様: `spec/truesharp-spec-7.1.0-rc1-draft.md`
-- 対象仕様 SHA-256: `548217011460faaf6a5805f4f9e077167e85f16aa8e671b7ff648d21f3b46a67`（round7統合時点のドラフト実体。統合時に生成表の再生成・再裁定確認（新規候補なし）・再syncを実施済みであり、本ハッシュは凍結主張ではない。prep算入の5.2節／5.7.8節矛盾はround6でグリフ命令のみと裁定済み。仕様を編集したら本ハッシュと本報告を更新すること。古いハッシュのまま新しい仕様を検証したことにはならない）
+- 対象仕様 SHA-256: `4a29c08c5d4f25b1b28e0568b76dfaf8aaaacaf7448e485d322a6c6a2edd0219`（round8統合時点のドラフト実体。統合時に生成表の再生成・再裁定確認（新規候補なし）・再syncを実施済みであり、本ハッシュは凍結主張ではない。prep算入の5.2節／5.7.8節矛盾はround6でグリフ命令のみと裁定済み。仕様を編集したら本ハッシュと本報告を更新すること。古いハッシュのまま新しい仕様を検証したことにはならない）
 - 対象Lean: `ga-lean/truesharp-7.1.0-rc1-lean4-all-draft.lean`
-- 対象Lean SHA-256: `3fd3b47f2a97b561d0199915f70f4bcd09c3eb8b5173cb896fb19ddeb56de3c0`（K08第2弾で7.1再抽出済み、round2統合でTH238登録を追随: 保護識別子45件・診断登録92件・GS初期化42バイト列・`.Touch`認可/競合・TH112ヘルパ深度。round5で生成表2件（NormativeLaw71・NormativeSemantic71）を本体末尾のGENERATED区間へ逐語統合し、旧 `NormativeLaw` は歴史表として残置した。生成区間は手編集禁止で、仕様編集時は生成器再実行＋`ga-lean/sync_generated_into_main.py` で区間ごと差し替える。全面再抽出ではない。round7で汎用・表層候補層を追加し、round7統合時に仕様最終状態で生成表を再生成して本体へ再syncした（12,348行、宣言スナップショット871）。§5 round5・round7追記参照）
-- NormativeLaw再抽出Lean: `ga-lean/truesharp-7.1.0-rc1-normative71-draft.lean`（SHA-256: `9f18f11689e2b523e09c16a5f09bc2e27ead41976e066cce3a08013c0b725f4b`。K08第3弾で `ga-lean/extract_normative71.py` が生成し、round5仕様編集（型注釈・TH069）に追随して再生成し、本体Leanへ逐語統合した。round7統合時の再生成では節115・相互参照466・MUST出現413・優先順位56件の機械目録である（相互参照463→466はround7仕様編集分）。§5第3弾・round5・round7追記参照）
-- 意味論条項Lean: `ga-lean/truesharp-7.1.0-rc1-semantic71-draft.lean`（SHA-256: `6116e3fff67c9197a3099201b5fc72058d3ee5cada23a8704eae7c0df0fac812`。round4で `ga-lean/extract_semantic71.py` が生成し、round5仕様編集に追随して再生成し、本体Leanへ逐語統合した。492条項（must 323・mustNot 154・may 8・should 6・shouldNot 1）、診断コード義務矛盾候補は従来10コード。round6でsubject/条件ファセット分類とコード無し義務候補65ペア（全件裁定済み・確定矛盾0件）を追加し、round7で汎用トークンのみ225ペア（全件裁定済み・確定矛盾0件）とトークン無し条項の表層トークン候補259ペア（全件裁定済み・確定矛盾0件）を追加した。候補生成＋人手裁定であり、矛盾の不在は証明していない。§5 round6・round7追記参照）
+- 対象Lean SHA-256: `1163ca69a5d33db77cbab31c9668720e5cc9966a424316822268563b01fb8712`（K08第2弾で7.1再抽出済み、round2統合でTH238登録を追随: 保護識別子45件・診断登録92件・GS初期化42バイト列・`.Touch`認可/競合・TH112ヘルパ深度。round5で生成表2件（NormativeLaw71・NormativeSemantic71）を本体末尾のGENERATED区間へ逐語統合し、旧 `NormativeLaw` は歴史表として残置した。生成区間は手編集禁止で、仕様編集時は生成器再実行＋`ga-lean/sync_generated_into_main.py` で区間ごと差し替える。全面再抽出ではない。round7で汎用・表層候補層を追加し、round7統合時に仕様最終状態で生成表を再生成して本体へ再syncした。round8統合時にも仕様最終状態で再生成・再syncした（12,361行、宣言スナップショット871不変、Lean 4.22.0警告なし）。§5 round5・round7・round8追記参照）
+- NormativeLaw再抽出Lean: `ga-lean/truesharp-7.1.0-rc1-normative71-draft.lean`（SHA-256: `b0b3e3e7c22f8de924803a917c2abc9462339348a3066666e1ffde9cf1423aae`。K08第3弾で `ga-lean/extract_normative71.py` が生成し、round5仕様編集（型注釈・TH069）に追随して再生成し、本体Leanへ逐語統合した。round7統合時の再生成では節115・相互参照466・MUST出現413・優先順位56件の機械目録である（相互参照463→466はround7仕様編集分）。round8統合時の再生成でも件数は不変である。§5第3弾・round5・round7・round8追記参照）
+- 意味論条項Lean: `ga-lean/truesharp-7.1.0-rc1-semantic71-draft.lean`（SHA-256: `b24cac33c8a7e2bae7d34b073cbe60c120bc565dac2773ce3434902e5e6bf307`。round4で `ga-lean/extract_semantic71.py` が生成し、round5仕様編集に追随して再生成し、本体Leanへ逐語統合した。492条項（must 323・mustNot 154・may 8・should 6・shouldNot 1）、診断コード義務矛盾候補は従来10コード。round6でsubject/条件ファセット分類とコード無し義務候補65ペア（全件裁定済み・確定矛盾0件）を追加し、round7で汎用トークンのみ225ペア（全件裁定済み・確定矛盾0件）とトークン無し条項の表層トークン候補259ペア（全件裁定済み・確定矛盾0件）を追加した。候補生成＋人手裁定であり、矛盾の不在は証明していない。round8統合時の再生成でも条項492・候補549ペア・診断候補10件は不変（explicit-actorのみ73→72）。§5 round6・round7・round8追記参照）
 - 元報告: `rc64-revision/ga-lean/GA-readiness-report-rc64-draft.md`（SHA-256: `4f5e243ea215547711e11dffee0794fe0491a30ab04dfa9b5d9daeca6d672f18`。本報告はこれを基に7.1向けに起こしたもので、rc64凍結版の報告を変更するものではない）
 - 本報告自身の SHA-256: 本文へ自己埋め込みできないため、配布物を作る場合はそのMANIFEST等に記録する
 - 報告ドラフト更新日: 2026-12-19
@@ -330,3 +330,21 @@ Lean 4.22.0と4.15.0の両方で警告なし・終了コード0を確認
 `reports/round7-k08.md`）、統合後本体のLean 4.22.0確認結果は
 `reports/round7.md` を正とする。
 全面形式化・矛盾不在・GA・完了は主張しない。
+
+round8追記（統合）: round8仕様編集（K05型等式追跡・K06
+peak均一化とTH238 lerp係数）を受け、仕様最終状態
+（SHA-256
+`4a29c08c5d4f25b1b28e0568b76dfaf8aaaacaf7448e485d322a6c6a2edd0219`）
+で生成表2件を再生成した。NormativeLaw71は節115・
+相互参照466・MUST出現413・優先順位56で不変（差分は
+仕様ハッシュ行のみ）、NormativeSemantic71は条項492・
+subject分類415・条件ファセット89・特異候補65・汎用候補
+225・トークン無し189・表層候補259で不変（TH238条項の
+文面変更でexplicit-actorが73→72、条項383の抜粋が変化）。
+候補3経路のペア集合と診断コード候補10件は裁定済み集合と
+完全一致し新規候補は無かった（再裁定不要を確認）。
+本体へ再syncし（12,361行、宣言スナップショット871不変）、
+生成器2件・syncの `--check` はすべてPASS、統合後本体を
+Lean 4.22.0でコンパイルし警告なし・終了コード0を確認した
+（実時間3分40.3秒。詳細は `reports/round8.md`）。
+全面形式化・矛盾不在・GA・完了・凍結は主張しない。
