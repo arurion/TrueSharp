@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:12000]  # widened round 10
+head = main[:15000]  # widened round 12 (header grew)
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head

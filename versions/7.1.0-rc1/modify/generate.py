@@ -484,6 +484,12 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # round11 で生値境界 prep_call へ、明示注釈を種として関係・
 # 大域関係・選言シグネチャで一意に定まる端点型だけを伝播する
 # ようにした (注釈の無い端点への推論型の持込みはしない)。
+# round12 で、注釈を全て剥離した複写への再推論との差分により
+# 「注釈が無ければ確定しなかった」仮引数・戻り型 (本体内の
+# 局所 decl/lit 注釈や被呼出側注釈を種とする分を含む) も
+# prep_call 境界へ適用するようにした。注釈なしでも確定する
+# 使用推論型 (bool 使用・cast 戻り・ビット演算 int 等) は
+# 差分に出ないため従来どおり適用しない。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
 # 同士、全経路でない条件付き大域書込み等、上記の
 # 安全範囲外の経由、raw asm 内の単位そのもの、生値境界
@@ -3144,6 +3150,88 @@ def _prep_call_anchored_types(name, ann_param_types, ann_return_types,
             if find(ep) in root_type}
 
 
+def _prep_call_annotation_dependent_types(
+        program, name, fn_params, fn_returns, cvt_len,
+        globals_declared, global_tapes, global_types,
+        global_tape_types, fn_writes, seed_alias, seed_constraints,
+        eff_param_types, eff_return_types):
+    """注釈依存で確定した prep_call 端点型 (round12)。
+
+    全注釈 (decl/lit/tape 末尾要素・param_types/return_type・
+    top_tapes 要素型) を剥離した複写へ同じ大域型環境・同じ
+    prep 種でシグネチャ推論を再実行し、注釈あり推論
+    (eff_param_types / eff_return_types) では確定するが
+    剥離推論では確定しない (または異なる) 仮引数・戻り型を
+    注釈依存として返す。本体内の局所 decl/lit 注釈や被呼出側
+    注釈を種とする確定もこれで拾う。注釈なしでも確定する
+    使用推論型 (bool 使用仮引数・cast 戻り px・ビット演算
+    戻り int 等) は差分に出ないため、生値境界の従来契約
+    (本体推論型は適用しない) を壊さない。大域型環境と prep
+    種は両推論で共有するため、大域 decl/tape 注釈や prep
+    経由の確定は差分には出ず、round11 の注釈アンカー伝播が
+    担当する (二重に数えない)。"""
+    stripped = _normalized_program(program)
+    bare_param, bare_return, *_rest = _infer_fn_signatures(
+        stripped, fn_params, fn_returns, {}, {}, {}, cvt_len,
+        globals_declared, global_tapes, global_types,
+        global_tape_types, fn_writes=fn_writes,
+        seed_alias=seed_alias, seed_constraints=seed_constraints)
+    out = {}
+    bare_params = bare_param.get(name) or []
+    for i, ty in enumerate(eff_param_types.get(name) or ()):
+        if ty is not None and (i >= len(bare_params)
+                               or bare_params[i] != ty):
+            out[('param', i)] = ty
+    ret = eff_return_types.get(name)
+    if ret is not None and bare_return.get(name) != ret:
+        out[('return',)] = ret
+    # 差分で拾えない分: 局所 bool 注釈は cast/条件等の使用推論
+    # でも確定するため剥離推論でも bool になり差分に出ない。
+    # 本体冒頭の無条件な単純文列で、仮引数 (またはその値コピー)
+    # を初期化式とする decl 注釈は仮引数型の明示主張として
+    # 直接種付ける。制御文・raw・仮引数への代入で走査を止める
+    # ため、再代入後の値への注釈を仮引数へ誤って結ばない。
+    params = fn_params.get(name) or []
+    copies = {pname: i for i, pname in enumerate(params)}
+    body = program.functions.get(name, {}).get('body') \
+        if isinstance(program.functions.get(name), dict) else None
+    for st in body or []:
+        if not isinstance(st, tuple) or not st:
+            break
+        if st[0] == 'decl' and len(st) in (3, 4) \
+                and isinstance(st[1], str):
+            src = st[2][1] if isinstance(st[2], tuple) \
+                and len(st[2]) == 2 and st[2][0] == 'var' else None
+            if len(st) == 4 and src in copies \
+                    and isinstance(st[3], str) \
+                    and st[3] in _SCALAR_TYPES:
+                ep = ('param', copies[src])
+                if ep in out and out[ep] != st[3]:
+                    _bad(f"prep_call 関数 {name!r} の注釈確定型が"
+                         f"一致しない ({out[ep]} と {st[3]})",
+                         code='TH104')
+                out[ep] = st[3]
+            if src in copies:
+                copies[st[1]] = copies[src]
+            else:
+                copies.pop(st[1], None)
+        elif st[0] == 'assign' and len(st) == 3 \
+                and isinstance(st[1], str):
+            if st[1] in params:
+                break
+            src = st[2][1] if isinstance(st[2], tuple) \
+                and len(st[2]) == 2 and st[2][0] == 'var' else None
+            if src in copies:
+                copies[st[1]] = copies[src]
+            else:
+                copies.pop(st[1], None)
+        elif st[0] in ('twrite', 'tcompound', 'expr'):
+            continue
+        else:
+            break
+    return out
+
+
 def _validate_program(program, num_glyphs):
     """直接 Program API 入力の型・整合検証。計画段より前に呼ぶ。"""
     if not isinstance(program, Program):
@@ -3431,13 +3519,28 @@ def _validate_program(program, num_glyphs):
         # の funits と照合。round3 からの契約)。round11 で、
         # 明示注釈を種として関係・大域関係・選言シグネチャで
         # 一意に定まる端点型までは伝播するようになった
-        # (_prep_call_anchored_types)。注釈の無い端点へ推論型を
-        # 持ち込むことは依然しない (残FAIL)。
+        # (_prep_call_anchored_types)。round12 で、注釈剥離
+        # 推論との差分で「注釈が無ければ確定しなかった」端点型
+        # (局所 decl/lit・被呼出側注釈を種とする分) も加えた
+        # (_prep_call_annotation_dependent_types)。注釈なし
+        # でも確定する使用推論型を持ち込むことは依然しない
+        # (残FAIL)。
         anchored = _prep_call_anchored_types(
             pc[0], ann_param_types, ann_return_types,
             ann_global_types, ann_global_tape_types,
             fn_param_eq, fn_return_rel, fn_param_global,
             fn_return_global, fn_global_eq, fn_sig_constraints)
+        for ep, ty in _prep_call_annotation_dependent_types(
+                program, pc[0], fn_params, fn_returns, cvt_len,
+                globals_declared, global_tapes, global_types,
+                global_tape_types, fn_writes, seed_alias,
+                seed_constraints, fn_param_types,
+                fn_return_types).items():
+            old = anchored.get(ep)
+            if old is not None and old != ty:
+                _bad(f"prep_call 関数 {pc[0]!r} の注釈確定型が"
+                     f"一致しない ({old} と {ty})", code='TH104')
+            anchored[ep] = ty
         for i, arg in enumerate(pc[1]):
             if anchored.get(('param', i)) == 'bool' \
                     and arg not in (0, 1):

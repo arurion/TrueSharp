@@ -202,6 +202,25 @@ Round 11 extension (reports/round11-k08.md):
   removal.  No partition makes the surface side
   df-independent; that remains a stated residual.
 
+Round 12 extension (reports/round12-k04k08.md):
+- The signal subset gains a fourth signal, (section) both
+  clauses in the same spec section (secIdx present and
+  equal; section-less pairs do not fire on section alone).
+  This is the round-11 residual's same-section part
+  (main 137 / ambiguous 56 pairs, single shared token of
+  df >= 9, different lines), adjudicated in
+  ga-lean/test_k08_round12_k08.py.  The subset becomes
+  main 616 / ambiguous 202; the remaining overflow pairs
+  (main 1667 / ambiguous 816; single shared token of
+  df >= 9, different lines AND different sections) stay
+  an UNADJUDICATED residual.  Same-section is a proximity
+  signal like same-line, not a verdict; the df dependence
+  of the band tier is unchanged, and a section-only pair
+  whose shared token crosses df 5 -> 6 still enters the
+  overflow from the df 2..5 surface channel (and df 6 -> 5
+  leaves it), so the surface side is still not
+  df-independent.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -604,14 +623,16 @@ def boundary_dependent(pairs_tokens, dfmap, boundary_values):
                                for t in toks))
 
 
-def overflow_signal(shared_over, sdf, same_line):
-    """Round 11 signal subset of surface-overflow pairs:
-    (band) a shared overflow token of df 6..8, (multi) at
-    least two shared overflow tokens, (line) same spec
-    line.  Returns the signal tuple; empty = residual
-    (single shared token of df >= 9, different lines).
-    This selects the adjudicated subset; it is not a
-    verdict on the residual."""
+def overflow_signal(shared_over, sdf, same_line,
+                    same_section=False):
+    """Round 11 signal subset of surface-overflow pairs,
+    extended in round 12: (band) a shared overflow token
+    of df 6..8, (multi) at least two shared overflow
+    tokens, (line) same spec line, (section) same spec
+    section.  Returns the signal tuple; empty = residual
+    (single shared token of df >= 9, different lines and
+    different sections).  This selects the adjudicated
+    subset; it is not a verdict on the residual."""
     sig = []
     if any(SURFACE_DF_MAX < sdf.get(t, 0) <= SURFACE_BAND_DF_MAX
            for t in shared_over):
@@ -620,6 +641,8 @@ def overflow_signal(shared_over, sdf, same_line):
         sig.append("multi")
     if same_line:
         sig.append("line")
+    if same_section:
+        sig.append("section")
     return tuple(sig)
 
 
@@ -633,7 +656,7 @@ def ambiguous_analysis(clauses, amb, analysis):
     surface token only).  Round 11 enumerates the surface
     overflow in Python (pairs sharing only a df > 5 surface
     token) for classification and extracts its signal
-    subset (band/multi/line) for Lean enumeration +
+    subset (band/multi/line/section) for Lean enumeration +
     adjudication; the residual stays counted.  Also
     annotates rareObjTokenIds on clauses
     and ambiguous rows (rare dictionary = every backtick
@@ -739,7 +762,10 @@ def ambiguous_analysis(clauses, amb, analysis):
                     if overflow_signal(
                         toks, sdf,
                         amb[ai]["line"]
-                        == clauses[ci]["line"])],
+                        == clauses[ci]["line"],
+                        amb[ai]["sec_idx"] is not None
+                        and amb[ai]["sec_idx"]
+                        == clauses[ci]["sec_idx"])],
                 boundary=boundary)
 
 def candidates(clauses):
@@ -870,7 +896,7 @@ def codeless_analysis(clauses):
     # Round 10 counted the surface-overflow destination
     # (pairs sharing only a df > 5 surface token); round 11
     # enumerates it in Python for mechanical classification
-    # and extracts the signal subset (band/multi/line) for
+    # and extracts the signal subset (band/multi/line/section) for
     # Lean enumeration + adjudication.  The residual stays
     # counted, not enumerated in Lean.
     overflow_pairs = []
@@ -896,7 +922,10 @@ def codeless_analysis(clauses):
         (a, b, toks) for a, b, toks in overflow_pairs
         if overflow_signal(toks, sdf,
                            clauses[a]["line"]
-                           == clauses[b]["line"])]
+                           == clauses[b]["line"],
+                           clauses[a]["sec_idx"] is not None
+                           and clauses[a]["sec_idx"]
+                           == clauses[b]["sec_idx"])]
     boundary = dict(
         specific=boundary_dependent(
             [ts for _a, _b, ts in pairs], df,
@@ -1223,7 +1252,8 @@ def generate(spec_text):
    the whole overflow and enumerates its adjudicatable
    signal subset (band: a shared token of df
    {SURFACE_DF_MAX + 1}..{SURFACE_BAND_DF_MAX}; multi: at least two shared
-   overflow tokens; line: same spec line) as
+   overflow tokens; line: same spec line; round 12 adds
+   section: same spec section) as
    surfaceOverflowSubsetCandidatePairs (main=
    {len(analysis['overflow_subset_pairs'])}) and
    ambSurfaceOverflowSubsetCandidatePairs (ambiguous=
@@ -1233,8 +1263,9 @@ def generate(spec_text):
    {analysis['surface_overflow'] - len(analysis['overflow_subset_pairs'])},
    ambiguous=
    {amb_analysis['surface_overflow'] - len(amb_analysis['overflow_subset_pairs'])};
-   a single shared token of df >= {SURFACE_BAND_DF_MAX + 1} and different
-   lines) are an UNADJUDICATED residual, counted not
+   a single shared token of df >= {SURFACE_BAND_DF_MAX + 1}, different
+   lines and different sections) are an UNADJUDICATED
+   residual, counted not
    enumerated; the subset boundary is still df-dependent
    (band-only pairs leave it at df {SURFACE_BAND_DF_MAX} -> {SURFACE_BAND_DF_MAX + 1}).
    Boundary-dependent pairs (every shared token at the df
@@ -1621,21 +1652,23 @@ def overflowHasTwoBits (n : Nat) : Bool :=
   n != 0 && (n &&& (n - 1)) != 0
 
 /-- Round 11 adjudicatable signal subset of the surface
-    overflow: (band) a shared token of df 6..8, (multi) at
-    least two shared overflow tokens, or (line) same spec
-    line.  Selecting the subset is not a verdict on the
+    overflow, extended in round 12: (band) a shared token
+    of df 6..8, (multi) at least two shared overflow
+    tokens, (line) same spec line, or (section) same spec
+    section.  Selecting the subset is not a verdict on the
     residual (single shared token of df >= 9, different
-    lines), which stays UNADJUDICATED. -/
-def surfaceOverflowSignal (shared : Nat) (sameLine : Bool) :
-    Bool :=
+    lines and different sections), which stays
+    UNADJUDICATED. -/
+def surfaceOverflowSignal (shared : Nat) (sameLine : Bool)
+    (sameSection : Bool) : Bool :=
   (shared &&& surfaceBandMask) != 0
-    || overflowHasTwoBits shared || sameLine
+    || overflowHasTwoBits shared || sameLine || sameSection
 
 /-- Round 11 main overflow-subset candidate predicate: a
     code-less must/mustNot pair, at least one token-less
     side, sharing only df > 5 surface tokens (no df 2..5
     surface token, no specific/generic backtick token),
-    with an overflow signal (band/multi/line).  Disjoint
+    with an overflow signal (band/multi/line/section).  Disjoint
     from `surfaceConflictPair` by construction.  A
     candidate is not a contradiction, and absence of
     candidates would not prove absence of contradiction;
@@ -1652,6 +1685,7 @@ def surfaceOverflowSubsetConflictPair (a b : SClause) : Bool :=
         (a.surfaceOverflowTokenMask
           &&& b.surfaceOverflowTokenMask)
         (a.line == b.line)
+        (a.secIdx.isSome && a.secIdx == b.secIdx)
     && !a.specificObjTokens.any
         (fun t => t ∈ b.specificObjTokens)
     && !a.genericObjTokens.any
@@ -1934,7 +1968,7 @@ theorem ambWeakSurfaceCandidatePairs_eq :
     side, sharing only df > 5 surface tokens (no df 2..5
     surface token, no specific/generic/rare backtick token
     or thEmit code), with an overflow signal
-    (band/multi/line).  Disjoint from the strong /
+    (band/multi/line/section).  Disjoint from the strong /
     weak-generic / rare / weak-surface channels by
     construction.  A candidate is not a contradiction;
     the non-signal overflow residual remains
@@ -1951,6 +1985,7 @@ def ambSurfaceOverflowSubsetConflictPair (a : AClause)
         (a.surfaceOverflowTokenMask
           &&& b.surfaceOverflowTokenMask)
         (a.line == b.line)
+        (a.secIdx.isSome && a.secIdx == b.secIdx)
     && !a.specificObjTokens.any
         (fun t => t ∈ b.specificObjTokens)
     && !a.genericObjTokens.any
@@ -2026,25 +2061,38 @@ private def synthAmbOverflowBand : AClause :=
   ⟨0, none, 2, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 0, surfaceBandMask, 0⟩
 
-/-- Non-vacuity of the round-11 predicates: a band-sharing
-    pair fires (main and ambiguous), a single df >= 9 token
-    on different lines (the residual shape) does not, and
-    the signal helper fires on band/multi/line separately.
-    The residual not firing is the stated UNADJUDICATED
-    boundary, not a proof about those pairs. -/
+/-- Non-vacuity of the round-11/12 predicates: a
+    band-sharing pair fires (main and ambiguous), a single
+    df >= 9 token on different lines in different (here:
+    absent) sections (the residual shape) does not, the
+    same pair placed in one section fires on the round-12
+    section signal alone, and the signal helper fires on
+    band/multi/line/section separately.  The residual not
+    firing is the stated UNADJUDICATED boundary, not a
+    proof about those pairs. -/
 theorem surface_overflow_subset_nonvacuous :
     surfaceOverflowSubsetConflictPair synthOverflowBandDuty
         synthOverflowBandProhib = true ∧
     surfaceOverflowSubsetConflictPair
         synthOverflowResidualDuty
         synthOverflowResidualProhib = false ∧
+    surfaceOverflowSubsetConflictPair
+        {{ synthOverflowResidualDuty with
+          secIdx := some 0 }}
+        {{ synthOverflowResidualProhib with
+          secIdx := some 0 }} = true ∧
     ambSurfaceOverflowSubsetConflictPair
         synthAmbOverflowBand synthOverflowBandProhib
         = true ∧
-    surfaceOverflowSignal surfaceBandMask false = true ∧
-    surfaceOverflowSignal 3 false = true ∧
-    surfaceOverflowSignal {residual_bit} true = true ∧
-    surfaceOverflowSignal {residual_bit} false = false := by
+    surfaceOverflowSignal surfaceBandMask false false
+      = true ∧
+    surfaceOverflowSignal 3 false false = true ∧
+    surfaceOverflowSignal {residual_bit} true false
+      = true ∧
+    surfaceOverflowSignal {residual_bit} false true
+      = true ∧
+    surfaceOverflowSignal {residual_bit} false false
+      = false := by
   decide
 
 end NormativeSemantic71

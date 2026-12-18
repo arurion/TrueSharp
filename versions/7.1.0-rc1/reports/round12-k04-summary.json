@@ -1,0 +1,68 @@
+{
+ "fonts": {
+  "NotoSerifTangut-Regular.ttf": {
+   "population_contour_glyphs": 6893,
+   "round11_measured": 1373,
+   "round11_unmeasured": 5520,
+   "round12_records": 1651,
+   "categories": {
+    "same": 1651
+   },
+   "resolved": 1651,
+   "different": 0,
+   "unknown": 0,
+   "censored_by_budget_unstarted": 3869,
+   "censored_total": 3869,
+   "exposed_both_versions_run": 1651,
+   "exposed_edges": 35690,
+   "multi_exposed_edges": 26509,
+   "cpu_cur_s": 420.5,
+   "cpu_old_s": 417.2,
+   "cpu_screen_s": 34.6,
+   "bins_resolved": {
+    "100-199": 751,
+    "200-399": 751,
+    "50-99": 149
+   },
+   "max_cur_cpu_s": 1.434
+  },
+  "sazanami-gothic.ttf": {
+   "population_contour_glyphs": 13525,
+   "round11_measured": 1662,
+   "round11_unmeasured": 11863,
+   "round12_records": 4408,
+   "categories": {
+    "dup_censored_source_unmeasured": 55,
+    "dup_resolved": 244,
+    "identical_by_alpha0_or_no_curve_edge": 162,
+    "same": 3947
+   },
+   "resolved": 4353,
+   "different": 0,
+   "unknown": 0,
+   "censored_by_budget_unstarted": 7455,
+   "censored_total": 7510,
+   "exposed_both_versions_run": 3947,
+   "exposed_edges": 51255,
+   "multi_exposed_edges": 915,
+   "cpu_cur_s": 471.6,
+   "cpu_old_s": 486.5,
+   "cpu_screen_s": 42.6,
+   "bins_resolved": {
+    "0-19": 155,
+    "100-199": 1506,
+    "20-49": 1159,
+    "50-99": 1533
+   },
+   "max_cur_cpu_s": 1.255
+  }
+ },
+ "total": {
+  "round11_unmeasured": 17383,
+  "resolved": 6004,
+  "different": 0,
+  "unknown": 0,
+  "censored_total": 11379,
+  "exposed_both_versions_run": 5598
+ }
+}

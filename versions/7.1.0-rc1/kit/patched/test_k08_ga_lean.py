@@ -203,8 +203,8 @@ check("Lean no anchored sorry/axiom",
 # disclosure paragraphs pushed the scope note past 4000 chars.
 check("Lean header is 7.1 draft with honest scope note",
       "TrueSharp 7.1.0-rc1 Formal Verification Suite" in lean[:2000]
-      and "still NOT a full re-extraction" in lean[:12000]
-      and "not a one-to-one" in lean[:12000])
+      and "still NOT a full re-extraction" in lean[:15000]
+      and "not a one-to-one" in lean[:15000])
 
 print(f"RESULT: {count - len(fails)}/{count} checks PASS, {len(fails)} FAIL"
       " (traceability only; no GA/freeze declaration; "

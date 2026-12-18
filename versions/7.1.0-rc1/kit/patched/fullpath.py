@@ -107,8 +107,11 @@ UNINTEGRATED = [
     # unchecked.  Since round11 K05 the prep_call raw-value
     # boundary also applies endpoint types uniquely determined
     # from explicit annotations through relational/global/
-    # disjunctive signatures (unanchored inferred types and
-    # body-local annotations alone still do not apply there).
+    # disjunctive signatures; since round12 K05 it also applies
+    # endpoint types whose determination depends on annotations
+    # anywhere (body-local decl/lit, callee annotations), found
+    # by differential inference against an annotation-stripped
+    # copy (unanchored inferred types still do not apply).
     # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
@@ -7785,13 +7788,16 @@ class Compiler:
                 yield from cls._ast_walk(x)
 
     @classmethod
-    def _scratch_demand(cls, node, may_fns=frozenset()):
+    def _scratch_demand(cls, node, may_fns=None, functions=None):
         """Max simultaneously-live spill slots in an AST:
         call-arg spills plus MayLeakAsm operand spills
-        (tsc.scratch_demand, spec 5.2 need())."""
-        return _tsc_scratch_demand(node, may_fns)
+        (tsc.scratch_demand, spec 5.2 need()).  Omitted may_fns
+        is conservative / derived from functions= (round12);
+        internal callers pass the derived set explicitly."""
+        return _tsc_scratch_demand(node, may_fns,
+                                   functions=functions)
 
-    def _context_info(self, stmts, may_fns=frozenset()):
+    def _context_info(self, stmts, may_fns=None, functions=None):
         names, tapes, helpers, calls = [], [], set(), []
         for node in self._ast_walk(stmts):
             if not node:
@@ -7834,7 +7840,8 @@ class Compiler:
                 calls.append(node[1])
         return dict(names=names, tapes=tapes, helpers=helpers,
                     calls=calls,
-                    scratch=self._scratch_demand(stmts, may_fns))
+                    scratch=self._scratch_demand(
+                        stmts, may_fns, functions=functions))
 
     # ---------- shadow identity / allocation plan ----------
     # G (global identity set) is the prep scalar globals in

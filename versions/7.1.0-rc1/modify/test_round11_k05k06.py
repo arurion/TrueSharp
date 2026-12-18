@@ -14,8 +14,10 @@
   する。FreeType 両ビルドで結果が正しいことを確認する。
   MayLeak 引数が先頭のみ・均衡 asm・内部 hcall は従来列。
 - storage_plan.build_plan: may_leak_fns 省略時は関数定義から
-  導出して保護 spill を計上する。明示集合 (空集合含む) は
-  尊重する。導出表・集合は tsc 側と一致を照合する。
+  導出して保護 spill を計上する。明示集合も導出集合との
+  和集合を取る (round12 で空集合尊重から変更。関数定義が
+  手元にある以上、誤った主張で計上漏れにしない)。
+  導出表・集合は tsc 側と一致を照合する。
 
 失敗は FAIL 明示・非0終了。GA/完了/凍結宣言はしない。
 """
@@ -191,12 +193,14 @@ def test_prep_call() -> None:
                   'body': [('return',
                             ('cast2', 'int', V('p'), 'bool'))]}},
                   prep_call=('f', [1], 0)))
-    # 残FAIL明示: 本体内の局所注釈のみを種とする伝播はしない
-    expect_ok("残FAIL: 局所 decl 注釈 px のみ・恒等 CVT は素通り",
-              base(functions={'f': {'params': ['p'], 'body': [
-                  ('decl', 'x', V('p'), 'px'),
-                  ('return', V('x'))]}},
-                  prep_call=('f', [64], 0)))
+    # round12 で局所注釈も注釈依存差分で種になるため TH104
+    # (旧・残FAIL素通り期待からの追随)
+    expect_error("局所 decl 注釈 px・恒等 CVT (round12)",
+                 "TH104",
+                 base(functions={'f': {'params': ['p'], 'body': [
+                     ('decl', 'x', V('p'), 'px'),
+                     ('return', V('x'))]}},
+                     prep_call=('f', [64], 0)))
 
 
 def cf_call(n):
@@ -370,9 +374,11 @@ def test_build_plan() -> None:
           and omit.scratch_pools == explicit.scratch_pools,
           f"(omit={omit.scratch_pools['glyph:0']} "
           f"total={omit.total_storage})")
-    check("build_plan: 明示空集合は尊重 (計上なし)",
-          empty.scratch_pools['glyph:0'][1] == 0
-          and empty.total_storage == omit.total_storage - 1)
+    # round12: 明示空集合でも導出集合との和集合で計上する
+    # (旧・空集合尊重で計上なし、からの追随)
+    check("build_plan: 明示空集合でも導出で計上 (round12)",
+          empty.scratch_pools['glyph:0'][1] == 1
+          and empty.total_storage == omit.total_storage)
     hcall_stmts = [D('y', ('hcall', 'signed_tdiv',
                            [L(256), cf_call(128)]))]
     omit_h = plan_for(hcall_stmts)

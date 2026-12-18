@@ -177,13 +177,23 @@ def may_leak_fns(functions):
     return frozenset(out)
 
 def expr_may_leak(node, may_fns):
-    """MayLeakAsm(node): contains a call to a MayLeakAsm fn."""
+    """MayLeakAsm(node): contains a call to a MayLeakAsm fn.
+
+    may_fns=None means the MayLeakAsm set is unknown (standalone
+    call without function definitions, round12): every user call
+    is then conservatively MayLeakAsm, so scratch accounting
+    over-counts rather than under-counts.  An explicit set
+    (including the empty set) is the caller's assertion and is
+    used as-is."""
+    if may_fns is None:
+        return any(n and n[0] == 'call' and len(n) >= 2
+                   for n in _ast_nodes(node))
     if not may_fns:
         return False
     return any(n and n[0] == 'call' and len(n) >= 2
                and n[1] in may_fns for n in _ast_nodes(node))
 
-def scratch_demand(node, may_fns=frozenset()):
+def scratch_demand(node, may_fns=None, functions=None):
     """Max simultaneously-live scratch spill slots in an AST.
 
     Call-arg spills (arg i evaluated with i preceding spills live,
@@ -197,7 +207,18 @@ def scratch_demand(node, may_fns=frozenset()):
     in-order reload; round11).  Assign/while protection is
     SWAP-only and needs no slot.  Generation (Comp._spill)
     consumes the pool with exactly this stack discipline.
+
+    may_fns omitted (None, round12): with functions= the set is
+    derived exactly from the definitions (unioned with an
+    explicit may_fns if both are given, so a wrong explicit set
+    cannot under-count); without functions every user call is
+    conservatively MayLeakAsm (an upper bound, not exact).
+    An explicit set without functions is used as-is.
     """
+    if functions is not None:
+        derived = may_leak_fns(functions)
+        may_fns = derived if may_fns is None \
+            else derived | frozenset(may_fns)
     if isinstance(node, list):
         return max([scratch_demand(x, may_fns) for x in node] + [0])
     if not isinstance(node, tuple) or not node:

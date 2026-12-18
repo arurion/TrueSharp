@@ -214,10 +214,11 @@ def _derive_may_leak_fns(functions) -> frozenset:
     """MayLeakAsm 関数集合 (tsc.may_leak_fns の複写、推移閉包)。
 
     functions: 名前 -> {'body': [...]} または本体リスト自体。
-    build_plan は may_leak_fns 省略時 (None) にこれで導出する
-    ため、直接呼出側が渡し忘れても保護 spill が計上される
-    (round11)。明示的に集合を渡した場合はそれを尊重する
-    (空集合は「MayLeakAsm なし」の明示主張として扱う)。
+    build_plan は may_leak_fns 省略時 (None) にこれで導出し、
+    明示集合が渡された場合も導出集合との和集合を取るため、
+    空集合・誤った集合を渡しても保護 spill が計上漏れに
+    ならない (round11 省略時導出、round12 和集合化。明示集合の
+    余分な名前は過大計上方向にだけ残る)。
     公開名は may_leak_fns (build_plan の同名引数と衝突しない
     よう内部名を分ける)。"""
     direct, calls = set(), {}
@@ -246,13 +247,19 @@ may_leak_fns = _derive_may_leak_fns
 
 
 def _expr_may_leak(node, may_fns) -> bool:
+    # may_fns=None は集合不明 (関数定義なしの単体呼出、round12):
+    # 全ユーザー呼出を保守的に MayLeakAsm とみなす (過大計上側)。
+    # 明示集合 (空集合含む) は呼出側の主張としてそのまま使う。
+    if may_fns is None:
+        return any(n and n[0] == 'call' and len(n) >= 2
+                   for n in _walk(node))
     if not may_fns:
         return False
     return any(n and n[0] == 'call' and len(n) >= 2
                and n[1] in may_fns for n in _walk(node))
 
 
-def scratch_demand(node, may_fns=frozenset()) -> int:
+def scratch_demand(node, may_fns=None, functions=None) -> int:
     """同時に生きる spill スロット数の最大値。
 
     tsc.scratch_demand / fullpath.Compiler._scratch_demand と
@@ -263,11 +270,16 @@ def scratch_demand(node, may_fns=frozenset()) -> int:
     round10) と、先行引数の後に MayLeakAsm 引数がある手組み
     hcall の全引数 spill (引数 i の評価中は先行 i 本が生存し、
     再読込まで全 len 本を保持。round11) を数える。may_fns は
-    MayLeakAsm 関数集合。build_plan は省略時に関数定義から
-    導出する (may_leak_fns 参照) が、本関数と context_info は
-    関数定義を受け取らないため既定は空であり、その場合は
-    保護 spill を数えない (直接呼出側が渡すこと)。
+    MayLeakAsm 関数集合。省略 (None、round12) 時は、functions=
+    があれば関数定義から正確に導出し (明示 may_fns と併用時は
+    和集合で計上漏れを防ぐ)、無ければ全ユーザー呼出を保守的に
+    MayLeakAsm とみなす上限値を返す (正確値ではない)。
+    functions なしの明示集合はそのまま使う。
     """
+    if functions is not None:
+        derived = _derive_may_leak_fns(functions)
+        may_fns = derived if may_fns is None \
+            else derived | frozenset(may_fns)
     if isinstance(node, list):
         return max([scratch_demand(x, may_fns) for x in node] + [0])
     if not isinstance(node, tuple) or not node:
@@ -301,8 +313,11 @@ def scratch_demand(node, may_fns=frozenset()) -> int:
     return max([scratch_demand(x, may_fns) for x in node[1:]] + [0])
 
 
-def context_info(stmts, may_fns=frozenset()) -> dict:
-    """1文脈 (prep / グリフ / 関数) の名前・tape・呼出・ヘルパ・asm。"""
+def context_info(stmts, may_fns=None, functions=None) -> dict:
+    """1文脈 (prep / グリフ / 関数) の名前・tape・呼出・ヘルパ・asm。
+
+    may_fns 省略時の scratch 計上は scratch_demand と同じ
+    (functions= で正確に導出、無ければ保守的上限。round12)。"""
     names, tapes, helpers, calls = [], [], set(), []
     has_asm = False
     for node in _walk(stmts or []):
@@ -346,7 +361,8 @@ def context_info(stmts, may_fns=frozenset()) -> dict:
         elif k == 'call' and len(node) >= 2:
             calls.append(node[1])
     return dict(names=names, tapes=tapes, helpers=helpers, calls=calls,
-                scratch=scratch_demand(stmts or [], may_fns),
+                scratch=scratch_demand(stmts or [], may_fns,
+                                       functions=functions),
                 has_asm=has_asm)
 
 
@@ -497,11 +513,14 @@ def build_plan(*, base_storage: int, prep_stmts, top_tapes, glyphs,
     may_leak_fns: MayLeakAsm 関数集合。省略 (None) 時は
       functions から導出して保護 spill を計上する (round11。
       従来の既定空集合では直接呼出側の渡し忘れで計上漏れに
-      なっていた)。明示的に渡した集合はそのまま尊重する
-      (空集合は「MayLeakAsm なし」の明示主張)。
+      なっていた)。明示集合も導出集合との和集合を取る
+      (round12): functions が手元にある以上、空集合・誤った
+      集合の主張で計上漏れにはしない。明示集合の余分な名前は
+      過大計上方向にだけ残る。
     """
-    if may_leak_fns is None:
-        may_leak_fns = _derive_may_leak_fns(functions)
+    derived_may_leak = _derive_may_leak_fns(functions)
+    may_leak_fns = derived_may_leak if may_leak_fns is None \
+        else derived_may_leak | frozenset(may_leak_fns)
     if base_storage < 0:
         raise PlanError(TH073, f"BaseStorage {base_storage} が不正")
     if stab_reserve not in (0, 1):

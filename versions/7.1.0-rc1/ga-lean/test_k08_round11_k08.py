@@ -84,9 +84,24 @@ main = open(MAIN, encoding="utf-8").read()
 sdf = analysis["sdf"]
 
 mo = analysis["overflow_pairs"]
-msub = analysis["overflow_subset_pairs"]
 ao = amb_an["overflow_pairs"]
-asub = amb_an["overflow_subset_pairs"]
+# Round 12 added a fourth (section) signal to the subset
+# (616/202; reports/round12-k04k08.md, adjudicated in
+# test_k08_round12_k08.py).  This test pins the round-11
+# subset (band/multi/line only, 479/146) and its
+# adjudication below, so filter the section-only pairs
+# out; they are not dropped from adjudication, they moved
+# to the round-12 test.
+msub = [(a, b, t) for a, b, t
+        in analysis["overflow_subset_pairs"]
+        if ex.overflow_signal(
+            t, analysis["sdf"],
+            clauses[a]["line"] == clauses[b]["line"])]
+asub = [(a, b, t) for a, b, t
+        in amb_an["overflow_subset_pairs"]
+        if ex.overflow_signal(
+            t, analysis["sdf"],
+            amb[a]["line"] == clauses[b]["line"])]
 
 
 def signal(a, b, toks, left, right):
@@ -279,8 +294,10 @@ check("band-only boundary dependence main 88 at df6 / "
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
-        ("surfaceOverflowSubsetCandidatePairs_eq", msub),
-        ("ambSurfaceOverflowSubsetCandidatePairs_eq", asub)):
+        ("surfaceOverflowSubsetCandidatePairs_eq",
+         analysis["overflow_subset_pairs"]),
+        ("ambSurfaceOverflowSubsetCandidatePairs_eq",
+         amb_an["overflow_subset_pairs"])):
     lean_pairs = [(int(a), int(b)) for a, b in re.findall(
         r"\((\d+), (\d+)\)",
         lean.split(name)[1].split("]")[0])]
@@ -812,6 +829,10 @@ for pad, want in ((4, "weak-surface"), (7, "subset"),
         synth_clause("must", set(), {"J:帯"})
         for _ in range(pad)]
     cls_s[0]["line"] = 2
+    # Round 12: different sections too, so the section
+    # signal cannot fire and the df 8 -> 9 band-boundary
+    # migration to the residual is still demonstrated.
+    cls_s[0]["sec_idx"] = 1
     an_s = ex.codeless_analysis(cls_s)
     aa_s = ex.ambiguous_analysis(
         cls_s, [synth_amb("ambPermit", set(), {"J:帯"})], an_s)
@@ -828,7 +849,7 @@ for pad, want in ((4, "weak-surface"), (7, "subset"),
           got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:12000]
+head = main[:14000]  # round12 header paragraph
 check("main header: round11 subset/residual + regenerate "
       "at integration, not a proof",
       "Round 11 (K08)" in head
@@ -846,7 +867,9 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; overflow residual 1804/872 unadjudicated; "
+      "absorbed; round11 residual 1804/872 of which "
+      "same-section 137/56 adjudicated in round12, "
+      "remaining 1667/816 unadjudicated; "
       "absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)
