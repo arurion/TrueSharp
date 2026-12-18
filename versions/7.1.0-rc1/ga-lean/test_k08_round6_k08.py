@@ -53,29 +53,35 @@ main = open(MAIN, encoding="utf-8").read()
 # --- classification snapshots (current spec; see docstring) ---
 # Round 6 first run on spec c3a2a486...; parallel spec edit
 # (7d157fcd...) changed only the generic-only residual
-# 231 -> 225, candidate pairs unchanged.
+# 231 -> 225, candidate pairs unchanged.  Round 9 lexicon
+# promotion (general てはならない/てはならず + continuative
+# 禁止され、) added 27 mustNot clauses (492 -> 519), shifting
+# clause indices; EXPECTED_PAIRS/ADJUDICATED below were
+# remapped by clause identity (pair set unchanged, verified)
+# and snapshots follow the new counts (reports/round9-k08.md).
 n_subj = sum(1 for c in clauses if c["subject_mask"])
 n_multi = sum(1 for c in clauses
               if bin(c["subject_mask"]).count("1") > 1)
 n_cond_facet = sum(1 for c in clauses if c["cond_mask"])
 n_cond_nums = sum(1 for c in clauses if c["cond_nums"])
-check("subject classified 415/492 (multi-hit 300, unclassified 77)",
-      (n_subj, n_multi) == (415, 300),
+check("subject classified 438/519 (multi-hit 314, unclassified 81)",
+      (n_subj, n_multi) == (438, 314),
       f"classified={n_subj} multi={n_multi}")
-check("condition-facet classified 89, cond-span numerals 80",
-      (n_cond_facet, n_cond_nums) == (89, 80),
+check("condition-facet classified 90, cond-span numerals 80",
+      (n_cond_facet, n_cond_nums) == (90, 80),
       f"facet={n_cond_facet} nums={n_cond_nums}")
-check("conditional but facet-unknown 68/157 (lexicon limit)",
+check("conditional but facet-unknown 70/160 (lexicon limit)",
       sum(1 for c in clauses
-          if c["has_cond"] and not c["cond_mask"]) == 68)
-check("code-less eligible 349 (must 224 / mustNot 125)",
-      len(analysis["eligible"]) == 349
+          if c["has_cond"] and not c["cond_mask"]) == 70)
+check("code-less eligible 361 (must 224 / mustNot 137)",
+      len(analysis["eligible"]) == 361
       and analysis["n_must"] == 224
-      and analysis["n_mustnot"] == 125)
-check("specific tokens 112, generic-only pairs 225 "
-      "(round 7: enumerated + adjudicated, not absorbed)",
+      and analysis["n_mustnot"] == 137)
+check("specific tokens 112, generic-only pairs 241 "
+      "(round 7: enumerated + adjudicated; round 9: +16 vs "
+      "the promoted L1915 clause, adjudicated there)",
       len(analysis["specific"]) == 112
-      and analysis["generic_only"] == 225,
+      and analysis["generic_only"] == 241,
       f"specific={len(analysis['specific'])} "
       f"generic={analysis['generic_only']}")
 
@@ -116,19 +122,17 @@ check("no sorry/axiom/native_decide in semantic lean",
 # --- candidate pairs + adjudication coverage -------------------
 pairs = [(a, b) for a, b, _t in analysis["pairs"]]
 EXPECTED_PAIRS = [
-    (5, 6), (8, 9), (34, 33), (34, 362), (34, 425), (35, 159),
-    (35, 362), (37, 299), (43, 39), (55, 299), (91, 362),
-    (113, 117), (113, 149), (113, 299), (150, 149), (150, 362),
-    (152, 149), (152, 299), (154, 153), (155, 33), (155, 149),
-    (155, 362), (163, 39), (165, 39), (169, 39), (180, 265),
-    (185, 149), (191, 153), (193, 33), (193, 159), (193, 362),
-    (193, 425), (199, 149), (242, 153), (255, 172), (255, 210),
-    (261, 265), (263, 265), (268, 265), (270, 265), (273, 265),
-    (274, 172), (290, 153), (291, 153), (296, 153), (298, 117),
-    (298, 149), (298, 299), (300, 299), (312, 311), (322, 299),
-    (349, 153), (349, 299), (357, 172), (357, 362), (378, 396),
-    (397, 204), (397, 422), (397, 423), (414, 172), (414, 210),
-    (414, 265), (414, 362), (415, 422), (415, 423),
+    (6, 7), (9, 10), (35, 34), (35, 382), (35, 446), (36, 170),
+    (36, 382), (38, 318), (45, 40), (58, 318), (100, 382), (122, 126),
+    (122, 159), (122, 318), (160, 159), (160, 382), (162, 159), (162, 318),
+    (164, 163), (165, 34), (165, 159), (165, 382), (176, 40), (179, 40),
+    (183, 40), (195, 284), (201, 159), (207, 163), (209, 34), (209, 170),
+    (209, 382), (209, 446), (215, 159), (259, 163), (274, 187), (274, 226),
+    (280, 284), (282, 284), (287, 284), (289, 284), (292, 284), (293, 187),
+    (309, 163), (310, 163), (315, 163), (317, 126), (317, 159), (317, 318),
+    (319, 318), (331, 330), (341, 318), (369, 163), (369, 318), (377, 187),
+    (377, 382), (399, 417), (418, 220), (418, 443), (418, 444), (435, 187),
+    (435, 226), (435, 284), (435, 382), (436, 443), (436, 444),
 ]
 # Human adjudication (round 6, reports/round6-k08.md), keyed
 # by mustNot clause: every candidate is same-segment
@@ -136,62 +140,25 @@ EXPECTED_PAIRS = [
 # different action sharing only an object token.  None is a
 # confirmed contradiction; absence is not proven.
 ADJUDICATED = {
-    6: "same segment: UPEM=2048 duty vs no silent conversion",
-    9: "same segment: onCurve required vs omission is not true",
-    33: "intermediate selector structure is not a standalone "
-        "value; duties are index form / parse uniqueness / "
-        "axis inference, different action",
-    39: "tape is not a first-class value; duties are arr index "
-        "type and return termination (return arr is the "
-        "prohibited case, complementary)",
-    117: "alias declaration alone is not pair-wide tie "
-         "judgement; duties are use-part judgement and "
-         "PreserveNativeOutlines flag bits, complementary",
-    149: "do not omit .Outer.AlignToGrid integration because "
-         "of another pair; duties are definitions, use-part "
-         "judgement, placement and flag bits, different action",
-    153: "b=0: do not emit SLOOP/SHP; same-segment duty is "
-         "b>=1 batch splitting (condition-disjoint), other "
-         "duties are PUSHB encoding / asm accounting / Shift "
-         "batching / prep INSTCTRL, different action",
-    159: "do not rescue out-of-range raw_pt by constraint "
-         "predicate; duties are constant-int argument and "
-         "parse uniqueness, complementary",
-    172: "do not omit name resolution in non-body positions; "
-         "duties are kerning/metrics/compose handling and "
-         "Modify name resolution, complementary",
-    204: "Standalone fixed values must not auto-apply to "
-         "Modify; duty maintains section 5.2 as Standalone "
-         "only, profile-scope complementary",
-    210: "preserved Modify GPOS/GSUB must not change except "
-         "explicit kerning insertion; duties are Standalone "
-         "kerning generation and Modify name resolution",
-    265: "do not store U+FFFF -> GID>=1 in cmap; duties are "
-         "prep skipping, .notdef synthesis, GlyphID order, "
-         "sentinel segment (GID 0, complementary), cmap fixed "
-         "values, post format, Modify name resolution",
-    299: "minimum_distance bit must not remain (stem "
-         "expansion); same-segment duty sets flag bits to "
-         "zero, other duties mention MDAP/StemPair/Width/"
-         "RestoreDefaultGS for different actions",
-    311: "do not inline-push displacement in promoted SHPIX "
-         "batches; same-segment duty pre-stores it and "
-         "batch-splits, complementary",
-    362: "direct geometry/when/stab prohibited inside "
-         "composite glyphs; duties are simple-glyph selector "
-         "definitions, parse, compose compilation and name "
-         "resolution, scope-disjoint",
-    396: "stab allocation must not overlap locals/tape; duty "
-         "is inject_bytecode_glitch constant-bool validation, "
-         "different action",
-    422: "do not overwrite head.unitsPerEm/metadata with "
-         "Standalone fixed values; duties maintain Standalone "
-         "section 5.2 and preserve Modify UPEM, complementary",
-    423: "duplicate marker row of 422 (fullwidth-parenthesis "
-         "bilingual merge limit); same adjudication as 422",
-    425: "Phantom Points excluded from Modify Contour/"
-         "selector extraction; duties are Contour index form "
-         "and parse uniqueness, scope-disjoint",
+    7: 'same segment: UPEM=2048 duty vs no silent conversion',
+    10: 'same segment: onCurve required vs omission is not true',
+    34: 'intermediate selector structure is not a standalone value; duties are index form / parse uniqueness / axis inference, different action',
+    40: 'tape is not a first-class value; duties are arr index type and return termination (return arr is the prohibited case, complementary)',
+    126: 'alias declaration alone is not pair-wide tie judgement; duties are use-part judgement and PreserveNativeOutlines flag bits, complementary',
+    159: 'do not omit .Outer.AlignToGrid integration because of another pair; duties are definitions, use-part judgement, placement and flag bits, different action',
+    163: 'b=0: do not emit SLOOP/SHP; same-segment duty is b>=1 batch splitting (condition-disjoint), other duties are PUSHB encoding / asm accounting / Shift batching / prep INSTCTRL, different action',
+    170: 'do not rescue out-of-range raw_pt by constraint predicate; duties are constant-int argument and parse uniqueness, complementary',
+    187: 'do not omit name resolution in non-body positions; duties are kerning/metrics/compose handling and Modify name resolution, complementary',
+    220: 'Standalone fixed values must not auto-apply to Modify; duty maintains section 5.2 as Standalone only, profile-scope complementary',
+    226: 'preserved Modify GPOS/GSUB must not change except explicit kerning insertion; duties are Standalone kerning generation and Modify name resolution',
+    284: 'do not store U+FFFF -> GID>=1 in cmap; duties are prep skipping, .notdef synthesis, GlyphID order, sentinel segment (GID 0, complementary), cmap fixed values, post format, Modify name resolution',
+    318: 'minimum_distance bit must not remain (stem expansion); same-segment duty sets flag bits to zero, other duties mention MDAP/StemPair/Width/RestoreDefaultGS for different actions',
+    330: 'do not inline-push displacement in promoted SHPIX batches; same-segment duty pre-stores it and batch-splits, complementary',
+    382: 'direct geometry/when/stab prohibited inside composite glyphs; duties are simple-glyph selector definitions, parse, compose compilation and name resolution, scope-disjoint',
+    417: 'stab allocation must not overlap locals/tape; duty is inject_bytecode_glitch constant-bool validation, different action',
+    443: 'do not overwrite head.unitsPerEm/metadata with Standalone fixed values; duties maintain Standalone section 5.2 and preserve Modify UPEM, complementary',
+    444: 'duplicate marker row of 422 (fullwidth-parenthesis bilingual merge limit); same adjudication as 422',
+    446: 'Phantom Points excluded from Modify Contour/selector extraction; duties are Contour index form and parse uniqueness, scope-disjoint',
 }
 check("candidate pairs == adjudicated pair snapshot (65)",
       pairs == EXPECTED_PAIRS, f"pairs={len(pairs)}")

@@ -49,10 +49,13 @@ HEAD = re.compile(r"^#{2,5} (\d+(?:\.\d+)*)\.?\s+")
 LEX = [("mustNot", r"MUST NOT"), ("must", r"MUST(?! NOT)"),
        ("may", r"MAY(?![A-Z])"), ("shouldNot", r"SHOULD NOT"),
        ("should", r"SHOULD(?! NOT)"),
-       ("mustNot", r"してはならない|してはならず"),
+       # round 9: general form + continuative (see
+       # reports/round9-k08.md); independent re-parse must
+       # use the same stated lexicon as the generator.
+       ("mustNot", r"てはならない|てはならず"),
        ("must", r"なければならない|なければならず"),
        ("may", r"してよい|してもよい"),
-       ("mustNot", r"禁止(?:される|する|だ|である)"),
+       ("mustNot", r"禁止(?:される|する|だ|である|され、)"),
        ("must", r"必須(?:である|とし|とする|だ)")]
 EMIT = re.compile(r"を送出|とする|を報告|として止め|へ化け|に化け"
                   r"|として処理|で止める")
@@ -174,27 +177,31 @@ for m in row_re.finditer(lean.split("\ndef clausesS :")[0]):
 # (must+3/mustNot+2; reports/round5-spec-types.md) and round5
 # TH069 reflection (must+1/mustNot+2, all bilingual;
 # reports/round5-lean-spec.md). Candidate set unchanged in both,
-# so no new adjudication was needed.
-check("clause count snapshot 492", len(clauses) == 492,
+# so no new adjudication was needed.  492 -> 519 in round 9:
+# lexicon promotion of the general てはならない/てはならず
+# and continuative 禁止され、 (mustNot+27, reports/
+# round9-k08.md); candidate set grew by 6 codes, adjudicated
+# below.
+check("clause count snapshot 519", len(clauses) == 519,
       f"reparse={len(clauses)}")
 check("lean rows == independent reparse (ordered, all fields)",
       lean_rows == clauses,
       f"lean={len(lean_rows)} reparse={len(clauses)}")
 check("spec SHA embedded in lean header", sha in lean, sha)
 mods = collections.Counter(c[2] for c in clauses)
-check("modality counts must323/mustNot154/may8/should6/shouldNot1",
-      mods == {"must": 323, "mustNot": 154, "may": 8,
+check("modality counts must323/mustNot181/may8/should6/shouldNot1",
+      mods == {"must": 323, "mustNot": 181, "may": 8,
                "should": 6, "shouldNot": 1}, str(dict(mods)))
 kinds = collections.Counter(c[3] for c in clauses)
-check("marker kinds en232/ja-only72/bilingual188",
-      kinds == {0: 232, 1: 72, 2: 188}, str(dict(kinds)))
+check("marker kinds en190/ja-only99/bilingual230",
+      kinds == {0: 190, 1: 99, 2: 230}, str(dict(kinds)))
 check("mention=5 historical=1",
       sum(c[4] for c in clauses) == 5
       and sum(c[5] for c in clauses) == 1)
 # round8: 73 -> 72; the TH238 clause rewording (worst r_t
 # re-measurement) dropped its explicit actor (clause 383).
 # Snapshot follow-up only; candidate sets are unchanged.
-check("explicit actor only 72/492 (implicit majority)",
+check("explicit actor only 72/519 (implicit majority)",
       sum(1 for c in clauses if c[7]) == 72)
 check("every excerpt verbatim substring of cited line",
       all(c[10] in spec_lines[c[1] - 1] for c in clauses))
@@ -216,6 +223,25 @@ cand = sorted(duty & prohib)
 # candidate is condition-disjoint / anti-substitution /
 # action-scope false candidate; none confirmed contradiction.
 ADJUDICATED = {
+    # round 9 additions (lexicon promotion; reports/
+    # round9-k08.md): each is same-segment / complementary /
+    # scope-disjoint, none a confirmed contradiction.
+    9: "complementary: val reassignment prohibited, emit "
+       "TH009 on the same violation (3.7/3.8)",
+    19: "same segment: recursion prohibited and TH019 emit "
+        "duty share the segment (1.1, (MUST) parenthetical)",
+    32: "complementary: composite-geometry TH032 emit duty "
+        "vs top-level selector prohibition segment that also "
+        "names the compose-internal TH032 case",
+    41: "same segment: top-level selector prohibition "
+        "segment carries both the prohibition row and the "
+        "(MUST) row emitting TH041 for compose offsets",
+    64: "complementary: circular interpolation emits TH064; "
+        "degenerate/self-reference must be TH064/TH068, not "
+        "substituted by TH055",
+    104: "complementary: type-mismatch prohibitions "
+         "(tape element type, bool arithmetic) vs metrics/"
+         "point_index TH104 emit duties, same code by design",
     4: "scope: emit on undefined selector vs do-not-substitute "
        "for missing contour (1.1.2/5.7) / do-not-drop arm",
     25: "action-scope: TH025 duty shares segment with TH044 "

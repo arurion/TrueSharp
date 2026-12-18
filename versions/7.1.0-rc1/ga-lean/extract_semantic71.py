@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K08 round 4/6: semantic clause segmentation + deontic candidates.
+"""K08 round 4/6/7/9: semantic clause segmentation + candidates.
 
 Extends the round-3 occurrence inventory (extract_normative71.py:
 405 MUST/MUST NOT/MAY token occurrences) with a *semantic layer*:
@@ -10,15 +10,19 @@ Extends the round-3 occurrence inventory (extract_normative71.py:
   deontic marker in a segment.
 - Marker lexicon (explicit, stated convention): English
   MUST / MUST NOT / MAY / SHOULD / SHOULD NOT and Japanese
-  なければならない・なければならず (duty), してはならない・
-  してはならず・禁止される/する/だ (prohibition), してよい・
+  なければならない・なければならず (duty), てはならない・
+  てはならず (prohibition, general form including
+  してはならない; round 9 widening, see below)・
+  禁止される/する/だ/である/され、 (prohibition; the
+  continuative 禁止され、 was added in round 9), してよい・
   してもよい (permission), 必須である/とし/とする/だ (duty).
   A Japanese marker immediately followed by a parenthetical
   English marker of the same modality is ONE bilingual clause,
   not two.  Ambiguous forms (できる, 許容される, 認める,
-  禁止され without る, plain する/とする duties without a
-  marker) are NOT counted; coverage is therefore a stated
-  lower bound, not semantic completeness.
+  plain する/とする duties without a marker) are NOT counted
+  as main clauses; coverage is therefore a stated lower
+  bound, not semantic completeness.  Round 9 inventories the
+  ambiguous forms in a separate layer instead (see below).
 - Per-clause fields: section index (same numbering as
   NormativeLaw71), line, modality, marker kind (en/ja/both),
   mention flag (1.2 keyword definitions), historical flag
@@ -96,6 +100,43 @@ Round 7 extension (reports/round7-k08.md):
   tokens, marker-less duties and ambiguous forms remain
   outside candidate generation (stated residual).
 
+Round 9 extension (reports/round9-k08.md):
+- Lexicon promotion of unambiguous missed prohibition
+  forms: してはならない/してはならず widened to the general
+  てはならない/てはならず (any verb, not only する), and
+  the continuative 禁止され、 added beside 禁止される.
+  These are inflections/general forms of existing markers,
+  not new vocabulary; segments previously uncounted (or, in
+  one case, counted only as a MUST duty because the segment
+  also carried (MUST)) become mustNot clauses and enter all
+  existing candidate channels.  Clause indices after the
+  first insertion shift; the round-6/7 adjudication tables
+  were remapped by clause identity and re-verified.
+- Ambiguous-form layer: segments with NO main marker (and
+  outside the 1.2 definitions) carrying an ambiguous
+  deontic form are inventoried as ambClausesS, one row per
+  segment, kind by stated priority lexicon: ambProhib
+  (できない/できず/許容されない/許されない/認められない/
+  認めず), ambPermit (できる/でき、/許容する・され・し/
+  許され/認める/認められる), ambDuty (ものとする/
+  必要である・だ・とする・とし/義務である・とする),
+  ambShould (推奨される・する・され/望ましい).  These
+  forms are genuinely ambiguous (inability vs prohibition,
+  ability/definition vs permission, recommendation in a
+  note vs should), so they are NOT merged into
+  must/mustNot/may/should counts.  Candidate generation
+  extends to them only on the strong channels: an
+  ambProhib segment against a main must clause, and an
+  ambPermit/ambDuty/ambShould segment against a main
+  mustNot clause (mentions/historical excluded), sharing a
+  specific backtick token (same df 2..5 dictionary) or a
+  thEmit diagnostic code (ambCandidatePairs).  Pairs
+  sharing only a generic or surface token are counted in
+  the generated header as an unadjudicated residual;
+  pairs sharing nothing, plain する/とする marker-less
+  duties, and ambiguous forms inside already-marked
+  segments remain outside candidate generation.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -123,12 +164,35 @@ MARKERS = [
     ("may", re.compile(r"MAY(?![A-Z])")),
     ("shouldNot", re.compile(r"SHOULD NOT")),
     ("should", re.compile(r"SHOULD(?! NOT)")),
-    ("mustNot", re.compile(r"してはならない|してはならず")),
+    # Round 9: general form (any verb) of してはならない;
+    # the する form is a substring case, counted once.
+    ("mustNot", re.compile(r"てはならない|てはならず")),
     ("must", re.compile(r"なければならない|なければならず")),
     ("may", re.compile(r"してよい|してもよい")),
-    ("mustNot", re.compile(r"禁止(?:される|する|だ|である)")),
+    # Round 9: continuative 禁止され、 beside 禁止される.
+    ("mustNot", re.compile(r"禁止(?:される|する|だ|である|され、)")),
     ("must", re.compile(r"必須(?:である|とし|とする|だ)")),
 ]
+# Round 9 ambiguous-form lexicon, priority order (first kind
+# that matches a marker-less segment wins; one row per
+# segment).  ambProhib must precede ambPermit: 許容されない
+# contains the ambPermit substring 許容され.  Kind codes are
+# the list indices.  These forms are NOT main modalities.
+AMB_MARKERS = [
+    ("ambProhib", re.compile(
+        r"できない|できず|許容されない|許されない"
+        r"|認められない|認めず")),
+    ("ambPermit", re.compile(
+        r"できる|でき、|許容(?:する|され|し)|許され"
+        r"|認める|認められる")),
+    ("ambDuty", re.compile(
+        r"ものとする|必要(?:である|だ|とする|とし)"
+        r"|義務(?:である|とする)")),
+    ("ambShould", re.compile(
+        r"推奨(?:される|する|され)|望ましい")),
+]
+AMB_OPPOSITE = {"ambProhib": "must", "ambPermit": "mustNot",
+                "ambDuty": "mustNot", "ambShould": "mustNot"}
 COND = re.compile(r"場合|とき|ならば|限り|においては")
 ACTORS = [  # (code, pattern) first match wins
     (1, re.compile(r"コンパイラ(?:は|が|も)")),
@@ -394,6 +458,125 @@ def extract(spec_text):
     return changelog_line, sections, clauses
 
 
+def extract_ambiguous(spec_text):
+    """Round 9 ambiguous-form inventory: segments with no main
+    marker, outside 1.2, carrying an AMB_MARKERS form.  One
+    row per segment (priority kind).  Also returns counts of
+    ambiguous forms inside already-marked segments and inside
+    1.2, which stay outside this layer (stated residual)."""
+    lines = spec_text.splitlines()
+    sections, sec_index = [], {}
+    amb = []
+    cur_idx, cur_sec = None, None
+    in_fence = False
+    n_in_marked = n_in_mention = 0
+    for i, line in enumerate(lines, 1):
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = HEADING.match(line)
+        if m:
+            if m.group(2) == "7.4":
+                break
+            cur_sec = m.group(2)
+            if cur_sec not in sec_index:
+                sec_index[cur_sec] = len(sections)
+                sections.append(cur_sec)
+            cur_idx = sec_index[cur_sec]
+            continue
+        for seg in segments(line):
+            kind = None
+            for k, (_name, pat) in enumerate(AMB_MARKERS):
+                if pat.search(seg):
+                    kind = k
+                    break
+            if kind is None:
+                continue
+            if markers_in(seg):
+                n_in_marked += 1
+                continue
+            if cur_sec == "1.2":
+                n_in_mention += 1
+                continue
+            emit, mention_th = th_roles(seg)
+            actor = 0
+            for code, pat in ACTORS:
+                if pat.search(seg):
+                    actor = code
+                    break
+            seg_stripped = seg.strip()
+            subj_mask, subj_primary = subject_of(seg)
+            cond_mask, cond_nums = cond_of(seg)
+            amb.append(dict(
+                sec_idx=cur_idx, line=i, amb_kind=kind,
+                amb_name=AMB_MARKERS[kind][0],
+                historical=("rc64 では" in seg
+                            and "だった" in seg),
+                has_cond=bool(COND.search(seg)),
+                actor=actor, th_emit=emit, th_mention=mention_th,
+                excerpt=seg_stripped[:EXCERPT_CAP],
+                segment=seg_stripped,
+                subject_mask=subj_mask,
+                primary_subject=subj_primary,
+                cond_mask=cond_mask, cond_nums=cond_nums,
+                obj_tokens=object_tokens(seg),
+                surface_tokens=surface_tokens(seg)))
+    return amb, n_in_marked, n_in_mention
+
+
+def ambiguous_analysis(clauses, amb, analysis):
+    """Round 9 strong-channel ambiguous candidates plus the
+    counted weak-channel residual.  Strong: opposite main
+    modality (mentions/historical excluded on both sides)
+    sharing a specific backtick token or a thEmit code.
+    Weak residual: sharing only a generic token, or only a
+    surface token with a token-less side; counted, not
+    enumerated for adjudication in this round."""
+    spec_id = {t: i for i, t in enumerate(analysis["specific"])}
+    gen_id = {t: i for i, t in enumerate(analysis["generic"])}
+    surf_id = {t: i for i, t in enumerate(analysis["surface"])}
+    for a in amb:
+        a["specific_obj_token_ids"] = sorted(
+            spec_id[t] for t in a["obj_tokens"] if t in spec_id)
+        a["generic_obj_token_ids"] = sorted(
+            gen_id[t] for t in a["obj_tokens"] if t in gen_id)
+        a["surface_token_ids"] = sorted(
+            surf_id[t] for t in a["surface_tokens"]
+            if t in surf_id)
+        a["surface_token_mask"] = sum(
+            1 << i for i in a["surface_token_ids"])
+    strong, weak_generic, weak_surface = [], 0, 0
+    for ai, a in enumerate(amb):
+        if a["historical"]:
+            continue
+        opp = AMB_OPPOSITE[a["amb_name"]]
+        for ci, c in enumerate(clauses):
+            if c["modality"] != opp or c["mention"] \
+                    or c["historical"]:
+                continue
+            shared_spec = sorted(
+                t for t in a["obj_tokens"] & c["obj_tokens"]
+                if t in spec_id)
+            shared_th = sorted(set(a["th_emit"])
+                               & set(c["th_emit"]))
+            if shared_spec or shared_th:
+                strong.append((ai, ci, shared_spec, shared_th))
+                continue
+            if any(t in gen_id
+                   for t in a["obj_tokens"] & c["obj_tokens"]):
+                weak_generic += 1
+                continue
+            if (not a["obj_tokens"] or not c["obj_tokens"]) \
+                    and any(t in surf_id for t in
+                            a["surface_tokens"]
+                            & c["surface_tokens"]):
+                weak_surface += 1
+    return dict(strong=strong, weak_generic=weak_generic,
+                weak_surface=weak_surface)
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -602,6 +785,34 @@ def generate(spec_text):
                                     analysis["generic_pairs"])
     surf_class = pair_classification(clauses,
                                      analysis["surface_pairs"])
+    amb, amb_in_marked, amb_in_mention = \
+        extract_ambiguous(spec_text)
+    amb_analysis = ambiguous_analysis(clauses, amb, analysis)
+    amb_counts = {name: sum(1 for a in amb
+                            if a["amb_name"] == name)
+                  for name, _p in AMB_MARKERS}
+    amb_strong = amb_analysis["strong"]
+    amb_pairs_lean = "[" + ", ".join(
+        f"({a}, {b})" for a, b, _s, _t in amb_strong) + "]"
+    amb_kind_names_lean = "[" + ", ".join(
+        lean_str(n) for n, _p in AMB_MARKERS) + "]"
+    amb_rows = []
+    for idx, a in enumerate(amb):
+        sec = "none" if a["sec_idx"] is None \
+            else f"(some {a['sec_idx']})"
+        amb_rows.append(
+            f"⟨{idx}, {sec}, {a['line']}, {a['amb_kind']}, "
+            f"{str(a['historical']).lower()}, "
+            f"{str(a['has_cond']).lower()}, {a['actor']}, "
+            f"{a['th_emit']}, {a['th_mention']}, "
+            f"{lean_str(a['excerpt'])}, {a['subject_mask']}, "
+            f"{a['primary_subject']}, {a['cond_mask']}, "
+            f"{a['cond_nums']}, "
+            f"{a['specific_obj_token_ids']}, "
+            f"{a['generic_obj_token_ids']}, "
+            f"{a['surface_token_mask']}, "
+            f"{len(a['obj_tokens'])}⟩")
+    amb_rows_lean = "\n".join(f"  {r}," for r in amb_rows)
     n_tokenless = len(analysis["tokenless"])
     n_tokenless_must = sum(
         1 for i in analysis["tokenless"]
@@ -669,7 +880,8 @@ def generate(spec_text):
     assert sorted(cand_ordered) == cand
     cand_lean = "[" + ", ".join(str(x) for x in cand_ordered) + "]"
 
-    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7, draft,
+    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7/9,
+   draft,
    unfrozen).  GENERATED by ga-lean/extract_semantic71.py from
    spec/truesharp-spec-7.1.0-rc1-draft.md
    (SHA-256 {sha}).
@@ -719,10 +931,28 @@ def generate(spec_text):
    {surf_class['same_line']}, subject-mask overlap=
    {surf_class['subject_overlap']}, same primary subject=
    {surf_class['primary_same']}, condition-overlap classes=
-   {surf_class['cond_classes']}).  Pairs sharing no specific/
-   generic/surface token, pairs whose both sides carry
-   unshared backtick tokens, marker-less duties and ambiguous
-   forms remain an UNADJUDICATED residual outside candidate
+   {surf_class['cond_classes']}).  Round 9: the prohibition
+   lexicon was widened to the general てはならない/てはならず
+   and the continuative 禁止され、 (inflections of existing
+   markers; reports/round9-k08.md), and ambiguous deontic
+   forms in marker-less segments are inventoried separately
+   as ambClausesS={len(amb)} (ambProhib={amb_counts['ambProhib']},
+   ambPermit={amb_counts['ambPermit']}, ambDuty={amb_counts['ambDuty']},
+   ambShould={amb_counts['ambShould']}; ambiguous forms inside
+   already-marked segments={amb_in_marked} and inside 1.2=
+   {amb_in_mention} stay outside this layer).  Ambiguous
+   forms are NOT merged into the modality counts above.
+   Strong-channel ambiguous candidate pairs (opposite main
+   modality, sharing a specific token or a thEmit code)=
+   {len(amb_strong)}, enumerated as ambCandidatePairs for
+   adjudication; ambiguous pairs sharing only a generic
+   token={amb_analysis['weak_generic']} or only a surface
+   token={amb_analysis['weak_surface']} are an UNADJUDICATED
+   residual, counted here and not enumerated.  Pairs sharing
+   no specific/generic/surface token, pairs whose both sides
+   carry unshared backtick tokens, plain marker-less
+   する/とする duties and ambiguous pairs sharing nothing
+   remain an UNADJUDICATED residual outside candidate
    generation.  Mechanical classification groups pairs for
    adjudication; it prunes nothing and decides nothing.
    Subject/condition lexicons and limits are stated in the
@@ -1097,6 +1327,131 @@ theorem generic_surface_nonvacuous :
         synthSurfaceDuty = false := by
   decide
 
+/-- Round 9 ambiguous-form kind names, priority order:
+    0 = ambProhib (できない/できず/許容されない/許されない/
+    認められない/認めず), 1 = ambPermit (できる/でき、/
+    許容する・され・し/許され/認める/認められる),
+    2 = ambDuty (ものとする/必要である・だ・とする・とし/
+    義務である・とする), 3 = ambShould (推奨される・する・
+    され/望ましい).  Lexicon in the generator docstring. -/
+def ambKindNames : List String := {amb_kind_names_lean}
+
+/-- One marker-less segment carrying an ambiguous deontic
+    form (round 9).  Fields mirror `SClause` minus modality
+    and marker kind; `ambKind` indexes `ambKindNames`.
+    These rows are NOT main clauses and are not merged into
+    the modality counts: the forms are ambiguous between
+    inability/ability/definition/note and a deontic
+    reading.  Token ids/mask use the same code-less
+    dictionaries as `SClause` (df universe is the main
+    code-less clauses; an ambiguous token outside the
+    dictionary carries no id, a stated limit). -/
+structure AClause where
+  idx : Nat
+  secIdx : Option Nat
+  line : Nat
+  ambKind : Nat
+  historical : Bool
+  hasCond : Bool
+  actor : Nat
+  thEmit : List Nat
+  thMention : List Nat
+  excerpt : String
+  subjectMask : Nat
+  primarySubject : Nat
+  condMask : Nat
+  condNums : List Nat
+  specificObjTokens : List Nat
+  genericObjTokens : List Nat
+  surfaceTokenMask : Nat
+  objTokenCount : Nat
+  deriving DecidableEq, Repr
+
+def ambClausesS : List AClause := [
+{amb_rows_lean}
+]
+
+theorem ambClausesS_length :
+    ambClausesS.length = {len(amb)} := by
+  decide
+
+set_option maxRecDepth 8192 in
+theorem ambClausesS_kind_counts :
+    (ambClausesS.filter (fun a => a.ambKind == 0)).length
+      = {amb_counts['ambProhib']} ∧
+    (ambClausesS.filter (fun a => a.ambKind == 1)).length
+      = {amb_counts['ambPermit']} ∧
+    (ambClausesS.filter (fun a => a.ambKind == 2)).length
+      = {amb_counts['ambDuty']} ∧
+    (ambClausesS.filter (fun a => a.ambKind == 3)).length
+      = {amb_counts['ambShould']} := by
+  decide
+
+/-- Opposite main modality for an ambiguous kind:
+    ambProhib (0) is checked against must clauses;
+    ambPermit/ambDuty/ambShould against mustNot clauses. -/
+def ambOpposite (k : Nat) (m : SMod) : Bool :=
+  if k == 0 then m == .must else m == .mustNot
+
+/-- Round 9 strong-channel ambiguous candidate predicate:
+    an ambiguous segment and an opposite-modality main
+    clause (mentions/historical excluded) sharing a
+    specific backtick token or a thEmit diagnostic code.
+    Ambiguous pairs sharing only a generic or surface token
+    are a counted UNADJUDICATED residual in the header, not
+    enumerated here; pairs sharing nothing and plain
+    marker-less duties remain outside candidate generation.
+    A candidate is not a contradiction, and absence of
+    candidates would not prove absence of contradiction. -/
+def ambConflictPair (a : AClause) (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && (a.specificObjTokens.any
+          (fun t => t ∈ b.specificObjTokens)
+        || a.thEmit.any (fun th => th ∈ b.thEmit))
+
+/-- Main clauses pre-filtered by modality, so the pair
+    computation below checks token/code sharing only
+    against the opposite modality (filtering the whole
+    table per ambiguous segment risks heartbeat limits,
+    as in round 4/7). -/
+def ambMainMusts : List SClause :=
+  clausesS.filter (fun b => b.modality == .must)
+
+def ambMainMustNots : List SClause :=
+  clausesS.filter (fun b => b.modality == .mustNot)
+
+def ambCandidatePairs : List (Nat × Nat) :=
+  ambClausesS.flatMap (fun a =>
+    ((if a.ambKind == 0 then ambMainMusts
+      else ambMainMustNots).filter (fun b =>
+      ambConflictPair a b)).map (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem ambCandidatePairs_eq :
+    ambCandidatePairs = {amb_pairs_lean} := by
+  decide
+
+private def synthAmbProhib : AClause :=
+  ⟨0, none, 0, 0, false, false, 0, [999], [], "",
+   0, 0, 0, [], [0], [], 0, 1⟩
+
+private def synthAmbPermit : AClause :=
+  ⟨1, none, 0, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [0], [], 0, 1⟩
+
+/-- Non-vacuity of the round-9 predicate: an ambProhib
+    segment fires against a must clause sharing a specific
+    token and a thEmit code, an ambPermit segment fires
+    against a mustNot clause, and neither fires against
+    the same-polarity modality. -/
+theorem ambConflictPair_nonvacuous :
+    ambConflictPair synthAmbProhib synthDuty = true ∧
+    ambConflictPair synthAmbProhib synthProhib = false ∧
+    ambConflictPair synthAmbPermit synthProhib = true ∧
+    ambConflictPair synthAmbPermit synthDuty = false := by
+  decide
+
 end NormativeSemantic71
 end TrueSharp
 """
@@ -1119,7 +1474,13 @@ end TrueSharp
                  surface_class=surf_class,
                  pair_classes=pair_classes,
                  pair_subj_overlap=pair_subj_overlap,
-                 pair_same_line=pair_same_line)
+                 pair_same_line=pair_same_line,
+                 amb=len(amb), amb_counts=amb_counts,
+                 amb_in_marked=amb_in_marked,
+                 amb_in_mention=amb_in_mention,
+                 amb_strong=len(amb_strong),
+                 amb_weak_generic=amb_analysis["weak_generic"],
+                 amb_weak_surface=amb_analysis["weak_surface"])
     return src, stats
 
 
@@ -1141,7 +1502,11 @@ def main():
               f"codelessPairs={st['codeless_pairs']} "
               f"genericPairs={st['generic_only']} "
               f"tokenless={st['tokenless']} "
-              f"surfacePairs={st['surface_pairs']})")
+              f"surfacePairs={st['surface_pairs']} "
+              f"amb={st['amb']} ambCounts={st['amb_counts']} "
+              f"ambStrong={st['amb_strong']} "
+              f"ambWeak={st['amb_weak_generic']}/"
+              f"{st['amb_weak_surface']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -1163,6 +1528,12 @@ def main():
           f"surfacePairs={st['surface_pairs']} "
           f"surfaceClass={st['surface_class']} "
           f"pairClasses={st['pair_classes']} "
+          f"amb={st['amb']} ambCounts={st['amb_counts']} "
+          f"ambInMarked={st['amb_in_marked']} "
+          f"ambInMention={st['amb_in_mention']} "
+          f"ambStrong={st['amb_strong']} "
+          f"ambWeakGeneric={st['amb_weak_generic']} "
+          f"ambWeakSurface={st['amb_weak_surface']} "
           f"spec_sha256={st['sha']}")
     return 0
 

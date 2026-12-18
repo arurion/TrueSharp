@@ -178,19 +178,21 @@ check("partial/missing rows not counted as reproduced or acceptance",
 # NormativeSemantic71 tables embedded verbatim into the main file;
 # reports/round5-lean-spec.md), in round6 (849 -> 862:
 # subject/condition/code-less candidate layer, theorem +4/def +9;
-# reports/round6-k08.md) and in round7 (862 -> 871:
+# reports/round6-k08.md), in round7 (862 -> 871:
 # generic/surface candidate layer, theorem +3/def +6;
-# reports/round7-k08.md).
+# reports/round7-k08.md) and in round9 (871 -> 883:
+# ambiguous-form layer, theorem +4/def +7/structure +1;
+# reports/round9-k08.md).
 decl = {kw: len(re.findall(rf"^{kw}\b", lean, re.M))
         for kw in ("theorem", "def", "inductive", "structure", "abbrev")}
 total_decl = sum(decl.values())
 print(f"Lean anchored declarations (approx): {decl} total={total_decl} "
       f"lines={len(lean.splitlines())} bytes={len(lean.encode('utf-8'))}")
 check("Lean declaration snapshot (theorem/def/inductive/structure/abbrev)",
-      decl == {"theorem": 284, "def": 490, "inductive": 54,
-               "structure": 42, "abbrev": 1},
+      decl == {"theorem": 288, "def": 497, "inductive": 54,
+               "structure": 43, "abbrev": 1},
       str(decl))
-check("Lean declaration total approx 871", total_decl == 871, str(total_decl))
+check("Lean declaration total approx 883", total_decl == 883, str(total_decl))
 check("Lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", lean, re.M))
 # Header window widened in round6 and again in round7: the

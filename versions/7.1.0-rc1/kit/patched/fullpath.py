@@ -87,9 +87,16 @@ UNINTEGRATED = [
     # (y+0 etc.), +/- and comparison operand equality, and
     # relational signatures (return type = a parameter, equal
     # parameters) inferred from fn bodies are tracked through
-    # return/call arguments; non-type-preserving expressions
-    # (unknown*unknown, unknown/unknown) and raw asm units
-    # remain unchecked.
+    # return/call arguments.  Since round9 K05
+    # non-type-preserving multiplication/division/remainder
+    # type possibilities are kept as deferred constraints and
+    # pruned by later-determined types, and global-mediated
+    # cross-context equality is tracked for the safe subset
+    # (non-writing fn return/parameter/global relations,
+    # unconditional final global writes, prep equalities over
+    # globals not written outside prep); nested
+    # non-type-preserving result relations, conditional global
+    # writes and raw asm units remain unchecked.
     # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
@@ -1299,6 +1306,9 @@ class Compiler:
         # position, not entry depth 0 or the final residual
         # (K06 round8 peak uniformity).
         self._asm_timeline = {}
+        # (ctx, gi, fn) -> max absolute asm peak in the context
+        # (fn internal peak composition, K06 round9).
+        self._asm_peak_by_key = {}
         # (context, fn_name, pos, glyph_index, slot|None, seq) per
         # asm WS[] write / RS[] read; slot None = statically unknown
         # (dynamic).  seq preserves analysis order within one asm
@@ -6435,6 +6445,8 @@ class Compiler:
                         self.asm_rs_reads.append(record)
                 self.asm_effects.append((net, peak, known))
                 self.asm_peak = max(self.asm_peak, peak)
+                if peak > self._asm_peak_by_key.get(rkey, 0):
+                    self._asm_peak_by_key[rkey] = peak
                 if (known and (net != 0 or under)) or (
                         not known and any(
                             u != 'modify-call' for u in unknown)):
@@ -7578,21 +7590,40 @@ class Compiler:
                     code, pos + len(prefix.encode()), glyph=gi))
 
     # ---------- resource ----------
-    def _expr_peak(self, expr):
-        """Canonical relative stack peak of an expression token
-        slice (spec 5.2): leaf 1; binary peak is
-        max(relPeak(A), 1 + relPeak(B), 2 + opRelPeak(op)) with
-        opRelPeak +,-,comparisons 0, * 3, / 4, % 5, &,|,^ 3,
-        dynamic << 2 (constant-amount << inlines, 0), >> 62.
-        Fully constant subexpressions fold, so no operator term.
-        Short-circuit peak is max(relPeak(A) + 1, relPeak(B))."""
+    def _expr_summary(self, expr, fn_summary=None):
+        """Expression stack summary (peak, net, may_leak, const)
+        relative to the evaluation base (spec 5.2; K06 round9).
+
+        peak: canonical relative peak (leaf 1; binary
+        max(relPeak(A), net(A) + relPeak(B),
+        net(A) + net(B) + opRelPeak(op)), which reduces to the
+        round8 formula when both nets are 1; opRelPeak
+        +,-,comparisons 0, * 3, / 4, % 5, &,|,^ 3, dynamic
+        << 2, >> 62; fully constant subexpressions fold).
+        net: stack height after evaluation (1 + leaked
+        elements for a value expression).  may_leak:
+        MayLeakAsm -- the expression may call a function whose
+        body (transitively) contains asm / leaks / clears, so
+        operand-protection columns apply.  A user-function call
+        composes the callee summary at the call-site base
+        (round9; before, fn-body floors were entry-relative
+        and the call expression counted argument evaluation
+        only): argument evaluation with the MayLeakAsm spill
+        column (preceding args spilled to scratch slots,
+        PCS slot + SWAP + WS, then re-pushed PCS + RS in
+        reverse -- generation always spills for N >= 2), the
+        call transition N + w(fid), the FDEF prologue
+        max_i((N-i+1) + w(slot_i)), and peak_internal(callee),
+        all on the post-argument leak base.  fn_summary(name)
+        returns dict(internal, leak, may_leak, ret, prologue,
+        w_fid) or None for a non-user callee."""
         pos = [0]
         op_rel = {'*': 3, '/': 4, '%': 5, '&': 3, '|': 3, '^': 3,
                   '<<': 2, '>>': 62}
 
         def parse_atom():
             if pos[0] >= len(expr):
-                return 1, True
+                return 1, 1, False, True
             t = expr[pos[0]]; pos[0] += 1
             if t.text == '(':
                 v = parse_level(0)
@@ -7615,9 +7646,10 @@ class Compiler:
                     if pos[0] < len(expr) \
                             and expr[pos[0]].text == ')':
                         pos[0] += 1
-                    return v[0], False
-                return 1, False
-            peak, const = 1, t.kind in ('int',) + UNITS \
+                    return v[0], v[1], v[2], False
+                return 1, 1, False, False
+            peak, net, may = 1, 1, False
+            const = t.kind in ('int',) + UNITS \
                 or t.text in ('true', 'false')
             # postfix: member access, index, call
             while pos[0] < len(expr):
@@ -7628,28 +7660,58 @@ class Compiler:
                 elif x.text == '[':
                     pos[0] += 1
                     v = parse_level(0)
-                    peak = max(peak, 1 + v[0])
+                    # tape read: idx, clamp push, base push
+                    # (widths 1 in the normal range; the exact
+                    # tape column floor is added separately)
+                    peak = max(peak, v[0], v[1] + 1)
+                    net, may = v[1], may or v[2]
                     const = False
                     if pos[0] < len(expr) \
                             and expr[pos[0]].text == ']':
                         pos[0] += 1
                 elif x.text == '(':
-                    # call: args evaluated left-to-right, spilled
                     pos[0] += 1
-                    nargs = 0
+                    args = []
                     while pos[0] < len(expr) \
                             and expr[pos[0]].text != ')':
-                        v = parse_level(0)
-                        peak = max(peak, nargs + v[0])
-                        nargs += 1
+                        args.append(parse_level(0))
                         if pos[0] < len(expr) \
                                 and expr[pos[0]].text == ',':
                             pos[0] += 1
                     pos[0] += 1
                     const = False
+                    summ = fn_summary(t.text) \
+                        if fn_summary is not None else None
+                    n = len(args)
+                    leak = 0
+                    for k, a in enumerate(args):
+                        cand = leak + a[0]
+                        if n >= 2 and k < n - 1:
+                            # spill column: PCS s_k on top of
+                            # the evaluated arg (+ SWAP/WS)
+                            cand = max(cand, leak + a[1] + 1)
+                        peak = max(peak, cand)
+                        leak += a[1] - 1
+                        may = may or a[2]
+                    if n >= 2:
+                        # reload column: last arg + leak base,
+                        # re-push spilled args in reverse
+                        peak = max(peak, leak + n)
+                    if summ is not None:
+                        peak = max(
+                            peak,
+                            leak + n + summ.get('w_fid', 1),
+                            leak + summ.get('prologue', 0),
+                            leak + summ.get('internal', 0))
+                        net = leak + summ.get('leak', 0) \
+                            + summ.get('ret', 1)
+                        may = may or summ.get('may_leak', False)
+                    else:
+                        peak = max(peak, leak + n + 1)
+                        net = leak + 1
                 else:
                     break
-            return peak, const
+            return peak, net, may, const
 
         levels = [('||',), ('&&',), ('|',), ('^',), ('&',),
                   ('==', '!='), ('<', '<=', '>', '>='),
@@ -7664,18 +7726,29 @@ class Compiler:
                 op = expr[pos[0]].text; pos[0] += 1
                 right = parse_level(lv + 1)
                 if op in ('&&', '||'):
-                    peak = max(left[0] + 1, right[0])
-                elif left[1] and right[1]:
+                    # DUP/IF/POP column, then B on the leak
+                    # base left by A
+                    peak = max(left[0], left[1] + 1,
+                               left[1] - 1 + right[0])
+                    net = max(left[1], left[1] - 1 + right[1])
+                elif left[3] and right[3]:
                     peak = max(left[0], 1 + right[0])
+                    net = 1
                 else:
                     rel = op_rel.get(op, 0)
-                    if op == '<<' and right[1]:
+                    if op == '<<' and right[3]:
                         rel = 0
-                    peak = max(left[0], 1 + right[0], 2 + rel)
-                left = (peak, left[1] and right[1])
+                    peak = max(left[0], left[1] + right[0],
+                               left[1] + right[1] + rel)
+                    net = left[1] + right[1] - 1
+                left = (peak, net, left[2] or right[2],
+                        left[3] and right[3])
             return left
 
-        return parse_level(0)[0] if expr else 0
+        return parse_level(0) if expr else (0, 0, False, True)
+
+    def _expr_peak(self, expr, fn_summary=None):
+        return self._expr_summary(expr, fn_summary)[0]
 
     # ---------- canonical Storage allocation plan ----------
     _HELPER_DEPS = {
@@ -8567,34 +8640,44 @@ class Compiler:
                 th112_emitted = True
         # Static peak floors, composed uniformly on the asm
         # residual depth d_cur at each component's execution
-        # point (spec 5.2; K06 round8).  Before round8 only
-        # the Phase 4 when batch composed on the residual:
-        # expression floors were decl/assign RHS only at entry
-        # depth 0 (conditions, return, Shift displacement,
-        # compound assign, expression statements and fn bodies
-        # were not counted at all), tape-access floors were
-        # entry depth 0, and the stabRelPeak floor (spec 5.2:
-        # 9 with a stab body) was not counted, so e.g. a
-        # 249-deep asm leak plus a >> expression (relPeak 64)
-        # reported peak 249 and no TH102.  Phase 3 scalar code
-        # runs in source order interleaved with asm, so those
-        # components take the residual of the last preceding
-        # asm block in the same context; Phase 4 when and
-        # Phase 7 stab run after Phase 3, so they take the
-        # final glyph residual regardless of source position.
-        # Tape zero-init stays entry depth 0: init is emitted
-        # at the prep/glyph head before the scalar body (and
-        # at fn entry), so no asm residual precedes it.
-        # Remaining non-uniformity (documented, not hidden):
-        # fn-body floors are relative to fn entry -- the
-        # call-site base depth is not composed (the call
-        # expression floor counts argument evaluation only);
-        # align/interpolate/shadow-restore/GS-restore columns
-        # have no floor here; MayLeakAsm operand-protection
-        # columns are not modelled.  A nonzero residual is
-        # itself TH115; peak_pos tracks the exceeding
-        # component so source order decides the first fatal
-        # diagnostic in the resource phase.
+        # point (spec 5.2; K06 round8, extended round9).
+        # Phase 3 scalar code runs in source order interleaved
+        # with asm, so those components take the residual of
+        # the last preceding asm block in the same context;
+        # Phase 4 when, Phase 5 interpolate and Phase 7 stab
+        # run after Phase 3, so they take the final glyph
+        # residual.  Phase 0 shadow restore, Phase 1 preserve
+        # setup and Phase 2 align/touch/constrain run before
+        # Phase 3 at entry depth 0.  Tape zero-init stays
+        # entry depth 0 (emitted at the prep/glyph head and
+        # at fn entry).  Round9 closes the round8 residual
+        # non-uniformity that is implementable in this floor
+        # model: (a) user-function call sites compose
+        # peak_internal(callee) -- itself the max of the fn
+        # body's floors, its asm peak, its tape-access floor
+        # and, for direct-asm fns, the RestoreDefaultGS entry
+        # (+1) / exit (ret + leak + 1) columns -- on the
+        # call-site base via _expr_summary, including the
+        # MayLeakAsm spill/reload protection columns of a
+        # multi-arg call and the dx-first SWAP/store column
+        # of a MayLeakAsm Shift displacement; (b) Phase 2
+        # SHP batches (<=254 points), Phase 5 interpolate,
+        # shadow save/restore and GS-restore columns carry
+        # floors.  Remaining non-uniformity (documented, not
+        # hidden): generation does not lower MayLeakAsm
+        # protection for assign/binary/tape/condition operands
+        # (slot-first / operand-first columns are modelled as
+        # generated, which overstates the spec protection
+        # formula but matches the emitted code; a leaking or
+        # clearing callee there is TH115 / undefined-order
+        # territory, not silently peak-exact); spill/slot
+        # widths are 1 in the normal range (exact where the
+        # plan gives the slot); a CLEAR inside a callee makes
+        # the leak sum an overestimate; shared-helper peaks
+        # remain the spec table values via opRelPeak.  A
+        # nonzero residual is itself TH115; peak_pos tracks
+        # the exceeding component so source order decides the
+        # first fatal diagnostic in the resource phase.
         peak = 0
         peak_pos = 0
         def consider(cand, pos):
@@ -8610,209 +8693,28 @@ class Compiler:
                 else:
                     break
             return res
-        # (body, rkey, scope) for prep/glyph entries and fns.
+        # (body, rkey, scope, kind) for prep/glyph entries
+        # and fns.  Scope names match the allocation plan.
         peak_contexts = []
         glyph_entry = 0
         for label, body in self.entries:
             if label.startswith('glyph:'):
+                gname = self.glyphs[glyph_entry][0] \
+                    if glyph_entry < len(self.glyphs) else label
                 peak_contexts.append(
                     (body, ('glyph', glyph_entry, None),
-                     label))
+                     f'glyph:{gname}', 'glyph'))
                 glyph_entry += 1
             else:
                 peak_contexts.append(
-                    (body, ('prep', None, None), 'main'))
+                    (body, ('prep', None, None), 'main', 'prep'))
         for fn in self.fns.values():
             peak_contexts.append(
-                (fn.body, ('fn', None, fn.name), fn.name))
-        assign_ops = ('=', '+=', '-=', '*=', '/=', '%=',
-                      '<<=', '>>=', '&=', '|=', '^=')
-        for body, rkey, _scope in peak_contexts:
-            # when-block token spans: Shift displacement there
-            # is Phase 4 and covered by the when floor below.
-            when_spans = []
-            i = 0
-            while i < len(body):
-                if body[i].text == 'when':
-                    j = i + 1
-                    while j < len(body) and body[j].text != '{':
-                        j += 1
-                    if j < len(body):
-                        end = _brace_span(body, j)
-                        if end is not None:
-                            when_spans.append((i, end))
-                            i = end
-                            continue
-                i += 1
-            def in_when(idx):
-                return any(a <= idx < b for a, b in when_spans)
-            i = 0
-            while i < len(body):
-                t = body[i]
-                if t.text in assign_ops and not in_when(i):
-                    k, depth_ = i + 1, 0
-                    while k < len(body):
-                        x = body[k].text
-                        if depth_ == 0 and x in (';', ','):
-                            break
-                        if x in '([{':
-                            depth_ += 1
-                        elif x in ')]}':
-                            if depth_ == 0:
-                                break
-                            depth_ -= 1
-                        k += 1
-                    if k > i + 1:
-                        # Slot-first store: d_cur + max(w(slot),
-                        # 1 + relPeak(RHS)) (spec 5.5.1); the
-                        # 1 + relPeak term dominates w <= 2.
-                        consider(residual_before(rkey, t.pos)
-                                 + 1 + self._expr_peak(
-                                     body[i + 1:k]), t.pos)
-                    i = k
-                    continue
-                if t.text == 'return' and i + 1 < len(body) \
-                        and body[i + 1].text != ';':
-                    k, depth_ = i + 1, 0
-                    while k < len(body):
-                        x = body[k].text
-                        if depth_ == 0 and x == ';':
-                            break
-                        if x in '([{':
-                            depth_ += 1
-                        elif x in ')]}':
-                            if depth_ == 0:
-                                break
-                            depth_ -= 1
-                        k += 1
-                    consider(residual_before(rkey, t.pos)
-                             + self._expr_peak(body[i + 1:k]),
-                             t.pos)
-                    i = k
-                    continue
-                if t.text in ('if', 'while') \
-                        and i + 1 < len(body) \
-                        and body[i + 1].text == '(':
-                    k, depth_ = i + 1, 0
-                    while k < len(body):
-                        depth_ += (body[k].text == '(') \
-                            - (body[k].text == ')')
-                        k += 1
-                        if depth_ == 0:
-                            break
-                    consider(residual_before(rkey, t.pos)
-                             + self._expr_peak(body[i + 2:k - 1]),
-                             t.pos)
-                    i += 1
-                    continue
-                if t.text == 'for' and i + 1 < len(body) \
-                        and body[i + 1].text == '(':
-                    # for header: init/update assigns are
-                    # scanned above; count the condition (and
-                    # any non-assign update) segment here.
-                    k, depth_ = i + 1, 0
-                    while k < len(body):
-                        depth_ += (body[k].text == '(') \
-                            - (body[k].text == ')')
-                        k += 1
-                        if depth_ == 0:
-                            break
-                    seg, segs = [], []
-                    for x in body[i + 2:k - 1]:
-                        if x.text == ';':
-                            segs.append(seg); seg = []
-                        else:
-                            seg.append(x)
-                    segs.append(seg)
-                    for seg in segs[1:]:
-                        if seg:
-                            consider(
-                                residual_before(rkey, t.pos)
-                                + self._expr_peak(seg), t.pos)
-                    i += 1
-                    continue
-                if t.kind == 'ident' and not in_when(i) \
-                        and (i == 0 or body[i - 1].text
-                             in (';', '{', '}')) \
-                        and i + 1 < len(body) \
-                        and body[i + 1].text in ('(', '.'):
-                    # Expression statement (call / method
-                    # chain): argument evaluation floor.
-                    k, depth_ = i, 0
-                    while k < len(body):
-                        x = body[k].text
-                        if depth_ == 0 and x == ';':
-                            break
-                        if x in '([{':
-                            depth_ += 1
-                        elif x in ')]}':
-                            if depth_ == 0:
-                                break
-                            depth_ -= 1
-                        k += 1
-                    if not any(x.text in assign_ops
-                               for x in body[i:k]):
-                        consider(residual_before(rkey, t.pos)
-                                 + self._expr_peak(body[i:k]),
-                                 t.pos)
-                        # A Shift* displacement inside the
-                        # statement also carries the s_tmp
-                        # store / pt-first +1 (spec 5.3(3):
-                        # d_cur + max(w, 1 + relPeak(disp))).
-                        # Without this the plain receiver form
-                        # undercounted by 1 versus the
-                        # parenthesized form, which reaches
-                        # the Shift branch below (round8
-                        # integration; identical bytecode).
-                        for m in range(i, k - 1):
-                            if body[m].text in ('Shift', 'ShiftX',
-                                                'ShiftY') \
-                                    and body[m + 1].text == '(':
-                                e, depth_ = m + 1, 0
-                                while e < k:
-                                    depth_ += \
-                                        (body[e].text == '(') \
-                                        - (body[e].text == ')')
-                                    e += 1
-                                    if depth_ == 0:
-                                        break
-                                if e - 1 > m + 2:
-                                    consider(
-                                        residual_before(
-                                            rkey, body[m].pos)
-                                        + 1 + self._expr_peak(
-                                            body[m + 2:e - 1]),
-                                        body[m].pos)
-                    i = k
-                    continue
-                if t.text in ('Shift', 'ShiftX', 'ShiftY') \
-                        and not in_when(i) \
-                        and i + 1 < len(body) \
-                        and body[i + 1].text == '(':
-                    k, depth_ = i + 1, 0
-                    while k < len(body):
-                        depth_ += (body[k].text == '(') \
-                            - (body[k].text == ')')
-                        k += 1
-                        if depth_ == 0:
-                            break
-                    if k - 1 > i + 2:
-                        # s_tmp store / pt-first: d_cur +
-                        # max(w, 1 + relPeak(disp)) (5.3(3)).
-                        consider(residual_before(rkey, t.pos)
-                                 + 1 + self._expr_peak(
-                                     body[i + 2:k - 1]), t.pos)
-                    i = k
-                    continue
-                i += 1
-        # Tape zero-init (entry depth 0, see above) and
-        # tape-access column peaks (spec 3.3 / 5.5.1): a Safe
-        # access peaks at max(2, 1+w(N-1), 1+w(base)) from the
-        # clamp column, an unsafe access (clamp omitted) at
-        # 1+w(base), composed on the residual at the access
-        # occurrence (max over occurrences of that tape in
-        # the context; AST nodes carry no position).
-        # w(v) is the PushConst32 width.
+                (fn.body, ('fn', None, fn.name), fn.name, 'fn'))
+        # Tape-access column floors per scope (spec 3.3 /
+        # 5.5.1), composed on the residual at the access
+        # occurrence; tape zero-init at entry depth 0.
+        tape_floor = {}   # scope -> (cand, pos)
         if self._plan is not None:
             def _w(v):
                 return 1 if v < 32768 else 2
@@ -8823,15 +8725,15 @@ class Compiler:
                 if gi < len(eff) and eff[gi]}
             for (scope, _name), (base, n) in \
                     self._plan['tape_map'].items():
-                if scope != 'global' and scope not in glyph_scope_ok:
+                if scope != 'global' and scope not in glyph_scope_ok \
+                        and scope not in self.fns:
                     continue
                 if n > 16 or base + n - 1 >= 32768:
                     consider(3, 0)
                 elif n:
                     consider(2, 0)
-            # residual at tape-access occurrences, by scope
             tape_residual = {}
-            for body, rkey, scope in peak_contexts:
+            for body, rkey, scope, _kind in peak_contexts:
                 for idx in range(len(body) - 1):
                     if body[idx + 1].text == '[':
                         key = (scope, body[idx].text)
@@ -8840,7 +8742,8 @@ class Compiler:
                                 key, (-1, 0))[0]:
                             tape_residual[key] = (res, body[idx].pos)
             contexts = [('main', self._plan['prep_stmts'])]
-            contexts += [(f'glyph:{name}', stmts) for (name, _b, _t, _p), stmts
+            contexts += [(f'glyph:{name}', stmts)
+                         for (name, _b, _t, _p), stmts
                          in zip(self.glyphs,
                                 self._plan['glyph_stmts_list'])]
             contexts += [(n, stmts) for n, stmts
@@ -8868,23 +8771,310 @@ class Compiler:
                                     1 + _w(base))
                     res, pos = tape_residual.get(
                         (scope, node[1]), (0, 0))
-                    consider(res + floor, pos)
-        # when fragment peak (spec 5.4(5), K06): DELTAP 127-pair
-        # batches peak at 255 and EdgeRef SHPIX 254-point batches
-        # at <=256, so a batched when is accounted in
-        # MaxExprStackDepth / maxp instead of reporting peak 0
-        # for a fragment that really pushes hundreds of values.
-        # The s_tmp slot width comes from the allocation plan.
-        # Phase 4 when runs on the Phase 3 exit depth d_cur, so
-        # a residual asm depth in the same glyph is added
-        # (K06 round7; a nonzero residual is itself TH115, but
-        # the peak/TH102 accounting must not understate the
-        # composed depth -- spec 5.2 d_cur + (2k+1)).
-        # Phase 7 stab likewise: d_cur + stabRelPeak (9 with a
-        # stab body; this generation always emits the body,
-        # even at default amplitude 0, so the glitch-only 2
-        # case does not arise here -- K06 round8).
-        for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
+                    if res + floor > tape_floor.get(
+                            scope, (0, 0))[0]:
+                        tape_floor[scope] = (res + floor, pos)
+        assign_ops = ('=', '+=', '-=', '*=', '/=', '%=',
+                      '<<=', '>>=', '&=', '|=', '^=')
+        op_rel = {'*': 3, '/': 4, '%': 5, '&': 3, '|': 3,
+                  '^': 3, '<<': 2, '>>': 62}
+        fn_summaries = {}
+        fn_visiting = set()
+        def fn_summary(name):
+            if name not in self.fns:
+                return None
+            if name in fn_summaries:
+                return fn_summaries[name]
+            if name in fn_visiting:
+                # Recursion is TH019 already; do not let the
+                # peak model diverge or invent a TH102.
+                return dict(internal=0, leak=0, may_leak=False,
+                            ret=1, prologue=0, w_fid=1)
+            fn_visiting.add(name)
+            fn = self.fns[name]
+            scan = scan_context(fn.body, ('fn', None, name), name)
+            direct_asm = any(t.text == 'asm' for t in fn.body)
+            ret = 0 if self.fn_ret.get(name) == 'void' else 1
+            leak = max(0, self._asm_residual.get(
+                ('fn', None, name), 0)) + scan['stmt_leak'] \
+                + max(0, scan['return_leak'])
+            internal = max(
+                scan['peak'],
+                self._asm_peak_by_key.get(('fn', None, name), 0),
+                tape_floor.get(name, (0, 0))[0])
+            if direct_asm:
+                # RestoreDefaultGS at entry (after arg spill,
+                # stack empty: +1) and at the shared return
+                # label (return value + leak under the
+                # restore pushes: ret + leak + 1).
+                internal = max(internal, 1, ret + leak + 1)
+            slot_map = (self._plan or {}).get('slot_map', {})
+            prologue = 0
+            for i, p in enumerate(fn.params):
+                slot = slot_map.get((name, p),
+                                    slot_map.get(('main', p), 1))
+                prologue = max(prologue, len(fn.params) - i
+                               + self._pcs_width(slot))
+            fn_order = list((self._plan or {}).get(
+                'fn_stmts', self.fns))
+            fid = 20 + (fn_order.index(name)
+                        if name in fn_order else 0)
+            summ = dict(
+                internal=internal, leak=leak,
+                may_leak=bool(direct_asm or scan['may']
+                              or leak > 0),
+                ret=ret, prologue=prologue,
+                w_fid=self._pcs_width(fid))
+            fn_visiting.discard(name)
+            fn_summaries[name] = summ
+            return summ
+        def scan_context(body, rkey, scope):
+            """Peak floors of one context, entry-relative
+            (prep/glyph: absolute, entry depth 0).  Returns
+            peak/pos plus leak accounting for fn summaries."""
+            out = dict(peak=0, pos=0, stmt_leak=0,
+                       return_leak=0, may=False)
+            def cand(c, pos):
+                if c > out['peak']:
+                    out['peak'], out['pos'] = c, pos
+            def summ(toks):
+                v = self._expr_summary(toks, fn_summary)
+                out['may'] = out['may'] or v[2]
+                return v
+            # when-block token spans: Shift displacement there
+            # is Phase 4 and covered by the when floor below.
+            when_spans = []
+            i = 0
+            while i < len(body):
+                if body[i].text == 'when':
+                    j = i + 1
+                    while j < len(body) and body[j].text != '{':
+                        j += 1
+                    if j < len(body):
+                        end = _brace_span(body, j)
+                        if end is not None:
+                            when_spans.append((i, end))
+                            i = end
+                            continue
+                i += 1
+            def in_when(idx):
+                return any(a <= idx < b for a, b in when_spans)
+            def slice_to(i, stops):
+                k, depth_ = i, 0
+                while k < len(body):
+                    x = body[k].text
+                    if depth_ == 0 and x in stops:
+                        break
+                    if x in '([{':
+                        depth_ += 1
+                    elif x in ')]}':
+                        if depth_ == 0:
+                            break
+                        depth_ -= 1
+                    k += 1
+                return k
+            i = 0
+            while i < len(body):
+                t = body[i]
+                if t.text in assign_ops and not in_when(i):
+                    k = slice_to(i + 1, (';', ','))
+                    if k > i + 1:
+                        v = summ(body[i + 1:k])
+                        res = residual_before(rkey, t.pos)
+                        # Slot-first store as generated:
+                        # d_cur + 1 + relPeak(RHS) (spec
+                        # 5.5.1 non-leak form; the MayLeakAsm
+                        # protection form would be lower, see
+                        # the header note).  Compound assign
+                        # stacks the old value under the RHS
+                        # (scalar) or address + old value
+                        # (tape), plus the operator tail.
+                        c = res + 1 + v[0]
+                        if t.text != '=':
+                            rel = op_rel.get(t.text[:-1], 0)
+                            if i > 0 and body[i - 1].text == ']':
+                                c = max(c, res + 2 + v[0],
+                                        res + 3 + rel)
+                            else:
+                                c = max(c, res + 2 + v[0],
+                                        res + 1 + 2 + rel)
+                        cand(c, t.pos)
+                        out['stmt_leak'] += max(0, v[1] - 1)
+                    i = k
+                    continue
+                if t.text == 'return' and i + 1 < len(body) \
+                        and body[i + 1].text != ';':
+                    k = slice_to(i + 1, (';',))
+                    v = summ(body[i + 1:k])
+                    cand(residual_before(rkey, t.pos) + v[0],
+                         t.pos)
+                    out['return_leak'] = max(
+                        out['return_leak'], v[1] - 1)
+                    i = k
+                    continue
+                if t.text in ('if', 'while') \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        depth_ += (body[k].text == '(') \
+                            - (body[k].text == ')')
+                        k += 1
+                        if depth_ == 0:
+                            break
+                    v = summ(body[i + 2:k - 1])
+                    # while: JROF offset is pushed under the
+                    # condition column.
+                    cand(residual_before(rkey, t.pos) + v[0]
+                         + (1 if t.text == 'while' else 0),
+                         t.pos)
+                    out['stmt_leak'] += max(0, v[1] - 1)
+                    i += 1
+                    continue
+                if t.text == 'for' and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        depth_ += (body[k].text == '(') \
+                            - (body[k].text == ')')
+                        k += 1
+                        if depth_ == 0:
+                            break
+                    seg, segs = [], []
+                    for x in body[i + 2:k - 1]:
+                        if x.text == ';':
+                            segs.append(seg); seg = []
+                        else:
+                            seg.append(x)
+                    segs.append(seg)
+                    for si, seg in enumerate(segs[1:]):
+                        if seg:
+                            v = summ(seg)
+                            cand(residual_before(rkey, t.pos)
+                                 + v[0] + (1 if si == 0 else 0),
+                                 t.pos)
+                            out['stmt_leak'] += max(0, v[1] - 1)
+                    i += 1
+                    continue
+                if t.kind == 'ident' and not in_when(i) \
+                        and (i == 0 or body[i - 1].text
+                             in (';', '{', '}')) \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text in ('(', '.'):
+                    k = slice_to(i, (';',))
+                    # Static geo ops (Phase 2/5) are floored
+                    # by the geo column section at their
+                    # execution depth, not as Phase 3
+                    # expression statements at the source
+                    # position residual.
+                    geo_static = any(
+                        body[m].text in ('AlignToGrid', 'Touch',
+                                         'ConstrainTo',
+                                         'InterpolateBetween')
+                        and m > i and body[m - 1].text == '.'
+                        for m in range(i, k))
+                    if not geo_static and not any(
+                            x.text in assign_ops
+                            for x in body[i:k]):
+                        v = summ(body[i:k])
+                        cand(residual_before(rkey, t.pos)
+                             + v[0], t.pos)
+                        out['stmt_leak'] += max(0, v[1] - 1)
+                        # Shift* displacement inside the
+                        # statement: s_tmp store / pt-first
+                        # +1, or the MayLeakAsm dx-first
+                        # SWAP/store column (dx evaluated
+                        # first, then pt/s_tmp pushed on the
+                        # leak base).  Without the +1 the
+                        # plain receiver form undercounted
+                        # versus the parenthesized form
+                        # (round8; identical bytecode).
+                        for m in range(i, k - 1):
+                            if body[m].text in ('Shift', 'ShiftX',
+                                                'ShiftY') \
+                                    and body[m + 1].text == '(':
+                                e, depth_ = m + 1, 0
+                                while e < k:
+                                    depth_ += \
+                                        (body[e].text == '(') \
+                                        - (body[e].text == ')')
+                                    e += 1
+                                    if depth_ == 0:
+                                        break
+                                if e - 1 > m + 2:
+                                    dv = summ(body[m + 2:e - 1])
+                                    res = residual_before(
+                                        rkey, body[m].pos)
+                                    cand(res + (max(dv[0],
+                                                    dv[1] + 1)
+                                                if dv[2] else
+                                                1 + dv[0]),
+                                         body[m].pos)
+                    i = k
+                    continue
+                if t.text in ('Shift', 'ShiftX', 'ShiftY') \
+                        and not in_when(i) \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    k, depth_ = i + 1, 0
+                    while k < len(body):
+                        depth_ += (body[k].text == '(') \
+                            - (body[k].text == ')')
+                        k += 1
+                        if depth_ == 0:
+                            break
+                    if k - 1 > i + 2:
+                        dv = summ(body[i + 2:k - 1])
+                        res = residual_before(rkey, t.pos)
+                        cand(res + (max(dv[0], dv[1] + 1)
+                                    if dv[2] else 1 + dv[0]),
+                             t.pos)
+                    i = k
+                    continue
+                i += 1
+            return out
+        # Entry contexts compose callee internals at their
+        # call sites; reachable fn internals also floor the
+        # total entry-relative (a call site the token scan
+        # does not reach must not drop the old floor).  Dead
+        # fns contribute nothing (spec 5.2).
+        for body, rkey, scope, kind in peak_contexts:
+            if kind == 'fn':
+                continue
+            scan = scan_context(body, rkey, scope)
+            consider(scan['peak'], scan['pos'])
+            if scope in tape_floor:
+                consider(*tape_floor[scope])
+        if 'global' in tape_floor:
+            consider(*tape_floor['global'])
+        for name in sorted(reach):
+            if name in self.fns:
+                consider(fn_summary(name)['internal'],
+                         self.fns[name].pos)
+        # Shadow save/restore and GS-restore columns.
+        plan_d = self._plan or {}
+        shadow_targets = plan_d.get('shadow_targets', [])
+        prep_residual = self._asm_residual.get(
+            ('prep', None, None), 0)
+        prep_body = next((b for label, b in self.entries
+                          if label == 'prep'), [])
+        prep_pos = prep_body[-1].pos if prep_body else 0
+        if shadow_targets:
+            # prep-end save: PCS s_bak; PCS s; RS; WS on the
+            # prep exit residual.
+            consider(prep_residual + max(
+                max(self._pcs_width(shadow),
+                    1 + self._pcs_width(gslot))
+                for gslot, shadow in shadow_targets), prep_pos)
+        if any(t.text == 'asm' for t in prep_body):
+            consider(prep_residual + 1, prep_pos)
+        reachable_asm = any(
+            any(t.text == 'asm' for t in self.fns[n].body)
+            for n in reach if n in self.fns)
+        restore_idx = set(plan_d.get('restore_glyph_indices', []))
+        # when fragment peak (spec 5.4(5), K06) and the
+        # Phase 2/5/3-exit geometry columns, per glyph.
+        for gi, (name, body, text, _pos) in enumerate(self.glyphs):
             contours = self._contours_for(gi, name)
             if not contours:
                 continue
@@ -8894,9 +9084,145 @@ class Compiler:
                     f'glyph:{name}', (1, 0))[0] or 1
             residual = self._asm_residual.get(
                 ('glyph', gi, None), 0)
+            preserve = gi < len(self.glyph_preserve) \
+                and self.glyph_preserve[gi]
+            if preserve:
+                consider(1, _pos)
+            if gi in restore_idx and shadow_targets:
+                # Phase 0 restore at entry depth 0:
+                # PCS s; PCS s_bak; RS; WS per identity.
+                consider(max(
+                    max(self._pcs_width(gslot),
+                        1 + self._pcs_width(shadow))
+                    for gslot, shadow in shadow_targets), _pos)
+            direct_asm = any(t.text == 'asm' for t in body)
+            if direct_asm or (preserve and reachable_asm):
+                # Phase 3 exit RestoreDefaultGS / preserve
+                # SCANCTRL+SCANTYPE re-issue: +1 on d_cur.
+                consider(residual + 1, _pos)
+            # Phase 2 align/touch/constrain SHP batches,
+            # Phase 5 interpolate, Phase 3 Shift batches.
+            # The max over geo matches equals the max over
+            # emitted fragments: a merged/subsumed op's batch
+            # is dominated by the covering op's batch on the
+            # same points (generation dedupe, spec 3.6.1).
+            def batch_peak(pts, with_s_tmp=False):
+                best = 0
+                pts = list(pts)
+                for ci in range(0, len(pts), 254):
+                    ch = pts[ci:ci + 254]
+                    best = max(
+                        best, self._pcs_width(len(ch)),
+                        max([j + self._pcs_width(pt)
+                             for j, pt in enumerate(ch)] + [0]))
+                    if with_s_tmp:
+                        best = max(best, len(ch)
+                                   + self._pcs_width(s_tmp))
+                return best
+            binding_objs = self._binding_objs(gi, contours)
+            gtext = strip_comments_preserve(text)
+            when_spans = []
+            for m in re.finditer(
+                    r'when\s*\(\s*ppem\s*\)\s*\{', gtext):
+                depth, k = 1, m.end()
+                while k < len(gtext) and depth:
+                    depth += {'{': 1, '}': -1}.get(gtext[k], 0)
+                    k += 1
+                when_spans.append((m.start(), k))
+            total_pts = sum(len(c) for c in contours)
+            for m in self._GEO_RE.finditer(gtext):
+                if any(a <= m.start() < b for a, b in when_spans):
+                    continue
+                method = m.group('method')
+                pos = _pos + m.start()
+                aliases, token_aliases = self._aliases_at(
+                    binding_objs, pos)
+                try:
+                    obj = self._geo_object(
+                        contours, m.group('head'),
+                        m.group('members'), aliases)
+                except Exception:
+                    obj = None
+                if obj is None or not obj.get('pts'):
+                    continue
+                if method in ('AlignToGrid', 'Touch',
+                              'ConstrainTo'):
+                    if obj['kind'] == 'pair':
+                        outer, inner = obj['outer'], obj['inner']
+                        c = max(
+                            self._pcs_width(min(outer['pts'])),
+                            batch_peak(
+                                [p for p in outer['pts']
+                                 if p != min(outer['pts'])]),
+                            self._pcs_width(min(inner['pts'])),
+                            batch_peak(
+                                [p for p in inner['pts']
+                                 if p != min(inner['pts'])]))
+                        if method == 'ConstrainTo':
+                            # MIRP: pt push, CVT index push
+                            arg_n = re.sub(
+                                r'\s+', '', m.group('arg'))
+                            while arg_n.startswith('(') \
+                                    and arg_n.endswith(')'):
+                                arg_n = arg_n[1:-1]
+                            tm = re.fullmatch(
+                                r'Tokens\.(\w+)', arg_n)
+                            tok = tm.group(1) if tm else \
+                                token_aliases.get(arg_n)
+                            d = self.token_defs.get(tok) \
+                                if tok else None
+                            idx = (d['index'] or 0) if d else 0
+                            c = max(c, 1 + self._pcs_width(idx))
+                        consider(c, pos)
+                    elif obj['kind'] == 'edge':
+                        consider(max(
+                            self._pcs_width(obj['rep']),
+                            batch_peak(
+                                [p for p in obj['pts']
+                                 if p != obj['rep']])), pos)
+                    else:
+                        consider(self._pcs_width(obj['rep']), pos)
+                elif method == 'InterpolateBetween':
+                    # SRP1/SRP2/SLOOP/IP column on the Phase 3
+                    # exit residual (spec 5.3(5)).
+                    consider(residual + max(
+                        1, self._pcs_width(max(total_pts - 1, 0))),
+                        pos)
+                else:  # Shift / ShiftX / ShiftY batch column
+                    # Displacement summary from the token
+                    # slice at the method token.
+                    dv = (1, 1, False, False)
+                    for ti, tok in enumerate(body):
+                        if tok.text == method \
+                                and pos <= tok.pos < _pos + m.end() \
+                                and ti + 1 < len(body) \
+                                and body[ti + 1].text == '(':
+                            k, depth_ = ti + 1, 0
+                            while k < len(body):
+                                depth_ += \
+                                    (body[k].text == '(') \
+                                    - (body[k].text == ')')
+                                k += 1
+                                if depth_ == 0:
+                                    break
+                            if k - 1 > ti + 2:
+                                dv = self._expr_summary(
+                                    body[ti + 2:k - 1], fn_summary)
+                            break
+                    res = residual_before(('glyph', gi, None), pos)
+                    leak_base = max(0, dv[1] - 1) if dv[2] else 0
+                    if len(obj['pts']) > 1:
+                        consider(res + leak_base + batch_peak(
+                            obj['pts'], with_s_tmp=True), pos)
+                    else:
+                        consider(res + leak_base + 1
+                                 + self._pcs_width(obj['pts'][0])
+                                 if dv[2] else
+                                 res + self._pcs_width(
+                                     obj['pts'][0]), pos)
             if name in self.stab_info:
                 consider(residual + 9,
-                         self.stab_info[name].get('_pos', _p))
+                         self.stab_info[name].get('_pos', _pos))
             binding_objs = self._binding_objs(gi, contours)
             for o in self._when_ops_info(gi, contours,
                                          binding_objs):
@@ -8929,6 +9255,10 @@ class Compiler:
                 'peak': peak, 'reachable': sorted(reach),
                 'glyph_ephemeral': glyph_eph, 'shadow': shadow,
                 'asm_peak': self.asm_peak,
+                'fn_peak_internal': {
+                    n: fn_summaries[n]['internal']
+                    for n in sorted(reach)
+                    if n in fn_summaries},
                 'asm_residual_glyph': [
                     self._asm_residual.get(('glyph', gi, None), 0)
                     for gi in range(len(self.glyphs))],

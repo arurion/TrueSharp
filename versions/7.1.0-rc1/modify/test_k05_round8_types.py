@@ -352,14 +352,16 @@ def main() -> int:
                   prep_stmts=[D('a', ('call', 'f', [FU]))]))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 型保存でない x=y*z 経由は未追跡",
-              base(prep_stmts=[
-                  D0('y'), D0('z'), D('x', BIN('*', V('y'), V('z'))),
-                  D('w', BIN('+', V('z'), ('rcvt', 0))), A('x', FU)]))
-    expect_ok("残FAIL: 型保存でない x=y/z 経由は未追跡",
-              base(prep_stmts=[
-                  D0('y'), D0('z'), D('x', BIN('/', V('y'), V('z'))),
-                  D('w', BIN('+', V('z'), ('rcvt', 0))), A('x', FU)]))
+    # round9 追随: 型保存でない乗除経由は遅延算術制約で閉じた
+    # ため TH104 期待へ変更 (分母不変)。
+    expect_error("round9追随: x=y*z 後 z px、x funits は TH104",
+                 "TH104", base(prep_stmts=[
+                     D0('y'), D0('z'), D('x', BIN('*', V('y'), V('z'))),
+                     D('w', BIN('+', V('z'), ('rcvt', 0))), A('x', FU)]))
+    expect_error("round9追随: x=y/z 後 z px、x funits は TH104",
+                 "TH104", base(prep_stmts=[
+                     D0('y'), D0('z'), D('x', BIN('/', V('y'), V('z'))),
+                     D('w', BIN('+', V('z'), ('rcvt', 0))), A('x', FU)]))
     expect_ok("残FAIL: prep_call 生値境界へ関係推論は適用しない",
               base(functions={'f': IDENT}, prep_call=('f', [10], 0)))
     expect_ok("残FAIL: 注釈なし lit のみの不一致は検査不能",

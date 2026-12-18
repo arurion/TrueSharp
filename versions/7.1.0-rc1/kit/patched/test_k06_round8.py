@@ -79,14 +79,19 @@ case('leak249+expr-peak314-th102',
      f'codes={r.codes} peak={r.resource.get("peak")}')
 r = show(f'glyph("A") {{ {ALIGN} compute {{ var x: int = 1000000; '
          f'var y: int = x >> 3; }} {leak(249)} }}')
+# round9: peak 250 = leak 249 + Phase 3 exit RestoreDefaultGS
+# push (+1); the expression before the leak still does not
+# compose (no 314), and no TH102 is invented.
 case('expr-before-leak-no-false-compose',
-     r.codes == ['TH115'] and r.resource.get('peak') == 249
+     r.codes == ['TH115'] and r.resource.get('peak') == 250
      and 'TH102' not in [d.code for d in r.all_diagnostics],
      f'codes={r.codes} peak={r.resource.get("peak")}')
 r = show(f'glyph("A") {{ {ALIGN} {leak(249)} compute '
          f'{{ var x: int = 1000000; var y: int = 0; y += x >> 3; }} }}')
+# round9: 315 = leak 249 + slot + old value under the RHS
+# peak 64 (compound assign stacks both; round8 counted 314).
 case('leak+compound-assign-th102',
-     r.resource.get('peak') == 314
+     r.resource.get('peak') == 315
      and 'TH102' in [d.code for d in r.all_diagnostics],
      f'codes={r.codes} peak={r.resource.get("peak")}')
 # CLEAR between leak and expression resets composition
@@ -111,8 +116,11 @@ case('for-cond-expr-peak64',
      f'codes={r.codes} peak={r.resource.get("peak")}')
 r = show(f'fpgm {{ fn f(a: int) -> int {{ return a >> 3; }} }} '
          f'glyph("A") {{ {ALIGN} compute {{ var y: int = f(1000000); }} }}')
-case('fn-return-expr-peak64',
-     r.codes == [] and r.resource.get('peak') == 64,
+# round9: 65 = slot-first store (1) + peak_internal(f)=64
+# composed at the call site (round8 counted the fn body
+# entry-relative as 64).
+case('fn-return-expr-peak65',
+     r.codes == [] and r.resource.get('peak') == 65,
      f'codes={r.codes} peak={r.resource.get("peak")}')
 r = show(f'glyph("A") {{ {ALIGN} compute {{ var x: int = 1000000; '
          f'VerticalPair.Leftmost.Inner.ShiftX(cast<px>(x >> 3)); }} }}')

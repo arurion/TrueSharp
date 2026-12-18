@@ -1563,15 +1563,32 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
         crits.extend(_isolate_roots(poly, (au, bu, cu)))
     epolys = _epolys_cached(
         (pieces, polys, _crits, edge_cache, ranges), edge, axis_y)
+    # Branch switches (spec 3.6.1 finite procedure (iv)): two
+    # branches of pieces i (parameter t) and j (parameter s) at a
+    # common scanline u are equidistant from the secant
+    # v = alpha*u + beta on opposite sides iff their signed
+    # deviations sum to zero,
+    #   (v_i(t) - alpha*u_i(t) - beta)
+    #     + (v_j(s) - alpha*u_j(s) - beta) = 0,
+    # i.e. v_i + v_j = 2*(alpha*u + beta) on u_i(t) = u_j(s) = u.
+    # eq2 below is that sum (the -2*beta sits in wi's constant
+    # term); eq1 is u_j(s) - u_i(t) = 0.  Round9 fix: this used
+    # 2*alpha in place of alpha, i.e. v_i + v_j - 4*alpha*u
+    # - 2*beta = 0 on the common root, which coincides with the
+    # equidistant condition only when alpha = 0 and otherwise
+    # misses branch switches of multi-piece section candidates
+    # (reports/round9-k04.md).  Same-side equidistant branches
+    # have v_i = v_j, a piece-piece intersection already in the
+    # axis crits.
     for i in range(len(epolys)):
         (au, bu, cu), (av, bv, cv) = epolys[i]
-        wi = (av - 2 * alpha * au, bv - 2 * alpha * bu,
-              cv - 2 * alpha * cu - 2 * beta)
+        wi = (av - alpha * au, bv - alpha * bu,
+              cv - alpha * cu - 2 * beta)
         for j in range(i, len(epolys)):
             (du, eu, fu), (dv, ev, fv) = epolys[j]
             eq1 = (du, eu, [fu - cu, -bu, -au])
-            eq2 = (dv - 2 * alpha * du, ev - 2 * alpha * eu,
-                   [fv - 2 * alpha * fu + wi[2], wi[1], wi[0]])
+            eq2 = (dv - alpha * du, ev - alpha * eu,
+                   [fv - alpha * fu + wi[2], wi[1], wi[0]])
             crits.extend(_resultant_crits(eq1, eq2, (au, bu, cu)))
     crits = _partition_crits(crits)
     if len(edge_cache) >= 1024:

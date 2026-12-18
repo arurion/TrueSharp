@@ -153,21 +153,30 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
                    "abbrev")}
 # Snapshot 849 -> 862 in round 6 (theorem +4 / def +9:
 # subject/condition/code-less candidate layer in the generated
-# semantic table; reports/round6-k08.md) and 862 -> 871 in
+# semantic table; reports/round6-k08.md), 862 -> 871 in
 # round 7 (theorem +3 / def +6: generic/surface candidate
-# layer; reports/round7-k08.md).
-check("header declaration snapshot 284/490/54/42/1 = 871 matches",
-      decl == {"theorem": 284, "def": 490, "inductive": 54,
-               "structure": 42, "abbrev": 1}
-      and "284/490/54/42/1 = 871" in head, str(decl))
+# layer; reports/round7-k08.md) and 871 -> 883 in round 9
+# (theorem +4 / def +7 / structure +1: ambiguous-form layer
+# ambClausesS/ambCandidatePairs; reports/round9-k08.md).
+check("header declaration snapshot 288/497/54/43/1 = 883 matches",
+      decl == {"theorem": 288, "def": 497, "inductive": 54,
+               "structure": 43, "abbrev": 1}
+      and "288/497/54/43/1 = 883" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 
 # --- candidates unchanged, TH069 not a candidate ----------------
-check("candidate set still adjudicated 10 codes, TH069 absent",
-      "candidateThs = [25, 74, 67, 68, 113, 112, 111, 4, 203, 116]"
-      in sem
-      and "[4, 25, 67, 68, 74, 111, 112, 113, 116, 203]" in head)
+# Round 9: lexicon promotion grew the candidate set from
+# the adjudicated 10 codes to 16 (new 9/19/32/41/64/104,
+# adjudicated in test_k08_round4_semantic.py); TH069 still
+# absent.
+check("candidate set adjudicated 16 codes, TH069 absent",
+      "candidateThs = [19, 25, 74, 67, 68, 64, 9, 113, 112, "
+      "111, 32, 41, 104, 4, 203, 116]" in sem
+      and "[4, 9, 19, 25, 32, 41, 64, 67, 68, 74, 104, 111, 112, 113,"
+      in head
+      and "69" not in sem.split("candidateThs_eq")[1]
+      .split("]")[0].replace(" ", "").split(","))
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, {len(fails)} FAIL"
       " (TH069 spec reflection + generated-table integration only;"

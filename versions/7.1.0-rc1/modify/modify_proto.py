@@ -78,12 +78,52 @@ class Payload:
     new_storage: int = 0
     uses_stab: bool = False
     max_stack: int = 0
+    # True when max_stack already includes the existing-part
+    # residual composition (generate.py, K06 round9); the
+    # direct-Payload path composes in apply_modify instead.
+    max_stack_composed: bool = False
     max_twilight: int = 0
     # ソースで明示指定された場合のみ保持規則の例外として上書きする。
     # metrics: gid -> (advance, lsb)。kerning: [(左gid, 右gid, 値funits)]
     metrics: dict[int, tuple[int, int]] = field(default_factory=dict)
     kerning: list[tuple[int, int, int]] = field(default_factory=list)
 
+
+
+def existing_exit_residual(code: bytes):
+    """(top_peak, exit_residual) of an existing instruction
+    part, or None when the CFG analysis cannot certify it
+    (K06 round9).
+
+    Keep+Append runs the added part on whatever stack depth
+    the existing part leaves, so the composed peak is
+    residual + max(1 (GS_INIT push),
+    added_relative_peak); the existing peak itself remains
+    on the existing maxStackElements side of the max-merge.  The residual is only
+    trusted when stackpeak analyses the part warning-free:
+    an unknown CALL/LOOPCALL signature makes the exit depth
+    a conservative overestimate (arguments modelled as
+    remaining), and composing that would inflate
+    maxStackElements / invent TH073 on real fonts (measured:
+    DejaVuSans prep exit depth 1040 under unknown-call
+    modelling).  Warning-carrying existing parts keep the
+    old max-merge with the declared maxStackElements and
+    remain a documented residual FAIL."""
+    if not code:
+        return (0, 0)
+    try:
+        import stackpeak as _sp
+    except Exception:
+        return None
+    report = _sp.analyze_stack_peak(code)
+    if report.unbounded or report.warnings:
+        return None
+    top = next((r for r in report.regions if r.kind == 'top'),
+               None)
+    if top is None or top.exit_depth is None \
+            or top.exit_depth[1] is None or top.peak is None:
+        return None
+    return (top.peak, max(top.exit_depth[1], 0))
 
 @dataclass
 class ModifyConfig:
@@ -852,6 +892,37 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     if modes["glyph_instr"] == "keep" and payload.glyph_instr:
         raise ModifyError(TH073, "glyph_instr=keep で対象グリフ命令が与えられた")
 
+    # Existing-part residual composition for maxStackElements
+    # (K06 round9): Keep+Append added parts run on the depth
+    # the existing part leaves (+ GS_INIT push).  The direct
+    # Payload path does not know per-chunk peaks, so it
+    # composes payload.max_stack (an upper bound) on each
+    # certified residual; generate.py composes per chunk and
+    # sets max_stack_composed to skip this.
+    composed_max_stack = payload.max_stack
+    if not payload.max_stack_composed:
+        def _compose(old_code):
+            nonlocal composed_max_stack
+            hit = existing_exit_residual(old_code)
+            if hit is not None:
+                _ex_peak, residual = hit
+                composed_max_stack = max(
+                    composed_max_stack,
+                    residual + max(1, payload.max_stack))
+        if modes["prep"] == "keep-append" and payload.prep \
+                and "prep" in font:
+            _compose(font["prep"].program.getBytecode())
+        if modes["fpgm"] == "keep-append" and payload.fpgm \
+                and "fpgm" in font:
+            _compose(font["fpgm"].program.getBytecode())
+        if modes["glyph_instr"] == "keep-append":
+            _order = font.getGlyphOrder()
+            for _gid in payload.glyph_instr:
+                if 0 <= _gid < len(_order):
+                    _g = font["glyf"][_order[_gid]]
+                    if hasattr(_g, "program"):
+                        _compose(_g.program.getBytecode())
+
     # fpgm
     if modes["fpgm"] == "replace":
         if payload.fpgm:
@@ -1013,7 +1084,8 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                               plan.base_storage + payload.new_storage)
     else:
         maxp.maxStorage = payload.new_storage
-    maxp.maxStackElements = max(maxp.maxStackElements, payload.max_stack)
+    maxp.maxStackElements = max(maxp.maxStackElements,
+                                composed_max_stack)
     maxp.maxTwilightPoints = max(maxp.maxTwilightPoints, payload.max_twilight)
     # maxSizeOfInstructions: 全グリフ命令列の最大長 (仕様5.2節の式、
     # OpenType の "Maximum byte count for glyph instructions")。

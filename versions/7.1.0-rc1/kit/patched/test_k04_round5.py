@@ -190,13 +190,21 @@ for trial in range(12):
             epolys = ex._edge_polys(edge, axis_y)
             for i in range(len(epolys)):
                 (au, bu, cu), (av, bv, cv) = epolys[i]
-                wi = (av - 2 * alpha * au, bv - 2 * alpha * bu,
-                      cv - 2 * alpha * cu - 2 * beta)
+                # Round9: branch-switch reference follows the
+                # corrected equidistant condition
+                # (v_i-alpha*u_i-beta)+(v_j-alpha*u_j-beta)=0
+                # (spec 3.6.1 (iv)); the verbatim round4 form
+                # with 2*alpha was the alpha*u double-subtraction
+                # bug fixed in reports/round9-k04.md.  This
+                # test's purpose (secant-prune equivalence) is
+                # unchanged: both sides use the same formula.
+                wi = (av - alpha * au, bv - alpha * bu,
+                      cv - alpha * cu - 2 * beta)
                 for j in range(i, len(epolys)):
                     (du, eu, fu), (dv, ev, fv) = epolys[j]
                     eq1 = (du, eu, [fu - cu, -bu, -au])
-                    eq2 = (dv - 2 * alpha * du, ev - 2 * alpha * eu,
-                           [fv - 2 * alpha * fu + wi[2], wi[1], wi[0]])
+                    eq2 = (dv - alpha * du, ev - alpha * eu,
+                           [fv - alpha * fu + wi[2], wi[1], wi[0]])
                     # _resultant_crits itself uses the fast isolate;
                     # expand it through the reference isolate.
                     A1, B1, C1 = eq1

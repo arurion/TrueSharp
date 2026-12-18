@@ -782,14 +782,18 @@ class _BOutline:
                            (v0 - 2 * v1 + v2, 2 * (v1 - v0), v0)))
         for i in range(len(epieces)):
             (au, bu, cu), (av, bv, cv) = epolys[i]
-            wi = (av - 2 * alpha * au, bv - 2 * alpha * bu,
-                  cv - 2 * alpha * cu - 2 * beta)  # Vi-2aUi-2b poly in t
+            # Round9 fix (same as extraction.py): equidistant
+            # opposite-side branches satisfy
+            # (Vi-aUi-b) + (Vj-aUj-b) = 0, i.e. Vi+Vj = 2(a u+b)
+            # on Ui=Uj=u.  The old 2a form gave Vi+Vj-4a u-2b=0.
+            wi = (av - alpha * au, bv - alpha * bu,
+                  cv - alpha * cu - 2 * beta)  # Vi-aUi-2b poly in t
             for j in range(i, len(epieces)):
                 (du, eu, fu), (dv, ev, fv) = epolys[j]
                 eq1 = (du, eu, [fu - cu, -bu, -au])
-                # [Vj(s)-2a Uj(s)] + [Vi(t)-2a Ui(t)-2b] = 0
-                eq2 = (dv - 2 * alpha * du, ev - 2 * alpha * eu,
-                       [fv - 2 * alpha * fu + wi[2], wi[1], wi[0]])
+                # [Vj(s)-a Uj(s)] + [Vi(t)-a Ui(t)-2b] = 0
+                eq2 = (dv - alpha * du, ev - alpha * eu,
+                       [fv - alpha * fu + wi[2], wi[1], wi[0]])
                 crits.extend(_b_resultant_crits(eq1, eq2, (au, bu, cu)))
         self._edge_crit_cache[key] = crits
         return crits
