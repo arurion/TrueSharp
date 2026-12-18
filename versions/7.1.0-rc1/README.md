@@ -16,6 +16,24 @@
 
 キックオフ計画は goals files の `TrueSharp-7.1.0-rc1-キックオフ.md` を参照。
 
+## 受け入れハーネス（31件）
+
+round11 で rc64-revision 側の31件受け入れをこの作業場へ移植した
+（rc64凍結版は不触）。単一入口は作業場ルートから:
+
+    python3 kit/harness/acceptance.py
+
+全31件（K01–K05・T01–T08・H01–H08・M01–M10。H01/H02 は
+K05/K04 の再掲）を逐次実行し、`kit/results/acceptance.{json,md}`
+へ分母31件で記録する。他スイートの件数をこの見出しへ合算しない。
+`--only PREFIX` は部分実行で、正規結果を上書きしない。
+依存（`kit/patched/ftrun`・`ftrun2121`、監査venvの uharfbuzz、
+`kit/tools/ots-build/build/ots-sanitize`、システムフォント）が
+欠ければ該当ケースは FAIL として記録される（黙って飛ばさない）。
+ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行できない。
+本ハーネスの結果は GA・凍結・完了の宣言ではない。記録は
+`reports/round11-acceptance.md`。
+
 ## 回帰からの除外
 
 - `kit/patched/test_fail11_group3.py` は rc64 専用テストとして

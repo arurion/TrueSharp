@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K08 round 4/6/7/9/10: semantic clause segmentation + candidates.
+"""K08 round 4/6/7/9/10/11: semantic clause segmentation + candidates.
 
 Extends the round-3 occurrence inventory (extract_normative71.py:
 405 MUST/MUST NOT/MAY token occurrences) with a *semantic layer*:
@@ -174,6 +174,34 @@ Round 10 extension (reports/round10-k08.md):
   their shared token crosses df 5 -> 6; that is a stated
   residual, not a solved problem.
 
+Round 11 extension (reports/round11-k08.md):
+- The round-10 surface-overflow pairs (main 2283,
+  ambiguous 1018: sharing only a df > 5 surface token) are
+  mechanically classified as a whole (minimum shared-token
+  df band, shared-token count, condition class, section /
+  line, subject overlap, token-less side, dominant token).
+  Classification groups pairs; it prunes nothing.
+- An adjudicatable signal subset is enumerated in Lean
+  (surfaceOverflowSubsetCandidatePairs /
+  ambSurfaceOverflowSubsetCandidatePairs): overflow pairs
+  with at least one of (band) a shared token of df 6..8,
+  the specificity tier immediately beyond the df 2..5
+  surface channel, (multi) at least two shared overflow
+  tokens, or (line) both clauses on the same spec line.
+  Main 479 / ambiguous 146 pairs, all adjudicated in
+  ga-lean/test_k08_round11_k08.py.  The remaining overflow
+  pairs (main 1804 / ambiguous 872; by construction a
+  single shared token of df >= 9 and different lines) stay
+  an UNADJUDICATED residual, counted in the header.  The
+  subset boundary is still df-dependent: a band-only pair
+  whose token crosses df 8 -> 9 leaves the subset for the
+  residual (and df 6 -> 5 enters the df 2..5 surface
+  channel); adjudication coverage is asserted on the
+  enumerated subset, so a regeneration that drops an
+  adjudicated pair fails and forces an explicit recorded
+  removal.  No partition makes the surface side
+  df-independent; that remains a stated residual.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -301,6 +329,8 @@ TOKEN_STOP = {"0", "1", "S", "int", "bool", "px", "funits",
               "true", "false"}
 SPECIFIC_DF_MAX = 5
 SURFACE_DF_MAX = 5
+# Round 11: band tier of the overflow signal subset.
+SURFACE_BAND_DF_MAX = 8
 # Round 7 surface-token stopwords: deontic markers themselves
 # and English function words; TH codes are excluded by pattern.
 SURFACE_STOP = {"MUST", "NOT", "MAY", "SHOULD", "the", "and",
@@ -574,6 +604,25 @@ def boundary_dependent(pairs_tokens, dfmap, boundary_values):
                                for t in toks))
 
 
+def overflow_signal(shared_over, sdf, same_line):
+    """Round 11 signal subset of surface-overflow pairs:
+    (band) a shared overflow token of df 6..8, (multi) at
+    least two shared overflow tokens, (line) same spec
+    line.  Returns the signal tuple; empty = residual
+    (single shared token of df >= 9, different lines).
+    This selects the adjudicated subset; it is not a
+    verdict on the residual."""
+    sig = []
+    if any(SURFACE_DF_MAX < sdf.get(t, 0) <= SURFACE_BAND_DF_MAX
+           for t in shared_over):
+        sig.append("band")
+    if len(shared_over) >= 2:
+        sig.append("multi")
+    if same_line:
+        sig.append("line")
+    return tuple(sig)
+
+
 def ambiguous_analysis(clauses, amb, analysis):
     """Round 9 strong-channel ambiguous candidates; round 10
     enumerates the weak channels and adds the rare-token
@@ -581,9 +630,12 @@ def ambiguous_analysis(clauses, amb, analysis):
     strong (specific token or thEmit code) > weak-generic
     (generic token only) > rare (rare token only: eligible
     df 0..1) > weak-surface (token-less side, df 2..5
-    surface token only).  Pairs sharing only a df > 5
-    surface token (surface overflow) are counted, not
-    enumerated.  Also annotates rareObjTokenIds on clauses
+    surface token only).  Round 11 enumerates the surface
+    overflow in Python (pairs sharing only a df > 5 surface
+    token) for classification and extracts its signal
+    subset (band/multi/line) for Lean enumeration +
+    adjudication; the residual stays counted.  Also
+    annotates rareObjTokenIds on clauses
     and ambiguous rows (rare dictionary = every backtick
     object token in any clause/ambiguous segment that is
     neither specific nor generic)."""
@@ -613,9 +665,14 @@ def ambiguous_analysis(clauses, amb, analysis):
             if t in surf_id)
         a["surface_token_mask"] = sum(
             1 << i for i in a["surface_token_ids"])
+        over_id = {t: i for i, t in enumerate(
+            analysis["surface_overflow_tokens"])}
+        a["surface_overflow_token_mask"] = sum(
+            1 << over_id[t] for t in a["surface_tokens"]
+            if t in over_id)
     sdf = analysis["sdf"]
     strong, weak_generic, weak_surface, rare_pairs = [], [], [], []
-    surface_overflow = 0
+    overflow_pairs = []
     for ai, a in enumerate(amb):
         if a["historical"]:
             continue
@@ -650,10 +707,12 @@ def ambiguous_analysis(clauses, amb, analysis):
             if shared_surf:
                 weak_surface.append((ai, ci, shared_surf))
                 continue
-            if any(sdf.get(t, 0) > SURFACE_DF_MAX
-                   for t in a["surface_tokens"]
-                   & c["surface_tokens"]):
-                surface_overflow += 1
+            shared_over = sorted(
+                t for t in a["surface_tokens"]
+                & c["surface_tokens"]
+                if sdf.get(t, 0) > SURFACE_DF_MAX)
+            if shared_over:
+                overflow_pairs.append((ai, ci, shared_over))
     df = analysis["df"]
     boundary = dict(
         strong=boundary_dependent(
@@ -672,7 +731,15 @@ def ambiguous_analysis(clauses, amb, analysis):
                 weak_generic=len(weak_generic),
                 weak_surface=len(weak_surface),
                 rare=len(rare_pairs),
-                surface_overflow=surface_overflow,
+                surface_overflow=len(overflow_pairs),
+                overflow_pairs=overflow_pairs,
+                overflow_subset_pairs=[
+                    (ai, ci, toks)
+                    for ai, ci, toks in overflow_pairs
+                    if overflow_signal(
+                        toks, sdf,
+                        amb[ai]["line"]
+                        == clauses[ci]["line"])],
                 boundary=boundary)
 
 def candidates(clauses):
@@ -738,9 +805,18 @@ def codeless_analysis(clauses):
                      if n > SPECIFIC_DF_MAX)
     surface = sorted(t for t, n in sdf.items()
                      if 2 <= n <= SURFACE_DF_MAX)
+    # Round 11: overflow dictionary (df > 5) and its band
+    # tier (df 6..8), for the signal-subset masks.
+    surface_overflow_tokens = sorted(
+        t for t, n in sdf.items() if n > SURFACE_DF_MAX)
+    surface_band_tokens = sorted(
+        t for t, n in sdf.items()
+        if SURFACE_DF_MAX < n <= SURFACE_BAND_DF_MAX)
     spec_id = {t: i for i, t in enumerate(specific)}
     gen_id = {t: i for i, t in enumerate(generic)}
     surf_id = {t: i for i, t in enumerate(surface)}
+    over_id = {t: i for i, t in
+               enumerate(surface_overflow_tokens)}
     for c in clauses:
         c["specific_obj_token_ids"] = sorted(
             spec_id[t] for t in c["obj_tokens"] if t in spec_id)
@@ -754,6 +830,9 @@ def codeless_analysis(clauses):
         # (224 x 125 pairs); a Nat mask AND does.
         c["surface_token_mask"] = sum(
             1 << i for i in c["surface_token_ids"])
+        c["surface_overflow_token_mask"] = sum(
+            1 << over_id[t] for t in c["surface_tokens"]
+            if t in over_id)
     pairs, generic_pairs, surface_pairs = [], [], []
     musts = [i for i in eligible
              if clauses[i]["modality"] == "must"]
@@ -788,10 +867,13 @@ def codeless_analysis(clauses):
                 surface_pairs.append((a, b, shared_surf))
     tokenless = [i for i in eligible
                  if not clauses[i]["obj_tokens"]]
-    # Round 10: surface-overflow destination count (pairs
-    # sharing only a df > 5 surface token; counted, not
-    # enumerated) and boundary-dependent pair counts.
-    surface_overflow = 0
+    # Round 10 counted the surface-overflow destination
+    # (pairs sharing only a df > 5 surface token); round 11
+    # enumerates it in Python for mechanical classification
+    # and extracts the signal subset (band/multi/line) for
+    # Lean enumeration + adjudication.  The residual stays
+    # counted, not enumerated in Lean.
+    overflow_pairs = []
     for a in musts:
         for b in mustnots:
             if clauses[a]["obj_tokens"] \
@@ -804,9 +886,17 @@ def codeless_analysis(clauses):
                 & clauses[b]["surface_tokens"]
             if any(t in surf_id for t in shared_surf):
                 continue
-            if any(sdf.get(t, 0) > SURFACE_DF_MAX
-                   for t in shared_surf):
-                surface_overflow += 1
+            shared_over = sorted(
+                t for t in shared_surf
+                if sdf.get(t, 0) > SURFACE_DF_MAX)
+            if shared_over:
+                overflow_pairs.append((a, b, shared_over))
+    surface_overflow = len(overflow_pairs)
+    overflow_subset_pairs = [
+        (a, b, toks) for a, b, toks in overflow_pairs
+        if overflow_signal(toks, sdf,
+                           clauses[a]["line"]
+                           == clauses[b]["line"])]
     boundary = dict(
         specific=boundary_dependent(
             [ts for _a, _b, ts in pairs], df,
@@ -819,6 +909,10 @@ def codeless_analysis(clauses):
             (2, SURFACE_DF_MAX)))
     return dict(eligible=eligible, df=df, sdf=sdf,
                 surface_overflow=surface_overflow,
+                surface_overflow_tokens=surface_overflow_tokens,
+                surface_band_tokens=surface_band_tokens,
+                overflow_pairs=overflow_pairs,
+                overflow_subset_pairs=overflow_subset_pairs,
                 boundary=boundary,
                 specific=specific, generic=generic,
                 surface=surface, pairs=pairs,
@@ -952,6 +1046,7 @@ def generate(spec_text):
             f"{a['generic_obj_token_ids']}, "
             f"{a['rare_obj_token_ids']}, "
             f"{a['surface_token_mask']}, "
+            f"{a['surface_overflow_token_mask']}, "
             f"{len(a['obj_tokens'])}⟩")
     amb_rows_lean = "\n".join(f"  {r}," for r in amb_rows)
     n_tokenless = len(analysis["tokenless"])
@@ -972,6 +1067,22 @@ def generate(spec_text):
         lean_str(t) for t in analysis["generic"]) + "]"
     surface_lean = "[" + ", ".join(
         lean_str(t) for t in analysis["surface"]) + "]"
+    overflow_lean = "[" + ", ".join(
+        lean_str(t)
+        for t in analysis["surface_overflow_tokens"]) + "]"
+    over_id = {t: i for i, t in
+               enumerate(analysis["surface_overflow_tokens"])}
+    band_mask = sum(1 << over_id[t]
+                    for t in analysis["surface_band_tokens"])
+    residual_bit = 1 << next(
+        over_id[t] for t in analysis["surface_overflow_tokens"]
+        if analysis["sdf"][t] > SURFACE_BAND_DF_MAX)
+    overflow_subset_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in analysis["overflow_subset_pairs"]) + "]"
+    amb_overflow_subset_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in amb_analysis["overflow_subset_pairs"]) + "]"
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -994,6 +1105,7 @@ def generate(spec_text):
             f"{c['generic_obj_token_ids']}, "
             f"{c['rare_obj_token_ids']}, "
             f"{c['surface_token_mask']}, "
+            f"{c['surface_overflow_token_mask']}, "
             f"{len(c['obj_tokens'])}⟩")
     chunk_src = []
     nchunks = (len(rows) + CHUNK - 1) // CHUNK
@@ -1022,7 +1134,7 @@ def generate(spec_text):
     assert sorted(cand_ordered) == cand
     cand_lean = "[" + ", ".join(str(x) for x in cand_ordered) + "]"
 
-    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7/9/10,
+    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7/9/10/11,
    draft,
    unfrozen).  GENERATED by ga-lean/extract_semantic71.py from
    spec/truesharp-spec-7.1.0-rc1-draft.md
@@ -1103,11 +1215,28 @@ def generate(spec_text):
    the strong/weak-generic/rare channels whatever the df
    does.  The surface channel has no such partition: pairs
    sharing only a df > {SURFACE_DF_MAX} surface token (surface
-   overflow, counted not enumerated) are main=
+   overflow) are main=
    {analysis['surface_overflow']} and ambiguous=
-   {amb_analysis['surface_overflow']}, an UNADJUDICATED
-   residual; a surface pair still leaves candidate
-   generation when its shared token crosses the df bound.
+   {amb_analysis['surface_overflow']}; a surface pair still
+   leaves candidate generation when its shared token
+   crosses the df bound.  Round 11 mechanically classifies
+   the whole overflow and enumerates its adjudicatable
+   signal subset (band: a shared token of df
+   {SURFACE_DF_MAX + 1}..{SURFACE_BAND_DF_MAX}; multi: at least two shared
+   overflow tokens; line: same spec line) as
+   surfaceOverflowSubsetCandidatePairs (main=
+   {len(analysis['overflow_subset_pairs'])}) and
+   ambSurfaceOverflowSubsetCandidatePairs (ambiguous=
+   {len(amb_analysis['overflow_subset_pairs'])}), all
+   adjudicated (reports/round11-k08.md).  The remaining
+   overflow pairs (main=
+   {analysis['surface_overflow'] - len(analysis['overflow_subset_pairs'])},
+   ambiguous=
+   {amb_analysis['surface_overflow'] - len(amb_analysis['overflow_subset_pairs'])};
+   a single shared token of df >= {SURFACE_BAND_DF_MAX + 1} and different
+   lines) are an UNADJUDICATED residual, counted not
+   enumerated; the subset boundary is still df-dependent
+   (band-only pairs leave it at df {SURFACE_BAND_DF_MAX} -> {SURFACE_BAND_DF_MAX + 1}).
    Boundary-dependent pairs (every shared token at the df
    boundary) are main specific/generic/surface=
    {analysis['boundary']['specific']}/
@@ -1171,7 +1300,10 @@ inductive SMod where
     (code-less df 2..5 surface tokens outside backticks,
     kind-prefixed A:/N:/K:/J:; bit i = surfaceTokenNames[i],
     mask form so the pair predicate decides within heartbeat
-    limits);
+    limits); round 11 `surfaceOverflowTokenMask` is a
+    bitmask over surfaceOverflowTokenNames (code-less
+    df > 5 surface tokens; bit i =
+    surfaceOverflowTokenNames[i]);
     `objTokenCount` is the number of backtick object tokens
     (0 = token-less clause). -/
 structure SClause where
@@ -1195,6 +1327,7 @@ structure SClause where
   genericObjTokens : List Nat
   rareObjTokens : List Nat
   surfaceTokenMask : Nat
+  surfaceOverflowTokenMask : Nat
   objTokenCount : Nat
   deriving DecidableEq, Repr
 
@@ -1233,6 +1366,17 @@ def rareTokenNames : List String := {rare_lean}
     clauses.  Clause `surfaceTokenMask` bit i refers to
     this list. -/
 def surfaceTokenNames : List String := {surface_lean}
+
+/-- Round 11 surface-overflow token dictionary:
+    kind-prefixed surface tokens outside backtick spans
+    with document frequency > {SURFACE_DF_MAX} among code-less
+    must/mustNot clauses.  Clause
+    `surfaceOverflowTokenMask` bit i refers to this list.
+    `surfaceBandMask` marks the band tier (df
+    {SURFACE_DF_MAX + 1}..{SURFACE_BAND_DF_MAX}) inside it. -/
+def surfaceOverflowTokenNames : List String := {overflow_lean}
+
+def surfaceBandMask : Nat := {band_mask}
 
 """ + "\n".join(chunk_src) + f"""
 def clausesS : List SClause :=
@@ -1296,11 +1440,11 @@ def conflictPair (a b : SClause) : Bool :=
 
 private def synthDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0], [], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 0, 1⟩
 
 private def synthProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0], [], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 0, 1⟩
 
 /-- Non-vacuity: unlike the rc63 (subject, condKey) check
     (0 duplicate groups, never fired), this predicate fires
@@ -1384,11 +1528,11 @@ def condOverlapClass (a b : SClause) : Nat :=
 
 private def synthCodelessDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [0], [], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 0, 1⟩
 
 private def synthCodelessProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, true, 0, [], [], "",
-   0, 0, 1, [], [0], [], [], 0, 1⟩
+   0, 0, 1, [], [0], [], [], 0, 0, 1⟩
 
 /-- Non-vacuity of the code-less predicate, and of the
     condition-overlap classifier on the same witness. -/
@@ -1470,21 +1614,77 @@ theorem surfaceCandidatePairs_eq :
     surfaceCandidatePairs = {surface_pairs_lean} := by
   decide
 
+
+/-- Round 11 overflow signal: at least two shared overflow
+    tokens (clearing the lowest set bit leaves a bit). -/
+def overflowHasTwoBits (n : Nat) : Bool :=
+  n != 0 && (n &&& (n - 1)) != 0
+
+/-- Round 11 adjudicatable signal subset of the surface
+    overflow: (band) a shared token of df 6..8, (multi) at
+    least two shared overflow tokens, or (line) same spec
+    line.  Selecting the subset is not a verdict on the
+    residual (single shared token of df >= 9, different
+    lines), which stays UNADJUDICATED. -/
+def surfaceOverflowSignal (shared : Nat) (sameLine : Bool) :
+    Bool :=
+  (shared &&& surfaceBandMask) != 0
+    || overflowHasTwoBits shared || sameLine
+
+/-- Round 11 main overflow-subset candidate predicate: a
+    code-less must/mustNot pair, at least one token-less
+    side, sharing only df > 5 surface tokens (no df 2..5
+    surface token, no specific/generic backtick token),
+    with an overflow signal (band/multi/line).  Disjoint
+    from `surfaceConflictPair` by construction.  A
+    candidate is not a contradiction, and absence of
+    candidates would not prove absence of contradiction;
+    the non-signal overflow residual remains
+    UNADJUDICATED. -/
+def surfaceOverflowSubsetConflictPair (a b : SClause) : Bool :=
+  codelessEligible a && codelessEligible b
+    && a.modality == .must && b.modality == .mustNot
+    && (a.objTokenCount == 0 || b.objTokenCount == 0)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) != 0
+    && surfaceOverflowSignal
+        (a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        (a.line == b.line)
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+
+def surfaceOverflowSubsetCandidatePairs : List (Nat × Nat) :=
+  codelessMusts.flatMap (fun a =>
+    (codelessMustNots.filter (fun b =>
+      surfaceOverflowSubsetConflictPair a b)).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1600000 in
+theorem surfaceOverflowSubsetCandidatePairs_eq :
+    surfaceOverflowSubsetCandidatePairs =
+      {overflow_subset_lean} := by
+  decide
+
 private def synthGenericDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [0], [], 0, 1⟩
+   0, 0, 0, [], [], [0], [], 0, 0, 1⟩
 
 private def synthGenericProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [0], [], 0, 1⟩
+   0, 0, 0, [], [], [0], [], 0, 0, 1⟩
 
 private def synthSurfaceDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [], [], 1, 0⟩
+   0, 0, 0, [], [], [], [], 1, 0, 0⟩
 
 private def synthSurfaceProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [], [], 1, 1⟩
+   0, 0, 0, [], [], [], [], 1, 0, 1⟩
 
 /-- Non-vacuity of the round-7 predicates, and disjointness
     witnesses: the generic pair is not a specific or surface
@@ -1549,6 +1749,7 @@ structure AClause where
   genericObjTokens : List Nat
   rareObjTokens : List Nat
   surfaceTokenMask : Nat
+  surfaceOverflowTokenMask : Nat
   objTokenCount : Nat
   deriving DecidableEq, Repr
 
@@ -1619,11 +1820,11 @@ theorem ambCandidatePairs_eq :
 
 private def synthAmbProhib : AClause :=
   ⟨0, none, 0, 0, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0], [], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 0, 1⟩
 
 private def synthAmbPermit : AClause :=
   ⟨1, none, 0, 1, false, false, 0, [], [], "",
-   0, 0, 0, [], [0], [], [], 0, 1⟩
+   0, 0, 0, [], [0], [], [], 0, 0, 1⟩
 
 /-- Non-vacuity of the round-9 predicate: an ambProhib
     segment fires against a must clause sharing a specific
@@ -1727,21 +1928,66 @@ theorem ambWeakSurfaceCandidatePairs_eq :
     ambWeakSurfaceCandidatePairs = {amb_ws_lean} := by
   decide
 
+
+/-- Round 11 ambiguous overflow-subset candidate
+    predicate: opposite modality, at least one token-less
+    side, sharing only df > 5 surface tokens (no df 2..5
+    surface token, no specific/generic/rare backtick token
+    or thEmit code), with an overflow signal
+    (band/multi/line).  Disjoint from the strong /
+    weak-generic / rare / weak-surface channels by
+    construction.  A candidate is not a contradiction;
+    the non-signal overflow residual remains
+    UNADJUDICATED. -/
+def ambSurfaceOverflowSubsetConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && (a.objTokenCount == 0 || b.objTokenCount == 0)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) != 0
+    && surfaceOverflowSignal
+        (a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        (a.line == b.line)
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+def ambSurfaceOverflowSubsetCandidatePairs :
+    List (Nat × Nat) :=
+  ambClausesS.flatMap (fun a =>
+    ((if a.ambKind == 0 then ambMainMusts
+      else ambMainMustNots).filter (fun b =>
+      ambSurfaceOverflowSubsetConflictPair a b)).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1600000 in
+theorem ambSurfaceOverflowSubsetCandidatePairs_eq :
+    ambSurfaceOverflowSubsetCandidatePairs =
+      {amb_overflow_subset_lean} := by
+  decide
+
 private def synthAmbWeakGeneric : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [0], [], 0, 1⟩
+   0, 0, 0, [], [], [0], [], 0, 0, 1⟩
 
 private def synthAmbRare : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [], [0], 0, 1⟩
+   0, 0, 0, [], [], [], [0], 0, 0, 1⟩
 
 private def synthRareProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [],
-   "", 0, 0, 0, [], [], [], [0], 0, 1⟩
+   "", 0, 0, 0, [], [], [], [0], 0, 0, 1⟩
 
 private def synthAmbWeakSurface : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
-   0, 0, 0, [], [], [], [], 1, 0⟩
+   0, 0, 0, [], [], [], [], 1, 0, 0⟩
 
 /-- Non-vacuity and channel disjointness of the round-10
     predicates on planted witnesses. -/
@@ -1758,6 +2004,47 @@ theorem amb_weak_nonvacuous :
         synthSurfaceProhib = true ∧
     ambWeakSurfaceConflictPair synthAmbWeakGeneric
         synthGenericProhib = false := by
+  decide
+
+private def synthOverflowBandDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 0, surfaceBandMask, 0⟩
+
+private def synthOverflowBandProhib : SClause :=
+  ⟨1, none, 1, .mustNot, 0, false, false, false, 0, [], [],
+   "", 0, 0, 0, [], [], [], [], 0, surfaceBandMask, 1⟩
+
+private def synthOverflowResidualDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 0, {residual_bit}, 0⟩
+
+private def synthOverflowResidualProhib : SClause :=
+  ⟨1, none, 1, .mustNot, 0, false, false, false, 0, [], [],
+   "", 0, 0, 0, [], [], [], [], 0, {residual_bit}, 1⟩
+
+private def synthAmbOverflowBand : AClause :=
+  ⟨0, none, 2, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 0, surfaceBandMask, 0⟩
+
+/-- Non-vacuity of the round-11 predicates: a band-sharing
+    pair fires (main and ambiguous), a single df >= 9 token
+    on different lines (the residual shape) does not, and
+    the signal helper fires on band/multi/line separately.
+    The residual not firing is the stated UNADJUDICATED
+    boundary, not a proof about those pairs. -/
+theorem surface_overflow_subset_nonvacuous :
+    surfaceOverflowSubsetConflictPair synthOverflowBandDuty
+        synthOverflowBandProhib = true ∧
+    surfaceOverflowSubsetConflictPair
+        synthOverflowResidualDuty
+        synthOverflowResidualProhib = false ∧
+    ambSurfaceOverflowSubsetConflictPair
+        synthAmbOverflowBand synthOverflowBandProhib
+        = true ∧
+    surfaceOverflowSignal surfaceBandMask false = true ∧
+    surfaceOverflowSignal 3 false = true ∧
+    surfaceOverflowSignal {residual_bit} true = true ∧
+    surfaceOverflowSignal {residual_bit} false = false := by
   decide
 
 end NormativeSemantic71
@@ -1794,6 +2081,13 @@ end TrueSharp
                  amb_surface_overflow=
                  amb_analysis["surface_overflow"],
                  surface_overflow=analysis["surface_overflow"],
+                 overflow_subset=
+                 len(analysis["overflow_subset_pairs"]),
+                 amb_overflow_subset=
+                 len(amb_analysis["overflow_subset_pairs"]),
+                 overflow_tokens=
+                 len(analysis["surface_overflow_tokens"]),
+                 band_tokens=len(analysis["surface_band_tokens"]),
                  boundary=analysis["boundary"],
                  amb_boundary=amb_analysis["boundary"])
     return src, stats
@@ -1824,7 +2118,9 @@ def main():
               f"{st['amb_weak_surface']} "
               f"ambRare={st['amb_rare']} "
               f"overflow={st['surface_overflow']}/"
-              f"{st['amb_surface_overflow']})")
+              f"{st['amb_surface_overflow']} "
+              f"overflowSubset={st['overflow_subset']}/"
+              f"{st['amb_overflow_subset']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -1856,6 +2152,10 @@ def main():
           f"rareTokens={st['rare_tokens']} "
           f"surfaceOverflow={st['surface_overflow']}/"
           f"{st['amb_surface_overflow']} "
+          f"overflowSubset={st['overflow_subset']}/"
+          f"{st['amb_overflow_subset']} "
+          f"overflowTokens={st['overflow_tokens']} "
+          f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "
           f"ambBoundary={st['amb_boundary']} "
           f"spec_sha256={st['sha']}")

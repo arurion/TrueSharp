@@ -1,0 +1,852 @@
+#!/usr/bin/env python3
+"""K08 round 11: surface-overflow classification + signal
+subset adjudication.
+
+Round 10 counted the surface-overflow pairs (main 2283,
+ambiguous 1018: sharing only a df > 5 surface token) as an
+UNADJUDICATED residual.  This test pins the round-11
+extension of extract_semantic71.py
+(reports/round11-k08.md):
+
+- The whole overflow is mechanically classified (minimum
+  shared-token df band, shared-token count, condition
+  class, section/line, subject overlap, token-less side,
+  dominant token).  Classification groups pairs; it prunes
+  nothing and a class is not a verdict.
+- The adjudicatable signal subset -- (band) a shared
+  token of df 6..8, (multi) at least two shared overflow
+  tokens, or (line) same spec line -- is enumerated in
+  Lean (surfaceOverflowSubsetCandidatePairs 479 /
+  ambSurfaceOverflowSubsetCandidatePairs 146) and every
+  pair is adjudicated below (97 mustNot groups / 35 amb
+  groups, confirmed contradictions 0).
+- The remaining overflow pairs (main 1804 / ambiguous
+  872; by construction a single shared token of df >= 9
+  on different lines) stay an UNADJUDICATED residual,
+  counted in the generated header, not enumerated.  The
+  subset boundary is still df-dependent (band-only pairs
+  leave it at df 8 -> 9 for the residual, df 6 -> 5 enters
+  the df 2..5 surface channel); the synthetic checks below
+  demonstrate both migrations, and adjudication coverage
+  is asserted on the enumerated subset so a regeneration
+  that drops an adjudicated pair fails and forces an
+  explicit recorded removal.
+
+Generated from the spec snapshot current during the work
+(the spec moved under parallel round-11 edits; clause and
+candidate counts were unchanged at regeneration); at
+round-11 integration both tables must be regenerated from
+the final spec, new candidates re-adjudicated, and the
+embedded regions re-synced.  Candidate generation +
+adjudication, NOT a proof of absence of contradiction.
+No GA/freeze/completion claim.
+
+Adjudication partition format: main keyed by mustNot
+clause index over must clause indices, ambiguous keyed by
+amb clause index over main clause indices;
+(rationale, {"C": [...], "S": [...]}) with C =
+complementary, S = scope-disjoint, remaining clauses
+D = different action (shared surface token only).  The
+rationale must cover the D rest.
+"""
+import collections
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import extract_semantic71 as ex  # noqa: E402
+
+LEAN = os.path.join(HERE, "truesharp-7.1.0-rc1-semantic71-draft.lean")
+MAIN = os.path.join(HERE, "truesharp-7.1.0-rc1-lean4-all-draft.lean")
+
+fails, count = [], 0
+
+
+def check(name, ok, detail=""):
+    global count
+    count += 1
+    print(f"{'PASS' if ok else 'FAIL'} {name}"
+          + (f" -- {detail}" if detail else ""))
+    if not ok:
+        fails.append(name)
+
+
+spec_text = open(ex.SPEC, encoding="utf-8").read()
+_ch, _secs, clauses = ex.extract(spec_text)
+analysis = ex.codeless_analysis(clauses)
+amb, amb_in_marked, amb_in_mention = ex.extract_ambiguous(spec_text)
+amb_an = ex.ambiguous_analysis(clauses, amb, analysis)
+lean = open(LEAN, encoding="utf-8").read()
+main = open(MAIN, encoding="utf-8").read()
+sdf = analysis["sdf"]
+
+mo = analysis["overflow_pairs"]
+msub = analysis["overflow_subset_pairs"]
+ao = amb_an["overflow_pairs"]
+asub = amb_an["overflow_subset_pairs"]
+
+
+def signal(a, b, toks, left, right):
+    return ex.overflow_signal(
+        toks, sdf, left[a]["line"] == right[b]["line"])
+
+
+def classify(pairs, left, right):
+    cond = [0, 0, 0, 0]
+    for a, b, _t in pairs:
+        cond[ex.cond_overlap_class(left[a], right[b])] += 1
+    return dict(
+        n=len(pairs), cond=cond,
+        distinct_left=len({a for a, _b, _t in pairs}),
+        distinct_right=len({b for _a, b, _t in pairs}),
+        same_section=sum(1 for a, b, _t in pairs
+                         if left[a]["sec_idx"]
+                         == right[b]["sec_idx"]),
+        same_line=sum(1 for a, b, _t in pairs
+                      if left[a]["line"] == right[b]["line"]),
+        subject_overlap=sum(
+            1 for a, b, _t in pairs
+            if left[a]["subject_mask"] & right[b]["subject_mask"]),
+        primary_same=sum(
+            1 for a, b, _t in pairs
+            if left[a]["primary_subject"]
+            and left[a]["primary_subject"]
+            == right[b]["primary_subject"]),
+        shared_counts=dict(sorted(collections.Counter(
+            len(t) for _a, _b, t in pairs).items())),
+        tokenless=dict(collections.Counter(
+            (not left[a]["obj_tokens"],
+             not right[b]["obj_tokens"])
+            for a, b, _t in pairs)))
+
+
+def df_band(toks):
+    m = min(sdf[t] for t in toks)
+    return ("6-8" if m <= 8 else "9-10" if m <= 10
+            else "11-15" if m <= 15 else "16-25" if m <= 25
+            else "26-52" if m <= 52 else "53" if m == 53
+            else "67")
+
+
+# --- whole-overflow mechanical classification ------------------
+check("overflow main 2283 / amb 1018, subset 479 / 146, "
+      "residual 1804 / 872",
+      (len(mo), len(ao), len(msub), len(asub))
+      == (2283, 1018, 479, 146)
+      and len(mo) - len(msub) == 1804
+      and len(ao) - len(asub) == 872)
+check("main overflow classification snapshot",
+      classify(mo, clauses, clauses) == dict(
+          n=2283, cond=[990, 630, 646, 17], distinct_left=206,
+          distinct_right=116, same_section=231, same_line=29,
+          subject_overlap=1033, primary_same=386,
+          shared_counts={1: 2038, 2: 230, 3: 11, 4: 4},
+          tokenless={(True, True): 718, (True, False): 369,
+                     (False, True): 1196}),
+      str(classify(mo, clauses, clauses)))
+check("amb overflow classification snapshot",
+      classify(ao, amb, clauses) == dict(
+          n=1018, cond=[312, 166, 380, 160], distinct_left=47,
+          distinct_right=281, same_section=91, same_line=12,
+          subject_overlap=442, primary_same=197,
+          shared_counts={1: 954, 2: 60, 3: 4},
+          tokenless={(True, True): 227, (True, False): 335,
+                     (False, True): 456}),
+      str(classify(ao, amb, clauses)))
+check("main subset classification snapshot",
+      classify(msub, clauses, clauses) == dict(
+          n=479, cond=[266, 162, 51, 0], distinct_left=145,
+          distinct_right=97, same_section=94, same_line=29,
+          subject_overlap=272, primary_same=110,
+          shared_counts={1: 234, 2: 230, 3: 11, 4: 4},
+          tokenless={(True, True): 176, (True, False): 103,
+                     (False, True): 200}),
+      str(classify(msub, clauses, clauses)))
+check("amb subset classification snapshot",
+      classify(asub, amb, clauses) == dict(
+          n=146, cond=[70, 41, 29, 6], distinct_left=35,
+          distinct_right=99, same_section=35, same_line=12,
+          subject_overlap=66, primary_same=27,
+          shared_counts={1: 82, 2: 60, 3: 4},
+          tokenless={(True, True): 47, (True, False): 35,
+                     (False, True): 64}),
+      str(classify(asub, amb, clauses)))
+check("df bands main/amb",
+      collections.Counter(df_band(t) for _a, _b, t in mo)
+      == {"6-8": 260, "9-10": 247, "11-15": 343,
+          "16-25": 375, "26-52": 207, "53": 254, "67": 597}
+      and collections.Counter(df_band(t) for _a, _b, t in ao)
+      == {"6-8": 99, "9-10": 90, "11-15": 111,
+          "16-25": 55, "53": 157, "67": 506})
+check("dominant generic surface words: only-case / "
+      "only-glyph / subset-of-both main 597/254/851, "
+      "amb 506/153/663; residual 596/253/849, 504/153/657",
+      (sum(t == ["J:場合"] for _a, _b, t in mo),
+       sum(t == ["K:グリフ"] for _a, _b, t in mo),
+       sum(set(t) <= {"J:場合", "K:グリフ"}
+           for _a, _b, t in mo),
+       sum(t == ["J:場合"] for _a, _b, t in ao),
+       sum(t == ["K:グリフ"] for _a, _b, t in ao),
+       sum(set(t) <= {"J:場合", "K:グリフ"}
+           for _a, _b, t in ao))
+      == (597, 254, 851, 506, 153, 663))
+check("signal combos main/amb",
+      collections.Counter(signal(a, b, t, clauses, clauses)
+                          for a, b, t in msub)
+      == {("band",): 213, ("multi",): 199,
+          ("band", "multi"): 38, ("line",): 17,
+          ("band", "multi", "line"): 5, ("band", "line"): 4,
+          ("multi", "line"): 3}
+      and collections.Counter(signal(a, b, t, amb, clauses)
+                              for a, b, t in asub)
+      == {("band",): 72, ("multi",): 37,
+          ("band", "multi"): 25, ("line",): 10,
+          ("band", "multi", "line"): 2})
+check("amb kinds overflow/subset",
+      collections.Counter(amb[a]["amb_name"]
+                          for a, _b, _t in ao)
+      == {"ambProhib": 546, "ambPermit": 319,
+          "ambShould": 88, "ambDuty": 65}
+      and collections.Counter(amb[a]["amb_name"]
+                              for a, _b, _t in asub)
+      == {"ambProhib": 66, "ambPermit": 60,
+          "ambDuty": 14, "ambShould": 6})
+
+# --- subset/residual partition, independently recomputed -------
+def residual(pairs, subset):
+    keep = {(a, b) for a, b, _t in subset}
+    return [(a, b, t) for a, b, t in pairs
+            if (a, b) not in keep]
+
+
+mres, ares = residual(mo, msub), residual(ao, asub)
+check("subset is exactly the signal pairs; residual is "
+      "single token df>=9, different lines",
+      all(signal(a, b, t, clauses, clauses)
+          for a, b, t in msub)
+      and all(signal(a, b, t, amb, clauses)
+              for a, b, t in asub)
+      and all(len(t) == 1 and sdf[t[0]] >= 9
+              and clauses[a]["line"] != clauses[b]["line"]
+              for a, b, t in mres)
+      and all(len(t) == 1 and sdf[t[0]] >= 9
+              and amb[a]["line"] != clauses[b]["line"]
+              for a, b, t in ares)
+      and (len(mres), len(ares)) == (1804, 872))
+check("subset disjoint from earlier channels",
+      not ({(a, b) for a, b, _t in msub}
+           & {(a, b) for a, b, _t in analysis["pairs"]})
+      and not ({(a, b) for a, b, _t in msub}
+               & {(a, b) for a, b, _t
+                  in analysis["generic_pairs"]})
+      and not ({(a, b) for a, b, _t in msub}
+               & {(a, b) for a, b, _t
+                  in analysis["surface_pairs"]})
+      and not ({(a, b) for a, b, _t in asub}
+               & {(a, b) for a, b, _s, _t in amb_an["strong"]})
+      and not ({(a, b) for a, b, _t in asub}
+               & {(a, b) for a, b, _t
+                  in amb_an["weak_generic_pairs"]})
+      and not ({(a, b) for a, b, _t in asub}
+               & {(a, b) for a, b, _t
+                  in amb_an["weak_surface_pairs"]})
+      and not ({(a, b) for a, b, _t in asub}
+               & {(a, b) for a, b, _t in amb_an["rare_pairs"]}))
+check("overflow dictionary 153 tokens, band tier 81 "
+      "(df6/7/8 = 39/23/19)",
+      len(analysis["surface_overflow_tokens"]) == 153
+      and len(analysis["surface_band_tokens"]) == 81
+      and collections.Counter(
+          sdf[t] for t in analysis["surface_band_tokens"])
+      == {6: 39, 7: 23, 8: 19})
+check("band-only boundary dependence main 88 at df6 / "
+      "77 at df8, amb 39 / 24",
+      (sum(signal(a, b, t, clauses, clauses) == ("band",)
+           and min(sdf[x] for x in t) == 6
+           for a, b, t in msub),
+       sum(signal(a, b, t, clauses, clauses) == ("band",)
+           and min(sdf[x] for x in t) == 8
+           for a, b, t in msub),
+       sum(signal(a, b, t, amb, clauses) == ("band",)
+           and min(sdf[x] for x in t) == 6
+           for a, b, t in asub),
+       sum(signal(a, b, t, amb, clauses) == ("band",)
+           and min(sdf[x] for x in t) == 8
+           for a, b, t in asub)) == (88, 77, 39, 24))
+
+# --- Lean pair lists verbatim + header disclosure --------------
+for name, pairs in (
+        ("surfaceOverflowSubsetCandidatePairs_eq", msub),
+        ("ambSurfaceOverflowSubsetCandidatePairs_eq", asub)):
+    lean_pairs = [(int(a), int(b)) for a, b in re.findall(
+        r"\((\d+), (\d+)\)",
+        lean.split(name)[1].split("]")[0])]
+    check(f"lean {name} lists same pairs",
+          lean_pairs == [(a, b) for a, b, _t in pairs],
+          f"lean={len(lean_pairs)}")
+check("overflow dictionary/band mask/predicates in lean, "
+      "no sorry",
+      "surfaceOverflowTokenNames" in lean
+      and "surfaceBandMask" in lean
+      and "surfaceOverflowSubsetConflictPair" in lean
+      and "ambSurfaceOverflowSubsetConflictPair" in lean
+      and "surface_overflow_subset_nonvacuous" in lean
+      and not re.search(r"^\s*(sorry|axiom)\b|native_decide",
+                        lean, re.M))
+check("lean header: round11 subset + UNADJUDICATED "
+      "residual + df-dependent boundary",
+      "Round 11" in lean[:9000]
+      and "surfaceOverflowSubsetCandidatePairs" in lean[:9000]
+      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:9000]
+      and "UNADJUDICATED residual" in lean[:9000]
+      and "NOT established" in lean[:9000])
+
+# --- main subset adjudication (479 pairs, 97 mustNot groups) ---
+MAIN_ADJ = {
+    2: ("no silent truncation over physical limits; duties "
+        "are zero-init, prep skip, bytecode expansion/phase/"
+        "label/INSTCTRL, different actions", {}),
+    5: ("contour input not inferred from source; CLI/config "
+        "specification and glyph-name resolution from the "
+        "input font are complementary, when-order and typed-"
+        "AST duties different actions", {"C": [421, 435]}),
+    7: ("Standalone UPEM 2048, no silent conversion; "
+        "diagnose unspecified Modify input instead of "
+        "substituting Standalone rules is complementary",
+        {"C": [221]}),
+    10: ("onCurve omission is not true; Safe clamp duties "
+         "share only the word for required, different action",
+         {}),
+    22: ("reserved words are not user identifiers; "
+         "context-keyword lexing, asm relaxation and "
+         "single-rule parse are complementary, use/user "
+         "duties different actions", {"C": [23, 204, 209]}),
+    24: ("protected identifiers must not be declared; "
+         "extraction, runtime-guard and for-scope duties "
+         "share only surface words, different actions", {}),
+    50: ("dynamic index must not silently access the "
+         "adjacent slot; generated runtime-guard read/write "
+         "is scope-disjoint, allocation/leak/PreserveNative/"
+         "scratch/shift/host-time duties different actions",
+         {"S": [335, 336]}),
+    55: ("no per-implementation switch to diagnostic-stop "
+         "for unprovable Safe access; mandatory canonical "
+         "clamp is complementary, extraction-speedup and "
+         "Safe guard duties different actions",
+         {"C": [51, 52]}),
+    68: ("bare scalar 0 must not be assigned to a unit "
+         "variable; integer duties (remainder, GlyphID, "
+         "bbox, function ID) different actions", {}),
+    72: ("constancy requirement must not extend beyond the "
+         "table; duties share only the word for this "
+         "section, different actions", {}),
+    82: ("non-0/1 from unsafe/asm must not affect normal "
+         "semantics; equivalent-code and allocation-start "
+         "duties different actions", {}),
+    84: ("non-0/1 must not be generated in normal code; "
+         "overflow-free equivalent-code and allocation "
+         "duties different actions", {}),
+    92: ("exact rational values, no float rounding of "
+         "order/tie/material; candidate merge/identity/keep "
+         "definitions are complementary, stack-order and "
+         "phase-order duties different actions",
+         {"C": [89, 90, 91]}),
+    94: ("duplicate-vertex groups must not be torn apart; "
+         "candidate-edge, identity, keep-distinct, closure "
+         "and representative-point definitions are "
+         "complementary", {"C": [88, 90, 91, 93, 100]}),
+    95: ("non-consecutive same-coordinate vertices must "
+         "not merge on coordinates alone; identity and "
+         "keep-distinct definitions are complementary, "
+         "angle-bracket/GlyphID/cmap/function duties "
+         "different actions", {"C": [90, 91]}),
+    97: ("curve segments must not be truncated to chord "
+         "ends; candidate/material/merge definitions are "
+         "complementary, suffix-boundary and INSTCTRL "
+         "duties different actions",
+         {"C": [89, 110, 117, 118]}),
+    99: ("slanted edges keep their constituent set; "
+         "keep-distinct, collinear closure, merge and "
+         "result-matching duties are complementary",
+         {"C": [91, 98, 117, 118, 132]}),
+    102: ("same-section candidate edges must not pair; "
+          "exact-fallback duties are complementary, clamp-"
+          "omission boundary and peak duties different "
+          "actions", {"C": [133, 144]}),
+    106: ("corner sharing is normal, only pair-boundary "
+          "sharing is banned; duties share only the word "
+          "for shared (edge definition, MDAP, helpers, stab "
+          "accounting), different actions", {}),
+    111: ("coverage must not be decided by control-polygon "
+          "approximation; considering every critical "
+          "position exactly is complementary",
+          {"C": [112]}),
+    113: ("every critical position considered, no "
+          "approximation changing the conclusion; exact-"
+          "fallback duties are complementary, pair-formation "
+          "and surface-word duties different actions",
+          {"C": [133, 144]}),
+    115: ("rc64 fixed direction threshold must not change; "
+          "edge definition and Modify-unsupported duties "
+          "share only rc64/64, different actions", {}),
+    116: ("duplicate marker row of 115; same adjudication",
+          {}),
+    126: ("alias binding alone is not pair-wide tie "
+          "judgement; unit/whole/use duties different "
+          "actions", {}),
+    127: ("Outer is not always the left boundary; rule "
+          "duties (literal, extraction, return, Modify "
+          "diagnosis) different actions", {}),
+    128: ("no partial candidate selection by material/"
+          "contour/Y; duties share only the word for part, "
+          "different actions", {}),
+    130: ("batch-split boundaries must not change "
+          "semantics; SHP/Shift/SHPIX batching duties are "
+          "the complementary batching side",
+          {"C": [164, 309, 310, 331]}),
+    134: ("float pre-judgement falls back to exact "
+          "judgement; exact-consideration, result-matching "
+          "and refinement duties are complementary, clamp "
+          "boundary and peak duties different actions",
+          {"C": [112, 132, 144]}),
+    135: ("work limits must not change acceptance or "
+          "diagnosis; speedup only when results match the "
+          "definition is complementary", {"C": [132]}),
+    138: ("same extraction rule, no re-extraction by "
+          "selector name; merge/result-matching/edge-"
+          "definition/determinism duties are complementary, "
+          "確定/検証/セレクタ surface duties different "
+          "actions", {"C": [117, 118, 132, 160, 501]}),
+    139: ("curve_extreme is part of the single extraction "
+          "API; result-matching, same-rule and extraction-"
+          "rule duties are complementary, rest different "
+          "actions", {"C": [132, 137, 161]}),
+    140: ("flat segments are one candidate, no self tie; "
+          "merge and result-matching duties are "
+          "complementary", {"C": [117, 118, 132]}),
+    142: ("finite exact material procedure, no float "
+          "error changing the conclusion; exact/fallback/"
+          "same-rule/refinement duties are complementary, "
+          "rest different actions",
+          {"C": [112, 133, 137, 144]}),
+    143: ("1e-9 is part of the threshold, no added "
+          "tolerance; material-coverage duty is the "
+          "complementary threshold side, rest share only "
+          "10/part/definition words, different actions",
+          {"C": [110]}),
+    145: ("exact tie/boundary comparison, no tolerance; "
+          "exact-fallback duty is complementary, integer/"
+          "boundary duties different actions",
+          {"C": [133]}),
+    147: ("certifiable band side must be decided, not "
+          "undetermined by closeness; duties share only "
+          "case/outside words, different actions", {}),
+    149: ("non-affecting undetermined pairs are not a "
+          "diagnostic reason; merge, result-matching and "
+          "same-rule duties are complementary",
+          {"C": [117, 118, 132, 137]}),
+    150: ("band width 1e-10 is normative; finite-"
+          "refinement undetermined handling is "
+          "complementary, rest share only 10, different "
+          "actions", {"C": [151]}),
+    152: ("no implementation representation "
+          "normalization; merge and result-matching duties "
+          "operate on the given representation, "
+          "complementary", {"C": [117, 118, 132]}),
+    163: ("b=0 emits no SLOOP/SHP; tape-length, candidate "
+          "and representative duties different actions", {}),
+    170: ("out-of-range raw_pt is not rescued by a "
+          "constraint predicate; generated runtime guards "
+          "are scope-disjoint, shift guard different action",
+          {"S": [335, 336]}),
+    180: ("block-scope/shadowing rules fixed; strict/rc64 "
+          "duties (literal, edge, type, parse, phase, "
+          "Modify-unsupported, resolution) different "
+          "actions", {}),
+    184: ("no automatic inheritance across function/glyph "
+          "boundaries; clamp non-inheritance is "
+          "complementary, boundary-word duties different "
+          "actions", {"C": [54]}),
+    185: ("identifier case is not a classification basis; "
+          "identifier/確定/rc64 duties different actions",
+          {}),
+    187: ("name resolution must not be omitted outside "
+          "the body scan; offset-accounting duty shares "
+          "only the offset word, different action", {}),
+    211: ("path-dependent stack depth must not remain; "
+          "depth agreement at merges is complementary, "
+          "stack/generation duties different actions",
+          {"C": [210]}),
+    220: ("Standalone fixed values must not auto-apply "
+          "to Modify; diagnosing unspecified Modify input "
+          "is complementary, rest Modify duties different "
+          "actions", {"C": [221]}),
+    222: ("placement choice must not change acceptance/"
+          "diagnosis/semantics; equivalent-code and "
+          "allocation duties different actions", {}),
+    225: ("GPOS/GSUB LookupList order must not change; "
+          "order duties (candidate identity, leak lowering, "
+          "phase order) different actions", {}),
+    226: ("preserved GPOS/GSUB must not change; order/"
+          "指定/Modify duties different actions", {}),
+    229: ("optional choices must not change judgements; "
+          "helper-length cap and canonical storage "
+          "judgement are complementary, helper-placement "
+          "duties different actions", {"C": [242, 461]}),
+    231: ("smaller generation does not accept an "
+          "over-limit program; INSTCTRL duty shares only "
+          "guarantee/byte words, different action", {}),
+    233: ("over-limit fonts must not be silently output; "
+          "generating within canonical values is "
+          "complementary, output/generation duties "
+          "different actions", {"C": [230]}),
+    234: ("Dead functions must not be output; void-"
+          "function implicit ENDF duty different action",
+          {}),
+    240: ("references must not be cancelled by algebraic "
+          "identity; reference/one-side duties different "
+          "actions", {}),
+    284: ("U+FFFF cmap reservation; touched-point "
+          "verification duty shares only both/glyph words, "
+          "different action", {}),
+    318: ("MDAP[0] without rounding snap; case/vertex/"
+          "application/output duties different actions", {}),
+    330: ("promoted SHPIX displacement must not be "
+          "inline-pushed; split/output/management/number "
+          "duties different actions", {}),
+    333: ("unknown-write classification fixed in rc64; "
+          "case/implementation/range/rc64 duties different "
+          "actions", {}),
+    337: ("Unknown classification and guard insertion "
+          "fixed; the generated write guard is "
+          "complementary", {"C": [336]}),
+    343: ("subset-restore optimization must not change "
+          "the restore sequence or length accounting; "
+          "glyph duties different actions", {}),
+    350: ("shadowing redeclaration banned; band and "
+          "touched-point duties different actions", {}),
+    358: ("recursion banned; Storage/destruction duties "
+          "(anchor, tape allocation, zero-init, leak "
+          "lowering, frame, assignment, stab) different "
+          "actions", {}),
+    368: ("unimplemented/mismatched acceptance results "
+          "are not success; same-line result and glyph-"
+          "observable duties are complementary",
+          {"C": [366, 367]}),
+    376: ("pure computation does not grant implicit "
+          "composite contour access; composite duties are "
+          "prep/table/bbox/phase/INSTCTRL/record/flags/"
+          "preserve, none grants contour access, different "
+          "actions", {}),
+    382: ("direct geometry/when/stab banned in composite "
+          "glyphs; simple-glyph touched verification is "
+          "scope-disjoint, selector duties different "
+          "actions", {"S": [299]}),
+    385: ("zero-division guard must not be duplicated at "
+          "call sites; single shared-helper guard is "
+          "complementary, synthesis duties different "
+          "actions", {"C": [384]}),
+    387: ("guard omission must not spread outside unsafe; "
+          "band-certification duty shares only the outside "
+          "word, different action", {}),
+    416: ("Continuous displacement field must not be kept "
+          "whole in Storage; generation-cap and stab-step "
+          "duties different actions", {}),
+    417: ("stab allocation must not overlap locals/"
+          "scratch/tape; generation duties different "
+          "actions", {}),
+    419: ("Modify processing must not apply 5.2 fixed "
+          "values; maintaining 5.2 as Standalone is scope-"
+          "disjoint, diagnose-unspecified and preserve-UPEM "
+          "are complementary, rest Modify duties different "
+          "actions", {"S": [418], "C": [221, 436]}),
+    420: ("duplicate marker row of 419; same adjudication",
+          {"S": [418], "C": [221, 436]}),
+    422: ("Modify introduction must not change reserved "
+          "words/EBNF/priority; CLI/config specification "
+          "duty different action", {}),
+    423: ("duplicate marker row of 422; same adjudication",
+          {}),
+    424: ("tape rules apply unchanged in Modify, no loop "
+          "substitute for zero-init; Safe clamp duties are "
+          "complementary, for-scope and clamp-word duties "
+          "different actions", {"C": [51, 52]}),
+    427: ("unsupported input must not silently become a "
+          "broken font; verify-before-finalize is "
+          "complementary, output duties different actions",
+          {"C": [485]}),
+    428: ("duplicate marker row of 427; same adjudication",
+          {"C": [485]}),
+    443: ("metadata must not be overwritten with "
+          "Standalone fixed values; diagnose-unspecified "
+          "Modify input is complementary", {"C": [221]}),
+    444: ("duplicate marker row of 443; same adjudication",
+          {"C": [221]}),
+    446: ("Phantom Points excluded from Modify extraction; "
+          "selector/Modify duties different actions", {}),
+    452: ("direct-API functions are all output, Dead "
+          "exclusion does not apply; source/function duties "
+          "different actions", {}),
+    457: ("annotations must not change generated bytes; "
+          "phase-skip duty shares only generation/byte "
+          "words, different action", {}),
+    459: ("existing code references must not change; GS "
+          "initialization before entry does not change "
+          "references, complementary", {"C": [462, 463]}),
+    460: ("duplicate marker row of 459; same adjudication",
+          {"C": [462, 463]}),
+    471: ("relocation target allocated at the head, no "
+          "overlap; head-word duties different actions", {}),
+    478: ("zero-contour generated payload is not saved/"
+          "counted, embedded existing instructions are; "
+          "preserving unchanged glyphs is complementary, "
+          "keep/instruction duties different actions",
+          {"C": [445]}),
+    480: ("input file is read-only; temp-file output with "
+          "atomic rename is complementary, CLI duty "
+          "different action", {"C": [482]}),
+    481: ("duplicate marker row of 480; same adjudication",
+          {"C": [482]}),
+    483: ("on failure delete the temp file, leave no "
+          "partial output; temp-file-plus-rename is "
+          "complementary, leak/CLI duties different "
+          "actions", {"C": [482]}),
+    484: ("duplicate marker row of 483; same adjudication",
+          {"C": [482]}),
+    489: ("ambiguous extraction must not silently pick by "
+          "heuristic; speedup only on result match is "
+          "complementary", {"C": [132]}),
+    493: ("fatal errors generate no output; output duties "
+          "different actions", {}),
+    497: ("registry/text mismatch must not be frozen; "
+          "edge-definition and Modify-unsupported duties "
+          "share only rc64/64, different actions", {}),
+    499: ("runtime truncation is not normal completion; "
+          "result/race/result duties different actions", {}),
+    500: ("infinite loops and over-limit are not success; "
+          "loop duties (worklist, merge, for-scope, helper) "
+          "different actions", {}),
+    503: ("curve material judgement is exact; considering "
+          "every critical position exactly is "
+          "complementary", {"C": [112]}),
+    506: ("unsupported features must not generate broken/"
+          "partial fonts; maintaining 5.2 as Standalone is "
+          "scope-disjoint, font/glyph generation duties "
+          "different actions", {"S": [418]}),
+}
+
+# --- amb subset adjudication (146 pairs, 35 amb groups) --------
+AMB_ADJ = {
+    0: ("single leading BOM permitted; relocation-head and "
+        "file duties different actions", {}),
+    4: ("non-ASCII outside strings/comments is TH001; "
+        "identifier duties different actions", {}),
+    7: ("pixel literal bounds permitted as stated; "
+        "immediately-before duties (SHPIX pre-store, asm "
+        "shadow) different actions", {}),
+    8: ("leading zeros permitted, not octal; threshold "
+        "duties share only the number 10, different "
+        "actions", {}),
+    11: ("strings are declaration-argument only, not "
+         "usable in general expressions/asm; use duties "
+         "different actions", {}),
+    12: ("zero-polymorphic form satisfies unit expectation; "
+         "確定/rc64 duties different actions", {}),
+    13: ("saturation is no excuse to permit statically "
+         "checkable out-of-range; adjacent-slot, analysis-"
+         "range and raw_pt prohibitions are complementary",
+         {"C": [50, 80, 81, 170]}),
+    16: ("vertical stem pair formation definition; "
+         "same-line pair exclusions are complementary, "
+         "projection/boundary duties different actions",
+         {"C": [101, 108, 109, 114]}),
+    17: ("HorizontalBar.Middle selection definition; tie "
+         "handling by TH067 is complementary",
+         {"C": [121]}),
+    18: ("single-section contour may be unable to form a "
+         "pair (inability example); section/whole duties "
+         "different actions", {}),
+    19: ("midpoint exact evaluation can represent an open "
+         "interval (mathematical statement); continuity/"
+         "order duties different actions", {}),
+    20: ("all-off-curve contour may be unable to form a "
+         "pair (example); section/whole duties different "
+         "actions", {}),
+    21: ("same-axis chain interpolation permitted; order/"
+         "verification duties different actions", {}),
+    22: ("same-name-as-function declaration is TH011; "
+         "duplicate-Unicode duty shares only declaration/"
+         "glyph words, different action", {}),
+    23: ("sibling tape redeclaration with non-shared "
+         "slots; slot/ sharing/identity/glyph prohibitions "
+         "different actions (non-sharing is the stated "
+         "condition, not a conflict)", {}),
+    24: ("empty blocks permitted; tape-declaration, "
+         "shadowing and geometry-placement bans are scope-"
+         "disjoint", {"S": [44, 173, 350, 372]}),
+    25: ("v40 smoothing can be maintained (note); tie "
+         "prohibition different action", {}),
+    27: ("GlyphMember syntactic acceptance; tie "
+         "prohibition different action", {}),
+    28: ("ComputeMember syntactic acceptance for semantic "
+         "diagnosis; composite contour-access ban "
+         "different action", {}),
+    30: ("subtable order changeable only when coverages "
+         "are disjoint; enumerated-choices-only is "
+         "complementary, LookupList order is scope-"
+         "disjoint (different level), rest different "
+         "actions", {"C": [223], "S": [225, 226]}),
+    31: ("loca format selectable when semantics "
+         "identical; enumerated-choices-only is "
+         "complementary, tie/TH-priority duties different "
+         "actions", {"C": [223]}),
+    34: ("tokens block may reference earlier Tokens.ident "
+         "only; reference-cancellation ban is a different "
+         "reference action", {}),
+    38: ("glyph-name length over 63 bytes is TH043; tie/"
+         "TH-priority duties different actions", {}),
+    39: ("composite glyph instructions can be saved via "
+         "WE_HAVE_INSTRUCTIONS; contour-access ban "
+         "different action", {}),
+    40: ("constraint conflict makes diagnosis "
+         "unfixable from DoF (inability rationale); "
+         "ambiguous-extraction TH067 is complementary, "
+         "確定/一意 duties different actions",
+         {"C": [502]}),
+    41: ("non-simultaneously-active function chains may "
+         "share frame slots; candidate-edge sharing and "
+         "TH-priority duties different actions", {}),
+    45: ("composite offset/bbox/flag encoding definition; "
+         "tape-type and broken-font prohibitions different "
+         "actions", {}),
+    46: ("pure computation legal in composite glyphs; "
+         "implicit contour-access ban is complementary",
+         {"C": [376]}),
+    47: ("stab operating recommendation note; reference-"
+         "cancellation ban different action", {}),
+    48: ("select=All completion cannot be guaranteed "
+         "(TH238 rationale); emitting TH238 on estimated "
+         "excess is complementary, generation duties "
+         "different actions", {"C": [405, 406, 407]}),
+    51: ("target glyph specifiable by gid/name/unicode, "
+         "singly or combined; tape-type specification ban "
+         "different action", {}),
+    53: ("only legal pure-computation instructions may be "
+         "added to composite glyphs; geometry/access bans "
+         "are complementary, placement and zero-contour "
+         "bans scope-disjoint",
+         {"C": [376, 382, 383], "S": [304, 478]}),
+    54: ("Modify fpgm=replace example is TH073 unless "
+         "reference proof exists; case/glyph diagnostic "
+         "duties different actions", {}),
+    59: ("existing CALL unknown MayLeakAsm stopped at "
+         "TH073; verification/helper/Standalone/offset "
+         "duties different actions", {}),
+    61: ("BMP ascending declaration recommended for large "
+         "fonts; source duties different actions", {}),
+}
+
+
+def adjudicate(name, pairs, table, total, key):
+    by_group = collections.defaultdict(list)
+    for a, b, _t in pairs:
+        by_group[key(a, b)].append(b if key(a, b) == a else a)
+    ok = sorted(by_group) == sorted(table)
+    cats = collections.Counter()
+    for g, others in by_group.items():
+        if g not in table:
+            continue
+        _why, exc = table[g]
+        named = [x for v in exc.values() for x in v]
+        if len(named) != len(set(named)) \
+                or not set(named) <= set(others):
+            ok = False
+        for cat, lst in exc.items():
+            cats[cat] += len(lst)
+        cats["D"] += len(others) - len(named)
+    check(f"{name}: every pair adjudicated exactly once "
+          f"({total} pairs, {len(table)} groups)",
+          ok and sum(cats.values()) == total,
+          f"cats={dict(cats)}")
+    return cats
+
+
+main_cats = adjudicate("main overflow subset", msub,
+                       MAIN_ADJ, 479, lambda a, b: b)
+amb_cats = adjudicate("amb overflow subset", asub,
+                      AMB_ADJ, 146, lambda a, b: a)
+check("adjudication categories snapshot main/amb",
+      main_cats == {"C": 96, "S": 8, "D": 375}
+      and amb_cats == {"C": 19, "S": 8, "D": 119},
+      f"{dict(main_cats)} {dict(amb_cats)}")
+
+# --- synthetic df migration: subset boundary is df-dependent ---
+def synth_clause(mod, obj, surf):
+    return dict(modality=mod, mention=False, historical=False,
+                th_emit=[], th_mention=[], obj_tokens=set(obj),
+                surface_tokens=set(surf), segment="",
+                subject_mask=0, primary_subject=0,
+                cond_mask=0, cond_nums=[], has_cond=False,
+                sec_idx=0, line=1, actor=0, excerpt="")
+
+
+def synth_amb(kind, obj, surf):
+    return dict(amb_name=kind, historical=False, th_emit=[],
+                th_mention=[], obj_tokens=set(obj),
+                surface_tokens=set(surf), segment="",
+                subject_mask=0, primary_subject=0,
+                cond_mask=0, cond_nums=[], has_cond=False,
+                sec_idx=0, line=1, actor=0, excerpt="")
+
+
+# Surface token df = 1 (mustNot) + pads.  df 5: weak-surface;
+# df 8: overflow signal subset (band); df 9: overflow
+# residual (counted, not in subset).  Lines differ so the
+# line signal cannot fire.
+for pad, want in ((4, "weak-surface"), (7, "subset"),
+                  (8, "residual")):
+    cls_s = [synth_clause("mustNot", set(), {"J:帯"})] + [
+        synth_clause("must", set(), {"J:帯"})
+        for _ in range(pad)]
+    cls_s[0]["line"] = 2
+    an_s = ex.codeless_analysis(cls_s)
+    aa_s = ex.ambiguous_analysis(
+        cls_s, [synth_amb("ambPermit", set(), {"J:帯"})], an_s)
+    got = ("weak-surface"
+           if (0, 0) in {(a, b) for a, b, _t
+                         in aa_s["weak_surface_pairs"]}
+           else "subset"
+           if (0, 0) in {(a, b) for a, b, _t
+                         in aa_s["overflow_subset_pairs"]}
+           else "residual"
+           if aa_s["surface_overflow"] == 1 else "none")
+    check(f"synthetic surface df pad={pad} (df={pad + 1}): "
+          f"pair in {want}",
+          got == want, f"got={got}")
+
+# --- main header disclosure + generator/sync checks ------------
+head = main[:12000]
+check("main header: round11 subset/residual + regenerate "
+      "at integration, not a proof",
+      "Round 11 (K08)" in head
+      and "surfaceOverflowSubsetCandidatePairs" in head
+      and "ambSurfaceOverflowSubsetCandidatePairs" in head
+      and "UNADJUDICATED residual" in head
+      and "must be regenerated" in head
+      and "NOT a proof of absence of contradiction" in head)
+for script in ("extract_semantic71.py",
+               "sync_generated_into_main.py"):
+    o = subprocess.run([sys.executable, os.path.join(HERE, script),
+                        "--check"], capture_output=True, text=True)
+    check(f"{script} --check PASS", o.returncode == 0,
+          (o.stdout.strip().splitlines() or [""])[-1][:160])
+
+print(f"RESULT: {count - len(fails)}/{count} PASS, "
+      f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
+      "absorbed; overflow residual 1804/872 unadjudicated; "
+      "absence of contradiction unproven; "
+      "no GA/freeze declaration)")
+sys.exit(1 if fails else 0)

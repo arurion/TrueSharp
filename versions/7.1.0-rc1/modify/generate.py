@@ -481,10 +481,13 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # 選言シグネチャ (raw/tz_* を含む本体と書込み大域端点は除く)、
 # if/else 全経路で同じ仮引数・大域由来値を書く条件付き大域
 # 書込みの関係を入れた。
+# round11 で生値境界 prep_call へ、明示注釈を種として関係・
+# 大域関係・選言シグネチャで一意に定まる端点型だけを伝播する
+# ようにした (注釈の無い端点への推論型の持込みはしない)。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
 # 同士、全経路でない条件付き大域書込み等、上記の
 # 安全範囲外の経由、raw asm 内の単位そのもの、生値境界
-# prep_call の推論型) は依然として素通りする
+# prep_call の注釈アンカー無し推論型) は依然として素通りする
 # (残FAIL)。必須注釈化は従来形式の直接 API 入力を壊すため採らない。
 # 注釈は検証後に除去したコピーで生成するので、計画・生成段と
 # 生成バイト列は従来と同一である。
@@ -3033,6 +3036,114 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
     return effective()
 
 
+def _prep_call_anchored_types(name, ann_param_types, ann_return_types,
+                              ann_global_types, ann_global_tape_types,
+                              fn_param_eq, fn_return_rel,
+                              fn_param_global, fn_return_global,
+                              fn_global_eq, fn_sig_constraints):
+    """prep_call 境界へ適用してよい「注釈アンカー確定型」を返す。
+
+    生値境界の従来契約 (本体推論型は適用しない) は維持し、
+    明示注釈 (仮引数・戻り型・大域 decl/tape 要素型) を種として、
+    関係シグネチャの型等式 (仮引数同士・戻り値と仮引数・仮引数/
+    戻り値と大域・大域同士) と選言シグネチャの可能性集合で
+    一意に定まる端点型だけを伝播する (round11)。注釈の無い
+    関数・大域からは型を持ち込まないため、恒等関数の生値・
+    int/px 戻り値の CVT 格納・bool 使用仮引数への生値2等の
+    従来形式は従来どおり受理する。戻り値は端点
+    ('param', i) / ('return',) / 大域キー -> 型 の辞書。
+    """
+    parent: dict = {}
+    root_type: dict = {}
+
+    def find(ep):
+        parent.setdefault(ep, ep)
+        root = ep
+        while parent[root] != root:
+            root = parent[root]
+        while parent[ep] != root:
+            parent[ep], ep = root, parent[ep]
+        return root
+
+    def set_type(ep, ty):
+        root = find(ep)
+        old = root_type.get(root)
+        if old is not None and old != ty:
+            _bad(f"prep_call 関数 {name!r} の注釈確定型が一致しない "
+                 f"({old} と {ty})", code='TH104')
+        if old is None:
+            root_type[root] = ty
+            return True
+        return False
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra == rb:
+            return False
+        parent[rb] = ra
+        ty = root_type.pop(rb, None)
+        if ty is not None:
+            set_type(ra, ty)
+        return True
+
+    # 種: 明示注釈のみ
+    for i, ty in enumerate(ann_param_types.get(name) or ()):
+        if ty is not None:
+            set_type(('param', i), ty)
+    if ann_return_types.get(name) is not None:
+        set_type(('return',), ann_return_types[name])
+    for gname, ty in ann_global_types.items():
+        if ty is not None:
+            set_type(('global', gname, None), ty)
+    for gname, ty in ann_global_tape_types.items():
+        if ty is not None:
+            set_type(('gtape', gname, None), ty)
+    # 型等式 (関係・大域関係シグネチャ)
+    for group in fn_param_eq.get(name) or ():
+        eps = [('param', i) for i in sorted(group)]
+        for ep in eps[1:]:
+            union(eps[0], ep)
+    for i in fn_return_rel.get(name) or ():
+        union(('return',), ('param', i))
+    for i, gkey in fn_param_global.get(name) or ():
+        union(('param', i), gkey)
+    for gkey in fn_return_global.get(name) or ():
+        union(('return',), gkey)
+    for group in fn_global_eq.get(name) or ():
+        eps = sorted(group, key=repr)
+        for ep in eps[1:]:
+            union(eps[0], ep)
+    # 選言シグネチャ: 注釈確定型と両立する可能性だけに剪定し、
+    # 全可能性で一致する端点型だけを確定する (決め付けない)。
+    sig = []
+    for endpoints, poss in fn_sig_constraints.get(name) or ():
+        eps = [ep[1] if ep[0] == 'global' else ep
+               for ep in endpoints]
+        sig.append((eps, poss))
+    changed = True
+    while changed:
+        changed = False
+        for eps, poss in sig:
+            # 注釈アンカーに触れていない制約は伝播させない:
+            # 全可能性で一致する端点型 (ビット演算戻り int 等)
+            # は本体推論であり、生値境界へ適用すると従来形式
+            # (test_integration2 の calc) を壊す。
+            if not any(find(ep) in root_type for ep in eps):
+                continue
+            kept = [p for p in poss
+                    if all(root_type.get(find(ep)) in (None, ty)
+                           for ep, ty in zip(eps, p))]
+            if not kept:
+                _bad(f"prep_call 関数 {name!r} の注釈確定型が本体の"
+                     "型可能性と両立しない", code='TH104')
+            for j, ep in enumerate(eps):
+                tys = {p[j] for p in kept}
+                if len(tys) == 1:
+                    changed |= set_type(ep, next(iter(tys)))
+    return {ep: root_type[find(ep)] for ep in list(parent)
+            if find(ep) in root_type}
+
+
 def _validate_program(program, num_glyphs):
     """直接 Program API 入力の型・整合検証。計画段より前に呼ぶ。"""
     if not isinstance(program, Program):
@@ -3168,6 +3279,10 @@ def _validate_program(program, num_glyphs):
     global_types: dict = {}
     _collect_decl_type_anns(program.prep_stmts, global_types,
                             global_tape_types)
+    # prep_call 注釈アンカーの種 (推論・検証で確定した型が混ざる
+    # 前の、明示注釈だけの写し。round11)
+    ann_global_types = dict(global_types)
+    ann_global_tape_types = dict(global_tape_types)
     for name in global_tapes:
         if name in fn_params:
             _bad(f"tape名 {name!r} が関数名と重なる")
@@ -3184,7 +3299,8 @@ def _validate_program(program, num_glyphs):
                  f" ({fn_returns[name]}) と一致しない", code='TH021')
     # 未注釈シグネチャの本体確定分を推論し、注釈と合わせて
     # 全文脈の呼出・return 検査に使う (round6)。prep_call の
-    # 生値境界検査は注釈分だけに適用するため注釈を別に保持する。
+    # 生値境界検査は明示注釈を種とする確定分だけに適用する
+    # ため注釈を別に保持する (round11)。
     ann_param_types = dict(fn_param_types)
     ann_return_types = dict(fn_return_types)
     fn_writes = _fn_write_sets(program, globals_declared,
@@ -3312,10 +3428,19 @@ def _validate_program(program, num_glyphs):
         # 本体推論で確定した型をここへ適用すると後方互換を壊す
         # ため、prep_call の入出力型検査は明示注釈分だけに限る
         # (注釈 bool 仮引数の生値は 0/1、注釈戻り型は CVT 格納
-        # の funits と照合。round3 からの契約。推論分は残FAIL)。
-        for i, (arg, pty) in enumerate(
-                zip(pc[1], ann_param_types.get(pc[0]) or ())):
-            if pty == 'bool' and arg not in (0, 1):
+        # の funits と照合。round3 からの契約)。round11 で、
+        # 明示注釈を種として関係・大域関係・選言シグネチャで
+        # 一意に定まる端点型までは伝播するようになった
+        # (_prep_call_anchored_types)。注釈の無い端点へ推論型を
+        # 持ち込むことは依然しない (残FAIL)。
+        anchored = _prep_call_anchored_types(
+            pc[0], ann_param_types, ann_return_types,
+            ann_global_types, ann_global_tape_types,
+            fn_param_eq, fn_return_rel, fn_param_global,
+            fn_return_global, fn_global_eq, fn_sig_constraints)
+        for i, arg in enumerate(pc[1]):
+            if anchored.get(('param', i)) == 'bool' \
+                    and arg not in (0, 1):
                 _bad(f"prep_call 関数 {pc[0]!r} 第{i + 1}引数 {arg} は "
                      "bool 生値 0/1 でなければならない", code='TH104')
         if pc[2] is not None:
@@ -3323,7 +3448,7 @@ def _validate_program(program, num_glyphs):
             if fn_returns[pc[0]] == 'void':
                 _bad(f"prep_call 関数 {pc[0]!r} は戻り値がないため "
                      "CVT へ書けない")
-            _expect_type(ann_return_types.get(pc[0]), 'funits',
+            _expect_type(anchored.get(('return',)), 'funits',
                          f"prep_call 関数 {pc[0]!r} の戻り値")
     # glyphs
     _check_seq(program.glyphs, "glyphs")
@@ -3725,8 +3850,10 @@ class _GenComp(tsc.Comp):
                 code += tsc.PCS(slot) + op('RS')
             return code + tsc.PCS(self.fid[name]) + op('CALL')
         if k == 'hcall':
-            return b''.join(self.E(a, scope) for a in e[2]) \
-                + tsc.PCS(H.FID[e[1]]) + op('CALL')
+            # MayLeak ユーザー呼出引数が先行引数の後にある手組み
+            # 直接 API 形は全引数 spill/再読込列で保護する
+            # (tsc.Comp._hcall_code、round11)。内部 hcall は不変。
+            return self._hcall_code(H.FID[e[1]], e[2], scope)
         if k == 'ppem':
             return op('MPPEM')
         if k == 'rcvt':

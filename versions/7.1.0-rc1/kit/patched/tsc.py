@@ -191,9 +191,12 @@ def scratch_demand(node, may_fns=frozenset()):
     (spec 5.2 need(): binary s_lhs live during B, tape-write
     s_addr live during RHS, tape-compound s_addr+s_old live
     during a MayLeakAsm RHS and s_addr live during RHS when only
-    idx is MayLeakAsm).  Assign/while protection is SWAP-only
-    and needs no slot.  Generation (Comp._spill) consumes the
-    pool with exactly this stack discipline.
+    idx is MayLeakAsm).  A hand-built hcall whose argument after
+    the first is MayLeakAsm spills every argument (arg i evaluated
+    with i preceding spills live, all len slots held for the
+    in-order reload; round11).  Assign/while protection is
+    SWAP-only and needs no slot.  Generation (Comp._spill)
+    consumes the pool with exactly this stack discipline.
     """
     if isinstance(node, list):
         return max([scratch_demand(x, may_fns) for x in node] + [0])
@@ -205,6 +208,13 @@ def scratch_demand(node, may_fns=frozenset()):
         return max([min(i, len(args) - 1)
                     + scratch_demand(a, may_fns)
                     for i, a in enumerate(args)] + [0])
+    if k == 'hcall' and len(node) >= 3 and isinstance(node[2], list):
+        args = node[2]
+        if len(args) >= 2 and any(expr_may_leak(a, may_fns)
+                                  for a in args[1:]):
+            return max([len(args)] + [i + scratch_demand(a, may_fns)
+                                      for i, a in enumerate(args)])
+        return max([scratch_demand(a, may_fns) for a in args] + [0])
     if k == 'bin' and len(node) >= 4:
         return max(scratch_demand(node[2], may_fns),
                    (1 if expr_may_leak(node[3], may_fns) else 0)
@@ -325,6 +335,31 @@ class Comp:
                     +PCS(s_addr)+op('RS')+op('RS')
                     +rhs+tail+op('WS'))
         return addr+op('DUP')+op('RS')+s.E(st[4],sc)+tail+op('WS')
+    def _hcall_code(s,fid,args,sc):
+        """Shared-helper call column (args stacked in order).
+
+        Internal hcalls (cast/binop lowering, lerp32/schrage with
+        var/lit args) never carry a MayLeakAsm argument and keep
+        the plain in-order column byte-identical.  A hand-built
+        direct-API hcall with a MayLeakAsm argument after the
+        first would let that argument's leak/CLEAR destroy or
+        bury the preceding arguments (round11 residual), so every
+        argument is spilled to the planned scratch pool as it is
+        evaluated (left-to-right, stack discipline matching
+        scratch_demand) and re-pushed in order over any leak
+        residue before the helper CALL."""
+        if len(args)<=1 or not any(s._may_leak(a) for a in args[1:]):
+            return b''.join(s.E(a,sc) for a in args)+PCS(fid)+op('CALL')
+        from contextlib import ExitStack
+        slots=[]; code=b''
+        with ExitStack() as stack:
+            for a in args:
+                code+=s.E(a,sc)
+                slot=stack.enter_context(s._spill(sc)); slots.append(slot)
+                code+=PCS(slot)+op('SWAP')+op('WS')
+            code+=b''.join(PCS(slot)+op('RS') for slot in slots)
+            code+=PCS(fid)+op('CALL')
+        return code
     def slot(s,scope,name):
         k=(scope,name)
         if k not in s.slots: s.slots[k]=s.next; s.next+=1

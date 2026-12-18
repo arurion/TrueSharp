@@ -158,12 +158,14 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # layer; reports/round7-k08.md) and 871 -> 883 in round 9
 # (theorem +4 / def +7 / structure +1: ambiguous-form layer
 # ambClausesS/ambCandidatePairs; reports/round9-k08.md)
-# and 883 -> 894 in round 10 (theorem +4 / def +7: weak/
-# rare ambiguous channels; reports/round10-k08.md).
-check("header declaration snapshot 292/504/54/43/1 = 894 matches",
-      decl == {"theorem": 292, "def": 504, "inductive": 54,
+# 883 -> 894 in round 10 (theorem +4 / def +7: weak/
+# rare ambiguous channels; reports/round10-k08.md) and
+# 894 -> 905 in round 11 (theorem +3 / def +8: surface-
+# overflow signal subset; reports/round11-k08.md).
+check("header declaration snapshot 295/512/54/43/1 = 905 matches",
+      decl == {"theorem": 295, "def": 512, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "292/504/54/43/1 = 894" in head, str(decl))
+      and "295/512/54/43/1 = 905" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

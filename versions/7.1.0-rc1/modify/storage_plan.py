@@ -97,6 +97,154 @@ def _walk(node):
             yield from _walk(x)
 
 
+# --- MayLeakAsm 導出 (round11) -------------------------------------
+# build_plan の may_leak_fns 省略時に functions から導出するための
+# 複写。表と判定は tsc._RAW_FIXED / tsc.raw_may_leak /
+# tsc.may_leak_fns と同一に保つこと (storage_plan は kit へ依存
+# しないため複写する。scratch_demand の複写と同じ扱いで、
+# 一致は test_k06_round11.py が tsc 側と照合する)。
+_MAY_LEAK_FIXED = {}
+def _ml_fx(codes, pops, pushes):
+    for c in codes: _MAY_LEAK_FIXED[c] = (pops, pushes)
+_ml_fx(range(0x00, 0x06), 0, 0)          # SVTCA/SPVTCA/SFVTCA
+_ml_fx(range(0x06, 0x0C), 2, 0)          # SPVTL/SFVTL/SPVFS/SFVFS
+_ml_fx((0x0C, 0x0D), 0, 2)               # GPV/GFV
+_ml_fx((0x0E,), 0, 0)                    # SFVTPV
+_ml_fx((0x0F,), 5, 0)                    # ISECT
+_ml_fx(range(0x10, 0x18), 1, 0)          # SRP0-2/SZP0-2/SZPS/SLOOP
+_ml_fx((0x18, 0x19), 0, 0)               # RTG/RTHG
+_ml_fx((0x1A,), 1, 0)                    # SMD
+_ml_fx(range(0x1D, 0x20), 1, 0)          # SCVTCI/SSWCI/SSW
+_ml_fx((0x20,), 1, 2)                    # DUP
+_ml_fx((0x21,), 1, 0)                    # POP
+_ml_fx((0x23,), 2, 2)                    # SWAP
+_ml_fx((0x24,), 0, 1)                    # DEPTH
+_ml_fx((0x25,), 1, 1)                    # CINDEX
+_ml_fx((0x26,), 2, 1)                    # MINDEX
+_ml_fx((0x27,), 2, 0)                    # ALIGNPTS
+_ml_fx((0x29,), 1, 0)                    # UTP
+_ml_fx((0x2E, 0x2F), 1, 0)               # MDAP
+_ml_fx((0x30, 0x31), 0, 0)               # IUP
+_ml_fx((0x3A, 0x3B), 2, 0)               # MSIRP
+_ml_fx((0x3D,), 0, 0)                    # RTDG
+_ml_fx((0x3E, 0x3F), 2, 0)               # MIAP
+_ml_fx((0x42,), 2, 0)                    # WS
+_ml_fx((0x43,), 1, 1)                    # RS
+_ml_fx((0x44,), 2, 0)                    # WCVTP
+_ml_fx((0x45,), 1, 1)                    # RCVT
+_ml_fx((0x46, 0x47), 1, 1)               # GC
+_ml_fx((0x48,), 2, 0)                    # SCFS
+_ml_fx((0x49, 0x4A), 2, 1)               # MD
+_ml_fx((0x4B, 0x4C), 0, 1)               # MPPEM/MPS
+_ml_fx((0x4D, 0x4E), 0, 0)               # FLIPON/FLIPOFF
+_ml_fx(range(0x50, 0x58), 2, 1)          # LT..EVEN (ODD/EVEN 1,1 below)
+_MAY_LEAK_FIXED[0x56] = _MAY_LEAK_FIXED[0x57] = (1, 1)
+_ml_fx((0x5A, 0x5B), 2, 1)               # AND/OR
+_ml_fx((0x5C,), 1, 1)                    # NOT
+_ml_fx((0x5E, 0x5F), 1, 0)               # SDB/SDS
+_ml_fx(range(0x60, 0x64), 2, 1)          # ADD/SUB/DIV/MUL
+_ml_fx(range(0x64, 0x68), 1, 1)          # NEG/ABS/FLOOR/CEILING
+_ml_fx(range(0x68, 0x70), 1, 1)          # ROUND/NROUND
+_ml_fx((0x70,), 2, 0)                    # WCVTF
+_ml_fx((0x76,), 1, 0)                    # SROUND
+_ml_fx((0x7A, 0x7C, 0x7D), 0, 0)         # ROFF/RUTG/RDTG
+_ml_fx((0x7E, 0x7F), 1, 0)               # SANGW/AA
+_ml_fx((0x81, 0x82), 2, 0)               # FLIPRGON/FLIPRGOFF
+_ml_fx((0x85,), 1, 0)                    # SCANCTRL
+_ml_fx((0x86, 0x87), 2, 0)               # SDPVTL
+_ml_fx((0x88,), 1, 1)                    # GETINFO
+_ml_fx((0x8A,), 3, 3)                    # ROLL
+_ml_fx((0x8B, 0x8C), 2, 1)               # MAX/MIN
+_ml_fx((0x8D,), 1, 0)                    # SCANTYPE
+_ml_fx((0x8E,), 2, 0)                    # INSTCTRL
+_ml_fx(range(0xC0, 0xE0), 1, 0)          # MDRP
+_ml_fx(range(0xE0, 0x100), 2, 0)         # MIRP
+# CLEAR, CALL/LOOPCALL, FDEF/ENDF/IDEF, JMPR/JROT/JROF,
+# DEBUG/GETVARIATION, dynamic-pop SHP/SHC/SHZ/SHPIX/IP/ALIGNRP/
+# FLIPPT/DELTAP/DELTAC and every reserved/unknown opcode are
+# absent from _MAY_LEAK_FIXED and therefore MayLeakAsm (conservative:
+# such asm is TH115/TH073-diagnosed in the profiles anyway,
+# except CLEAR, which is the accepted reset case).
+
+
+def _raw_may_leak(code) -> bool:
+    """tsc.raw_may_leak の複写 (上記同期注記参照)。"""
+    if not isinstance(code, (bytes, bytearray)):
+        return True
+    depth = 0
+    frames = []
+    i, n = 0, len(code)
+    while i < n:
+        b = code[i]; i += 1
+        if 0xB0 <= b <= 0xB7:
+            k = b - 0xB0 + 1
+            if i + k > n: return True
+            i += k; depth += k
+        elif 0xB8 <= b <= 0xBF:
+            k = b - 0xB8 + 1
+            if i + 2 * k > n: return True
+            i += 2 * k; depth += k
+        elif b in (0x40, 0x41):
+            if i >= n: return True
+            k = code[i]; i += 1
+            w = 1 if b == 0x40 else 2
+            if i + w * k > n: return True
+            i += w * k; depth += k
+        elif b == 0x58:                    # IF
+            if depth < 1: return True
+            depth -= 1; frames.append([depth, None])
+        elif b == 0x1B:                    # ELSE
+            if not frames or frames[-1][1] is not None: return True
+            frames[-1][1] = depth; depth = frames[-1][0]
+        elif b == 0x59:                    # EIF
+            if not frames: return True
+            start, then = frames.pop()
+            if then is not None and depth != then: return True
+            if then is None and depth != start: return True
+        elif b in _MAY_LEAK_FIXED:
+            pops, pushes = _MAY_LEAK_FIXED[b]
+            if depth < pops: return True
+            depth += pushes - pops
+        else:
+            return True
+    return bool(frames) or depth != 0
+
+
+def _derive_may_leak_fns(functions) -> frozenset:
+    """MayLeakAsm 関数集合 (tsc.may_leak_fns の複写、推移閉包)。
+
+    functions: 名前 -> {'body': [...]} または本体リスト自体。
+    build_plan は may_leak_fns 省略時 (None) にこれで導出する
+    ため、直接呼出側が渡し忘れても保護 spill が計上される
+    (round11)。明示的に集合を渡した場合はそれを尊重する
+    (空集合は「MayLeakAsm なし」の明示主張として扱う)。
+    公開名は may_leak_fns (build_plan の同名引数と衝突しない
+    よう内部名を分ける)。"""
+    direct, calls = set(), {}
+    for name, fn in (functions or {}).items():
+        body = fn.get('body') if isinstance(fn, dict) else fn
+        calls[name] = set()
+        for node in _walk(body or []):
+            if not node:
+                continue
+            if node[0] == 'raw' and len(node) >= 2 \
+                    and _raw_may_leak(node[1]):
+                direct.add(name)
+            elif node[0] == 'call' and len(node) >= 2:
+                calls[name].add(node[1])
+    out = set(direct)
+    changed = True
+    while changed:
+        changed = False
+        for name, callees in calls.items():
+            if name not in out and callees & out:
+                out.add(name); changed = True
+    return frozenset(out)
+
+
+may_leak_fns = _derive_may_leak_fns
+
+
 def _expr_may_leak(node, may_fns) -> bool:
     if not may_fns:
         return False
@@ -112,9 +260,13 @@ def scratch_demand(node, may_fns=frozenset()) -> int:
     引数の評価中は len-1 本が生存) に加え、MayLeakAsm オペランド
     保護 spill (二項 s_lhs、tape 書込み s_addr、tape 複合代入
     s_addr+s_old / idx のみ MayLeakAsm 時 s_addr。仕様5.2 need()、
-    round10) を数える。may_fns は tsc.may_leak_fns で求めた
-    MayLeakAsm 関数集合 (build_plan の引数。既定は空で、その
-    場合は保護 spill を数えない)。
+    round10) と、先行引数の後に MayLeakAsm 引数がある手組み
+    hcall の全引数 spill (引数 i の評価中は先行 i 本が生存し、
+    再読込まで全 len 本を保持。round11) を数える。may_fns は
+    MayLeakAsm 関数集合。build_plan は省略時に関数定義から
+    導出する (may_leak_fns 参照) が、本関数と context_info は
+    関数定義を受け取らないため既定は空であり、その場合は
+    保護 spill を数えない (直接呼出側が渡すこと)。
     """
     if isinstance(node, list):
         return max([scratch_demand(x, may_fns) for x in node] + [0])
@@ -126,6 +278,13 @@ def scratch_demand(node, may_fns=frozenset()) -> int:
         return max([min(i, len(args) - 1)
                     + scratch_demand(a, may_fns)
                     for i, a in enumerate(args)] + [0])
+    if k == 'hcall' and len(node) >= 3 and isinstance(node[2], list):
+        args = node[2]
+        if len(args) >= 2 and any(_expr_may_leak(a, may_fns)
+                                  for a in args[1:]):
+            return max([len(args)] + [i + scratch_demand(a, may_fns)
+                                      for i, a in enumerate(args)])
+        return max([scratch_demand(a, may_fns) for a in args] + [0])
     if k == 'bin' and len(node) >= 4:
         return max(scratch_demand(node[2], may_fns),
                    (1 if _expr_may_leak(node[3], may_fns) else 0)
@@ -325,7 +484,7 @@ def _language_global_access(stmts, shadow_names, scalar_ids, tape_ids):
 def build_plan(*, base_storage: int, prep_stmts, top_tapes, glyphs,
                functions, helpers, helper_sizes, helper_deps,
                stab_reserve: int = 0, prep_call_name=None,
-               root_helpers=(), may_leak_fns=frozenset()) -> StoragePlan:
+               root_helpers=(), may_leak_fns=None) -> StoragePlan:
     """単一割当計画を作る。
 
     glyphs: [{'scalar_stmts', 'stab' (dict|None), 'npts', 'needs_shift'}]
@@ -335,7 +494,14 @@ def build_plan(*, base_storage: int, prep_stmts, top_tapes, glyphs,
       出力指定である)。ただしフレームは干渉割当で共有され得る。
     helpers: 依存閉包済み・依存順のヘルパ名リスト。
     root_helpers: prep/グリフ文脈の外 (stab 本体等) から呼ばれるヘルパ。
+    may_leak_fns: MayLeakAsm 関数集合。省略 (None) 時は
+      functions から導出して保護 spill を計上する (round11。
+      従来の既定空集合では直接呼出側の渡し忘れで計上漏れに
+      なっていた)。明示的に渡した集合はそのまま尊重する
+      (空集合は「MayLeakAsm なし」の明示主張)。
     """
+    if may_leak_fns is None:
+        may_leak_fns = _derive_may_leak_fns(functions)
     if base_storage < 0:
         raise PlanError(TH073, f"BaseStorage {base_storage} が不正")
     if stab_reserve not in (0, 1):

@@ -184,17 +184,19 @@ check("partial/missing rows not counted as reproduced or acceptance",
 # ambiguous-form layer, theorem +4/def +7/structure +1;
 # reports/round9-k08.md) and in round10 (883 -> 894:
 # weak/rare ambiguous channels, theorem +4/def +7;
-# reports/round10-k08.md).
+# reports/round10-k08.md) and in round11 (894 -> 905:
+# surface-overflow signal subset, theorem +3/def +8;
+# reports/round11-k08.md).
 decl = {kw: len(re.findall(rf"^{kw}\b", lean, re.M))
         for kw in ("theorem", "def", "inductive", "structure", "abbrev")}
 total_decl = sum(decl.values())
 print(f"Lean anchored declarations (approx): {decl} total={total_decl} "
       f"lines={len(lean.splitlines())} bytes={len(lean.encode('utf-8'))}")
 check("Lean declaration snapshot (theorem/def/inductive/structure/abbrev)",
-      decl == {"theorem": 292, "def": 504, "inductive": 54,
+      decl == {"theorem": 295, "def": 512, "inductive": 54,
                "structure": 43, "abbrev": 1},
       str(decl))
-check("Lean declaration total approx 894", total_decl == 894, str(total_decl))
+check("Lean declaration total approx 905", total_decl == 905, str(total_decl))
 check("Lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", lean, re.M))
 # Header window widened in round6 and again in round7: the

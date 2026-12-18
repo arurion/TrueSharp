@@ -104,7 +104,11 @@ UNINTEGRATED = [
     # global writes of the same parameter/global-derived value
     # are tracked; raw/tz_* bodies, multi-return disjunctions,
     # non-all-paths conditional writes and raw asm units remain
-    # unchecked.
+    # unchecked.  Since round11 K05 the prep_call raw-value
+    # boundary also applies endpoint types uniquely determined
+    # from explicit annotations through relational/global/
+    # disjunctive signatures (unanchored inferred types and
+    # body-local annotations alone still do not apply there).
     # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
@@ -1131,8 +1135,9 @@ class _FullComp(_TscComp):
                 code += PCS(slot) + op('RS')
             return code + PCS(s.fid[name]) + op('CALL')
         if e[0] == 'hcall':  # shared helper: args pushed in order
-            return b''.join(s.E(a, sc) for a in e[2]) + \
-                PCS(_H.FID[e[1]]) + op('CALL')
+            # (MayLeakAsm arg after the first: spill/reload column,
+            # tsc.Comp._hcall_code; internal hcalls unchanged)
+            return s._hcall_code(_H.FID[e[1]], e[2], sc)
         if e[0] == 'ppem':
             return op('MPPEM')
         if e[0] == 'rcvt':
