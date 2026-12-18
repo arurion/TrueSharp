@@ -1,0 +1,1153 @@
+#!/usr/bin/env python3
+"""Modify Profile の正規 Storage 単一割当計画 (仕様ドラフト §5.2 / §5.7.7)。
+
+Standalone 側 fullpath.Compiler._allocation_plan と同じ領域順を、
+BaseStorage オフセット付きで Modify 生成経路へ適用する:
+
+  既存 [0, BaseStorage)          (保持。新規割当は踏まない)
+  予約                            (BaseStorage==0 のときだけ新規1。
+                                   BaseStorage>0 では既存スロット0が
+                                   予約を兼ね、二重に確保しない)
+  stab ホスト時間 (relocate 時)   (割当範囲先頭の専用1。§5.7.7.4(4))
+  prep 大域変数
+  prep scratch (呼出引数 spill) + shadow (下記 S の要素数ぶん)
+  大域 tape
+  グリフ共有エフェメラル          (全グリフ最大へ重ねる。各グリフ内は
+                                   ローカル -> scratch -> shift 一時 ->
+                                   stab 変数/フィールド -> tape)
+  統一フレーム空間                (ユーザー関数 + 参照ヘルパ。呼出元
+                                   連鎖の最長路で干渉割当し、同時に
+                                   生きるフレームは重ならない)
+
+生成側 (generate._generate) はこの計画だけを消費する。計画外の
+スロット要求は黙って拡張せず診断で止める。TH101 / TH113 の境界判定は
+呼び出し側が plan.standalone_total / plan.total_storage で行う:
+
+  standalone_total > 65535  -> TH101 (プログラム自体が上限超過)
+  total_storage    > 65535  -> TH113 (オフセット配置で上限超過)
+
+shadow 対象 S は同一性で決める。大域集合 G は prep スカラーと大域
+tape 全要素であり、必須集合 L はグリフ文脈 (グリフ scalar AST と
+グリフ到達可能関数。prep のみ到達・prep_call のみ到達は除く。
+直接 API の未到達関数は出力指定のためグリフ文脈に含む) の
+言語レベル大域書込み (tape 定数添字は当該要素、動的添字は全要素)
+と未知 raw WS[] (G 全体) の和集合である。asm が無くても対象になる。
+既知 raw WS[] は割当によって G の同一性へ写る場合に S へ入るため、
+shadow サイズ s を |L| から |G| まで昇順に探索する不動点規則で
+決める: 各 s の割当で既知 raw WS[]/RS[] を分類し、
+R(s) = L ∪ (既知 WS[] の G 同一性) とする。|R(s)| <= s で WS[]
+禁止 (予約0・stab ホスト・shadow・他フレーム・scratch・文脈非所有・
+既存スロット [0, BaseStorage)・範囲外) が無く、既知 RS[] が
+[BaseStorage, 総量) 内 (予約0を除く) にある最小の s を採用し、
+S は R(s) を含む辞書式最小の補完とする。有効な s が無ければ
+|R(s)| <= s の最小 s で走査順最初の禁止を TH116 とする。
+保存・復元生成は generate._generate が plan.shadow_targets /
+plan.restore_glyphs を消費して行う (prep 末で保存、復元対象
+グリフ = G を読む/書く・未知 WS[]/RS[] を含むグリフの先頭で復元)。
+未知 WS[]/RS[] は生成時ガード (仕様 5.5.1、kit/patched/ws_guard.py)
+で安全側に定義される: 許可区間 (G + 文脈所有非 scratch) 外への
+WS[] 着地は no-op、範囲外 RS[] は 0 を返す。ガードを迂回し得る
+raw 制御命令 (CALL/LOOPCALL/FDEF/IDEF/ENDF/ジャンプ/DEBUG/
+GETVARIATION/未知 opcode/切断 push) は TH073 で止める
+(静的禁止 WS[]/RS[] の TH116 が優先)。
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+TH019 = "TH019"  # RecursiveCall
+TH073 = "TH073"  # ModifyProfileConflict (計画不能な入力の停止)
+TH116 = "TH116"  # StorageWriteViolation (予約/shadow/他フレーム/範囲外等)
+
+# Modify stab 生成 (_stab_code) の確保量。固定部 (変数9 + spill 余裕)
+# は16で、Continuous のフィールドテープ 4*P (2軸 x 現在/次ステップ)
+# は固定部の後ろに置く。確保量は Continuous で max(20, 16+4P)、
+# それ以外で20とする。生成実使用が確保以下であることは
+# generate._stab_code が照合する。
+STAB_FIXED_SLOTS = 16
+STAB_ALLOC_MIN = 20
+
+
+def stab_alloc(stepping, npts: int) -> int:
+    """stab 領域の確保量 (Continuous: max(20,16+4P)、他: 20)。"""
+    if stepping == 'Continuous':
+        return max(STAB_ALLOC_MIN, STAB_FIXED_SLOTS + 4 * int(npts))
+    return STAB_ALLOC_MIN
+
+_BIN_HELPER = {'/': 'signed_tdiv', '%': 'signed_mod',
+               '&': 'bitop', '|': 'bitop', '^': 'bitop',
+               '<<': 'shl5', '>>': 'ashr_spec'}
+
+
+class PlanError(Exception):
+    """割当計画を作れない入力。code は診断コード。"""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+def _walk(node):
+    if isinstance(node, tuple):
+        yield node
+        for x in node[1:]:
+            yield from _walk(x)
+    elif isinstance(node, list):
+        for x in node:
+            yield from _walk(x)
+
+
+def scratch_demand(node) -> int:
+    """同時に生きる呼出引数 spill スロット数の最大値。
+
+    fullpath.Compiler._scratch_demand と同一式。生成側の spill
+    プール消費 (引数 i の評価中は先行 i 本の spill が生存、最後の
+    引数の評価中は len-1 本が生存) と一致する。
+    """
+    if isinstance(node, list):
+        return max([scratch_demand(x) for x in node] + [0])
+    if not isinstance(node, tuple) or not node:
+        return 0
+    if node[0] == 'call':
+        args = node[2]
+        return max([min(i, len(args) - 1) + scratch_demand(a)
+                    for i, a in enumerate(args)] + [0])
+    return max([scratch_demand(x) for x in node[1:]] + [0])
+
+
+def context_info(stmts) -> dict:
+    """1文脈 (prep / グリフ / 関数) の名前・tape・呼出・ヘルパ・asm。"""
+    names, tapes, helpers, calls = [], [], set(), []
+    has_asm = False
+    for node in _walk(stmts or []):
+        if not node:
+            continue
+        k = node[0]
+        if k in ('decl', 'assign', 'var') and len(node) >= 2:
+            if isinstance(node[1], str) and node[1] not in names:
+                names.append(node[1])
+        elif k == 'tape' and len(node) >= 3:
+            # 非共有割当 (仕様3.3): 宣言出現ごとに長さを合算する。
+            # ソース経路では兄弟 compute の同名 tape は name#occ へ
+            # 改名済みで別同一性になり、直接 API の同名重複宣言も
+            # 併合せず総和を確保する (長さ違いも同様)。
+            tapes.append((node[1], int(node[2])))
+        elif k == 'raw':
+            has_asm = True
+        elif k == 'bin' and len(node) >= 2 and node[1] in _BIN_HELPER:
+            helpers.add(_BIN_HELPER[node[1]])
+        elif k == 'tcompound' and len(node) >= 4 and node[3] in _BIN_HELPER:
+            helpers.add(_BIN_HELPER[node[3]])
+        elif k == 'cast' and len(node) >= 2:
+            if node[1] == 'cpx':
+                helpers.add('cast_px')
+            elif node[1] == 'cfu':
+                helpers.add('cast_funits')
+            elif node[1] == 'cinp':
+                helpers.add('signed_tdiv')
+        elif k == 'cast2' and len(node) >= 2:
+            ity = node[3] if len(node) > 3 else None
+            if (node[1], ity) == ('px', 'funits') or \
+                    (ity is None and node[1] == 'px'):
+                helpers.add('cast_px')
+            elif (node[1], ity) == ('funits', 'px') or \
+                    (ity is None and node[1] == 'funits'):
+                helpers.add('cast_funits')
+            elif (node[1], ity) == ('int', 'px'):
+                helpers.add('signed_tdiv')
+        elif k == 'hcall' and len(node) >= 2:
+            helpers.add(node[1])
+        elif k == 'call' and len(node) >= 2:
+            calls.append(node[1])
+    return dict(names=names, tapes=tapes, helpers=helpers, calls=calls,
+                scratch=scratch_demand(stmts or []), has_asm=has_asm)
+
+
+@dataclass
+class StoragePlan:
+    base_storage: int
+    new_storage: int                 # BaseStorage 以降の新規スロット数
+    total_storage: int               # base_storage + new_storage
+    standalone_total: int            # BaseStorage=0 相当の総量 (TH101 用)
+    regions: dict = field(default_factory=dict)   # 名前 -> (開始, サイズ)
+    slot_map: dict = field(default_factory=dict)  # (scope, 名前) -> slot
+    tape_map: dict = field(default_factory=dict)  # (scope, 名前) -> (base, n)
+    # scope -> [(名前, base, n)] 宣言出現順の全 tape 割当。
+    # 同名重複 (直接 API) でも各出現を初期化できるよう保持する。
+    tape_allocs: dict = field(default_factory=dict)
+    helpers: list = field(default_factory=list)  # tz_* 含む全ヘルパ
+    tz_helpers: list = field(default_factory=list)
+    scratch_pools: dict = field(default_factory=dict)  # scope -> (base, size)
+    prep_globals: list = field(default_factory=list)
+    shadow_base: int | None = None
+    shadow_size: int = 0
+    # [(大域スロット, shadow スロット)] 保存・復元生成の対象 S。
+    # 大域スロット昇順 (= G 同一性順)。S が空なら shadow 確保なし。
+    shadow_targets: list = field(default_factory=list)
+    # G の同一性列: ('scalar', 名前) / ('tape', 名前, 添字)。
+    # global_slots は同一性順の大域スロット列。
+    global_identities: list = field(default_factory=list)
+    global_slots: list = field(default_factory=list)
+    # 必須集合 L と採用した S の同一性番号 (昇順)。
+    mandatory_shadow: list = field(default_factory=list)
+    shadow_identities: list = field(default_factory=list)
+    # 復元対象グリフ集合 R (glyph index 昇順)。G を読む/書く、
+    # 未知 WS[]/RS[] を含むグリフ。S が空なら復元列は出さない。
+    restore_glyphs: list = field(default_factory=list)
+    has_asm: bool = False
+    glyph_ephemeral: int = 0
+    glyph_sizes: dict = field(default_factory=dict)    # glyph index -> size
+    shift_slots: dict = field(default_factory=dict)    # glyph index -> slot
+    stab_bases: dict = field(default_factory=dict)     # glyph index -> base
+    stab_allocs: dict = field(default_factory=dict)    # glyph index -> size
+    helper_bases: dict = field(default_factory=dict)   # helper -> base
+    frame_base: int = 0
+    frame_size: int = 0
+    frame_offsets: dict = field(default_factory=dict)  # ('fn'|'helper', 名前) -> offset
+    # E03 生成時ガードの許可区間: {'prep': [(lo,hi)...],
+    # 'glyph': [グリフ毎], 'fn': {名前: [...]}}。最大連続区間・昇順。
+    ws_guard_intervals: dict = field(default_factory=dict)
+
+    def region_sizes(self) -> dict:
+        return {k: v[1] for k, v in self.regions.items()}
+
+
+def _check_tape(name, length):
+    if not (0 < length <= 65534):
+        raise PlanError(TH073, f"tape {name!r} の長さ {length} が範囲外")
+
+
+def _const_index(node):
+    """tape 添字の定数値。定数でなければ None。"""
+    if not isinstance(node, tuple) or not node:
+        return None
+    if node[0] == 'lit' and len(node) >= 2 \
+            and isinstance(node[1], int):
+        return node[1]
+    if node[0] == 'un' and len(node) >= 3 and node[1] == '-':
+        v = _const_index(node[2])
+        return -v if v is not None else None
+    if node[0] == 'bin' and len(node) >= 4:
+        a, b = _const_index(node[2]), _const_index(node[3])
+        if a is None or b is None:
+            return None
+        try:
+            return {'+': a + b, '-': a - b, '*': a * b}.get(node[1])
+        except Exception:  # noqa: BLE001
+            return None
+    return None
+
+
+def _language_global_access(stmts, shadow_names, scalar_ids, tape_ids):
+    """言語レベル大域アクセス (書込み同一性集合, 読むか)。
+
+    shadow_names は当該文脈のローカル/パラメータ名 (大域名を隠す)。
+    tape 定数添字書込みは生成時のクランプ先要素、動的添字は全要素。
+    呼出先関数の内部は含めない (到達可能性で別途合算する)。"""
+    writes: set = set()
+    reads = False
+
+    def tape_write_ids(name, index_node):
+        start, length = tape_ids[name]
+        idx = _const_index(index_node)
+        if idx is None:
+            return range(start, start + length)
+        return [start + max(0, min(length - 1, idx))]
+
+    def walk(node):
+        nonlocal reads
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+            return
+        if not isinstance(node, tuple) or not node:
+            return
+        k = node[0]
+        if k in ('decl', 'assign') and len(node) >= 3:
+            if node[1] in scalar_ids and node[1] not in shadow_names:
+                writes.add(scalar_ids[node[1]])
+            walk(node[2])
+            return
+        if k == 'var' and len(node) >= 2:
+            if node[1] in scalar_ids and node[1] not in shadow_names:
+                reads = True
+            return
+        if k in ('twrite', 'tcompound') and len(node) >= 4:
+            if node[1] in tape_ids:
+                writes.update(tape_write_ids(node[1], node[2]))
+                if k == 'tcompound':
+                    reads = True
+            for x in node[2:]:
+                walk(x)
+            return
+        if k == 'tread' and len(node) >= 3:
+            if node[1] in tape_ids:
+                reads = True
+            walk(node[2])
+            return
+        if k == 'raw':
+            return  # raw WS[]/RS[] は別途分類する
+        for x in node[1:]:
+            walk(x)
+
+    walk(stmts or [])
+    return writes, reads
+
+
+def build_plan(*, base_storage: int, prep_stmts, top_tapes, glyphs,
+               functions, helpers, helper_sizes, helper_deps,
+               stab_reserve: int = 0, prep_call_name=None,
+               root_helpers=()) -> StoragePlan:
+    """単一割当計画を作る。
+
+    glyphs: [{'scalar_stmts', 'stab' (dict|None), 'npts', 'needs_shift'}]
+    functions: {名前: {'params': [...], 'body': [...]}}
+      ここに渡された関数はすべて出力対象とする (ソース経路では
+      到達可能な関数だけが渡される。直接 Program API では宣言自体が
+      出力指定である)。ただしフレームは干渉割当で共有され得る。
+    helpers: 依存閉包済み・依存順のヘルパ名リスト。
+    root_helpers: prep/グリフ文脈の外 (stab 本体等) から呼ばれるヘルパ。
+    """
+    if base_storage < 0:
+        raise PlanError(TH073, f"BaseStorage {base_storage} が不正")
+    if stab_reserve not in (0, 1):
+        raise PlanError(TH073, f"stab_reserve {stab_reserve} が不正")
+    if stab_reserve and base_storage == 0:
+        # BaseStorage=0 では stab は予約スロット0を使う。別途確保しない。
+        raise PlanError(TH073, "BaseStorage=0 で stab relocate 確保は不要")
+
+    prep_info = context_info(prep_stmts)
+    prep_globals = list(prep_info['names'])
+    glyph_infos = [context_info(g.get('scalar_stmts')) for g in glyphs]
+    fn_infos = {n: context_info(f.get('body'))
+                for n, f in functions.items()}
+
+    # 呼出先の存在と再帰 (TH019) を計画段で止める
+    all_calls = list(prep_info['calls']) + \
+        [c for info in glyph_infos for c in info['calls']] + \
+        [c for info in fn_infos.values() for c in info['calls']]
+    if prep_call_name is not None:
+        all_calls.append(prep_call_name)
+    for c in all_calls:
+        if c not in functions:
+            raise PlanError(TH073, f"呼出先関数 {c!r} が未定義")
+    visiting, done = set(), set()
+
+    def visit_fn(n, path):
+        if n in done:
+            return
+        if n in visiting:
+            raise PlanError(
+                TH019, "再帰呼出は禁止: " + " -> ".join(path + [n]))
+        visiting.add(n)
+        for c in fn_infos[n]['calls']:
+            visit_fn(c, path + [n])
+        visiting.discard(n)
+        done.add(n)
+
+    for n in functions:
+        visit_fn(n, [])
+
+    has_asm = prep_info['has_asm'] or \
+        any(i['has_asm'] for i in glyph_infos) or \
+        any(i['has_asm'] for i in fn_infos.values())
+
+    # 大域 tape: top_tapes + prep 内 tape (同名は長さ一致を要求)
+    global_tapes = []
+    for name, length in list(top_tapes or []) + prep_info['tapes']:
+        length = int(length)
+        _check_tape(name, length)
+        existing = dict(global_tapes).get(name)
+        if existing is None:
+            global_tapes.append((name, length))
+        elif existing != length:
+            raise PlanError(TH073, f"tape {name!r} の長さ宣言が一致しない")
+    global_tape_names = {n for n, _ in global_tapes}
+    for info in glyph_infos + list(fn_infos.values()):
+        for name, length in info['tapes']:
+            _check_tape(name, length)
+            if name in global_tape_names:
+                raise PlanError(
+                    TH073, f"tape {name!r} が大域 tape と同名で再宣言されている")
+
+    # --- フレームサイズと干渉オフセット ---
+    frame_size_of = {}
+    for n, f in functions.items():
+        params = list(f.get('params', []))
+        locals_ = [x for x in fn_infos[n]['names']
+                   if x not in params and x not in prep_globals]
+        frame_size_of[('fn', n)] = (
+            len(params) + len(locals_) + fn_infos[n]['scratch']
+            + sum(l for _t, l in fn_infos[n]['tapes']))
+    for h in helpers:
+        if h not in helper_sizes:
+            raise PlanError(TH073, f"ヘルパ {h!r} のフレームサイズが不明")
+        frame_size_of[('helper', h)] = int(helper_sizes[h])
+    callers = {k: set() for k in frame_size_of}
+
+    def add_edges(caller, info):
+        # caller=None はルート文脈 (prep/グリフ): フレームを持たない
+        if caller is None:
+            return
+        for c in info['calls']:
+            callers[('fn', c)].add(caller)
+        for h in info['helpers']:
+            if ('helper', h) in callers:
+                callers[('helper', h)].add(caller)
+
+    for n in functions:
+        add_edges(('fn', n), fn_infos[n])
+    for h in helpers:
+        for d in helper_deps.get(h, ()):
+            if ('helper', d) in callers:
+                callers[('helper', d)].add(('helper', h))
+    offsets = {}
+
+    def offset(k):
+        if k not in offsets:
+            offsets[k] = max([offset(c) + frame_size_of[c]
+                              for c in callers[k]] + [0])
+        return offsets[k]
+
+    for k in frame_size_of:
+        offset(k)
+    frame_size = max([offsets[k] + frame_size_of[k]
+                      for k in frame_size_of] + [0])
+
+    # --- グリフ/関数レイアウト (shadow サイズに依らない相対配置) ---
+    glyph_layouts = []
+    glyph_eph = 0
+    for g, info in zip(glyphs, glyph_infos):
+        locals_ = [x for x in info['names'] if x not in prep_globals]
+        at = len(locals_)
+        layout = {'locals': locals_, 'scratch_off': at,
+                  'scratch': info['scratch'], 'shift_off': None,
+                  'stab_off': None, 'stab_alloc': 0, 'tapes': []}
+        at += info['scratch']
+        if g.get('needs_shift'):
+            layout['shift_off'] = at
+            at += 1
+        if g.get('stab'):
+            layout['stab_off'] = at
+            layout['stab_alloc'] = stab_alloc(
+                g['stab'].get('stepping'), int(g.get('npts', 0)))
+            at += layout['stab_alloc']
+        for name, length in info['tapes']:
+            layout['tapes'].append((name, at, length))
+            at += length
+        layout['size'] = at
+        glyph_layouts.append(layout)
+        glyph_eph = max(glyph_eph, at)
+    fn_layouts = {}
+    for n, f in functions.items():
+        params = list(f.get('params', []))
+        locals_ = [x for x in fn_infos[n]['names']
+                   if x not in params and x not in prep_globals]
+        fn_layouts[n] = {
+            'params': params, 'locals': locals_,
+            'scratch_off': offsets[('fn', n)] + len(params) + len(locals_),
+            'scratch': fn_infos[n]['scratch'],
+            'frame_off': offsets[('fn', n)],
+            'frame_size': frame_size_of[('fn', n)]}
+
+    # --- 大域集合 G と必須集合 L ---
+    global_identities = [('scalar', name) for name in prep_globals]
+    scalar_ids = {name: i for i, name in enumerate(prep_globals)}
+    tape_ids = {}
+    for name, length in global_tapes:
+        tape_ids[name] = (len(global_identities), length)
+        global_identities.extend(
+            ('tape', name, i) for i in range(length))
+    n_global = len(global_identities)
+
+    def reachable_from(roots):
+        seen, stack = set(), list(roots)
+        while stack:
+            n = stack.pop()
+            if n in seen or n not in functions:
+                continue
+            seen.add(n)
+            stack.extend(fn_infos[n]['calls'])
+        return seen
+
+    # prep のみ到達 (prep_call のみ到達を含む) は S を拡大しない。
+    # 直接 API の関数宣言は出力指定であり、prep のみ到達の場合を
+    # 除きグリフ文脈として扱う (未到達関数も出力対象のため含む。
+    # ソース経路では到達可能な関数だけが渡される)。
+    glyph_reachable = [reachable_from(info['calls'])
+                       for info in glyph_infos]
+    prep_roots = list(prep_info['calls'])
+    if prep_call_name is not None:
+        prep_roots.append(prep_call_name)
+    prep_reachable = reachable_from(prep_roots)
+    glyph_reachable_all = set().union(*glyph_reachable) \
+        if glyph_reachable else set()
+    unreachable_roots = [n for n in functions
+                         if n not in prep_reachable
+                         and n not in glyph_reachable_all]
+    glyph_context_fns = reachable_from(
+        list(glyph_reachable_all) + unreachable_roots)
+
+    fn_access = {}
+    for n in functions:
+        shadow_names = set(fn_layouts[n]['params']) \
+            | set(fn_layouts[n]['locals'])
+        fn_access[n] = _language_global_access(
+            functions[n].get('body'), shadow_names, scalar_ids, tape_ids)
+    glyph_access = []
+    for info, g in zip(glyph_infos, glyphs):
+        shadow_names = {x for x in info['names']
+                        if x not in prep_globals}
+        glyph_access.append(_language_global_access(
+            g.get('scalar_stmts'), shadow_names, scalar_ids, tape_ids))
+
+    mandatory: set = set()
+    restore: set = set()
+    for n in glyph_context_fns:
+        mandatory.update(fn_access[n][0])
+    for gi, (writes, reads) in enumerate(glyph_access):
+        mandatory.update(writes)
+        if writes or reads:
+            restore.add(gi)
+        for n in glyph_reachable[gi]:
+            fn_writes, fn_reads = fn_access[n]
+            if fn_writes or fn_reads:
+                restore.add(gi)
+
+    # raw WS[]/RS[] (走査順: prep -> グリフ -> 関数宣言順)
+    raw_accesses = collect_raw_access(
+        prep_stmts, [g.get('scalar_stmts') for g in glyphs], functions)
+
+    def access_glyph_context(acc):
+        return acc['context'] == 'glyph' or (
+            acc['context'] == 'fn'
+            and acc['fn_name'] in glyph_context_fns)
+
+    for acc in raw_accesses:
+        if acc['slot'] is not None or not access_glyph_context(acc):
+            continue
+        # 未知 WS[] は G 全体が必須、未知 RS[] は復元対象の材料。
+        if acc['kind'] == 'WS':
+            mandatory.update(range(n_global))
+        if acc['context'] == 'glyph':
+            restore.add(acc['glyph_index'])
+        else:
+            for gi in range(len(glyphs)):
+                if acc['fn_name'] in glyph_reachable[gi]:
+                    restore.add(gi)
+
+    # --- shadow サイズの不動点探索 ---
+    reserved = 1 if base_storage == 0 else 0
+    globals_base = base_storage + reserved + stab_reserve
+    prep_scratch_base = globals_base + len(prep_globals)
+    shadow_base = prep_scratch_base + prep_info['scratch']
+    global_tape_total = sum(l for _t, l in global_tapes)
+
+    def layout_for(s):
+        tape_base = shadow_base + s
+        glyph_base = tape_base + global_tape_total
+        frame_base = glyph_base + glyph_eph
+        return tape_base, glyph_base, frame_base, frame_base + frame_size
+
+    def global_identity_of(slot, tape_base):
+        if globals_base <= slot < globals_base + len(prep_globals):
+            return slot - globals_base
+        if tape_base <= slot < tape_base + global_tape_total:
+            return len(prep_globals) + (slot - tape_base)
+        return None
+
+    def ws_prohibition(acc, s, tape_base, glyph_base, frame_base, total):
+        """既知 WS[] の禁止理由。許可なら None。"""
+        slot = acc['slot']
+        if slot == 0:
+            return "予約スロット0"
+        if slot < 0 or slot >= total:
+            return "割当範囲外"
+        if slot < base_storage:
+            return "既存スロット"
+        if stab_reserve and slot == base_storage + reserved:
+            return "stab ホスト時間スロット"
+        if shadow_base <= slot < shadow_base + s:
+            return "shadow スロット"
+        if prep_scratch_base <= slot < shadow_base:
+            return "scratch"
+        if global_identity_of(slot, tape_base) is not None:
+            return None
+        if glyph_base <= slot < glyph_base + glyph_eph:
+            if acc['context'] != 'glyph':
+                return "文脈非所有領域 (グリフ共有エフェメラル)"
+            layout = glyph_layouts[acc['glyph_index']]
+            off = slot - glyph_base
+            if layout['scratch_off'] <= off < \
+                    layout['scratch_off'] + layout['scratch']:
+                return "scratch"
+            if layout['shift_off'] is not None \
+                    and off == layout['shift_off']:
+                return "scratch (shift 一時)"
+            if layout['stab_off'] is not None and layout['stab_off'] \
+                    <= off < layout['stab_off'] + layout['stab_alloc']:
+                return "scratch (stab)"
+            return None
+        if frame_base <= slot < total:
+            if acc['context'] == 'fn':
+                layout = fn_layouts[acc['fn_name']]
+                if frame_base + layout['frame_off'] <= slot < \
+                        frame_base + layout['frame_off'] \
+                        + layout['frame_size']:
+                    if frame_base + layout['scratch_off'] <= slot < \
+                            frame_base + layout['scratch_off'] \
+                            + layout['scratch']:
+                        return "scratch"
+                    return None
+            return "他フレーム"
+        return "文脈非所有領域"
+
+    def rs_prohibition(acc, total):
+        # 直接APIの生バイト列は最終座標: 既知RSは[0,total)内なら
+        # 予約0・既存スロット含め区分問わず許可（仕様5.5.1）。
+        # ソース経路の絶対RSはsource.py側で別途TH116/TH073判定。
+        slot = acc['slot']
+        if slot < 0 or slot >= total:
+            return "割当範囲外"
+        return None
+
+    chosen_s = None
+    chosen_required: set = set()
+    fallback = None  # (|R|<=s の最小 s, 走査順最初の禁止 (acc, 理由))
+    for s in range(len(mandatory), n_global + 1):
+        tape_base, glyph_base, frame_base, total = layout_for(s)
+        extra_required: set = set()
+        first_prohibition = None
+        for acc in raw_accesses:
+            if acc['slot'] is None:
+                continue
+            if acc['kind'] == 'WS':
+                if access_glyph_context(acc):
+                    ident = global_identity_of(acc['slot'], tape_base)
+                    if ident is not None and ident not in mandatory:
+                        extra_required.add(ident)
+                reason = ws_prohibition(
+                    acc, s, tape_base, glyph_base, frame_base, total)
+            else:
+                reason = rs_prohibition(acc, total)
+            if reason is not None and first_prohibition is None:
+                first_prohibition = (acc, reason)
+        if len(mandatory) + len(extra_required) <= s:
+            if first_prohibition is None:
+                chosen_s = s
+                chosen_required = set(mandatory) | extra_required
+                break
+            if fallback is None:
+                fallback = (s, first_prohibition)
+    if chosen_s is None:
+        # s=|G| では |R|<=s が必ず成り立つため fallback は存在する。
+        s, (acc, reason) = fallback
+        raise PlanError(
+            TH116,
+            f"asm {acc['kind']}[] スロット {acc['slot']} は{reason}への"
+            f"{'書込み' if acc['kind'] == 'WS' else '読込み'} "
+            f"(文脈={acc['context']} 関数={acc['fn_name']} "
+            f"shadow サイズ s={s} 計画範囲 "
+            f"[{base_storage}, {layout_for(s)[3]}))")
+    # S は R(s) を含む辞書式最小の補完 (小さい同一性から埋める)。
+    shadow_identities = set(chosen_required)
+    for ident in range(n_global):
+        if len(shadow_identities) >= chosen_s:
+            break
+        shadow_identities.add(ident)
+    shadow_identities = sorted(shadow_identities)
+
+    # 復元対象: 既知 WS[]/RS[] が最終割当で G を指すグリフも含む。
+    tape_base, _gb, _fb, _total = layout_for(chosen_s)
+    for acc in raw_accesses:
+        if acc['slot'] is None \
+                or global_identity_of(acc['slot'], tape_base) is None:
+            continue
+        if acc['context'] == 'glyph':
+            restore.add(acc['glyph_index'])
+        elif acc['context'] == 'fn':
+            for gi in range(len(glyphs)):
+                if acc['fn_name'] in glyph_reachable[gi]:
+                    restore.add(gi)
+
+    # --- 領域割当 ---
+    plan = StoragePlan(base_storage=base_storage, new_storage=0,
+                       total_storage=base_storage, standalone_total=0)
+    plan.prep_globals = prep_globals
+    cur = base_storage
+
+    def region(name, size):
+        nonlocal cur
+        plan.regions[name] = (cur, size)
+        cur += size
+        return cur - size
+
+    region('reserved', reserved)
+    region('stab_host', stab_reserve)
+    globals_base = region('prep_globals', len(prep_globals))
+    for i, name in enumerate(prep_globals):
+        plan.slot_map[('main', name)] = globals_base + i
+    prep_scratch_base = region('prep_scratch', prep_info['scratch'])
+    plan.scratch_pools['main'] = (prep_scratch_base, prep_info['scratch'])
+    shadow_base = region('shadow', chosen_s)
+    plan.shadow_base = shadow_base if chosen_s else None
+    plan.shadow_size = chosen_s
+    plan.has_asm = has_asm
+    plan.global_identities = global_identities
+    plan.mandatory_shadow = sorted(mandatory)
+    plan.shadow_identities = shadow_identities
+    plan.restore_glyphs = sorted(restore)
+    plan.helpers = list(helpers)
+    plan.tz_helpers = [h for h in helpers if h.startswith('tz_')]
+    tape_base = region('global_tape', global_tape_total)
+    at = tape_base
+    for name, length in global_tapes:
+        plan.tape_map[('global', name)] = (at, length)
+        plan.tape_allocs.setdefault('global', []).append(
+            (name, at, length))
+        at += length
+    # 同一性順の大域スロット (スカラー -> 大域 tape 要素) と
+    # shadow 対応 (S の同一性昇順 = 大域スロット昇順)。
+    plan.global_slots = (
+        [globals_base + i for i in range(len(prep_globals))]
+        + [tape_base + i for i in range(global_tape_total)])
+    plan.shadow_targets = [
+        (plan.global_slots[ident], shadow_base + pos)
+        for pos, ident in enumerate(shadow_identities)]
+
+    glyph_base = cur
+    for gi, layout in enumerate(glyph_layouts):
+        scope = f'glyph:{gi}'
+        for i, x in enumerate(layout['locals']):
+            plan.slot_map[(scope, x)] = glyph_base + i
+        plan.scratch_pools[scope] = (
+            glyph_base + layout['scratch_off'], layout['scratch'])
+        if layout['shift_off'] is not None:
+            plan.shift_slots[gi] = glyph_base + layout['shift_off']
+        if layout['stab_off'] is not None:
+            plan.stab_bases[gi] = glyph_base + layout['stab_off']
+            plan.stab_allocs[gi] = layout['stab_alloc']
+        for name, off, length in layout['tapes']:
+            plan.tape_map[(scope, name)] = (glyph_base + off, length)
+            plan.tape_allocs.setdefault(scope, []).append(
+                (name, glyph_base + off, length))
+        plan.glyph_sizes[gi] = layout['size']
+    region('glyph_ephemeral', glyph_eph)
+    plan.glyph_ephemeral = glyph_eph
+
+    frame_base = region('frame', frame_size)
+    plan.frame_base = frame_base
+    plan.frame_size = frame_size
+    plan.frame_offsets = dict(offsets)
+    for n, f in functions.items():
+        params = list(f.get('params', []))
+        at = frame_base + offsets[('fn', n)]
+        for x in params:
+            plan.slot_map[(n, x)] = at
+            at += 1
+        for x in fn_infos[n]['names']:
+            if x not in params and x not in prep_globals:
+                plan.slot_map[(n, x)] = at
+                at += 1
+        plan.scratch_pools[n] = (at, fn_infos[n]['scratch'])
+        at += fn_infos[n]['scratch']
+        for name, length in fn_infos[n]['tapes']:
+            plan.tape_map[(n, name)] = (at, length)
+            plan.tape_allocs.setdefault(n, []).append(
+                (name, at, length))
+            at += length
+    for h in helpers:
+        plan.helper_bases[h] = frame_base + offsets[('helper', h)]
+
+    # E03: ガード迂回 raw の拒否。静的禁止 WS[]/RS[] は上の
+    # 不動点探索で TH116 として先に止まっているため、ここへ来る
+    # 場合は TH073 が正しい診断になる。
+    for ctx_stmts in ([prep_stmts]
+                      + [g.get('scalar_stmts') for g in glyphs]
+                      + [f.get('body') for f in functions.values()]):
+        for node in _walk(ctx_stmts or []):
+            if len(node) >= 2 and node[0] == 'raw' and isinstance(
+                    node[1], (bytes, bytearray)):
+                reason = raw_bypass_reason(bytes(node[1]))
+                if reason is not None:
+                    raise PlanError(TH073, reason)
+    # E03 ガード許可区間: ws_prohibition が許可する既知 WS[]
+    # スロット集合と一致させる (G + 文脈所有非 scratch)。
+    def _merge(intervals):
+        out = []
+        for lo, hi in sorted(intervals):
+            if hi <= lo:
+                continue
+            if out and lo <= out[-1][1]:
+                out[-1] = (out[-1][0], max(out[-1][1], hi))
+            else:
+                out.append((lo, hi))
+        return out
+
+    def _minus(intervals, holes):
+        out = list(intervals)
+        for hlo, hhi in holes:
+            nxt = []
+            for lo, hi in out:
+                if hhi <= lo or hlo >= hi:
+                    nxt.append((lo, hi))
+                else:
+                    if lo < hlo:
+                        nxt.append((lo, hlo))
+                    if hhi < hi:
+                        nxt.append((hhi, hi))
+            out = nxt
+        return out
+
+    g_intervals = []
+    if prep_globals:
+        g_intervals.append((globals_base,
+                            globals_base + len(prep_globals)))
+    if global_tape_total:
+        g_intervals.append((tape_base, tape_base + global_tape_total))
+    glyph_intervals = []
+    for layout in glyph_layouts:
+        holes = [(glyph_base + layout['scratch_off'],
+                  glyph_base + layout['scratch_off']
+                  + layout['scratch'])]
+        if layout['shift_off'] is not None:
+            holes.append((glyph_base + layout['shift_off'],
+                          glyph_base + layout['shift_off'] + 1))
+        if layout['stab_off'] is not None:
+            holes.append((glyph_base + layout['stab_off'],
+                          glyph_base + layout['stab_off']
+                          + layout['stab_alloc']))
+        glyph_intervals.append(_merge(
+            g_intervals + _minus(
+                [(glyph_base, glyph_base + glyph_eph)], holes)))
+    fn_intervals = {}
+    for n in functions:
+        layout = fn_layouts[n]
+        lo = frame_base + layout['frame_off']
+        holes = [(frame_base + layout['scratch_off'],
+                  frame_base + layout['scratch_off']
+                  + layout['scratch'])]
+        fn_intervals[n] = _merge(g_intervals + _minus(
+            [(lo, lo + layout['frame_size'])], holes))
+    plan.ws_guard_intervals = {
+        'prep': _merge(g_intervals), 'glyph': glyph_intervals,
+        'fn': fn_intervals}
+    plan.new_storage = cur - base_storage
+    plan.total_storage = cur
+    # BaseStorage=0 相当: 予約1が増え、relocate ホスト確保は消える
+    plan.standalone_total = plan.new_storage \
+        + (1 if base_storage > 0 else 0) - stab_reserve
+    return plan
+
+
+# --- asm 生バイト列の WS[] 書込み解析 -----------------------------------
+# 直接 Program API の ('raw', bytes) 文脈用。ソース経路の asm WS/RS は
+# 再配置不能として TH073 で止まる (source._check_asm_relocatable) ため、
+# ここへ来るのは直接 API の生バイト列だけである。
+
+# opcode -> (pops, pushes)。push 系・分岐・呼出・loop 系は個別処理。
+_RAW_EFFECT = {}
+# (2,1): 二項演算・MD・SCFS は (2,0) の SCFS を後で上書きする
+for _op in (0x60, 0x61, 0x62, 0x63, 0x54, 0x55, 0x50, 0x51, 0x52, 0x53,
+            0x5A, 0x5B, 0x8B, 0x8C, 0x49, 0x4A):
+    _RAW_EFFECT[_op] = (2, 1)
+# (2,0): SHPIX/MSIRP/WCVTP/WCVTF/FLIPRG/SPVTL/SFVTL/SETCA 等
+for _op in (0x38, 0x3A, 0x3B, 0x44, 0x70, 0x48, 0x06, 0x07, 0x08, 0x09,
+            0x0A, 0x0B, 0x0C, 0x0D, 0x3E, 0x3F, 0x7C, 0x7D, 0x8E):
+    _RAW_EFFECT[_op] = (2, 0)
+_RAW_EFFECT.update({
+    0x21: (1, 0), 0x43: (1, 1), 0x45: (1, 1), 0x4B: (0, 1),
+    0x4C: (0, 1), 0x46: (1, 1), 0x47: (1, 1), 0x88: (0, 1),
+    0x56: (1, 1), 0x57: (1, 1), 0x5C: (1, 1), 0x64: (1, 1),
+    0x65: (1, 1), 0x66: (1, 1), 0x67: (1, 1),
+    0x10: (1, 0), 0x11: (1, 0), 0x12: (1, 0), 0x13: (1, 0),
+    0x14: (1, 0), 0x15: (1, 0), 0x16: (1, 0), 0x1A: (1, 0),
+    0x1D: (1, 0), 0x1E: (1, 0), 0x1F: (1, 0), 0x0E: (1, 0),
+    0x0F: (1, 0), 0x2E: (1, 0), 0x2F: (1, 0), 0x29: (1, 0),
+    0x5E: (1, 0), 0x5F: (1, 0), 0x76: (1, 0), 0x77: (1, 0),
+    0x7A: (1, 0), 0x7B: (1, 0), 0x7E: (1, 0), 0x7F: (1, 0),
+    0x81: (2, 0), 0x82: (2, 0), 0x83: (1, 0), 0x84: (1, 0), 0x85: (1, 0),
+    0x86: (1, 0), 0x87: (1, 0), 0x8D: (1, 0), 0x8F: (1, 0),
+    0x00: (0, 0), 0x01: (0, 0), 0x02: (0, 0), 0x03: (0, 0),
+    0x04: (0, 0), 0x05: (0, 0), 0x18: (0, 0), 0x19: (0, 0),
+    0x30: (0, 0), 0x31: (0, 0), 0x3D: (0, 0), 0x4D: (0, 0),
+    0x4E: (0, 0), 0x4F: (0, 0),
+})
+for _op in range(0xC0, 0xE0):      # MDRP[flag]
+    _RAW_EFFECT[_op] = (1, 0)
+for _op in range(0xE0, 0x100):     # MIRP[flag]
+    _RAW_EFFECT[_op] = (2, 0)
+for _op in (0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F):
+    _RAW_EFFECT[_op] = (1, 1)
+
+
+_RAW_REJECT = {
+    0x2A: 'LOOPCALL', 0x2B: 'CALL', 0x2C: 'FDEF', 0x2D: 'ENDF',
+    0x89: 'IDEF', 0x1C: 'JMPR', 0x78: 'JROT', 0x79: 'JROF',
+    0x4F: 'DEBUG', 0x91: 'GETVARIATION',
+}
+_RAW_SPECIAL = {0x58, 0x1B, 0x59, 0x20, 0x22, 0x23, 0x24, 0x25,
+                0x26, 0x8A, 0x17, 0x32, 0x33, 0x34, 0x35, 0x36,
+                0x37, 0x39, 0x3C, 0x80, 0x5D, 0x71, 0x72, 0x73,
+                0x74, 0x75, 0x42, 0x43}
+
+
+def raw_bypass_reason(code: bytes):
+    """E03 ガードを迂回し得る raw 命令があれば理由文字列、無ければ None。
+
+    CALL/LOOPCALL (呼出先が任意スロットを書き得る)、FDEF/IDEF/ENDF
+    (本体の文脈が包含文脈と異なる・opcode 再定義)、相対ジャンプ
+    (ガード挿入でオフセットも壊れる)、DEBUG/GETVARIATION、未知/
+    予約 opcode、切断 push、IF 不整合を検出する。push オペランド
+    中のバイトは命令として数えない。"""
+    i = 0
+    depth = 0
+    while i < len(code):
+        opc = code[i]
+        i += 1
+        if opc in _RAW_REJECT:
+            return (f"raw {_RAW_REJECT[opc]}[] は生成時ガードを"
+                    "迂回し得るため Modify 直接 API では使えない")
+        if 0xB0 <= opc <= 0xB7:
+            n = opc - 0xAF
+            if i + n > len(code):
+                return "raw PUSHB オペランドが切断している"
+            i += n
+        elif 0xB8 <= opc <= 0xBF:
+            n = opc - 0xB7
+            if i + 2 * n > len(code):
+                return "raw PUSHW オペランドが切断している"
+            i += 2 * n
+        elif opc in (0x40, 0x41):
+            if i >= len(code):
+                return "raw NPUSH オペランドが切断している"
+            n = code[i]
+            i += 1 + (1 if opc == 0x40 else 2) * n
+            if i > len(code):
+                return "raw NPUSH オペランドが切断している"
+        elif opc == 0x58:
+            depth += 1
+        elif opc == 0x59:
+            depth -= 1
+            if depth < 0:
+                return "raw EIF が IF と対応していない"
+        elif opc in _RAW_SPECIAL or opc in _RAW_EFFECT:
+            continue
+        else:
+            return (f"raw 未知/予約 opcode 0x{opc:02X} は生成時"
+                    "ガードで安全に扱えない")
+    if depth:
+        return "raw IF が EIF と対応していない"
+    return None
+
+
+def analyze_raw_access(code: bytes) -> list:
+    """生バイト列中の WS[]/RS[] アクセス列 [(種別, スロット)] を返す。
+
+    定数確定スロットは int、動的・不明 (MPPEM/RS 由来、未知呼出、
+    FDEF 本体、復号不能) は None。未知呼出・FDEF 本体は未知 WS[] と
+    未知 RS[] の両方として記録する。定数スタック追跡 + ADD/SUB 等の
+    定数畳み込み、IF/ELSE 合流、SLOOP/DELTAP 個数解決を含む。
+    文としての raw は空スタック開始を前提とする。"""
+    writes: list = []
+    stack: list = []
+    loop_const = 1
+    branches: list = []          # (IF時点スタック, then終了スタック|None)
+    i = 0
+
+    def pop(n=1):
+        vals = []
+        for _ in range(n):
+            vals.append(stack.pop() if stack else None)
+        return vals
+
+    while i < len(code):
+        opc = code[i]
+        i += 1
+        if 0xB0 <= opc <= 0xB7:                    # PUSHB[n]
+            n = opc - 0xAF
+            if i + n > len(code):
+                writes.extend([('WS', None), ('RS', None)]); break
+            stack.extend(code[i:i + n]); i += n
+        elif 0xB8 <= opc <= 0xBF:                  # PUSHW[n]
+            n = opc - 0xB7
+            if i + 2 * n > len(code):
+                writes.extend([('WS', None), ('RS', None)]); break
+            for k in range(n):
+                stack.append(int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big', signed=True))
+            i += 2 * n
+        elif opc in (0x40, 0x41):                  # NPUSHB / NPUSHW
+            if i >= len(code):
+                writes.extend([('WS', None), ('RS', None)]); break
+            n = code[i]; i += 1
+            w = 1 if opc == 0x40 else 2
+            if i + w * n > len(code):
+                writes.extend([('WS', None), ('RS', None)]); break
+            for k in range(n):
+                stack.append(code[i + k] if w == 1 else int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big', signed=True))
+            i += w * n
+        elif opc in (0x2C, 0x89):                  # FDEF / IDEF: 本体不明
+            writes.extend([('WS', None), ('RS', None)])
+            pop(1)
+            depth = 1
+            while i < len(code) and depth:
+                if code[i] in (0x2C, 0x89):
+                    depth += 1
+                elif code[i] == 0x2D:
+                    depth -= 1
+                i += 1
+        elif opc == 0x58:                          # IF
+            pop(1)
+            branches.append((list(stack), None))
+        elif opc == 0x1B:                          # ELSE
+            if branches:
+                entry, _then = branches[-1]
+                branches[-1] = (entry, list(stack))
+                stack = list(entry)
+            else:
+                stack = [None] * len(stack)
+        elif opc == 0x59:                          # EIF
+            if branches:
+                entry, then = branches.pop()
+                other = then if then is not None else entry
+                if len(other) != len(stack):
+                    stack = [None] * max(len(other), len(stack))
+                else:
+                    stack = [a if a == b else None
+                             for a, b in zip(other, stack)]
+        elif opc in (0x2A, 0x2B):                  # LOOPCALL / CALL
+            writes.extend([('WS', None), ('RS', None)])
+            pop(2 if opc == 0x2A else 1)
+            stack = [None]
+        elif opc in (0x1C, 0x78, 0x79):            # JMPR / JROT / JROF
+            pop(1 if opc == 0x1C else 2)
+            stack = [None] * len(stack)
+        elif opc == 0x20:                          # DUP
+            stack.append(stack[-1] if stack else None)
+        elif opc == 0x22:                          # CLEAR
+            stack = []
+        elif opc == 0x23:                          # SWAP
+            if len(stack) >= 2:
+                stack[-1], stack[-2] = stack[-2], stack[-1]
+            else:
+                stack = [None] * 2
+        elif opc == 0x24:                          # DEPTH
+            stack.append(len(stack))
+        elif opc == 0x25:                          # CINDEX
+            idx = pop(1)[0]
+            stack.append(stack[-idx] if isinstance(idx, int)
+                         and 1 <= idx <= len(stack) else None)
+        elif opc == 0x26:                          # MINDEX
+            idx = pop(1)[0]
+            if isinstance(idx, int) and 1 <= idx <= len(stack):
+                stack.append(stack.pop(-idx))
+            else:
+                stack = [None] * len(stack)
+        elif opc == 0x8A:                          # ROLL
+            a, b, c = pop(3)
+            stack.extend([b, a, c])
+        elif opc == 0x17:                          # SLOOP
+            v = pop(1)[0]
+            loop_const = v if isinstance(v, int) and v >= 0 else None
+        elif opc in (0x32, 0x33, 0x39, 0x3C, 0x80):
+            # SHP/IP/ALIGNRP/FLIPPT 系: loop_const 個を消費
+            if loop_const is None:
+                stack = [None] * len(stack)
+            else:
+                pop(loop_const)
+            loop_const = 1
+        elif opc in (0x5D, 0x71, 0x72, 0x73, 0x74, 0x75):
+            v = pop(1)[0]                          # DELTAP/C
+            if isinstance(v, int) and v >= 0:
+                pop(2 * v)
+            else:
+                stack = [None] * len(stack)
+        elif opc == 0x42:                          # WS: [..., slot, value]
+            _value, slot = pop(2)
+            writes.append(('WS', slot))
+        elif opc == 0x43:                          # RS: [..., slot] -> value
+            slot = pop(1)[0]
+            writes.append(('RS', slot))
+            stack.append(None)
+        else:
+            eff = _RAW_EFFECT.get(opc)
+            if eff is None:
+                stack = [None] * len(stack)
+                continue
+            pops, pushes = eff
+            vals = pop(pops)
+            result = None
+            if pushes == 1 and pops == 2 and all(
+                    isinstance(v, int) for v in vals):
+                a, b = vals[0], vals[1]     # a=最上位, b=その下
+                try:
+                    result = {
+                        0x60: b + a, 0x61: b - a, 0x63: (b * a) >> 6,
+                        0x62: int((b << 6) / a) if a else None,
+                        0x54: int(b == a), 0x55: int(b != a),
+                        0x50: int(b < a), 0x51: int(b <= a),
+                        0x52: int(b > a), 0x53: int(b >= a),
+                        0x5A: int(bool(b) and bool(a)),
+                        0x5B: int(bool(b) or bool(a)),
+                        0x8B: max(b, a), 0x8C: min(b, a),
+                    }.get(opc)
+                except Exception:  # noqa: BLE001
+                    result = None
+            elif pushes == 1 and pops == 1 and isinstance(vals[0], int):
+                result = {0x5C: int(not vals[0]), 0x65: -vals[0],
+                          0x64: abs(vals[0])}.get(opc)
+            stack.extend([result] * pushes)
+    return writes
+
+
+def analyze_raw_ws(code: bytes) -> list:
+    """生バイト列中の WS[] 書込みスロット列 (analyze_raw_access の射影)。"""
+    return [slot for kind, slot in analyze_raw_access(code)
+            if kind == 'WS']
+
+
+def collect_raw_access(prep_stmts, glyph_stmts_list, functions) -> list:
+    """AST 中の ('raw', bytes) から raw アクセス列を走査順に返す。
+
+    各要素は dict(context='prep'|'glyph'|'fn', glyph_index, fn_name,
+    kind='WS'|'RS', slot)。スロット None は動的・不明。走査順は
+    prep -> グリフ (index 順) -> 関数 (宣言順) で、各 AST 内は
+    出現順である。"""
+    out = []
+
+    def walk(node, ctx, glyph_index, fn_name):
+        if isinstance(node, tuple):
+            if len(node) >= 2 and node[0] == 'raw' \
+                    and isinstance(node[1], (bytes, bytearray)):
+                for kind, slot in analyze_raw_access(bytes(node[1])):
+                    out.append({'context': ctx,
+                                'glyph_index': glyph_index,
+                                'fn_name': fn_name,
+                                'kind': kind, 'slot': slot})
+                return
+            for x in node[1:]:
+                walk(x, ctx, glyph_index, fn_name)
+        elif isinstance(node, list):
+            for x in node:
+                walk(x, ctx, glyph_index, fn_name)
+
+    walk(prep_stmts or [], 'prep', None, None)
+    for gi, stmts in enumerate(glyph_stmts_list or []):
+        walk(stmts or [], 'glyph', gi, None)
+    for name, f in (functions or {}).items():
+        walk(f.get('body') or [], 'fn', None, name)
+    return out
+
+
+def collect_raw_ws(prep_stmts, glyph_stmts_list, functions) -> list:
+    """AST 中の ('raw', bytes) から (文脈, 関数名|None, スロット) 列。
+
+    WS[] のみ。文脈は 'prep' / 'glyph' / 'fn'。
+    スロット None は動的・不明。"""
+    return [(acc['context'], acc['fn_name'], acc['slot'])
+            for acc in collect_raw_access(
+                prep_stmts, glyph_stmts_list, functions)
+            if acc['kind'] == 'WS']

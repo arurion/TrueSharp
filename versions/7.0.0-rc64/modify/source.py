@@ -1,0 +1,817 @@
+#!/usr/bin/env python3
+"""True# ソース -> Modify Program 連携。
+
+fullpath.Compiler で字句・名前解決・型検査サブセット・幾何診断を通し
+(実フォント輪郭を渡す)、致命的診断があればそのコードで止める。
+その上で対応構文を generate.Program へ変換する:
+
+- tokens val -> 追加 CVT (ConstrainTo(Tokens.X) の相対索引)
+- fpgm fn -> tsc 形式関数 (fullpath のスカラー文変換を再利用)
+- glyph: VerticalPair/HorizontalBar AlignToGrid、Width/Height
+  ConstrainTo(Tokens.X)、Baseline/CapHeight AlignToGrid/Shift、
+  Phase 3 Shift の定数・動的変位式 (直接・別名、条件付き含む。
+  scalar 文ストリームの dyn_shift として Phase 2 後・IP 前に生成)、
+  when (ppem) の EdgeRef/PointRef ShiftX/ShiftY (MatchRange 全形式・
+  先勝ち・複数区間、警告 TH203/206/235/237 伝播)、
+  stab ブロック (interval/select/stepping/default/exceptions/inject)
+- 別名セレクタ: val 別名・別名の別名・型注釈・アップキャスト
+  (StemPair) 経由の AlignToGrid/ConstrainTo/Shift/Touch/
+  InterpolateBetween/when/stab 例外、および TokenRef 別名の
+  ConstrainTo 引数。fullpath の幾何型付け環境 (終端チェーン・
+  軸・由来を保持) を正として直接チェーンと同一 op へ落とす
+- prep 本体・トップレベル compute・tape 宣言 -> prep スカラー生成
+- glyph compute / 素のスカラー文 / asm -> グリフ命令内スカラー生成
+  (asm は再配置不能な絶対参照命令 CALL/WS/RS/WCVTP/WCVTF/RCVT/
+  FDEF/ENDF/IDEF/LOOPCALL/BYTE を TH073 で止める。ただし静的確定
+  WS/RS が TH116 条件 (予約0・既存スロット範囲等、判定可能範囲)
+  なら TH116 を優先し、fullpath 検証の TH116 も TH073 に潰さない。
+  それ以外は接続)
+- Touch -> MDAP[0] アンカー、InterpolateBetween -> Phase5 IP
+- metrics -> 明示指定グリフの hmtx (advance/lsb) 上書き + hhea 再計算
+- kerning -> kern テーブル + GPOS kern フィーチャ先頭 PairPos format1
+- compose -> 既存複合構造と完全一致する場合のみ無操作として受理。
+  構造変更 (不一致・単純グリフへの compose) は保持規則と衝突するため
+  TH073 で止める。
+
+未対応構文は黙って落とさず TH073 で止める (変換数と出現数の
+照合を含む)。フル型推論ではない (fullpath の参照モデル範囲)。
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+_KIT = _HERE.parent / "kit" / "patched"
+for _p in (str(_HERE), str(_KIT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import generate as gen  # noqa: E402
+import modify_proto as mp  # noqa: E402
+import storage_plan as splan  # noqa: E402
+import fullpath  # noqa: E402
+
+WARNING_PREFIX = "TH2"  # TH2xx は警告 (TH203/206/235/237 等)
+
+
+def _font_contours(font):
+    """glyph名 -> [[(x,y,on),...]] (fullpath 形式)。複合は空。"""
+    out = {}
+    glyf = font["glyf"]
+    for name in font.getGlyphOrder():
+        g = glyf[name]
+        if g.isComposite() or g.numberOfContours == 0:
+            out[name] = []
+            continue
+        coords, end_pts, flags = g.getCoordinates(glyf)
+        contours, start = [], 0
+        for end in end_pts:
+            contours.append([(int(coords[i][0]), int(coords[i][1]),
+                              int(flags[i]) & 1)
+                             for i in range(start, end + 1)])
+            start = end + 1
+        out[name] = contours
+    return out
+
+
+def _name_to_cp(font, name):
+    cmap = font.getBestCmap()
+    for cp, gname in cmap.items():
+        if gname == name:
+            return cp
+    if len(name) == 1:
+        return ord(name)
+    raise gen.GenerateError(mp.TH071, f"グリフ名 {name!r} に対応する Unicode がない")
+
+
+def _px_value(comp, text, when=False):
+    """定数 px 式 (リテラル・定数演算・cast・Tokens.const) の raw 値。
+    when 変位の動的式は TH044、型違いは TH104 (fullpath 検証と一致)。
+    通常 Shift はここを通らない (dyn_shift が動的式を生成する)。"""
+    lexed = fullpath.refparser.lex(text.strip().encode())
+    if lexed.errors:
+        raise gen.GenerateError(lexed.errors[0].code,
+                                f"変位式 {text!r} が不正")
+    v, ty, is_const, err = comp._const_eval(lexed.tokens)
+    if err:
+        raise gen.GenerateError(err, f"変位式 {text!r} が不正")
+    if not is_const:
+        if when:
+            raise gen.GenerateError(
+                'TH044', f"when 変位式 {text!r} は定数 px でなければならない")
+        raise gen.GenerateError(mp.TH073,
+                                f"変位式 {text!r} の動的形式は未対応")
+    if ty != 'px':
+        raise gen.GenerateError('TH104',
+                                f"変位式 {text!r} は px 型でなければならない")
+    return v
+
+
+_ASM_UNSAFE = {'CALL', 'LOOPCALL', 'FDEF', 'ENDF', 'IDEF', 'WS', 'RS',
+               'WCVTP', 'WCVTF', 'RCVT', 'BYTE'}
+
+
+def _asm_static_th116(src: str, base_storage=None):
+    """asm 内で静的確定する WS/RS の TH116 条件を判定可能範囲で見る。
+
+    予約スロット0・負スロット・既存スロット [0, BaseStorage) は
+    割当によらず TH116 であるため、再配置不能 TH073 より優先する。
+    総量・shadow・フレーム等の配置依存条件はここでは判定せず
+    (fullpath 検証の TH116 は呼び出し側で優先する)、定数追跡
+    できないスロットも対象にしない。"""
+    def check(kind, slot):
+        if isinstance(slot, int) and (slot == 0 or slot < 0 or (
+                base_storage is not None and slot < base_storage)):
+            raise gen.GenerateError(
+                mp.TH116,
+                f"asm {kind}[] スロット {slot} は予約/既存スロットへの"
+                f"{'書込み' if kind == 'WS' else '読込み'}")
+
+    binops = {
+        'ADD': lambda b, a: b + a, 'SUB': lambda b, a: b - a,
+        'MUL': lambda b, a: (b * a) >> 6,
+        'DIV': lambda b, a: int((b << 6) / a) if a else None,
+        'EQ': lambda b, a: int(b == a), 'NEQ': lambda b, a: int(b != a),
+        'LT': lambda b, a: int(b < a), 'LTEQ': lambda b, a: int(b <= a),
+        'GT': lambda b, a: int(b > a), 'GTEQ': lambda b, a: int(b >= a),
+        'AND': lambda b, a: int(bool(b) and bool(a)),
+        'OR': lambda b, a: int(bool(b) or bool(a)),
+        'MIN': min, 'MAX': max,
+    }
+    for m in re.finditer(r'\basm\s*\{([^{}]*)\}', src):
+        stack: list = []
+        for stmt in m.group(1).split(';'):
+            stmt = stmt.strip()
+            if not stmt:
+                continue
+            head = re.match(
+                r'([A-Za-z]+)(?:\[[^\]]*\])?\s*(.*)$', stmt, re.S)
+            if not head:
+                stack = []
+                continue
+            name, arg_text = head.group(1).upper(), head.group(2)
+            args = []
+            for tok in re.split(r'[,\s]+', arg_text.strip()):
+                if not tok:
+                    continue
+                try:
+                    args.append(int(tok, 0))
+                except ValueError:
+                    args.append(None)
+            if name in ('PUSHB', 'PUSHW'):
+                stack.extend(args)
+            elif name in ('NPUSHB', 'NPUSHW'):
+                vals = args[1:] if args and isinstance(args[0], int) \
+                    and len(args) == args[0] + 1 else args
+                stack.extend(vals)
+            elif name == 'BYTE':
+                if all(isinstance(a, int) and 0 <= a <= 255
+                       for a in args):
+                    for kind, slot in splan.analyze_raw_access(
+                            bytes(args)):
+                        check(kind, slot)
+                stack = []
+            elif name == 'WS':
+                check('WS', stack[-2] if len(stack) >= 2 else None)
+                stack = stack[:-2]
+            elif name == 'RS':
+                check('RS', stack[-1] if stack else None)
+                stack = stack[:-1] + [None]
+            elif name in binops:
+                a = stack.pop() if stack else None
+                b = stack.pop() if stack else None
+                stack.append(binops[name](b, a)
+                             if isinstance(a, int)
+                             and isinstance(b, int) else None)
+            elif name in ('NEG', 'ABS', 'NOT'):
+                a = stack.pop() if stack else None
+                stack.append({'NEG': lambda v: -v, 'ABS': abs,
+                              'NOT': lambda v: int(not v)}[name](a)
+                             if isinstance(a, int) else None)
+            elif name == 'DUP':
+                stack.append(stack[-1] if stack else None)
+            elif name == 'POP':
+                stack = stack[:-1]
+            elif name == 'SWAP':
+                if len(stack) >= 2:
+                    stack[-1], stack[-2] = stack[-2], stack[-1]
+                else:
+                    stack = [None, None]
+            elif name == 'CLEAR':
+                stack = []
+            elif name == 'DEPTH':
+                stack.append(len(stack))
+            elif name in ('MPPEM', 'MPS'):
+                stack.append(None)
+            elif name in ('IF', 'SLOOP'):
+                stack = stack[:-1]
+            elif name in ('ELSE', 'EIF'):
+                stack = [None] * len(stack)
+            elif name == 'CALL':
+                stack = stack[:-1] + [None]
+            elif name == 'LOOPCALL':
+                stack = stack[:-2] + [None]
+            elif name.startswith(('SVTCA', 'SPVTCA', 'SFVTCA')) \
+                    or name in ('FLIPON', 'FLIPOFF', 'RTDG', 'RTHG',
+                                'RTG', 'IUP'):
+                pass
+            else:
+                # 効果不明の命令以降は定数追跡を捨てる (誤判定回避)。
+                stack = []
+
+
+def _check_asm_relocatable(src: str, base_storage=None):
+    """asm 内の絶対参照命令は基底再配置できないため個別に止める。
+
+    静的確定 WS/RS の TH116 条件 (判定可能範囲) は TH073 より
+    優先する。CALL 等の絶対参照は TH073 のままである。"""
+    _asm_static_th116(src, base_storage)
+    for m in re.finditer(r'\basm\s*\{([^{}]*)\}', src):
+        for stmt in m.group(1).split(';'):
+            stmt = stmt.strip()
+            if not stmt:
+                continue
+            name = re.split(r'[\[\s]', stmt, 1)[0].upper()
+            if name in _ASM_UNSAFE:
+                raise gen.GenerateError(
+                    mp.TH073,
+                    f"asm {name} は絶対参照のため Modify 再配置不能 "
+                    "(関数呼出・変数・Tokens 経由で書くこと)")
+
+
+def _resolve_gid(font, name):
+    order = font.getGlyphOrder()
+    if name == '.notdef':
+        return 0
+    if name in order:
+        return order.index(name)
+    return mp.resolve_glyph(font, unicode_cp=_name_to_cp(font, name))
+
+
+def _glyph_name_of(font, name):
+    return font.getGlyphOrder()[_resolve_gid(font, name)]
+
+
+# 幾何チェーン (直接セレクタ / 別名) の共通形。空白除去形で照合する。
+_CHAIN_HEAD = (r'VerticalPair\.\w+|HorizontalBar\.\w+'
+               r'|Contour\[\d+\]\.Extremes\.\w+|Baseline|CapHeight'
+               r'|raw_pt\(\d+\)|[A-Za-z_]\w*')
+_CHAIN_MEMBERS = r'(?:\.(?:Outer|Inner|Left|Right|Top|Bottom|Width|Height))*'
+_CHAIN_RE = re.compile(r'(' + _CHAIN_HEAD + r')(' + _CHAIN_MEMBERS + r')')
+_GEO_CALL_RE = re.compile(
+    r'(' + _CHAIN_HEAD + r')(' + _CHAIN_MEMBERS + r')'
+    r'\.(AlignToGrid|ConstrainTo|InterpolateBetween|Touch'
+    r'|ShiftX|ShiftY|Shift)\(')
+_GEO_METHOD_RE = re.compile(
+    r'\.(?:AlignToGrid|ConstrainTo|InterpolateBetween|Touch'
+    r'|ShiftX|ShiftY|Shift)\(')
+
+
+def _alias_objects(comp, gi, contours):
+    """fullpath 幾何型付け環境 -> (別名名 -> 解決済みオブジェクト,
+    TokenRef 別名名 -> トークン名)。別名の別名・注釈・アップキャスト
+    でも終端チェーン (head+members)・軸・由来が保持されるため、
+    直接チェーンと同一オブジェクトになる (3.6.1 由来メタデータ規則)。
+    解決できない別名 (複合・空白グリフ等) は None を入れ、使用時に
+    TH004 で止める (未使用の宣言だけで落とさない)。"""
+    aliases, token_aliases = {}, {}
+    env = comp.geo_envs[gi] if gi < len(comp.geo_envs) else {}
+    if gi < len(comp.token_envs):
+        token_aliases.update(comp.token_envs[gi])
+    for aname, h in env.items():
+        if h['kind'] == 'token':
+            token_aliases[aname] = h['token']
+            continue
+        if not h.get('head'):
+            continue
+        try:
+            obj = comp._geo_object(
+                contours, h['head'],
+                ''.join('.' + x for x in h['members']), aliases)
+        except Exception:  # noqa: BLE001 - 使用時に TH004 で止める
+            obj = None
+        if obj is not None:
+            obj = dict(obj)
+            obj['axis'] = h['axis'] if h['axis'] else obj.get('axis')
+            obj['origin'] = h['origin']
+            obj['static'] = h['static']
+            obj['concrete'] = h['concrete']
+            obj['canon_head'] = h['head']
+            obj['canon_members'] = tuple(h['members'])
+        aliases[aname] = obj
+    return aliases, token_aliases
+
+
+def _resolve_chain(comp, contours, chain, aliases=None):
+    """チェーン文字列 (直接 / 別名) -> 解決済みオブジェクト。
+    canon_head/canon_members は終端チェーン (別名を展開した形)。"""
+    aliases = aliases or {}
+    m = _CHAIN_RE.fullmatch(chain.replace(' ', ''))
+    if not m:
+        raise gen.GenerateError(mp.TH073, f"セレクタ {chain!r} は未対応")
+    head, members = m.group(1), m.group(2)
+    member_list = [x for x in members.split('.') if x]
+    try:
+        obj = comp._geo_object(contours, head, members, aliases)
+    except Exception as e:  # noqa: BLE001 - stage4 Diag 等を診断へ写す
+        code = getattr(e, 'code', None)
+        if code:
+            raise gen.GenerateError(code, f"セレクタ解決失敗: {chain}") from e
+        raise gen.GenerateError('TH004', f"セレクタ未定義: {chain}") from e
+    if obj is None:
+        raise gen.GenerateError('TH004', f"セレクタ未定義: {chain}")
+    obj = dict(obj)
+    if head in aliases and aliases[head] is not None:
+        base = aliases[head]
+        obj['canon_head'] = base.get('canon_head', head)
+        obj['canon_members'] = tuple(base.get('canon_members', ())) + tuple(
+            x for x in member_list if x not in ('Width', 'Height'))
+        if base.get('axis') and not obj.get('axis'):
+            obj['axis'] = base['axis']
+    else:
+        obj['canon_head'] = head
+        obj['canon_members'] = tuple(
+            x for x in member_list if x not in ('Width', 'Height'))
+    obj['width'] = bool(obj.get('width')) or \
+        'Width' in member_list or 'Height' in member_list
+    return obj
+
+
+def _matching_paren(text, open_idx):
+    """text[open_idx]=='(' に対応する ')' の位置。無ければ None。"""
+    depth = 0
+    for j in range(open_idx, len(text)):
+        if text[j] == '(':
+            depth += 1
+        elif text[j] == ')':
+            depth -= 1
+            if depth == 0:
+                return j
+    return None
+
+
+def _split_top_level(arg):
+    parts, depth, start = [], 0, 0
+    for j, ch in enumerate(arg):
+        if ch in '([':
+            depth += 1
+        elif ch in ')]':
+            depth -= 1
+        elif ch == ',' and depth == 0:
+            parts.append(arg[start:j])
+            start = j + 1
+    parts.append(arg[start:])
+    return [p.strip() for p in parts]
+
+
+def program_from_source(font, src: str, config=None) -> gen.Program:
+    contours = _font_contours(font)
+    # Absolute asm CALL/LOOPCALL targets are not standalone helper
+    # IDs under Modify (existing FDEFs + BaseFDEF offset); treat their
+    # stack effect as unknown here and let _check_asm_relocatable
+    # reject them with TH073 in the profile phase.
+    # Modify では kerning/metrics/compose のグリフ名はソース宣言
+    # だけでなく入力フォント内グリフ (post名 + cmap文字) で解決
+    # する (仕様5.7.3)。どちらにも無い名前だけ TH033/TH042/TH028。
+    known = set(font.getGlyphOrder())
+    known |= {chr(cp) for cp in font.getBestCmap()}
+    comp = fullpath.Compiler(src, contours, asm_call_unknown=True,
+                             known_glyph_names=known)
+    result = comp.compile()
+    fatal = [d for d in result.diagnostics
+             if not d.code.startswith(WARNING_PREFIX)]
+    # fullpath 検証が TH116 を出したら TH073 に潰さず優先する。
+    th116 = [d for d in fatal if d.code == mp.TH116]
+    if th116:
+        d = th116[0]
+        raise gen.GenerateError(
+            mp.TH116, f"ソース診断 TH116 (pos={d.pos})")
+    # 既存スロット範囲は config から判定できる場合のみ使う
+    # (保持される既存命令がある場合は既存 maxStorage が BaseStorage)。
+    base_storage = None
+    if config is not None:
+        kept_code = any(config.component_mode(c) != "replace"
+                        for c in ("fpgm", "prep", "glyph_instr"))
+        base_storage = font["maxp"].maxStorage if kept_code else 0
+    try:
+        _check_asm_relocatable(src, base_storage)
+    except gen.GenerateError as e:
+        # 静的確定 WS/RS の TH116 条件は再配置不能 TH073 より優先。
+        # TH073 の場合は他の致命診断があればそちらを優先する。
+        if e.code == mp.TH116 or not fatal:
+            raise
+    if fatal:
+        d = fatal[0]
+        raise gen.GenerateError(d.code, f"ソース診断 {d.code} (pos={d.pos})")
+
+    # prep 本体 + トップレベル compute -> prep スカラー文
+    prep_stmts = []
+    for label, toks in comp.entries:
+        if label in ('prep', 'compute') and toks:
+            prep_stmts += comp._scalar_stmts(toks, context='prep')
+
+    # metrics: 明示指定分のみ。未指定項目は既存 hmtx を保持する
+    metrics = {}
+    if comp.metrics_raw:
+        if 'hmtx' not in font:
+            raise gen.GenerateError(mp.TH073, "hmtx がないため metrics 適用不能")
+        hmtx = font['hmtx']
+        for gname, props in comp.metrics_raw.items():
+            gid = _resolve_gid(font, gname)
+            real_name = font.getGlyphOrder()[gid]
+            ex_adv, ex_lsb = hmtx.metrics[real_name]
+            vals = result.metrics.get(gname, {})
+            glyph = font['glyf'][real_name]
+            width = (glyph.xMax - glyph.xMin) \
+                if hasattr(glyph, 'xMin') and hasattr(glyph, 'xMax') else 0
+            if 'advance' in props:
+                advance = int(vals['advance'])
+            elif 'lsb' in props and 'rsb' in props:
+                advance = int(vals['lsb']) + width + int(vals['rsb'])
+            elif 'rsb' in props:
+                advance = ex_lsb + width + int(vals['rsb'])
+            else:
+                advance = ex_adv
+            if 'lsb' in props:
+                lsb = int(vals['lsb'])
+            elif 'advance' in props and 'rsb' in props:
+                lsb = advance - width - int(vals['rsb'])
+            else:
+                lsb = ex_lsb
+            if not (0 <= advance <= 65535 and -32768 <= lsb <= 32767):
+                raise gen.GenerateError(
+                    mp.TH073, f"metrics {gname!r} が範囲外: "
+                              f"advance={advance} lsb={lsb}")
+            metrics[gid] = (advance, lsb)
+
+    # kerning: (左gid, 右gid, 値)
+    kerning = [(_resolve_gid(font, left), _resolve_gid(font, right),
+                int(value)) for left, right, value in result.kerning]
+
+    # tokens val -> CVT
+    cvt, token_index = [], {}
+    for name in comp.token_order:
+        d = comp.token_defs[name]
+        if d['kind'] == 'val':
+            token_index[name] = len(cvt)
+            cvt.append(int(d['value']))
+
+    # fpgm 関数: 到達可能なものだけを出力・割当対象にする
+    # (Dead 関数は FDEF 出力・Storage 計画のどちらにも含めない。
+    # 仕様 §5.2 Dead関数と資源診断)。診断は fullpath 側で済んでいる。
+    reachable = set(result.resource.get('reachable', []))
+    functions = {}
+    for name, fn in comp.fns.items():
+        if name not in reachable:
+            continue
+        env = dict(zip(fn.params, comp.fn_param_types.get(name, [])))
+        functions[name] = {"params": list(fn.params),
+                           "body": comp._scalar_stmts(
+                               fn.body, env=env, context='fn')}
+
+    glyphs = []
+    for gi, (gname, body_toks, _decl, _pos) in enumerate(comp.glyphs):
+        # グリフ本体テキストはトークン位置から復元する代わりに
+        # body_toks のテキスト連結で判定する (文字列リテラルは保持)
+        body_text = ' '.join(t.text for t in body_toks)
+        gcontours = contours.get(gname, [])
+        aliases, token_aliases = _alias_objects(comp, gi, gcontours)
+        ops = []
+        # compose: 既存複合構造と完全一致すれば無操作、不一致は TH073
+        compose_stmts = re.findall(
+            r'"([^"]+)"\s*@\s*\(\s*(-?\d+)\s*(?:\.\s*funits)?\s*,'
+            r'\s*(-?\d+)\s*(?:\.\s*funits)?\s*\)', body_text)
+        if compose_stmts and re.search(r'\bcompose\b', body_text):
+            gid0 = _resolve_gid(font, gname)
+            real_name = font.getGlyphOrder()[gid0]
+            glyph0 = font['glyf'][real_name]
+            want = [(_glyph_name_of(font, n), int(x), int(y))
+                    for n, x, y in compose_stmts]
+            if not glyph0.isComposite():
+                raise gen.GenerateError(
+                    mp.TH073,
+                    f"glyph {gname!r} は単純グリフであり compose による"
+                    "構造変更は Modify 保持規則と衝突する")
+            have = [(c.glyphName, int(c.x), int(c.y))
+                    for c in glyph0.components]
+            if want != have:
+                raise gen.GenerateError(
+                    mp.TH073,
+                    f"glyph {gname!r} の compose {want} が既存複合構造 "
+                    f"{have} と一致しない (構造変更は未対応)")
+            body_text = re.sub(
+                r'compose\s*\(.*\)\s*;?',
+                ' ', body_text)
+            if not re.search(r'\b(AlignToGrid|ConstrainTo|Shift|Touch|'
+                             r'InterpolateBetween|compute|asm|stab|when)\b',
+                             body_text):
+                continue  # 一致 compose のみ: 無操作で受理
+        # compute / asm / 素のスカラー文。Phase 3 Shift は定数・
+        # 動的を問わず scalar 文ストリームが担う (仕様5.3(3)、
+        # C10): fullpath の ('shift', recv, method, arg, pos) を
+        # その位置の別名束縛で解決し、解決済み点集合の
+        # ('dyn_shift', pts, axis, arg, direct_asm) へ変換する。
+        # 条件付き (if/while/for/compute 内) でも位置がそのまま
+        # 実行条件になる。下の幾何 op 変換では Shift を数える
+        # だけで op 化しない (二重生成防止)。
+        _binding_objs = comp._binding_objs(gi, gcontours) \
+            if gcontours else []
+        _direct_asm = any(t.text == 'asm' for t in body_toks)
+        _shift_count = [0]
+        def _conv_shift(stmts):
+            out = []
+            for st in stmts:
+                if isinstance(st, tuple) and st and st[0] == 'shift':
+                    _shift_count[0] += 1
+                    _tag, recv, method, arg_ast, _pos = st
+                    obj = comp._shift_obj(gi, gcontours,
+                                          _binding_objs, st)
+                    if obj is None or not obj.get('pts'):
+                        raise gen.GenerateError(
+                            mp.TH073,
+                            f"Shift 対象 {recv!r} を解決できない")
+                    if method == 'ShiftX':
+                        axis = 0
+                    elif method == 'ShiftY':
+                        axis = 1
+                    elif obj.get('axis') == 'X':
+                        axis = 0
+                    elif obj.get('axis') == 'Y':
+                        axis = 1
+                    else:
+                        raise gen.GenerateError(
+                            mp.TH073,
+                            f"Shift 対象 {recv!r} は固有軸が無い")
+                    out.append(('dyn_shift', tuple(obj['pts']),
+                                axis, arg_ast, _direct_asm))
+                    continue
+                if isinstance(st, tuple):
+                    st = tuple(_conv_shift(x) if isinstance(x, list)
+                               else x for x in st)
+                out.append(st)
+            return out
+        scalar_stmts = _conv_shift(comp._scalar_stmts(
+            body_toks, context='glyph',
+            unsafe=(gi < len(comp.glyph_unsafe)
+                    and comp.glyph_unsafe[gi])))
+        # when ブロックを先に抜き出す (別名チェーンも同じ経路)
+        when_spans = []
+        for m in re.finditer(r'when\s*\(\s*ppem\s*\)\s*\{', body_text):
+            depth, j = 0, m.end() - 1
+            while j < len(body_text):
+                depth += (body_text[j] == '{') - (body_text[j] == '}')
+                j += 1
+                if depth == 0:
+                    break
+            inner = body_text[m.end():j - 1]
+            when_spans.append((m.start(), j))
+            converted = 0
+            # MatchRange 全形式 (in A..B / < <= > >= == N、16進可) を
+            # 有効 ppem 域 1..65535 へ切り取り、先勝ちで差し引く
+            # (仕様5.4)。空・完全影蔽アームは op を出さず、TH235 は
+            # fullpath 警告の伝播で報告する。
+            compact_inner = inner.replace(' ', '')
+            _int = r'(0[xX][0-9a-fA-F]+|\d+)'
+            arm_re = re.compile(
+                r'(?:in' + _int + r'\.\.' + _int +
+                r'|(<|<=|>|>=|==)' + _int + r')'
+                r'=>(\{[^}]*\}|[^;,}]+)[;,]?')
+            consumed = []
+            for arm in arm_re.finditer(compact_inner):
+                if arm.group(1) is not None:
+                    lo = max(int(arm.group(1), 0), 1)
+                    hi = min(int(arm.group(2), 0), 65535)
+                    raw = [(lo, hi)] if lo <= hi else []
+                else:
+                    o, n = arm.group(3), int(arm.group(4), 0)
+                    raw = {'<': [(1, min(n - 1, 65535))] if n > 1 else [],
+                           '<=': [(1, min(n, 65535))] if n >= 1 else [],
+                           '>': [(n + 1, 65535)] if n < 65535 else [],
+                           '>=': [(max(n, 1), 65535)]
+                           if n <= 65535 else [],
+                           '==': [(n, n)] if 1 <= n <= 65535 else []}[o]
+                effective = list(raw)
+                for clo, chi in consumed:
+                    nxt = []
+                    for elo, ehi in effective:
+                        if chi < elo or clo > ehi:
+                            nxt.append((elo, ehi))
+                            continue
+                        if elo < clo:
+                            nxt.append((elo, clo - 1))
+                        if chi < ehi:
+                            nxt.append((chi + 1, ehi))
+                    effective = nxt
+                consumed += raw
+                action = arm.group(5)
+                pos = 0
+                while True:
+                    gm = _GEO_CALL_RE.search(action, pos)
+                    if not gm:
+                        break
+                    chain = gm.group(1) + gm.group(2)
+                    method = gm.group(3)
+                    if method not in ('Shift', 'ShiftX', 'ShiftY'):
+                        break
+                    open_idx = gm.end() - 1
+                    close_idx = _matching_paren(action, open_idx)
+                    if close_idx is None:
+                        raise gen.GenerateError(
+                            mp.TH073, f"glyph {gname!r} の when 幾何操作 "
+                                      f"{chain}.{method} の括弧が閉じていない")
+                    arg = action[open_idx + 1:close_idx]
+                    pos = close_idx + 1
+                    disp = _px_value(comp, arg, when=True)
+                    obj = _resolve_chain(comp, gcontours, chain, aliases)
+                    if method == 'ShiftX':
+                        axis = 0
+                    elif method == 'ShiftY':
+                        axis = 1
+                    elif obj.get('axis') in ('X', 'Y'):
+                        axis = 0 if obj['axis'] == 'X' else 1
+                    else:
+                        raise gen.GenerateError(
+                            mp.TH073,
+                            f"glyph {gname!r} の when Shift は固有軸が無い")
+                    converted += 1
+                    if not effective:
+                        continue
+                    if obj['canon_head'] in ('Baseline', 'CapHeight') \
+                            and not obj['canon_members']:
+                        ops.append(('when_edge', obj['canon_head'],
+                                    list(effective), disp))
+                    else:
+                        for pt in obj['pts']:
+                            ops.append(('when', pt, axis,
+                                        list(effective), disp))
+            # 未変換の when 内幾何操作 (区間形式違い・Shift 以外等) は
+            # 黙って落とさず TH073 で止める
+            if len(_GEO_METHOD_RE.findall(inner.replace(' ', ''))) \
+                    != converted:
+                raise gen.GenerateError(
+                    mp.TH073, f"glyph {gname!r} に未対応形式の when "
+                              "幾何操作が残る")
+        rest = body_text
+        for a, b in reversed(when_spans):
+            rest = rest[:a] + ' ' + rest[b:]
+        # stab ブロックは comp.stab_info から取るので rest から除く
+        rest = re.sub(r'stab\s*\{.*?\}\s*\}', ' ', rest, flags=re.S)
+        # 幾何メソッド呼び出しを出現順に変換する。直接チェーンと
+        # 別名チェーンは _resolve_chain で同一オブジェクトへ落とす。
+        compact = rest.replace(' ', '')
+        converted = 0
+        geo_shift_count = 0
+        pos = 0
+        while True:
+            m = _GEO_CALL_RE.search(compact, pos)
+            if not m:
+                break
+            chain = m.group(1) + m.group(2)
+            method = m.group(3)
+            open_idx = m.end() - 1
+            close_idx = _matching_paren(compact, open_idx)
+            if close_idx is None:
+                raise gen.GenerateError(
+                    mp.TH073, f"glyph {gname!r} の幾何操作 {chain}."
+                              f"{method} の括弧が閉じていない")
+            arg = compact[open_idx + 1:close_idx]
+            pos = close_idx + 1
+            # 別名でも直接でもない未知の識別子レシーバは変換しない
+            # (fullpath の TH004/TH014 が先に止めるはず。残れば下の
+            # 出現数照合で TH073 になる)
+            head = m.group(1)
+            if '.' not in head and '(' not in head and \
+                    head not in ('Baseline', 'CapHeight') and \
+                    head not in aliases:
+                continue
+            obj = _resolve_chain(comp, gcontours, chain, aliases)
+            converted += 1
+            ax = 0 if obj.get('axis') == 'X' else \
+                1 if obj.get('axis') == 'Y' else None
+            if method == 'AlignToGrid':
+                if arg:
+                    raise gen.GenerateError(
+                        mp.TH073, f"AlignToGrid 引数 {arg!r} は未対応")
+                if obj['canon_head'] in ('Baseline', 'CapHeight') and \
+                        not obj['canon_members']:
+                    ops.append(('align', ('edge', obj['canon_head'])))
+                elif obj['kind'] == 'pair':
+                    which = obj['canon_head'].split('.', 1)[1]
+                    ops.append(('align', ('stem', which)))
+                elif obj['kind'] == 'edge':
+                    ops.append(('align_pts', list(obj['pts']), ax))
+                else:  # point: 固有軸のみ、軸なし (raw_pt) は両軸
+                    for a in ([ax] if ax is not None else [0, 1]):
+                        ops.append(('align_pts', list(obj['pts']), a))
+            elif method == 'ConstrainTo':
+                if obj['kind'] != 'pair' or not obj.get('width'):
+                    raise gen.GenerateError(
+                        mp.TH073, f"ConstrainTo 対象 {chain!r} は "
+                                  "StemPair.Width/Height のみ対応")
+                which = obj['canon_head'].split('.', 1)[1]
+                dim = 'Width' if obj.get('axis') == 'X' else 'Height'
+                a = arg.strip()
+                while a.startswith('(') and a.endswith(')'):
+                    a = a[1:-1].strip()
+                tm = re.fullmatch(r'Tokens\.(\w+)', a)
+                if tm:
+                    tok_name = tm.group(1)
+                elif a in token_aliases:
+                    tok_name = token_aliases[a]
+                else:
+                    raise gen.GenerateError(
+                        mp.TH073, f"ConstrainTo 引数 {arg!r} は "
+                                  "Tokens.val / TokenRef 別名のみ対応")
+                if tok_name not in token_index:
+                    raise gen.GenerateError(
+                        mp.TH073, f"ConstrainTo 引数 {arg!r} は "
+                                  "Tokens.val のみ対応")
+                ops.append(('constrain', which, dim,
+                            token_index[tok_name]))
+            elif method in ('Shift', 'ShiftX', 'ShiftY'):
+                # Phase 3 Shift (定数・動的とも) は scalar 文
+                # ストリームの dyn_shift が生成する。ここでは
+                # 出現数照合のため数えるだけ (converted 済み)。
+                geo_shift_count += 1
+            elif method == 'Touch':
+                if arg:
+                    raise gen.GenerateError(
+                        mp.TH073, f"Touch 引数 {arg!r} は未対応")
+                if obj['kind'] == 'pair':
+                    ops.append(('touch_pts',
+                                list(obj['outer']['pts']), ax))
+                    ops.append(('touch_pts',
+                                list(obj['inner']['pts']), ax))
+                elif obj['kind'] == 'edge':
+                    ops.append(('touch_pts', list(obj['pts']), ax))
+                else:  # point: 固有軸のみ、軸なしは両軸
+                    for a in ([ax] if ax is not None else [0, 1]):
+                        ops.append(('touch_pts', list(obj['pts']), a))
+            elif method == 'InterpolateBetween':
+                parts = _split_top_level(arg)
+                if len(parts) != 2:
+                    raise gen.GenerateError(
+                        mp.TH073, f"InterpolateBetween 引数 {arg!r} は"
+                                  "参照2点のみ対応")
+                refs = [_resolve_chain(comp, gcontours, p, aliases)
+                        for p in parts]
+                ops.append(('interp', obj['rep'], refs[0]['rep'],
+                            refs[1]['rep'], ax if ax is not None else 0))
+        # 未変換の幾何メソッドが残っていないか出現数で照合する
+        if len(_GEO_METHOD_RE.findall(compact)) != converted:
+            raise gen.GenerateError(
+                mp.TH073, f"glyph {gname!r} に未対応の幾何操作が残る")
+        # Shift 出現数と dyn_shift 変換数の一致 (黙った落下・
+        # 二重生成の防止)。when 内 Shift は両方から除かれる。
+        if geo_shift_count != _shift_count[0]:
+            raise gen.GenerateError(
+                mp.TH073,
+                f"glyph {gname!r} の Shift 出現数 {geo_shift_count} と "
+                f"dyn_shift 変換数 {_shift_count[0]} が一致しない")
+        stab = None
+        info = comp.stab_info.get(gname)
+        if info:
+            exceptions = []
+            for lhs, val in info.get('exceptions', []):
+                obj = _resolve_chain(comp, gcontours, lhs, aliases)
+                if obj['kind'] not in ('edge', 'point'):
+                    # 5.6.2: 例外左辺は EdgeRef/PointRef のみ
+                    raise gen.GenerateError(
+                        'TH014', f"stab exceptions 左辺 {lhs!r} は "
+                                 "EdgeRef/PointRef のみ対応")
+                mask = None
+                if obj.get('axis') == 'X':
+                    mask = 0
+                elif obj.get('axis') == 'Y':
+                    mask = 1
+                exceptions.append((list(obj['pts']), int(val), mask))
+            stab = {
+                'interval': int(info.get('interval', 0)),
+                'select': info.get('select', 'All'),
+                'stepping': info.get('stepping', 'Discrete'),
+                'default': int(info.get('default', 0)),
+                'exceptions': exceptions,
+                'inject': bool(info.get('inject', False)),
+            }
+        glyphs.append(gen.GlyphProgram(
+            unicode_cp=_name_to_cp(font, gname), ops=ops, stab=stab,
+            scalar_stmts=scalar_stmts))
+    return gen.Program(
+        glyphs=glyphs, cvt=cvt, functions=functions,
+        prep_stmts=prep_stmts, top_tapes=list(comp.top_tapes),
+        metrics=metrics, kerning=kerning,
+        warnings=[d.code for d in result.diagnostics
+                  if d.code.startswith(WARNING_PREFIX)])
+
+def modify_source(input_path, output_path, config, src: str):
+    """ソース文字列から生成・書き出しまでの一貫経路。"""
+    font = mp.open_input(
+        input_path, allow_checksum_mismatch=config.allow_checksum_mismatch)
+    for tag in ("head", "maxp", "glyf", "cmap", "fpgm", "prep", "cvt ",
+                "hmtx", "hhea", "GPOS", "kern"):
+        if tag in font:
+            _ = font[tag]
+    program = program_from_source(font, src, config)
+    return gen.modify_generated(input_path, output_path, config, program)

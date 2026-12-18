@@ -1,0 +1,9634 @@
+#!/usr/bin/env python3
+"""TrueSharp rc64 minimal full-path compiler (reference-model scope).
+
+Single pipeline integrating the previously separate reference checkers:
+
+  lexical (refparser.lex, whole file first)
+  -> syntax (full EBNF recursive-descent validation, TH001;
+     then top-level declaration structure)
+  -> name resolution (duplicate TH018 / undefined TH057 / recursion
+     TH019 incl. dead functions, shadowing, member-call exclusion)
+  -> type checking subset (unit zero-polymorphism TH038/TH023,
+     assignment TH104/TH008/TH009, definite return TH020,
+     expr-statement TH027, void/member/index typing,
+     literal range TH049, unknown type TH051,
+     geometric handle in prep/fpgm TH022 (glyph/compute var/tape TH054), ConstExpr tape TH031,
+     empty-glyph side effect TH069)
+  -> geometry (stage4 Checker: selector extraction TH004/TH067,
+     composite TH032, constraint conflict TH068, DoF TH002)
+  -> resource (entry-rooted depth TH112, Storage TH101, expression
+     peak TH102, bytecode length TH111, shadow fixed-point allocation
+     with asm WS[]/RS[] classification TH116; dead fns excluded)
+  -> diagnostic ordering (refparser.order_diagnostics: phase order,
+     TH068 suppresses TH002 in same glyph, warnings code order,
+     warnings suppressed by any fatal)
+  -> Phase generation (P2 AlignToGrid/ConstrainTo/Touch, P3 compute/
+     asm/Shift, P4 when first-match, P5 InterpolateBetween, P6 IUP,
+     P7 stab Discrete/glitch; source order kept within a phase)
+  plus tokens/metrics/kerning ConstExpr evaluation and fpgm/prep
+  scalar bytecode generation via tsc AST translation.
+
+This is NOT a full TrueSharp compiler and does not change the
+acceptance headline (PASS 24 / reference-model 7 / FAIL 0).
+Unintegrated areas are listed in UNINTEGRATED and in
+reports/full-path-integration.md; they are FAIL, not silently passed.
+"""
+from __future__ import annotations
+import io, os, re, struct, sys, tempfile
+from dataclasses import dataclass, field
+
+_BASE = os.environ.get('TS_VT_DIR', os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _BASE)
+
+import refparser
+from refparser import Diagnostic, order_diagnostics
+from stage2_cases import RECT, when_code
+from stage4_cases import Checker, sel_pair, sel_bar, edge_of, \
+    baseline_cap_pts
+from vtlib import op, P, OP, pushb, pushw, PC32
+from tsc import Comp as _TscComp, PCS, tz_fpgm
+import vthelpers as _H
+import ws_guard
+
+UNINTEGRATED = [
+    'full type inference beyond scalar + geometric-handle subset '
+    '(context-sensitive overload resolution is not in the spec; '
+    'tape element type is explicit, not inferred)',
+    'stab select=All completion beyond the FreeType ~1M '
+    'total-instruction cap (16x-unrolled loop, backward jumps '
+    'ceil(P/16) proven by structure; measured completion '
+    'P<=52 at r=5/k=10 and P<=68 at r=0, beyond that the '
+    'spec 7.2(2) runtime stop, pedantic err=139)',
+    'Modify Profile table synthesis from fullpath (Standalone '
+    'font synthesis only, with quadratic outlines preserved)',
+]
+
+def strip_comments_preserve(text):
+    """Blank out /* */ and // comments and string-literal contents,
+    preserving length/positions for text-based when/generation
+    scanning, so selector-looking text inside a comment or string
+    is never misread as code (C05)."""
+    out, i, n = list(text), 0, len(text)
+    while i < n:
+        if text[i] == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                step = 2 if text[i] == '\\' else 1
+                for k in range(i, min(i + step, n)):
+                    if out[k] != '\n':
+                        out[k] = ' '
+                i += step
+            i += 1
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            for k in range(i, j):
+                if out[k] != '\n':
+                    out[k] = ' '
+            i = j
+        elif text.startswith('//', i):
+            j = text.find('\n', i)
+            j = n if j < 0 else j
+            for k in range(i, j):
+                out[k] = ' '
+            i = j
+        else:
+            i += 1
+    return ''.join(out)
+
+
+KNOWN_TYPES = {'int', 'bool', 'funits', 'px', 'frames'}
+# Spec 3.5 cast table: (target, inner) pairs beyond identity.
+CAST_ALLOWED = {('px', 'funits'), ('funits', 'px'), ('px', 'int'),
+                ('int', 'funits'), ('int', 'frames'), ('int', 'px'),
+                ('funits', 'int'), ('frames', 'int'), ('int', 'bool'),
+                ('bool', 'int')}
+GEO_TYPES = {'Selector', 'PointRef', 'EdgeRef', 'StemPair',
+             'VerticalStemPair', 'HorizontalStemPair', 'TokenRef'}
+BUILTINS = {'raw_pt', 'cast'}
+UNITS = ('funits', 'px', 'frames')
+# Geometric handle hierarchy (spec draft 3.2.1): concrete -> supers.
+# TokenRef is deliberately NOT a Selector subtype.
+GEO_SUPERS = {
+    'PointRef': {'PointRef', 'Selector'},
+    'EdgeRef': {'EdgeRef', 'Selector'},
+    'VerticalStemPair': {'VerticalStemPair', 'StemPair', 'Selector'},
+    'HorizontalStemPair': {'HorizontalStemPair', 'StemPair', 'Selector'},
+    'StemPair': {'StemPair', 'Selector'},
+    'Selector': {'Selector'},
+    'TokenRef': {'TokenRef'},
+}
+GEO_METHODS = {'AlignToGrid', 'ConstrainTo', 'InterpolateBetween',
+               'Touch', 'Shift', 'ShiftX', 'ShiftY'}
+GEO_MEMBERS = {'Outer', 'Inner', 'Left', 'Right', 'Top', 'Bottom',
+               'Width', 'Height'}
+# Spec draft 2.5.2 protected identifiers: declaring any of these as
+# var/val/tape/fn/param is TH011 (tokens-block names are exempt).
+PROTECTED = {
+    'Render', 'PreserveNativeOutlines',
+    'Selector', 'PointRef', 'EdgeRef', 'StemPair', 'VerticalStemPair',
+    'HorizontalStemPair', 'TokenRef',
+    'VerticalPair', 'HorizontalBar', 'Contour', 'Baseline', 'CapHeight',
+    'Width', 'Height', 'Extremes', 'Leftmost', 'Rightmost', 'Middle',
+    'Outer', 'Inner', 'Top', 'Bottom', 'Left', 'Right', 'length',
+    'AlignToGrid', 'ConstrainTo', 'InterpolateBetween', 'Shift',
+    'ShiftX', 'ShiftY', 'RandomSinglePoint', 'All', 'Discrete',
+    'Continuous', 'IgnoreDof', 'RawPoints', 'AllowStackGlitch',
+    'AllowCorruptor', 'raw_pt', 'Tokens', 'void',
+}
+# Built-in topology selector bases (spec 2.5.2): the only
+# protected identifiers that head a geometric reference.  Every
+# other protected identifier is a member/method/flag/enum/type
+# name and is not a value (spec 3.7 name classification).
+SELECTOR_BASES = {'VerticalPair', 'HorizontalBar', 'Contour',
+                  'Baseline', 'CapHeight'}
+# Identifiers that are never variable uses in a body scan.
+_NON_USE = PROTECTED | BUILTINS | {
+    'ppem', 'true', 'false', 'in', 'select', 'interval', 'exceptions',
+    'stepping', 'inject_bytecode_glitch', 'displacement', 'compose',
+    'advance', 'lsb', 'rsb', 'pair',
+}
+
+
+def _geo_subtype(concrete, static):
+    return static in GEO_SUPERS.get(concrete, set())
+
+
+UNSAFE_FLAGS = {'IgnoreDof', 'RawPoints', 'AllowStackGlitch',
+                'AllowCorruptor'}
+
+
+def _decode_glyph_name(raw):
+    """String-literal content -> glyph name (spec 2.6.2 escapes).
+
+    Glyph identity elsewhere in this compiler is the raw literal
+    content; decoding is used only where the spec defines the name
+    itself (Unicode mapping 5.2.5, post name/length 5.2.7)."""
+    out, i = [], 0
+    while i < len(raw):
+        if raw[i] == '\\' and i + 1 < len(raw):
+            c = raw[i + 1]
+            if c == 'u' and i + 2 < len(raw) and raw[i + 2] == '{':
+                j = raw.find('}', i + 3)
+                if j > 0:
+                    try:
+                        out.append(chr(int(raw[i + 3:j], 16)))
+                        i = j + 1
+                        continue
+                    except (ValueError, OverflowError):
+                        pass
+            out.append({'n': '\n', 't': '\t'}.get(c, c))
+            i += 2
+        else:
+            out.append(raw[i])
+            i += 1
+    return ''.join(out)
+
+
+def _post_name(name):
+    """post Format 2.0 normalization (spec 5.2.7)."""
+    allowed = set('abcdefghijklmnopqrstuvwxyz'
+                  'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-')
+    if name and all(c in allowed for c in name):
+        return name
+    if len(name) == 1:
+        c = ord(name)
+        return f'uni{c:04X}' if c <= 0xFFFF else f'u{c:05X}'
+    parts, cur = [], ''
+    for ch in name:
+        if ch in allowed:
+            cur += ch
+        else:
+            if cur:
+                parts.append(cur)
+                cur = ''
+            c = ord(ch)
+            parts.append(f'uni{c:04X}' if c <= 0xFFFF
+                         else f'u{c:05X}')
+    if cur:
+        parts.append(cur)
+    return '_'.join(parts)
+
+
+_AGL_CACHE = None
+
+
+def _unicode_of_glyph(name):
+    """Codepoint a glyph name maps to (spec 5.2.5): a single
+    character (except the U+FFFF cmap sentinel), else its AGL 2.0
+    mapping, else None (development glyph, no cmap entry)."""
+    global _AGL_CACHE
+    if len(name) == 1:
+        return ord(name) if ord(name) != 0xFFFF else None
+    if _AGL_CACHE is None:
+        try:
+            from fontTools.agl import AGL2UV
+            _AGL_CACHE = dict(AGL2UV)
+        except Exception:
+            _AGL_CACHE = {'acute': 0x00B4}
+    return _AGL_CACHE.get(name)
+
+
+@dataclass
+class Result:
+    ok: bool
+    diagnostics: list = field(default_factory=list)      # ordered, reported
+    all_diagnostics: list = field(default_factory=list)  # collected pre-order
+    bytecode: dict = field(default_factory=dict)         # glyph name -> bytes
+    phase_trace: dict = field(default_factory=dict)      # glyph name -> [phases]
+    resource: dict = field(default_factory=dict)
+    stages_run: list = field(default_factory=list)
+    cvt: list = field(default_factory=list)          # tokens val values
+    tokens: dict = field(default_factory=dict)       # name -> (kind,value,type)
+    metrics: dict = field(default_factory=dict)      # glyph -> advance/lsb/rsb
+    kerning: list = field(default_factory=list)      # (left,right,value)
+    fpgm_bytecode: bytes = b''
+    prep_bytecode: bytes = b''
+    stab: dict = field(default_factory=dict)         # glyph -> property dict
+    tables: dict = field(default_factory=dict)       # tag -> raw bytes
+    font_bytes: bytes = b''                          # Standalone sfnt
+    asm_effects: list = field(default_factory=list)  # (net,peak,known)
+    # glyph -> alias name -> dict(static, concrete, axis, origin, kind);
+    # axis/origin/concrete survive val alias, annotation and upcast
+    # (spec draft 3.6.1 origin-metadata rule).
+    geo_handles: dict = field(default_factory=dict)
+    render: dict = field(default_factory=dict)   # Render params + gasp
+    preserve_glyphs: list = field(default_factory=list)
+
+    @property
+    def codes(self):
+        return [d.code for d in self.diagnostics]
+
+
+@dataclass
+class Fn:
+    name: str; params: list; body: list; pos: int
+    calls: list = field(default_factory=list)
+    locals: list = field(default_factory=list)
+    tapes: list = field(default_factory=list)
+
+
+def _brace_span(toks, i):
+    """toks[i].text=='{'; index just past matching '}' or None."""
+    depth = 0
+    while i < len(toks):
+        if toks[i].text == '{':
+            depth += 1
+        elif toks[i].text == '}':
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return None
+
+
+# ---------- full EBNF syntax validation (spec draft ch.4) ----------
+# Recursive-descent check of every EBNF production over the lexed
+# token stream, run as the syntax stage before the structural
+# parse().  Any mismatch is TH001 at the offending token.  Semantic
+# restrictions that the EBNF deliberately admits (tape in fn ->
+# TH045, when in prep -> TH022, unknown type -> TH051, ...) stay
+# with the later stages; this layer only decides grammaticality.
+# Top-level TapeDecl/VariableDecl are admitted per the prose
+# top-level-declaration rules (3.7/5.5.1); the EBNF lists them.
+
+class _SyntaxError(Exception):
+    def __init__(self, pos):
+        self.pos = pos
+
+
+_ASSIGN_OPS = {'=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=',
+               '<<=', '>>='}
+_BIN_PREC = {'||': 1, '&&': 2, '|': 3, '^': 4, '&': 5,
+             '==': 6, '!=': 6, '<': 7, '<=': 7, '>': 7, '>=': 7,
+             '<<': 8, '>>': 8, '+': 9, '-': 9,
+             '*': 10, '/': 10, '%': 10}
+_LITERAL_KINDS = {'int', 'funits', 'frames', 'px'}
+
+
+class _Grammar:
+    def __init__(self, toks):
+        self.toks = list(toks)
+        self.i = 0
+        self.expr_stmts = []   # (start, end) pure ExprStmt/ForUpdate
+        self.assigns = []      # (lvalue_start, lvalue_end, op_pos)
+
+    # -- token helpers --
+    def peek(self, ahead=0):
+        j = self.i + ahead
+        return self.toks[j] if j < len(self.toks) else None
+
+    def text(self, ahead=0):
+        t = self.peek(ahead)
+        return t.text if t else None
+
+    def err(self):
+        t = self.peek() or (self.toks[-1] if self.toks else None)
+        raise _SyntaxError(t.pos if t else 0)
+
+    def accept(self, text):
+        if self.text() == text:
+            self.i += 1
+            return True
+        return False
+
+    def expect(self, text):
+        if not self.accept(text):
+            self.err()
+
+    def expect_ident(self):
+        t = self.peek()
+        if t is None or t.kind != 'ident':
+            self.err()
+        self.i += 1
+        return t
+
+    def expect_string(self):
+        t = self.peek()
+        if t is None or t.kind != 'string':
+            self.err()
+        self.i += 1
+
+    def expect_gt(self):
+        # '>>' splitting rule (4.3): split the token into two
+        # '>' tokens, consume the first for the inner construct,
+        # and leave the second for the outer terminator.  The
+        # resulting stream stays angle-balanced for later stages.
+        if self.accept('>'):
+            return
+        t = self.peek()
+        if t is not None and t.text == '>>':
+            self.toks[self.i:self.i + 1] = [
+                type(t)(t.kind, '>', t.pos, t.value),
+                type(t)(t.kind, '>', t.pos + 1, t.value)]
+            self.i += 1
+            return
+        self.err()
+
+    # -- program / top level --
+    def program(self):
+        while self.peek() is not None:
+            self.top_level()
+
+    def top_level(self):
+        t = self.text()
+        if t == '[':
+            self.attribute()
+        elif t == 'tokens':
+            self.i += 1; self.expect('{')
+            while not self.accept('}'):
+                if self.text() not in ('val', 'const'):
+                    self.err()
+                self.i += 1
+                self.expect_ident(); self.expect('=')
+                self.expr(); self.expect(';')
+        elif t == 'metrics':
+            self.i += 1; self.expect('('); self.expect_string()
+            self.expect(')'); self.expect('{')
+            while not self.accept('}'):
+                if self.text() not in ('advance', 'lsb', 'rsb'):
+                    self.err()
+                self.i += 1; self.expect('=')
+                self.expr(); self.expect(';')
+        elif t == 'kerning':
+            self.i += 1; self.expect('{')
+            while not self.accept('}'):
+                self.expect('pair'); self.expect('(')
+                self.expect_string(); self.expect(',')
+                self.expect_string(); self.expect(')')
+                self.expect('=>'); self.expr(); self.expect(';')
+        elif t == 'prep':
+            self.i += 1; self.block()
+        elif t == 'fpgm':
+            self.i += 1; self.expect('{')
+            while not self.accept('}'):
+                self.function_decl()
+        elif t == 'tape':
+            self.tape_decl()
+        elif t in ('var', 'val'):
+            self.variable_decl()
+        elif t in ('unsafe', 'glyph'):
+            self.glyph_decl()
+        else:
+            self.err()
+
+    def attribute(self):
+        # [Render(...)] or [PreserveNativeOutlines] glyph...
+        self.expect('[')
+        name = self.expect_ident().text
+        if name == 'PreserveNativeOutlines':
+            self.expect(']')
+            self.glyph_decl()
+            return
+        if name != 'Render':
+            self.err()
+        self.expect('(')
+        if not self.accept(')'):
+            while True:
+                self.expect_ident(); self.expect('=')
+                self.literal()
+                if self.accept(','):
+                    continue
+                self.expect(')')
+                break
+        self.expect(']')
+
+    def literal(self):
+        t = self.peek()
+        if t is not None and (t.kind in _LITERAL_KINDS
+                              or t.text in ('true', 'false')):
+            self.i += 1
+            return
+        self.err()
+
+    def function_decl(self):
+        self.expect('fn')
+        self.expect_ident()
+        self.expect('(')
+        if not self.accept(')'):
+            while True:
+                self.expect_ident(); self.expect(':')
+                self.type_name()
+                if self.accept(','):
+                    continue
+                self.expect(')')
+                break
+        if self.accept('->'):
+            self.type_name()
+        self.block()
+
+    def glyph_decl(self):
+        if self.accept('unsafe'):
+            self.unsafe_flags_opt()
+        self.expect('glyph')
+        self.expect('('); self.expect_string(); self.expect(')')
+        self.expect('{')
+        while not self.accept('}'):
+            self.glyph_member()
+
+    def unsafe_flags_opt(self):
+        if not self.accept('('):
+            return
+        self.expect_ident()
+        while self.text() in (',', '|'):
+            self.i += 1
+            self.expect_ident()
+        self.expect(')')
+
+    # -- members / statements --
+    def block(self):
+        self.expect('{')
+        while not self.accept('}'):
+            self.compute_member()
+
+    def glyph_member(self):
+        t = self.text()
+        if t in ('var', 'val'):
+            self.variable_decl()
+        elif t == 'tape':
+            self.tape_decl()
+        elif t == 'compose':
+            self.i += 1; self.expect('(')
+            while True:
+                self.expect_string()
+                if self.accept('@'):
+                    self.expect('('); self.expr(); self.expect(',')
+                    self.expr(); self.expect(')')
+                if self.accept(','):
+                    continue
+                break
+            self.expect(')'); self.expect(';')
+        elif t == 'compute':
+            self.i += 1; self.block()
+        elif t == 'when':
+            self.when_block()
+        elif t == 'unsafe':
+            self.unsafe_block()
+        elif t == 'stab':
+            self.stab_block()
+        elif t == 'asm':
+            self.asm_block()
+        elif t in ('if', 'while', 'for', 'break', 'continue',
+                   'return'):
+            self.compute_stmt()
+        else:
+            self.assign_or_expr_stmt()
+
+    def compute_member(self):
+        t = self.text()
+        if t == 'tape':
+            self.tape_decl()
+        elif t in ('var', 'val'):
+            self.variable_decl()
+        elif t == 'stab':
+            self.stab_block()
+        elif t == 'when':
+            self.when_block()
+        elif t == 'asm':
+            self.asm_block()
+        else:
+            self.compute_stmt()
+
+    def unsafe_member(self):
+        t = self.text()
+        if t == 'stab':
+            self.stab_block()
+        elif t == 'when':
+            self.when_block()
+        elif t == 'asm':
+            self.asm_block()
+        elif t == 'tape':
+            self.tape_decl()
+        elif t in ('var', 'val'):
+            self.variable_decl()
+        else:
+            self.compute_stmt()
+
+    def compute_stmt(self):
+        t = self.text()
+        if t == 'if':
+            self.i += 1; self.expect('('); self.expr(); self.expect(')')
+            self.block()
+            if self.accept('else'):
+                if self.text() == 'if':
+                    self.compute_stmt()
+                else:
+                    self.block()
+        elif t == 'while':
+            self.i += 1; self.expect('('); self.expr(); self.expect(')')
+            self.block()
+        elif t == 'for':
+            self.i += 1; self.expect('(')
+            if self.text() != ';':
+                if self.text() in ('var', 'val'):
+                    self.variable_decl_no_semi()
+                else:
+                    self.assign_expr()
+            self.expect(';')
+            if self.text() != ';':
+                self.expr()
+            self.expect(';')
+            if self.text() != ')':
+                self.assign_or_expr(stmt=True)
+            self.expect(')')
+            self.block()
+        elif t in ('break', 'continue'):
+            self.i += 1; self.expect(';')
+        elif t == 'return':
+            self.i += 1
+            if self.text() != ';':
+                self.expr()
+            self.expect(';')
+        elif t == 'unsafe':
+            self.unsafe_block()
+        elif t == '{':
+            self.block()
+        else:
+            self.assign_or_expr_stmt()
+
+    def unsafe_block(self):
+        self.expect('unsafe')
+        self.unsafe_flags_opt()
+        self.expect('{')
+        while not self.accept('}'):
+            self.unsafe_member()
+
+    def assign_expr(self):
+        start = self.i
+        self.postfix_expr()
+        if self.text() not in _ASSIGN_OPS:
+            self.err()
+        self.assigns.append((start, self.i, self.peek().pos))
+        self.i += 1
+        self.expr()
+
+    def assign_or_expr(self, stmt=False):
+        save = self.i
+        try:
+            self.postfix_expr()
+        except _SyntaxError:
+            self.i = save
+            self.expr()
+            if stmt:
+                self.expr_stmts.append((save, self.i))
+            return
+        if self.text() in _ASSIGN_OPS:
+            self.assigns.append((save, self.i, self.peek().pos))
+            self.i += 1
+            self.expr()
+            return
+        self.i = save
+        self.expr()
+        if stmt:
+            self.expr_stmts.append((save, self.i))
+
+    def assign_or_expr_stmt(self):
+        self.assign_or_expr(stmt=True)
+        self.expect(';')
+
+    def variable_decl(self):
+        self.variable_decl_no_semi()
+        self.expect(';')
+
+    def variable_decl_no_semi(self):
+        if self.text() not in ('var', 'val'):
+            self.err()
+        self.i += 1
+        self.expect_ident()
+        if self.accept(':'):
+            self.type_name()
+        self.expect('=')
+        self.expr()
+
+    def tape_decl(self):
+        self.expect('tape')
+        self.expect('<')
+        self.type_name()
+        self.expect(',')
+        self.expr(no_gt=True)
+        self.expect_gt()
+        self.expect_ident()
+        self.expect(';')
+
+    def type_name(self):
+        t = self.text()
+        if t in ('int', 'bool', 'funits', 'px', 'frames'):
+            self.i += 1
+        elif t == 'tape':
+            self.i += 1
+            if self.accept('<'):
+                self.type_name()
+                self.expect(',')
+                self.expr(no_gt=True)
+                self.expect_gt()
+        else:
+            self.expect_ident()
+
+    # -- when / stab / asm --
+    def when_block(self):
+        self.expect('when'); self.expect('('); self.expect('ppem')
+        self.expect(')'); self.expect('{')
+        while not self.accept('}'):
+            self.match_range()
+            self.expect('=>')
+            if self.accept('{'):
+                while not self.accept('}'):
+                    self.postfix_expr(); self.expect(';')
+            else:
+                self.postfix_expr()
+            if self.text() in (',', ';'):
+                self.i += 1
+
+    def match_range(self):
+        if self.accept('in'):
+            self.int_literal(); self.expect('..'); self.int_literal()
+        elif self.text() in ('<', '<=', '>', '>=', '=='):
+            self.i += 1
+            self.int_literal()
+        else:
+            self.err()
+
+    def int_literal(self):
+        t = self.peek()
+        if t is None or t.kind != 'int':
+            self.err()
+        self.i += 1
+
+    def stab_block(self):
+        self.expect('stab'); self.expect('{')
+        while not self.accept('}'):
+            t = self.text()
+            if t in ('interval', 'inject_bytecode_glitch'):
+                self.i += 1; self.expect('=')
+                self.expr(); self.expect(';')
+            elif t in ('select', 'stepping'):
+                self.i += 1; self.expect('=')
+                self.expect_ident(); self.expect(';')
+            elif t == 'displacement':
+                self.i += 1; self.expect('{')
+                while not self.accept('}'):
+                    d = self.text()
+                    if d == 'default':
+                        self.i += 1; self.expect('=')
+                        self.expr(); self.expect(';')
+                    elif d == 'exceptions':
+                        self.i += 1; self.expect('=')
+                        self.expect('{')
+                        if not self.accept('}'):
+                            while True:
+                                self.postfix_expr(); self.expect('=>')
+                                self.expr()
+                                if self.accept(','):
+                                    if self.accept('}'):
+                                        break
+                                    continue
+                                self.expect('}')
+                                break
+                        self.expect(';')
+                    else:
+                        self.err()
+            else:
+                self.err()
+
+    def asm_block(self):
+        self.expect('asm'); self.expect('{')
+        while not self.accept('}'):
+            t = self.peek()
+            # asm keywords are relaxed to identifiers (4.4)
+            if t is None or t.kind not in ('ident', 'keyword'):
+                self.err()
+            self.i += 1
+            if self.accept('['):
+                if self.text() != ']':
+                    self.int_literal()
+                self.expect(']')
+            if self.text() == '-' or (self.peek() is not None
+                                      and self.peek().kind == 'int'):
+                while True:
+                    self.accept('-')
+                    self.int_literal()
+                    if self.accept(','):
+                        continue
+                    break
+            self.expect(';')
+
+    # -- expressions --
+    def expr(self, min_prec=1, no_gt=False):
+        self.unary_expr()
+        while True:
+            op = self.text()
+            prec = _BIN_PREC.get(op)
+            if prec is None or prec < min_prec:
+                return
+            if no_gt and op in ('>', '>>'):
+                return
+            self.i += 1
+            self.expr(prec + 1, no_gt=no_gt)
+
+    def unary_expr(self):
+        t = self.text()
+        if t in ('+', '-', '!', '~'):
+            self.i += 1
+            self.unary_expr()
+        elif t == 'cast':
+            self.i += 1; self.expect('<')
+            self.type_name()
+            self.expect_gt()
+            self.expect('('); self.expr(); self.expect(')')
+        else:
+            self.postfix_expr()
+
+    def postfix_expr(self):
+        self.primary_expr()
+        while True:
+            if self.accept('.'):
+                self.expect_ident()
+            elif self.accept('['):
+                self.expr(); self.expect(']')
+            elif self.accept('('):
+                if not self.accept(')'):
+                    while True:
+                        self.expr()
+                        if self.accept(','):
+                            continue
+                        self.expect(')')
+                        break
+            else:
+                return
+
+    def primary_expr(self):
+        t = self.peek()
+        if t is None:
+            self.err()
+        if t.kind in _LITERAL_KINDS or t.text in ('true', 'false',
+                                                  'ppem'):
+            self.i += 1
+        elif t.kind == 'ident':
+            self.i += 1
+        elif t.text == '(':
+            self.i += 1
+            self.expr()
+            self.expect(')')
+        else:
+            self.err()
+
+
+def validate_grammar(toks):
+    """Return (error_pos|None, grammar) for the EBNF syntax stage."""
+    g = _Grammar(toks)
+    try:
+        g.program()
+    except _SyntaxError as e:
+        return e.pos, g
+    except RecursionError:
+        return (toks[0].pos if toks else 0), g
+    return None, g
+
+
+class _FullComp(_TscComp):
+    """tsc Comp + raw asm / expr-pop / void-return / ppem / rcvt / cast.
+
+    Slot allocation is plan-driven (Compiler._allocation_plan): every
+    variable/tape/scratch slot is preassigned in canonical region
+    order, so generation cannot silently extend Storage beyond the
+    accounted total.  An unplanned name allocates past the plan and
+    is recorded in ``unplanned`` so accounting can FAIL loudly.
+    """
+    slot_map = None        # (scope, name) -> slot
+    tape_map = None        # (scope, name) -> (base, N); 'global' scope
+    scratch_pools = None   # scope -> (base, size)
+    unplanned = None
+    shift_handler = None   # (stmt, scope) -> bytes, set per glyph
+
+    def slot(s, scope, name):
+        if s.slot_map is not None:
+            for key in ((scope, name), ('main', name)):
+                if key in s.slot_map:
+                    return s.slot_map[key]
+            s.unplanned.append((scope, name))
+        return super().slot(scope, name)
+
+    def _tape(s, scope, name):
+        if s.tape_map is not None:
+            for key in ((scope, name), ('global', name)):
+                if key in s.tape_map:
+                    return s.tape_map[key]
+            s.unplanned.append((scope, 'tape:' + name))
+        return s.tapes[name]
+
+    def tape_init_at(s, name, N, base):
+        """Zero-init code for a tape at a planned base (no allocation)."""
+        from tsc import TZ0
+        c = b''
+        if N <= 16:
+            for i in range(N):
+                c += PCS(base + i) + pushb([0]) + op('WS')
+        else:
+            c += PCS(base); q = N // 16
+            for j in range(12):
+                if (q >> j) & 1:
+                    c += PCS(TZ0 + j) + op('CALL')
+            c += (op('DUP') + pushb([0]) + op('WS') + pushb([1])
+                  + op('ADD')) * (N % 16) + op('POP')
+        return c
+
+    @staticmethod
+    def _clamp(N, unsafe):
+        # Safe canonical clamp column (spec 3.3); lexical unsafe
+        # omits it entirely (clamped_idx = idx, 7.2(6) undefined
+        # out of range).  The flag rides on the AST node from
+        # _scalar_stmts, so a callee never inherits caller unsafe.
+        if unsafe:
+            return b''
+        return pushb([0]) + op('MAX') + PCS(N - 1) + op('MIN')
+
+    def E(s, e, sc):
+        if e[0] == 'tread':
+            base, N = s._tape(sc, e[1])
+            return s.E(e[2], sc) + s._clamp(
+                N, len(e) > 3 and e[3]) + PCS(base) + op('ADD') \
+                + op('RS')
+        if e[0] == 'call' and s.scratch_pools is not None:
+            # Left-to-right arg evaluation with spill slots drawn from
+            # the context's planned scratch pool (stack discipline:
+            # nested calls use deeper pool slots, released on return).
+            name, args = e[1], e[2]
+            if len(args) <= 1:
+                return b''.join(s.E(a, sc) for a in args) \
+                    + PCS(s.fid[name]) + op('CALL')
+            base, size = s.scratch_pools.get(sc, (0, 0))
+            depth = getattr(s, '_scratch_depth', None)
+            if depth is None:
+                depth = s._scratch_depth = {}
+            d0 = depth.get(sc, 0)
+            if d0 + len(args) - 1 > size:
+                s.unplanned.append((sc, 'scratch'))
+            scratch, code = [], b''
+            for a in args[:-1]:
+                # arg i is evaluated while only the i previous spills
+                # are live; its own spill slot is taken afterwards.
+                depth[sc] = d0 + len(scratch)
+                slot = base + d0 + len(scratch)
+                scratch.append(slot)
+                code += s.E(a, sc) + PCS(slot) + op('SWAP') + op('WS')
+            depth[sc] = d0 + len(scratch)
+            code += s.E(args[-1], sc)
+            depth[sc] = d0
+            for slot in reversed(scratch):
+                code += PCS(slot) + op('RS')
+            return code + PCS(s.fid[name]) + op('CALL')
+        if e[0] == 'hcall':  # shared helper: args pushed in order
+            return b''.join(s.E(a, sc) for a in e[2]) + \
+                PCS(_H.FID[e[1]]) + op('CALL')
+        if e[0] == 'ppem':
+            return op('MPPEM')
+        if e[0] == 'rcvt':
+            return PCS(e[1]) + op('RCVT')
+        if e[0] == 'cast2':
+            # ('cast2', target, inner, inner_type); dispatch on the
+            # spec 3.5 table, not on the target alone.
+            target, inner = e[1], e[2]
+            ity = e[3] if len(e) > 3 else None
+            if (target, ity) == ('px', 'funits') or \
+                    (ity is None and target == 'px'):
+                return s.E(('cast', 'cpx', inner), sc)
+            if (target, ity) == ('funits', 'px') or \
+                    (ity is None and target == 'funits'):
+                return s.E(('cast', 'cfu', inner), sc)
+            if (target, ity) == ('px', 'int'):
+                return s.E(('cast', 'cpxi', inner), sc)
+            if (target, ity) == ('int', 'px'):
+                return s.E(('cast', 'cinp', inner), sc)
+            if (target, ity) == ('bool', 'int'):
+                return s.E(inner, sc) + op('DUP') + op('IF') + op('POP') + \
+                    pushb([1]) + op('ELSE') + pushb([0]) + op('EIF')
+            return s.E(inner, sc)   # identity / reinterpretation
+        return super().E(e, sc)
+    def _binop_tail(s, o):
+        """Operator code with A (old value) and B (rhs) already stacked."""
+        if o in ('+', '-'):
+            return op('ADD' if o == '+' else 'SUB')
+        if o == '*':
+            return s.mul_stack()
+        if o in ('/', '%'):
+            # zero-divisor guard inside the helper only (spec 5.5.7)
+            fn = 'signed_tdiv' if o == '/' else 'signed_mod'
+            return PCS(_H.FID[fn]) + op('CALL')
+        if o in ('&', '|', '^'):
+            return PCS({'&': 0, '|': 1, '^': 2}[o]) \
+                + PCS(_H.FID['bitop']) + op('CALL')
+        if o == '<<':
+            return op('DUP') + pushb([0]) + op('LTEQ') + op('IF') \
+                + op('POP') + op('ELSE') + op('DUP') + pushb([32]) \
+                + op('GTEQ') + op('IF') + op('POP') + op('POP') \
+                + pushb([0]) + op('ELSE') + PCS(_H.FID['shl5']) \
+                + op('CALL') + op('EIF') + op('EIF')
+        if o == '>>':
+            return op('DUP') + pushb([0]) + op('LTEQ') + op('IF') \
+                + op('POP') + op('ELSE') + op('DUP') + pushb([32]) \
+                + op('GTEQ') + op('IF') + op('POP') + pushb([0]) \
+                + op('LT') + op('NEG') + op('ELSE') \
+                + PCS(_H.FID['ashr_spec']) + op('CALL') + op('EIF') \
+                + op('EIF')
+        raise ValueError(o)
+    def S(s, st, sc, loop):
+        if st[0] == 'twrite':
+            base, N = s._tape(sc, st[1])
+            addr = s.E(st[2], sc) + s._clamp(
+                N, len(st) > 4 and st[4]) + PCS(base) + op('ADD')
+            return [addr + s.E(st[3], sc) + op('WS')]
+        if st[0] == 'tcompound':
+            # E07 canonical order: index evaluated once -> address kept
+            # on stack -> old value read (DUP/RS) -> rhs -> combine ->
+            # WS stores to the kept address.  Desugaring to
+            # twrite(tread(idx), rhs) would evaluate idx twice.
+            base, N = s._tape(sc, st[1])
+            addr = s.E(st[2], sc) + s._clamp(
+                N, len(st) > 5 and st[5]) + PCS(base) + op('ADD')
+            return [addr + op('DUP') + op('RS') + s.E(st[4], sc)
+                    + s._binop_tail(st[3]) + op('WS')]
+        if st[0] == 'shift':
+            # Phase 3 dynamic displacement, in source order within
+            # the scalar statement stream (C07 interleave): the
+            # handler resolves the receiver against the glyph's
+            # contours/aliases and evaluates the argument once.
+            if s.shift_handler is None:
+                raise ValueError('shift outside glyph')
+            return [s.shift_handler(st, sc)]
+        if st[0] == 'raw':
+            return [st[1]]
+        if st[0] == 'exprpop':
+            return [s.E(st[1], sc) + op('POP')]
+        if st[0] == 'returnvoid':
+            return [('jmp', '__ret__')]
+        if st[0] == 'tape':
+            return []
+        return super().S(st, sc, loop)
+    asm_fns = frozenset()
+    def compile_fn(s, name):
+        if name not in s.asm_fns:
+            return super().compile_fn(name)
+        # Direct-asm fn: RestoreDefaultGS at entry (after arg spill,
+        # stack empty) and at the shared return label (return value
+        # stays under the restore pushes, net stack effect 0).
+        f = s.fns[name]; sc = name
+        code = b''
+        for p in f['params']:
+            code += PCS(s.slot(sc, p)) + op('SWAP') + op('WS')
+        items = [restore_default_gs()] + s.B(f['body'], sc, None) \
+            + [('label', '__ret__'), restore_default_gs()]
+        body = s.assemble(items)
+        return PCS(s.fid[name]) + op('FDEF') + code + body + op('ENDF')
+
+
+def restore_default_gs():
+    """42-byte RestoreDefaultGS (spec draft 5.3(3)/5.5.3(8))."""
+    seq = [op('SVTCA1'), bytes([0x18]), op('FLIPON')]  # RTG, FLIPON
+    for val, name in ((1, 'SZPS'), (1, 'SLOOP'), (9, 'SDB'),
+                      (3, 'SDS'), (64, 'SMD'), (68, 'SCVTCI'),
+                      (0, 'SSWCI'), (0, 'SSW'), (0, 'SRP0'),
+                      (0, 'SRP1'), (0, 'SRP2'), (0, 'SCANCTRL'),
+                      (0, 'SCANTYPE')):
+        seq.append(pushb([val]) + op(name))
+    out = b''.join(seq)
+    assert len(out) == 42, len(out)
+    return out
+
+
+def preserve_scan_seq():
+    """7-byte SCANCTRL/SCANTYPE re-issue (spec draft 5.3.1(2))."""
+    return pushw([0x07FF]) + op('SCANCTRL') + pushb([4]) + op('SCANTYPE')
+
+
+class Compiler:
+    def __init__(self, src: str, contours=None, asm_call_unknown=False,
+                 known_glyph_names=None):
+        self.src = src
+        # Modify Profile: existing FDEFs occupy the low function IDs
+        # (BaseFDEF offset), so an absolute asm CALL/LOOPCALL target
+        # cannot be identified with a standalone shared helper.  Its
+        # stack effect is MayLeakAsm-unknown; the profile phase then
+        # rejects the absolute reference itself (TH073).
+        self.asm_call_unknown = asm_call_unknown
+        # Modify Profile: glyph names that exist in the input font
+        # (post names and cmap characters) resolve kerning /
+        # metrics / compose component references even without a
+        # glyph declaration (spec 5.7.3); TH033/TH042/TH028 fire
+        # only for names in neither the source nor the font.
+        # Standalone passes nothing: declared glyphs + .notdef.
+        self.known_glyph_names = set(known_glyph_names or ())
+        # contours: dict glyph-name -> contours, list aligned with glyph
+        # declarations, or None (RECT for every glyph).
+        self.contours = contours
+        self.diags: list[Diagnostic] = []
+        self.fns: dict[str, Fn] = {}
+        self.glyphs = []       # (name, body_toks, decl_text, pos)
+        self.entries = []      # (label, body_toks) prep/glyph/compute
+        self.top_tapes = []
+        self.top_tape_decls = []  # (name, length, name_pos)
+        self.var_types = {}
+        self.has_asm = False
+        self.token_defs = {}      # name -> dict(kind,value,type,pos,index)
+        self.token_order = []
+        self.metrics_raw = {}     # glyph -> {prop:(expr_toks,pos)}
+        self.kerning_raw = []     # (left,right,expr_toks,pos)
+        self.seen_blocks = set()
+        self.glyph_flags = []     # parallel to glyphs: unsafe flag set
+        self.glyph_unsafe = []    # parallel: unsafe modifier present
+        self._tape_occ = 0        # tape declaration occurrence counter
+        self.fn_ret = {}
+        self.stab_info = {}
+        self._scalar = None       # (Comp, prep_code, glyph_phase3 dict)
+        self.fn_param_types = {}
+        self.tape_types = {}
+        self.asm_effects = []
+        self.asm_peak = 0
+        # (context, fn_name, pos, glyph_index, slot|None, seq) per
+        # asm WS[] write / RS[] read; slot None = statically unknown
+        # (dynamic).  seq preserves analysis order within one asm
+        # block (pos is the block head).  Classified against the
+        # shadow fixed-point allocation in resource_stage (TH116).
+        self.asm_ws_writes = []
+        self.asm_rs_reads = []
+        self._asm_access_seq = 0
+        # (ctx, fn_name, required twilight points) per asm block,
+        # for TH109 in resource_stage.
+        self._asm_zone0 = []
+        self._plan = None
+        self._plan_base_cache = {}
+        self._ctx_spans = []      # (lo,hi,code) context-priority spans
+        self._globals = None
+        self.geo_envs = []        # per glyph: name -> handle dict
+        self.geo_env_all = {}     # name -> handle (for scalar _infer)
+        self.token_envs = []      # per glyph: name -> token name
+        # [Render(...)] defaults (spec 4.1.1): omitted attribute ->
+        # all gasp flags true; present -> unspecified params false.
+        self.render = {'GridFit': True, 'Grayscale': True,
+                       'SymmetricGridFit': True, 'ClearType': True,
+                       'PreserveClearTypeV40': False}
+        self.render_seen = False
+        self.glyph_preserve = []  # parallel to glyphs
+
+    def diag(self, code, pos=0, glyph=None):
+        self.diags.append(Diagnostic(code, pos, glyph=glyph))
+
+    # ---------- syntax: top-level structure ----------
+    def parse(self, toks):
+        i = 0
+        pending_preserve = False
+        while i < len(toks):
+            t = toks[i]
+            if t.text == '[':
+                # Attribute: [Render(...)] top-level, or
+                # [PreserveNativeOutlines] before a glyph decl.
+                if i + 1 >= len(toks):
+                    self.diag('TH001', t.pos); return False
+                aname = toks[i + 1].text
+                if aname == 'PreserveNativeOutlines':
+                    if pending_preserve or i + 2 >= len(toks) \
+                            or toks[i + 2].text != ']':
+                        self.diag('TH001', t.pos); return False
+                    pending_preserve = True
+                    i += 3
+                    continue
+                if aname != 'Render':
+                    self.diag('TH001', t.pos); return False
+                if self.render_seen:
+                    self.diag('TH039', t.pos)
+                j = i + 2
+                if j >= len(toks) or toks[j].text != '(':
+                    self.diag('TH001', t.pos); return False
+                params, seen_p = {}, set()
+                j += 1
+                while j < len(toks) and toks[j].text != ')':
+                    pname = toks[j].text
+                    if pname in seen_p or pname not in (
+                            'GridFit', 'Grayscale', 'SymmetricGridFit',
+                            'ClearType', 'PreserveClearTypeV40'):
+                        self.diag('TH030', toks[j].pos)
+                    seen_p.add(pname)
+                    if j + 2 >= len(toks) or toks[j + 1].text != '=':
+                        self.diag('TH001', toks[j].pos); return False
+                    v = toks[j + 2].text
+                    if v not in ('true', 'false'):
+                        self.diag('TH030', toks[j + 2].pos)
+                    else:
+                        params[pname] = (v == 'true')
+                    j += 3
+                    if j < len(toks) and toks[j].text == ',':
+                        j += 1
+                    elif j < len(toks) and toks[j].text != ')':
+                        self.diag('TH001', toks[j].pos); return False
+                if j + 1 >= len(toks) or toks[j + 1].text != ']':
+                    self.diag('TH001', t.pos); return False
+                if not self.render_seen:
+                    self.render = {k: params.get(k, False)
+                                   for k in self.render}
+                self.render_seen = True
+                i = j + 2
+                continue
+            if pending_preserve and t.text not in ('unsafe', 'glyph'):
+                self.diag('TH001', t.pos); return False
+            if t.text in ('fpgm', 'prep', 'tokens', 'kerning'):
+                if t.text in self.seen_blocks:
+                    self.diag('TH050', t.pos)
+                self.seen_blocks.add(t.text)
+            if t.text == 'tokens':
+                if i + 1 >= len(toks) or toks[i + 1].text != '{':
+                    self.diag('TH001', t.pos); return False
+                end = _brace_span(toks, i + 1)
+                if end is None:
+                    self.diag('TH001', t.pos); return False
+                j = i + 2
+                while j < end - 1:
+                    if toks[j].text not in ('val', 'const') or j + 2 >= end \
+                            or toks[j + 2].text != '=':
+                        self.diag('TH001', toks[j].pos); return False
+                    kind, name, pos = toks[j].text, toks[j + 1].text, toks[j + 1].pos
+                    k, depth = j + 3, 0
+                    while k < end and not (depth == 0 and toks[k].text == ';'):
+                        depth += (toks[k].text in '([{') - (toks[k].text in ')]}')
+                        k += 1
+                    if name in self.token_defs:
+                        self.diag('TH011', pos)
+                    else:
+                        self.token_defs[name] = dict(kind=kind, expr=toks[j + 3:k],
+                                                     pos=pos, value=None,
+                                                     type=None, index=None)
+                        self.token_order.append(name)
+                    j = k + 1
+                i = end
+            elif t.text == 'metrics':
+                # metrics ( "Name" ) { advance = Expr; ... }
+                if i + 3 >= len(toks) or toks[i + 1].text != '(' \
+                        or toks[i + 2].kind != 'string' or toks[i + 3].text != ')':
+                    self.diag('TH001', t.pos); return False
+                gname = toks[i + 2].text.strip('"')
+                if i + 4 >= len(toks) or toks[i + 4].text != '{':
+                    self.diag('TH001', t.pos); return False
+                end = _brace_span(toks, i + 4)
+                if end is None:
+                    self.diag('TH001', t.pos); return False
+                if gname in self.metrics_raw:
+                    self.diag('TH050', t.pos)
+                    props = self.metrics_raw[gname]
+                else:
+                    props = self.metrics_raw[gname] = {}
+                j = i + 5
+                while j < end - 1:
+                    prop = toks[j].text
+                    if prop not in ('advance', 'lsb', 'rsb') \
+                            or j + 1 >= end or toks[j + 1].text != '=':
+                        self.diag('TH001', toks[j].pos); return False
+                    k, depth = j + 2, 0
+                    while k < end and not (depth == 0 and toks[k].text == ';'):
+                        depth += (toks[k].text in '([{') - (toks[k].text in ')]}')
+                        k += 1
+                    if prop in props:
+                        self.diag('TH050', toks[j].pos)
+                    else:
+                        props[prop] = (toks[j + 2:k], toks[j].pos)
+                    j = k + 1
+                i = end
+            elif t.text == 'kerning':
+                if i + 1 >= len(toks) or toks[i + 1].text != '{':
+                    self.diag('TH001', t.pos); return False
+                end = _brace_span(toks, i + 1)
+                if end is None:
+                    self.diag('TH001', t.pos); return False
+                j = i + 2
+                seen_pairs = {(a, b) for a, b, _e, _p in self.kerning_raw}
+                while j < end - 1:
+                    if toks[j].text != 'pair' or j + 5 >= end \
+                            or toks[j + 1].text != '(' \
+                            or toks[j + 2].kind != 'string' \
+                            or toks[j + 3].text != ',' \
+                            or toks[j + 4].kind != 'string' \
+                            or toks[j + 5].text != ')' \
+                            or j + 6 >= end or toks[j + 6].text != '=>':
+                        self.diag('TH001', toks[j].pos); return False
+                    a = toks[j + 2].text.strip('"')
+                    b = toks[j + 4].text.strip('"')
+                    k, depth = j + 7, 0
+                    while k < end and not (depth == 0 and toks[k].text == ';'):
+                        depth += (toks[k].text in '([{') - (toks[k].text in ')]}')
+                        k += 1
+                    if (a, b) in seen_pairs:
+                        self.diag('TH050', toks[j].pos)
+                    else:
+                        seen_pairs.add((a, b))
+                        self.kerning_raw.append((a, b, toks[j + 7:k], toks[j].pos))
+                    j = k + 1
+                i = end
+            elif t.text == 'fpgm':
+                if i + 1 >= len(toks) or toks[i + 1].text != '{':
+                    self.diag('TH001', t.pos); return False
+                end = _brace_span(toks, i + 1)
+                if end is None:
+                    self.diag('TH001', t.pos); return False
+                j = i + 2
+                while j < end - 1:
+                    if toks[j].text != 'fn' or j + 1 >= end:
+                        self.diag('TH001', toks[j].pos); return False
+                    name, pos = toks[j + 1].text, toks[j + 1].pos
+                    if name in self.fns:
+                        self.diag('TH018', pos)
+                    # params
+                    k = j + 2
+                    if k >= end or toks[k].text != '(':
+                        self.diag('TH001', pos); return False
+                    params, depth = [], 0
+                    param_types = []
+                    while k < end:
+                        k += 1
+                        if toks[k].text == '(':
+                            depth += 1
+                        elif toks[k].text == ')':
+                            if depth == 0:
+                                break
+                            depth -= 1
+                        elif depth == 0 and toks[k].kind == 'ident' \
+                                and toks[k + 1].text == ':':
+                            params.append(toks[k].text)
+                            param_types.append(toks[k + 2].text
+                                               if k + 2 < end else None)
+                            self._check_type_name(toks, k + 2, in_fn=True)
+                    k += 1
+                    ret_type = None
+                    if k < end and toks[k].text == '->':
+                        self._check_type_name(toks, k + 1, in_fn=True)
+                        ret_type = toks[k + 1].text if k + 1 < end else None
+                        # tape<...> return type: skip the whole
+                        # type span (TH104 from _check_type_name),
+                        # not just the 'tape' token.
+                        k = self._type_span_end(toks, k + 1)
+                    if k >= end or toks[k].text != '{':
+                        self.diag('TH001', pos); return False
+                    fend = _brace_span(toks, k)
+                    if fend is None:
+                        self.diag('TH001', pos); return False
+                    if name not in self.fns:
+                        self.fns[name] = Fn(name, params, toks[k + 1:fend - 1], pos)
+                        self.fn_ret[name] = ret_type
+                        self.fn_param_types[name] = param_types
+                    j = fend
+                i = end
+            elif t.text in ('prep', 'compute'):
+                if i + 1 >= len(toks) or toks[i + 1].text != '{':
+                    self.diag('TH001', t.pos); return False
+                end = _brace_span(toks, i + 1)
+                if end is None:
+                    self.diag('TH001', t.pos); return False
+                self.entries.append((t.text, toks[i + 2:end - 1]))
+                i = end
+            elif t.text == 'unsafe' or t.text == 'glyph':
+                flags = set()
+                unsafe_mod = t.text == 'unsafe'
+                if t.text == 'unsafe':
+                    j = i + 1
+                    if j < len(toks) and toks[j].text == '(':
+                        depth = 0
+                        while j < len(toks):
+                            if toks[j].text == '(':
+                                depth += 1
+                            elif toks[j].text == ')':
+                                depth -= 1
+                                if depth == 0:
+                                    break
+                            elif depth == 1 and toks[j].kind == 'ident':
+                                flags.add(toks[j].text)
+                            j += 1
+                        j += 1
+                    if j >= len(toks) or toks[j].text != 'glyph':
+                        self.diag('TH001', t.pos); return False
+                    i = j; t = toks[i]
+                # glyph ( "name" ) { ... }
+                j = i + 1
+                name = None
+                while j < len(toks) and toks[j].text != '{':
+                    if toks[j].kind == 'string':
+                        name = toks[j].text.strip('"')
+                    j += 1
+                if j >= len(toks):
+                    self.diag('TH001', t.pos); return False
+                end = _brace_span(toks, j)
+                if end is None:
+                    self.diag('TH001', t.pos); return False
+                decl_text = self.src.encode()[t.pos:toks[end - 1].pos + 1].decode()
+                gname = name or f'glyph{len(self.glyphs)}'
+                if any(g[0] == gname for g in self.glyphs):
+                    self.diag('TH050', t.pos)
+                self.glyphs.append((gname, toks[j + 1:end - 1], decl_text, t.pos))
+                self.glyph_flags.append(flags)
+                self.glyph_unsafe.append(unsafe_mod)
+                self.glyph_preserve.append(pending_preserve)
+                pending_preserve = False
+                self.entries.append((f'glyph:{name}', toks[j + 1:end - 1]))
+                i = end
+            elif t.text == 'tape':
+                n = self._tape_decl(toks, i, top=True)
+                if n is None:
+                    return False
+                i = n
+            elif t.text in ('var', 'val'):
+                # top-level decl: consume to ';'
+                j = i
+                while j < len(toks) and toks[j].text != ';':
+                    j += 1
+                self.entries.append(('top', toks[i:j + 1]))
+                i = j + 1
+            else:
+                self.diag('TH001', t.pos)
+                return False
+        return True
+
+    def _glyph_decl_stage(self, toks):
+        """Declaration-level checks the structural parse used to
+        skip: unknown unsafe flags (TH012, spec 5.6.1), compose
+        existence/cycles (TH028/TH026, spec 5.5.6), duplicate
+        Unicode mapping (TH040, spec 5.2.5) and glyph-name length
+        (TH043, spec 5.2.7).  Phase/position ordering is left to
+        order_diagnostics."""
+        # TH012: every unsafe(...) flag list, glyph-level or block.
+        for i, t in enumerate(toks):
+            if t.text != 'unsafe' or i + 1 >= len(toks) \
+                    or toks[i + 1].text != '(':
+                continue
+            j = i + 2
+            while j < len(toks) and toks[j].text != ')':
+                if toks[j].kind == 'ident' \
+                        and toks[j].text not in UNSAFE_FLAGS:
+                    self.diag('TH012', toks[j].pos)
+                j += 1
+        # TH040 / TH043 per declared glyph, in declaration order.
+        by_cp = {}
+        for name, _body, _text, pos in self.glyphs:
+            decoded = _decode_glyph_name(name)
+            if not decoded or len(decoded.encode()) > 63 \
+                    or len(_post_name(decoded).encode()) > 63:
+                self.diag('TH043', pos)
+            if decoded == '.notdef':
+                continue
+            cp = _unicode_of_glyph(decoded)
+            if cp is None:
+                continue
+            if cp in by_cp and by_cp[cp] != decoded:
+                self.diag('TH040', pos)
+            by_cp.setdefault(cp, decoded)
+        # compose graph: TH028 for a component that is not a
+        # declared glyph (auto-synthesized .notdef counts as
+        # existing, spec 5.5.6(2)); TH026 for a dependency cycle.
+        declared = {g[0] for g in self.glyphs} \
+            | self.known_glyph_names
+        edges = {}   # glyph name -> [(component, compose pos)]
+        for name, body, _text, _pos in self.glyphs:
+            comps = []
+            i = 0
+            while i < len(body):
+                if body[i].text == 'compose' and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    depth, j = 0, i + 1
+                    while j < len(body):
+                        x = body[j]
+                        depth += (x.text == '(') - (x.text == ')')
+                        if depth == 0:
+                            break
+                        if depth == 1 and x.kind == 'string':
+                            comps.append((x.text.strip('"'),
+                                          body[i].pos))
+                        j += 1
+                    i = j
+                i += 1
+            edges.setdefault(name, []).extend(comps)
+            for comp, cpos in comps:
+                if comp not in declared and comp != '.notdef':
+                    self.diag('TH028', cpos)
+        state = {}
+
+        def visit(n):
+            state[n] = 1
+            for comp, cpos in edges.get(n, []):
+                if comp not in edges:
+                    continue
+                if state.get(comp) == 1:
+                    self.diag('TH026', cpos)
+                elif state.get(comp, 0) == 0:
+                    visit(comp)
+            state[n] = 2
+
+        for n in edges:
+            if state.get(n, 0) == 0:
+                visit(n)
+
+    @staticmethod
+    def _type_span_end(toks, i):
+        """Index just past the TypeName at toks[i] (tape<...> may
+        nest; its length expression may contain cast<...> angles,
+        brackets and parenthesised comparisons/shifts).  Only a
+        '<' directly after cast/tape opens a type angle bracket;
+        any other '<' is a comparison (spec 4.3 rule 1).  The
+        grammar stage has already split a terminator '>>' into
+        '>', so a remaining '>>' is a shift operator."""
+        if i >= len(toks):
+            return i
+        if toks[i].text != 'tape' or i + 1 >= len(toks) \
+                or toks[i + 1].text != '<':
+            return i + 1
+        depth, paren, bracket, j = 0, 0, 0, i + 1
+        while j < len(toks):
+            x = toks[j].text
+            if x == '(':
+                paren += 1
+            elif x == ')':
+                paren -= 1
+            elif x == '[':
+                bracket += 1
+            elif x == ']':
+                bracket -= 1
+            elif paren == 0 and bracket == 0 and x == '<' \
+                    and toks[j - 1].text in ('cast', 'tape'):
+                depth += 1
+            elif paren == 0 and bracket == 0 and x == '>':
+                depth -= 1
+                if depth == 0:
+                    return j + 1
+            j += 1
+        return j
+
+    def _check_type_name(self, toks, i, in_fn=False):
+        if i >= len(toks):
+            return
+        name = toks[i].text
+        if name == 'tape':
+            # tape<T, N> as a VariableDecl/parameter/return type
+            # (spec 3.3): unknown element TH051 > prep/fpgm geo
+            # element TH022 > TH104, through nested tape<...>
+            # element types as well.  _sdiag dedupes with the
+            # scope-stage report at the same position.
+            k = i
+            elem = toks[k + 2] if k + 2 < len(toks) and \
+                toks[k + 1].text == '<' else None
+            while elem is not None and elem.text == 'tape':
+                k += 2
+                elem = toks[k + 2] if k + 2 < len(toks) \
+                    and toks[k + 1].text == '<' else None
+            if elem is not None and elem.text not in KNOWN_TYPES \
+                    and elem.text not in GEO_TYPES:
+                self._sdiag('TH051', elem.pos)
+            elif elem is not None and elem.text in GEO_TYPES and in_fn:
+                self._sdiag('TH022', elem.pos)
+            else:
+                self._sdiag('TH104', toks[i].pos)
+        elif name in GEO_TYPES:
+            if in_fn:
+                # Spec 5.5.4(2): prep/fpgm context prohibition TH022
+                # takes priority over non-storable TH054.
+                self._sdiag('TH022', toks[i].pos)
+        elif name not in KNOWN_TYPES:
+            self._sdiag('TH051', toks[i].pos)
+
+    @staticmethod
+    def _tape_span(toks, i):
+        """Parse tape < elem , length > name ; at toks[i]=='tape'.
+
+        Token-based (no fixed layout): the element may itself be
+        tape<...> and the length a multi-token ConstExpr.  Returns
+        dict(elem, length, name_tok, end) or None on syntax error.
+        """
+        if i + 1 >= len(toks) or toks[i + 1].text != '<':
+            return None
+        depth, paren, bracket, comma, j = 0, 0, 0, None, i + 1
+        while j < len(toks):
+            x = toks[j].text
+            if x == '(':
+                paren += 1
+            elif x == ')':
+                paren -= 1
+            elif x == '[':
+                bracket += 1
+            elif x == ']':
+                bracket -= 1
+            elif paren == 0 and bracket == 0 and x == '<' \
+                    and toks[j - 1].text in ('cast', 'tape'):
+                # type angle bracket; a comparison '<' in the
+                # length expression (tape<int, 5 < 8>) is not one
+                depth += 1
+            elif paren == 0 and bracket == 0 and x == '>':
+                depth -= 1
+                if depth == 0:
+                    break
+            elif paren == 0 and bracket == 0 and depth == 1 \
+                    and x == ',' and comma is None:
+                comma = j
+            j += 1
+        if j >= len(toks) or comma is None or j + 2 >= len(toks) \
+                or toks[j + 2].text != ';' \
+                or toks[j + 1].kind not in ('ident', 'keyword'):
+            return None
+        return dict(elem=toks[i + 2:comma], length=toks[comma + 1:j],
+                    name_tok=toks[j + 1], end=j + 3)
+
+    def _tape_validate(self, span, ctx, kind, pos):
+        """Single tape-declaration diagnosis, spec 3.3 priority:
+        TH051 > TH022 > TH045 > TH054/TH103 > TH044 > TH104 >
+        TH031.  Returns the constant length or 0."""
+        elem = span['elem']
+        head = elem[0] if elem else None
+        # unknown element type (incl. inside a nested tape<...>)
+        unknown = None
+        if head is None:
+            unknown = pos
+        elif head.text == 'tape':
+            k = 0
+            inner = elem[k + 2] if len(elem) > k + 2 \
+                and elem[k + 1].text == '<' else None
+            while inner is not None and inner.text == 'tape':
+                k += 2
+                inner = elem[k + 2] if len(elem) > k + 2 \
+                    and elem[k + 1].text == '<' else None
+            if inner is not None and inner.text not in KNOWN_TYPES \
+                    and inner.text not in GEO_TYPES:
+                unknown = inner.pos
+        elif head.text not in KNOWN_TYPES and head.text not in GEO_TYPES:
+            unknown = head.pos
+        if unknown is not None:
+            self._sdiag('TH051', unknown)
+            return 0
+        if head.text in GEO_TYPES and ctx in ('prep', 'fpgm', 'top'):
+            self._sdiag('TH022', head.pos)
+            return 0
+        if kind not in ('prep', 'glyph', 'compute', 'top'):
+            self._sdiag('TH045', pos)
+            return 0
+        if head.text in GEO_TYPES:
+            self._sdiag('TH054', head.pos)
+            return 0
+        if head.text not in KNOWN_TYPES:
+            self._sdiag('TH103', head.pos)
+            return 0
+        v, ty, c, err = self._const_eval(span['length'])
+        if err in ('TH049', 'TH106', 'TH061', 'TH051', 'TH005',
+                   'TH104', 'TH023', 'TH038', 'TH024', 'TH059'):
+            self._sdiag(err, pos)
+            return 0
+        code = refparser.check_constexpr(
+            'tape.length', is_const=c, expr_type=ty or 'int', value=v)
+        if code:
+            self._sdiag(code, pos)
+            return 0
+        return v
+
+    def _tape_decl(self, toks, i, top=False):
+        """tape < type , N > name ;  -> next index or None (syntax)."""
+        span = self._tape_span(toks, i)
+        if span is None:
+            self.diag('TH001', toks[i].pos)
+            return None
+        n = self._tape_validate(span, 'top', 'top', toks[i].pos)
+        if top:
+            self.top_tapes.append((span['name_tok'].text, n))
+            if not hasattr(self, 'top_tape_decls'):
+                self.top_tape_decls = []
+            self.top_tape_decls.append(
+                (span['name_tok'].text, n, span['name_tok'].pos,
+                 span['elem'][0].text if span['elem'] else None))
+        return span['end']
+
+    # ---------- strict block scope / shadowing (spec 3.7, 5.5.1) ----------
+    def _sdiag(self, code, pos):
+        if not any(d.code == code and d.pos == pos for d in self.diags):
+            self.diag(code, pos)
+
+    def _root_decls(self, body):
+        """Names declared at brace depth 0 of a body (var/val/tape).
+
+        A ForInit declaration sits at brace depth 0 but inside the
+        for parentheses; it is a loop-local, not a root global."""
+        names, depth, paren, i = [], 0, 0, 0
+        while i < len(body):
+            t = body[i]
+            if t.text == '{':
+                depth += 1
+            elif t.text == '}':
+                depth -= 1
+            elif t.text == '(':
+                paren += 1
+            elif t.text == ')':
+                paren -= 1
+            elif depth == 0 and paren == 0 and t.text in ('var', 'val') \
+                    and i + 1 < len(body) and body[i + 1].kind == 'ident':
+                names.append(body[i + 1].text)
+            elif depth == 0 and paren == 0 and t.text == 'tape':
+                span = self._tape_span(body, i)
+                if span:
+                    names.append(span['name_tok'].text)
+            i += 1
+        return names
+
+    def _compute_globals(self):
+        if getattr(self, '_globals', None) is not None:
+            return
+        top_globals = [n for n, _ in self.top_tapes]
+        globals_ = list(top_globals)
+        for label, body in self.entries:
+            if label == 'top':
+                top_globals += self._root_decls(body)
+            if label in ('prep', 'top'):
+                globals_ += self._root_decls(body)
+        self._top_globals = set(top_globals)
+        self._globals = set(globals_)
+        self._all_tape_names = {n for n, _ in self.top_tapes}
+        for _label, _body in self.entries:
+            for _i, _t in enumerate(_body):
+                if _t.text == 'tape':
+                    _span = self._tape_span(_body, _i)
+                    if _span:
+                        self._all_tape_names.add(_span['name_tok'].text)
+        for _fn in self.fns.values():
+            for _i, _t in enumerate(_fn.body):
+                if _t.text == 'tape':
+                    _span = self._tape_span(_fn.body, _i)
+                    if _span:
+                        self._all_tape_names.add(_span['name_tok'].text)
+        # annotated scalar declarations, so a dynamic operand in a
+        # ConstExpr context carries its declared type and an
+        # internal operator error outranks TH044/TH041 (3.4.3);
+        # type_stage overwrites with the same/inferred types
+        for _label, _body in self.entries:
+            for _i, _t in enumerate(_body):
+                if _t.text in ('var', 'val') and _i + 3 < len(_body) \
+                        and _body[_i + 1].kind == 'ident' \
+                        and _body[_i + 2].text == ':' \
+                        and _body[_i + 3].text in KNOWN_TYPES:
+                    self.var_types.setdefault(
+                        _body[_i + 1].text, _body[_i + 3].text)
+        # global tape names (top-level + prep/top root): the only
+        # tapes a design-space ConstExpr may reference by name;
+        # a glyph/fn-local tape is not visible there (3.4.3 item 3,
+        # 3.7), however early it was declared textually
+        self._global_tape_names = {n for n, _ in self.top_tapes}
+        for _label, _body in self.entries:
+            if _label in ('prep', 'top'):
+                self._global_tape_names |= {
+                    n for n in self._root_decls(_body)
+                    if n in self._all_tape_names}
+        self._refresh_tape_decls()
+        # unannotated global var/val: pre-register the inferred
+        # scalar type (source order, so a chain through an earlier
+        # global resolves) for the same internal-error priority in
+        # design-space contexts, which run before type_stage.
+        # Only prep/top root declarations are design-visible, so
+        # only those are inferred here; a Tokens.const initializer
+        # takes the token expression's type (its value/type are
+        # not yet evaluated at this point).
+        _root_decls = []
+        for _label, _body in self.entries:
+            if _label not in ('prep', 'top'):
+                continue
+            _depth = _paren = 0
+            for _i, _t in enumerate(_body):
+                if _t.text == '{':
+                    _depth += 1
+                elif _t.text == '}':
+                    _depth -= 1
+                elif _t.text == '(':
+                    _paren += 1
+                elif _t.text == ')':
+                    _paren -= 1
+                elif _depth == 0 and _paren == 0 \
+                        and _t.text in ('var', 'val') \
+                        and _i + 2 < len(_body) \
+                        and _body[_i + 1].kind == 'ident' \
+                        and _body[_i + 2].text == '=':
+                    _j, _d = _i + 3, 0
+                    while _j < len(_body) and not (
+                            _d == 0 and _body[_j].text == ';'):
+                        _d += (_body[_j].text in '([{') \
+                            - (_body[_j].text in ')]}')
+                        _j += 1
+                    _root_decls.append(
+                        (_t.pos, _body[_i + 1].text,
+                         _body[_i + 3:_j]))
+        for _pos, _name, _expr in sorted(_root_decls):
+            if _name in self.var_types:
+                continue
+            _ty, _z = self._infer(_expr, _pos, emit=False)
+            if _ty is None and len(_expr) == 3 \
+                    and _expr[0].text == 'Tokens' \
+                    and _expr[1].text == '.':
+                _d = self.token_defs.get(_expr[2].text)
+                if _d is not None and _d['kind'] == 'const':
+                    _ty, _z = self._infer(_d['expr'], _pos,
+                                          emit=False)
+            if _ty in KNOWN_TYPES:
+                self.var_types[_name] = _ty
+
+    def _refresh_tape_decls(self):
+        """Tape declaration lengths/types for ConstExpr ident.length
+        (3.4.3 item 3) and tape-element typing.  Declarations are
+        evaluated in source order, so a length may use an earlier
+        tape's .length or (once design_stage has run) Tokens.const;
+        _const_eval only resolves a use after the declaration name
+        and inside the declaration's lexical scope: each entry is
+        (decl_pos, length, scope_end_pos), where scope_end_pos is
+        the closing brace of the enclosing block (a sibling block's
+        tape is not visible, 3.7) or infinity for a global
+        (top-level / prep-or-top root) tape.  Same-name sibling
+        declarations keep every occurrence."""
+        spans = []  # (span, scope_end_pos)
+        bodies = [(label, b) for label, b in self.entries] + \
+            [('fn', fn.body) for fn in self.fns.values()]
+        for label, body in bodies:
+            # matching close-brace position for each '{' index
+            close_pos, stack = {}, []
+            for i, t in enumerate(body):
+                if t.text == '{':
+                    stack.append(i)
+                elif t.text == '}' and stack:
+                    close_pos[stack.pop()] = t.pos
+            body_end = body[-1].pos + len(body[-1].text) \
+                if body else 0
+            # enclosing-brace stack of (open_index, close_pos)
+            frames = []
+            for i, t in enumerate(body):
+                if t.text == '{':
+                    frames.append(close_pos.get(i, body_end))
+                elif t.text == '}':
+                    if frames:
+                        frames.pop()
+                elif t.text == 'tape':
+                    span = self._tape_span(body, i)
+                    if span:
+                        if not frames and label in ('prep', 'top'):
+                            until = float('inf')  # global tape
+                        elif frames:
+                            until = frames[-1]
+                        else:
+                            until = body_end
+                        spans.append((span, until))
+        spans.sort(key=lambda su: su[0]['name_tok'].pos)
+        # every tape declaration position (even a non-constant
+        # length), for block-end TH010 classification
+        self._tape_decl_positions = {}
+        for name, _n, dpos, _elem in getattr(
+                self, 'top_tape_decls', ()):
+            self._tape_decl_positions.setdefault(name, []).append(dpos)
+        for span, _until in spans:
+            self._tape_decl_positions.setdefault(
+                span['name_tok'].text, []).append(
+                    span['name_tok'].pos)
+        self._tape_length_decls = {}
+        for name, n, dpos, elem in getattr(self, 'top_tape_decls', ()):
+            if elem:
+                self.tape_types[name] = elem
+            if n and n > 0:
+                self._tape_length_decls.setdefault(name, []).append(
+                    (dpos, n, float('inf')))
+        for span, until in spans:
+            name = span['name_tok'].text
+            if span['elem']:
+                self.tape_types[name] = span['elem'][0].text
+            v, ty, c, err = self._const_eval(span['length'])
+            if c and ty == 'int' and not err and v > 0:
+                self._tape_length_decls.setdefault(name, []).append(
+                    (span['name_tok'].pos, v, until))
+        self.tape_lengths = {
+            name: decls[-1][1]
+            for name, decls in self._tape_length_decls.items()}
+
+    def scope_stage(self):
+        # Top-level namespace: prep-direct + top-level decls share one
+        # namespace with fpgm fn names (spec 5.5.1).  fn/glyph bodies
+        # see all prep globals regardless of textual block order
+        # (they execute after prep); prep itself is sequential.
+        self._compute_globals()
+        for name, fn in self.fns.items():
+            if name in PROTECTED or name in self._globals:
+                self._sdiag('TH011', fn.pos)
+        # prep/top root declarations form one sequential namespace
+        # in source order (spec 3.7): a top-level initializer runs
+        # at its textual position in the prep sequence, so neither
+        # prep nor a top-level declaration sees a scalar global
+        # declared later in the other form (TH010), and a later
+        # same-name root declaration is TH011.  Top-level tapes
+        # have no initializer and are zero-initialized at prep
+        # start, so they are visible throughout.  fn/glyph bodies
+        # still see every global (they execute after prep).
+        seq_globals = {n for n, _ in self.top_tapes}
+        for label, body in self.entries:
+            ctx = ('prep' if label == 'prep' else
+                   'top' if label == 'top' else 'glyph')
+            if ctx in ('prep', 'top'):
+                outer = set(self.fns) | seq_globals
+            else:
+                outer = set(self.fns) | self._globals
+            self._scope_walk(body, ctx, outer, root_kind=label.split(':')[0])
+            if ctx in ('prep', 'top'):
+                seq_globals |= set(self._root_decls(body))
+        for fn in self.fns.values():
+            outer = set(self.fns) | self._globals
+            seen = set()
+            for prm in fn.params:
+                if prm in PROTECTED or prm in outer or prm in seen:
+                    self._sdiag('TH011', fn.pos)
+                seen.add(prm)
+            self._scope_walk(fn.body, 'fpgm', outer,
+                             root_kind='fn', params=fn.params)
+
+    def _geo_type_diag(self, type_tok, ctx, storable):
+        """Type-annotation diagnostic.  Priority (spec 3.2/3.3/5.5.4):
+        unknown/void TH051 > prep/fpgm/top geo TH022 >
+        glyph/compute storable (var/tape) geo TH054.  val geo alias
+        in glyph/compute is legal.  Returns True if diagnosed."""
+        if type_tok is None:
+            return False
+        name = type_tok.text
+        if name in GEO_TYPES:
+            if ctx in ('prep', 'fpgm', 'top'):
+                self._sdiag('TH022', type_tok.pos); return True
+            if storable:
+                self._sdiag('TH054', type_tok.pos); return True
+            return False
+        if name not in KNOWN_TYPES:
+            self._sdiag('TH051', type_tok.pos); return True
+        return False
+
+    def _scope_walk(self, body, ctx, outer, root_kind, params=()):
+        # All names declared anywhere in this body: a use that is not
+        # currently visible but is declared later / in an exited
+        # sibling block / in its own initializer is TH010.
+        all_decl = set(params)
+        for i, t in enumerate(body):
+            if t.text in ('var', 'val') and i + 1 < len(body) \
+                    and body[i + 1].kind == 'ident':
+                all_decl.add(body[i + 1].text)
+            elif t.text == 'tape':
+                span = self._tape_span(body, i)
+                if span:
+                    all_decl.add(span['name_tok'].text)
+        # for-statement spans: ForInit scope covers cond/update/body.
+        for_end = {}
+        for i, t in enumerate(body):
+            if t.text != 'for' or i + 1 >= len(body) \
+                    or body[i + 1].text != '(':
+                continue
+            depth, j = 0, i + 1
+            while j < len(body):
+                depth += (body[j].text == '(') - (body[j].text == ')')
+                j += 1
+                if depth == 0:
+                    break
+            if j < len(body) and body[j].text == '{':
+                end = _brace_span(body, j)
+                for_end[i] = end if end is not None else len(body)
+            else:
+                depth = 0
+                while j < len(body):
+                    if body[j].text in '([{':
+                        depth += 1
+                    elif body[j].text in ')]}':
+                        if depth == 0:
+                            break
+                        depth -= 1
+                    elif depth == 0 and body[j].text == ';':
+                        j += 1; break
+                    j += 1
+                for_end[i] = j
+        # frames: [names set, block kind]; outer names are visible and
+        # shadow-forbidden but are not a frame (prep root decls must
+        # not collide with fn names, yet prep globals are added to
+        # the root frame sequentially).
+        # unsafe(...) flag identifiers are not variable uses
+        # (unknown flags are TH012 in the type stage).
+        unsafe_flag_idx = set()
+        for q, t in enumerate(body):
+            if t.text == 'unsafe' and q + 1 < len(body) \
+                    and body[q + 1].text == '(':
+                depth = 0
+                for r in range(q + 1, len(body)):
+                    depth += (body[r].text == '(') \
+                        - (body[r].text == ')')
+                    if depth == 0:
+                        break
+                    if depth == 1 and body[r].kind == 'ident':
+                        unsafe_flag_idx.add(r)
+        frames = [[set(params), root_kind]]
+        for_scopes = []          # (end_index, frame)
+        pending = []             # (name, frame, paren_depth) awaiting ';'
+        paren = 0
+        skip_until = -1          # asm { ... } contents
+        i = 0
+        def visible(name):
+            return name in outer or any(name in f[0] for f in frames)
+        while i < len(body):
+            while for_scopes and i >= for_scopes[-1][0]:
+                frames.remove(for_scopes.pop()[1])
+            t = body[i]
+            if i < skip_until:
+                i += 1; continue
+            if t.text == 'asm' and i + 1 < len(body) \
+                    and body[i + 1].text == '{':
+                end = _brace_span(body, i + 1)
+                skip_until = end if end is not None else len(body)
+                i += 1; continue
+            if t.text == '(':
+                paren += 1
+            elif t.text == ')':
+                paren -= 1
+            if t.text == 'for' and i in for_end:
+                frame = [set(), 'for']
+                frames.append(frame)
+                for_scopes.append((for_end[i], frame))
+                i += 1; continue
+            if t.text == '{':
+                kind = 'block'
+                k = i - 1
+                if k >= 0 and body[k].text == ')':
+                    depth = 0
+                    while k >= 0:
+                        depth += (body[k].text == ')') - (body[k].text == '(')
+                        k -= 1
+                        if depth == 0:
+                            break
+                if k >= 0 and body[k].text in (
+                        'compute', 'unsafe', 'if', 'else', 'while', 'for',
+                        'stab', 'when', 'asm', 'glyph', 'prep', 'fpgm'):
+                    kind = body[k].text
+                elif k >= 0 and body[k].text == '=>':
+                    kind = 'when'
+                frames.append([set(), kind])
+                i += 1; continue
+            if t.text == '}':
+                if len(frames) > 1:
+                    frames.pop()
+                i += 1; continue
+            if t.text == ';' and pending and pending[-1][2] == paren:
+                name, frame, _ = pending.pop()
+                frame[0].add(name)
+                i += 1; continue
+            if t.text in ('var', 'val') and i + 1 < len(body) \
+                    and body[i + 1].kind == 'ident':
+                name_tok = body[i + 1]
+                if name_tok.text in PROTECTED or visible(name_tok.text):
+                    self._sdiag('TH011', name_tok.pos)
+                j = i + 2
+                if j + 1 < len(body) and body[j].text == ':':
+                    # tape<...> annotation (spec 3.3): TH051 > TH022
+                    # (prep/fpgm/top geo element) > TH104.
+                    if body[j + 1].text == 'tape':
+                        self._check_type_name(
+                            body, j + 1,
+                            in_fn=ctx in ('prep', 'fpgm', 'top'))
+                        # skip the whole tape<...> annotation so
+                        # a nested tape<...> element is not
+                        # misread as a tape declaration
+                        j = self._type_span_end(body, j + 1)
+                    else:
+                        self._geo_type_diag(body[j + 1], ctx,
+                                            storable=(t.text == 'var'))
+                        j += 2
+                pending.append((name_tok.text, frames[-1], paren))
+                i = j; continue
+            if t.text == 'tape' and i + 1 < len(body) \
+                    and body[i + 1].text == '<':
+                if i >= 2 and body[i - 1].text == '<' \
+                        and body[i - 2].text == 'cast':
+                    # cast<tape<...>> type, not a declaration;
+                    # TH104/TH051 are owned by the type stage
+                    i = self._type_span_end(body, i)
+                    continue
+                span = self._tape_span(body, i)
+                if span is None:
+                    self._sdiag('TH001', t.pos)
+                    i += 1; continue
+                name_tok = span['name_tok']
+                # name resolution inside the length expression is
+                # not omitted (3.7 E16 item 6): an ident.length
+                # whose tape was declared earlier but is not
+                # visible here (exited sibling block / another
+                # body) is a block-end reference, TH010.  A
+                # self/forward reference stays TH044 from the
+                # ConstExpr check, and a visible name is left to
+                # that check (dynamic operand TH044).
+                _len = span['length']
+                for _q, _lt in enumerate(_len):
+                    if _lt.kind != 'ident' or _q + 2 >= len(_len) \
+                            or _len[_q + 1].text != '.' \
+                            or _len[_q + 2].text != 'length' \
+                            or (_q and _len[_q - 1].text == '.'):
+                        continue
+                    if visible(_lt.text):
+                        continue
+                    _decls = getattr(self, '_tape_decl_positions',
+                                     {}).get(_lt.text, ())
+                    if any(_dpos < _lt.pos for _dpos in _decls):
+                        self._sdiag('TH010', _lt.pos)
+                self._tape_validate(span, ctx, frames[-1][1], t.pos)
+                if name_tok.text in PROTECTED or visible(name_tok.text):
+                    self._sdiag('TH011', name_tok.pos)
+                frames[-1][0].add(name_tok.text)
+                i = span['end'] - 1; continue
+            if t.text in ('break', 'continue'):
+                if not any(f[1] in ('while', 'for') for f in frames):
+                    self._sdiag('TH013', t.pos)
+                i += 1; continue
+            if t.kind == 'ident':
+                prev = body[i - 1].text if i else ''
+                nxt = body[i + 1].text if i + 1 < len(body) else ''
+                if prev == '.':
+                    i += 1; continue   # member / Tokens.<name>
+                if prev == '<' and i >= 2 and \
+                        body[i - 2].text in ('cast', 'tape'):
+                    i += 1; continue   # type name, not a variable use
+                if i in unsafe_flag_idx:
+                    i += 1; continue   # unsafe flag: TH012 elsewhere
+                if prev == '=' and i >= 2 and body[i - 2].text in (
+                        'select', 'stepping'):
+                    i += 1; continue   # stab enum: TH001 elsewhere
+                if nxt == '=' and prev in ('{', ';', ','):
+                    i += 1; continue   # stab/metrics property name
+                if t.text in SELECTOR_BASES:
+                    # known geometric head: context (TH022/TH032),
+                    # applicability (TH014) and extraction (TH004)
+                    # are owned by the geometry stages.
+                    i += 1; continue
+                if t.text == 'Tokens':
+                    # namespace only: Tokens.<name> is TH005-checked
+                    # elsewhere; a bare Tokens value is TH010.
+                    if nxt != '.':
+                        self._sdiag('TH010', t.pos)
+                    i += 1; continue
+                if t.text == 'raw_pt':
+                    # call form: context/permission stages own it;
+                    # bare raw_pt in a glyph is a function-as-value.
+                    if nxt != '(' and ctx == 'glyph':
+                        self._sdiag('TH058', t.pos)
+                    i += 1; continue
+                if t.text in _NON_USE:
+                    # protected member/method/flag/enum/type name
+                    # used as a value (spec 3.7): not in scope as a
+                    # variable, whatever its capitalization.
+                    self._sdiag('TH010', t.pos)
+                    i += 1; continue
+                if t.text in getattr(self, '_all_tape_names', ()) \
+                        and nxt not in ('[', '.'):
+                    # tape is not a first-class value (spec 3.3)
+                    self._sdiag('TH104', t.pos)
+                    i += 1; continue
+                if visible(t.text):
+                    i += 1; continue
+                if nxt == '(':
+                    i += 1; continue   # call: TH057 handled in name stage
+                if nxt == '.' and ctx == 'glyph' \
+                        and t.text[0].isupper():
+                    # Unknown selector-chain head in a glyph: the
+                    # chain is a selector path whose base does not
+                    # exist, TH004 (geometry phase; the Checker
+                    # report at the same position dedupes, and
+                    # TH032/TH014/TH056 local priorities still
+                    # outrank it).  Emitting it here also covers
+                    # empty-contour glyphs, where extraction does
+                    # not run.  Outside a glyph the same chain is
+                    # an undeclared variable, TH010 below, with
+                    # the TH022 context span dropping it for
+                    # geometric-looking chains in prep/fpgm.
+                    self._sdiag('TH004', t.pos)
+                    i += 1; continue
+                self._sdiag('TH010', t.pos)
+            i += 1
+
+
+    # ---------- name resolution ----------
+    def _resolve(self, body, params=()):
+        """Call-graph edges + undefined calls in one body.
+
+        A declaration becomes visible only after its terminating
+        ';' (spec 3.7), so a call in its own initializer resolves
+        to the outer/function name, not to itself.  ForInit names
+        are scoped to the for statement.  Calls inside a tape
+        length expression are edges too (they are diagnosed
+        TH044 as non-ConstExpr, but must not hide recursion)."""
+        calls, locals_, tapes, undefined = [], [], [], []
+        scopes = [set(params)]
+        pending = []        # (name, paren_depth) awaiting ';'
+        for_scopes = []     # (end_index, scope set)
+        paren = 0
+        i = 0
+        # for-statement spans for ForInit scoping
+        for_end = {}
+        for q, t in enumerate(body):
+            if t.text != 'for' or q + 1 >= len(body) \
+                    or body[q + 1].text != '(':
+                continue
+            depth, j = 0, q + 1
+            while j < len(body):
+                depth += (body[j].text == '(') - (body[j].text == ')')
+                j += 1
+                if depth == 0:
+                    break
+            if j < len(body) and body[j].text == '{':
+                end = _brace_span(body, j)
+                for_end[q] = end if end is not None else len(body)
+            else:
+                for_end[q] = j
+        self._compute_globals()
+        def note_call(t):
+            if any(t.text in sc for sc in scopes) \
+                    or t.text in self._globals:
+                # Calling a visible variable/parameter/tape/geo
+                # alias is TH065 in every expression position, not
+                # only as an expression statement (spec 3.7/5.5.3);
+                # it creates no call-graph edge.  A same-name fn
+                # declaration is TH011 and outranks this by phase.
+                self._sdiag('TH065', t.pos)
+            elif t.text in self.fns:
+                calls.append((t.text, t.pos))
+            elif t.text in BUILTINS or t.text in PROTECTED:
+                # builtin call, or a protected name in call
+                # position (selector base: TH022/TH004 context
+                # stages; other protected names: scope TH010).
+                pass
+            else:
+                undefined.append((t.text, t.pos))
+        while i < len(body):
+            while for_scopes and i >= for_scopes[-1][0]:
+                scopes.remove(for_scopes.pop()[1])
+            t = body[i]
+            if t.text == '(':
+                paren += 1
+            elif t.text == ')':
+                paren -= 1
+            if t.text == 'for' and i in for_end:
+                sc = set()
+                scopes.append(sc)
+                for_scopes.append((for_end[i], sc))
+                i += 1; continue
+            if t.text == '{':
+                scopes.append(set()); i += 1; continue
+            if t.text == '}':
+                if len(scopes) > 1:
+                    scopes.pop()
+                i += 1; continue
+            if t.text == ';' and pending and pending[-1][1] == paren:
+                scopes[-1].add(pending.pop()[0])
+                i += 1; continue
+            if t.text in ('var', 'val') and i + 1 < len(body) \
+                    and body[i + 1].kind == 'ident':
+                locals_.append(body[i + 1].text)
+                pending.append((body[i + 1].text, paren))
+                i += 2; continue
+            if t.text == 'tape' and i + 1 < len(body) \
+                    and body[i + 1].text == '<':
+                span = self._tape_span(body, i)
+                if span is None:
+                    i += 1; continue
+                for q, lt in enumerate(span['length']):
+                    if lt.kind == 'ident' and q + 1 < len(span['length']) \
+                            and span['length'][q + 1].text == '(' \
+                            and (q == 0
+                                 or span['length'][q - 1].text != '.'):
+                        note_call(lt)
+                v, _ty, c, _err = self._const_eval(span['length'])
+                name = span['name_tok'].text
+                tapes.append((name, v if c else 0))
+                scopes[-1].add(name); i = span['end']; continue
+            if t.kind == 'ident' and i + 1 < len(body) \
+                    and body[i + 1].text == '(' \
+                    and (i == 0 or body[i - 1].text != '.'):
+                note_call(t)
+            elif t.kind == 'ident' and i + 1 < len(body) \
+                    and body[i + 1].text == '[' \
+                    and (i == 0 or body[i - 1].text != '.') \
+                    and (any(t.text in sc for sc in scopes)
+                         or t.text in self._globals):
+                # tape-element call t[expr]() is TH065 (5.5.3) in
+                # any expression position.
+                depth, j = 0, i + 1
+                while j < len(body):
+                    depth += (body[j].text == '[') - (body[j].text == ']')
+                    j += 1
+                    if depth == 0:
+                        break
+                if j < len(body) and body[j].text == '(':
+                    self._sdiag('TH065', t.pos)
+            i += 1
+        return calls, locals_, tapes, undefined
+
+    def name_stage(self):
+        undefined = []
+        for fn in self.fns.values():
+            fn.calls, fn.locals, fn.tapes, und = self._resolve(fn.body, fn.params)
+            undefined += und
+        self.entry_info = {}
+        for label, body in self.entries:
+            c, l, tp, und = self._resolve(body)
+            self.entry_info[label] = (c, l, tp)
+            undefined += und
+        for _, pos in undefined:
+            self.diag('TH057', pos)
+        # recursion anywhere, dead included (TH019); record the
+        # cyclic set so later abstract stages never unfold a
+        # recursive callee (they would not terminate).
+        state = {}
+        self.cyclic_fns = set()
+        def visit(n, stack):
+            state[n] = 1
+            for c, pos in self.fns[n].calls:
+                if state.get(c) == 1:
+                    self.diag('TH019', pos)
+                    self.cyclic_fns.update(stack[stack.index(c):]
+                                           if c in stack else [c, n])
+                    self.cyclic_fns.add(n)
+                elif state.get(c, 0) == 0:
+                    visit(c, stack + [n])
+            state[n] = 2
+        for n in self.fns:
+            if state.get(n, 0) == 0:
+                visit(n, [])
+
+    def _th060_stage(self, toks):
+        """TH060 (spec 5.5.1): a call from prep (or a top-level
+        initializer, which runs in the same sequence) whose call
+        chain reads/writes a global before that global's
+        declaration/initialization has completed.  Direct prep
+        references before declaration are TH010 (scope stage);
+        only the function-mediated form is TH060.  Completion is
+        the terminating ';' of the global declaration, in source
+        order across top-level declarations and prep-root
+        declarations."""
+        self._compute_globals()
+        globals_ = set(self._globals)
+        if not globals_ or not self.fns:
+            return
+        complete = {}
+
+        def note(name, end_pos):
+            if name in globals_:
+                complete[name] = min(end_pos,
+                                     complete.get(name, end_pos))
+
+        # Top-level var/val/tape declarations (brace depth 0).
+        depth, i = 0, 0
+        while i < len(toks):
+            t = toks[i]
+            if t.text == '{':
+                depth += 1
+            elif t.text == '}':
+                depth -= 1
+            elif depth == 0 and t.text in ('var', 'val') \
+                    and i + 1 < len(toks) \
+                    and toks[i + 1].kind == 'ident':
+                j, d = i + 1, 0
+                while j < len(toks) and not (d == 0
+                                             and toks[j].text == ';'):
+                    d += (toks[j].text in '([{') \
+                        - (toks[j].text in ')]}')
+                    j += 1
+                note(toks[i + 1].text,
+                     toks[j].pos if j < len(toks) else t.pos)
+                i = j
+            elif depth == 0 and t.text == 'tape':
+                span = self._tape_span(toks, i)
+                if span:
+                    note(span['name_tok'].text,
+                         toks[span['end'] - 1].pos)
+                    i = span['end'] - 1
+            i += 1
+        # Prep-root declarations complete at their ';' inside prep.
+        for label, body in self.entries:
+            if label != 'prep':
+                continue
+            depth, i = 0, 0
+            while i < len(body):
+                t = body[i]
+                if t.text == '{':
+                    depth += 1
+                elif t.text == '}':
+                    depth -= 1
+                elif depth == 0 and t.text in ('var', 'val') \
+                        and i + 1 < len(body) \
+                        and body[i + 1].kind == 'ident':
+                    j, d = i + 1, 0
+                    while j < len(body) and not (
+                            d == 0 and body[j].text == ';'):
+                        d += (body[j].text in '([{') \
+                            - (body[j].text in ')]}')
+                        j += 1
+                    note(body[i + 1].text,
+                         body[j].pos if j < len(body) else t.pos)
+                    i = j
+                elif depth == 0 and t.text == 'tape':
+                    span = self._tape_span(body, i)
+                    if span:
+                        note(span['name_tok'].text,
+                             body[span['end'] - 1].pos)
+                        i = span['end'] - 1
+                i += 1
+        # Transitive global references per function (cached; the
+        # call graph may be huge but each body is scanned once).
+        direct = {}
+        for name, fn in self.fns.items():
+            local = set(fn.params) | set(fn.locals) \
+                | {n for n, _l in fn.tapes}
+            refs = set()
+            for q, t in enumerate(fn.body):
+                if t.kind != 'ident' or t.text not in globals_ \
+                        or t.text in local:
+                    continue
+                if q and fn.body[q - 1].text == '.':
+                    continue
+                if q + 1 < len(fn.body) \
+                        and fn.body[q + 1].text == '(':
+                    continue  # call position, not a global access
+                refs.add(t.text)
+            direct[name] = refs
+        closure = {}
+
+        def refs_of(name, stack=()):
+            if name in closure:
+                return closure[name]
+            if name in stack or name not in self.fns:
+                return set()
+            refs = set(direct.get(name, ()))
+            for callee, _p in self.fns[name].calls:
+                refs |= refs_of(callee, stack + (name,))
+            closure[name] = refs
+            return refs
+
+        for label, body in self.entries:
+            if label not in ('prep', 'top'):
+                continue
+            for q, t in enumerate(body):
+                if t.kind != 'ident' or t.text not in self.fns:
+                    continue
+                if q + 1 >= len(body) or body[q + 1].text != '(':
+                    continue
+                if q and body[q - 1].text in ('.', 'fn'):
+                    continue
+                if any(complete.get(g, 0) > t.pos
+                       for g in refs_of(t.text)):
+                    self._sdiag('TH060', t.pos)
+
+    # ---------- type checking subset ----------
+    def _expr_type(self, expr):
+        return self._infer(expr, expr[0].pos if expr else 0, emit=False)
+
+    def _tape_index_const(self, idx_toks):
+        """Constant tape index value (spec 3.3 / 3.4.3 ConstExpr:
+        literals, Tokens.const, ident.length, constant operations
+        and non-ppem casts; val variables stay dynamic), or
+        (None, folding_error).  Dynamic index -> (None, None)."""
+        toks = []
+        i = 0
+        lengths = getattr(self, 'tape_lengths', {})
+        while i < len(idx_toks):
+            if i + 2 < len(idx_toks) and idx_toks[i + 1].text == '.' \
+                    and idx_toks[i + 2].text == 'length' \
+                    and idx_toks[i].text in lengths:
+                n = lengths[idx_toks[i].text]
+                toks.append(refparser.Token('int', str(n),
+                                            idx_toks[i].pos, n))
+                i += 3
+            else:
+                toks.append(idx_toks[i])
+                i += 1
+        v, ty, is_const, err = self._const_eval(toks)
+        if err in ('TH049', 'TH061', 'TH106'):
+            return None, err
+        if is_const and ty == 'int' and not err:
+            return v, None
+        return None, None
+
+    def _infer(self, expr, pos=0, emit=True, env=None):
+        """Scalar type inference: (type|None, zero_polymorphic).
+        Emits TH104 binary/assign, TH023 comparison, TH038 unit vs
+        non-zero int, TH024 unary. Unknown subexprs stay unknown
+        (geometric chains, selector heads) without diagnostics."""
+        toks = list(expr); idx = [0]; errs = []
+        def peek(): return toks[idx[0]] if idx[0] < len(toks) else None
+        def nxt():
+            t = peek(); idx[0] += 1; return t
+        def primary():
+            _start = idx[0]
+            ty, z = primary_inner()
+            if ty in KNOWN_TYPES and peek() \
+                    and peek().text == '.':
+                # Member access on a scalar value (10.foo,
+                # 10.px.foo, ppem.foo, cast<px>(x).foo): the
+                # literal/expression is complete, so this is an
+                # undefined member, TH059 (spec 2.6.1 table, 3.3).
+                # Geometric chains return handle types above and
+                # are not affected.
+                errs.append('TH059')
+                while peek() and peek().text == '.':
+                    nxt(); nxt()
+                if peek() and peek().text == '(':
+                    depth = 0
+                    while peek():
+                        x = nxt()
+                        depth += (x.text == '(') - (x.text == ')')
+                        if depth == 0:
+                            break
+                return None, False
+            if ty == 'int' and z:
+                # zero polymorphism is a token-form property (2.6.1):
+                # --0, -(-0), (((0))) are not zero-polymorphic
+                z = refparser.is_zero_polymorphic(
+                    ''.join(x.text for x in toks[_start:idx[0]]))
+            return ty, z
+        def primary_inner():
+            t = nxt()
+            if t is None:
+                return None, False
+            if t.text == '(':
+                v = or_expr()
+                if peek() and peek().text == ')':
+                    nxt()
+                return v
+            if t.kind == 'int':
+                return 'int', refparser.is_zero_polymorphic(t.text)
+            if t.kind in UNITS:
+                return t.kind, False
+            if t.text in ('true', 'false'):
+                return 'bool', False
+            if t.text == 'ppem':
+                return 'int', False
+            if t.text == 'Tokens' and peek() and peek().text == '.':
+                nxt(); name = nxt()
+                d = self.token_defs.get(name.text if name else '')
+                if d is None:
+                    return None, False
+                return ('px' if d['kind'] == 'val' else d['type']), False
+            if t.text == 'cast' and peek() and peek().text == '<':
+                nxt()
+                _tstart = idx[0]
+                target = nxt()
+                tname = target.text if target else ''
+                # cast<tape<...>>: consume the whole type span;
+                # an unknown nested element type is TH051, the
+                # tape cast itself is TH104 (spec 3.3/3.5)
+                _tend = self._type_span_end(toks, _tstart)
+                _elem_unknown = False
+                if tname == 'tape':
+                    _k = _tstart
+                    _elem = toks[_k + 2] if _k + 2 < len(toks) \
+                        and toks[_k + 1].text == '<' else None
+                    while _elem is not None and _elem.text == 'tape':
+                        _k += 2
+                        _elem = toks[_k + 2] if _k + 2 < len(toks) \
+                            and toks[_k + 1].text == '<' else None
+                    _elem_unknown = _elem is not None and \
+                        _elem.text not in KNOWN_TYPES and \
+                        _elem.text not in GEO_TYPES
+                idx[0] = _tend
+                if peek() and peek().text == '>':
+                    nxt()
+                ity, _iz = (None, False)
+                if peek() and peek().text == '(':
+                    nxt(); ity, _iz = or_expr()
+                    if peek() and peek().text == ')':
+                        nxt()
+                if _elem_unknown:
+                    errs.append('TH051')
+                elif tname in GEO_TYPES or tname == 'tape':
+                    errs.append('TH104')
+                elif tname not in KNOWN_TYPES:
+                    errs.append('TH051')
+                elif ity is not None and ity != tname and \
+                        (tname, ity) not in CAST_ALLOWED:
+                    errs.append('TH104')
+                return (tname if tname in KNOWN_TYPES else None), False
+            if t.kind in ('ident', 'keyword'):
+                name = t.text
+                if name == 'raw_pt' and peek() and peek().text == '(':
+                    # index ConstExpr validation owns arity/constancy/
+                    # type (TH016 > TH044 > TH104); do not also infer
+                    # the index expression here
+                    depth = 0
+                    while peek():
+                        x = nxt()
+                        depth += (x.text == '(') - (x.text == ')')
+                        if depth == 0:
+                            break
+                    return 'PointRef', False
+                if peek() and peek().text == '[':
+                    nxt(); _istart = idx[0]
+                    ity, _iz = or_expr()
+                    idx_toks = toks[_istart:idx[0]]
+                    if peek() and peek().text == ']':
+                        nxt()
+                    if name == 'Contour':
+                        return None, False
+                    if name not in self.tape_types:
+                        if name in self.var_types or \
+                                (env is not None and name in env):
+                            errs.append('TH066')
+                        return None, False
+                    if ity not in (None, 'int'):
+                        errs.append('TH104')
+                    length = getattr(self, 'tape_lengths', {}).get(name)
+                    if length:
+                        # constant index (any ConstExpr form, not
+                        # only a literal) out of [0, N-1] is TH025;
+                        # folding errors inside the index are
+                        # TH049/TH061/TH106 (spec 3.3 / 3.4)
+                        v, ferr = self._tape_index_const(idx_toks)
+                        if ferr:
+                            errs.append(ferr)
+                        elif v is not None and not 0 <= v < length:
+                            errs.append('TH025')
+                    return self.tape_types.get(name), False
+                if peek() and peek().text == '.':
+                    nxt(); member = nxt()
+                    if member and member.text == 'length' and \
+                            name in self.tape_types:
+                        return 'int', False
+                    if name in self.tape_types or \
+                            self.var_types.get(name) in KNOWN_TYPES or \
+                            (env is not None
+                             and env.get(name) in KNOWN_TYPES):
+                        # scalar/tape member other than tape.length
+                        errs.append('TH059')
+                        while peek() and peek().text == '.':
+                            nxt(); nxt()
+                        if peek() and peek().text == '(':
+                            depth = 0
+                            while peek():
+                                x = nxt()
+                                depth += (x.text == '(') - \
+                                    (x.text == ')')
+                                if depth == 0:
+                                    break
+                        return None, False
+                    # geometric chain: consume members/call args
+                    members = [member.text] if member else []
+                    while peek() and peek().text == '.':
+                        nxt(); mm = nxt()
+                        if mm:
+                            members.append(mm.text)
+                    called = False
+                    if peek() and peek().text == '(':
+                        called = True
+                        depth = 0
+                        while peek():
+                            x = nxt()
+                            depth += (x.text == '(') - (x.text == ')')
+                            if depth == 0:
+                                break
+                    if called and members and \
+                            members[-1] in GEO_METHODS:
+                        return 'void', False
+                    token_env = {}
+                    for te in self.token_envs:
+                        token_env.update(te)
+                    h, _err = self._chain_handle(
+                        name + ''.join('.' + x for x in members),
+                        self.geo_env_all, token_env)
+                    if h is not None and h['kind'] not in (
+                            'intermediate', 'token_candidate', 'width'):
+                        return h['static'], False
+                    return None, False
+                if peek() and peek().text == '(':
+                    nxt(); args = []
+                    if peek() and peek().text != ')':
+                        while True:
+                            args.append(or_expr())
+                            if peek() and peek().text == ',':
+                                nxt(); continue
+                            break
+                    if peek() and peek().text == ')':
+                        nxt()
+                    ptypes = self.fn_param_types.get(name, [])
+                    for (at, az), pt in zip(args, ptypes):
+                        if at and pt in KNOWN_TYPES and at != pt:
+                            errs.append('TH104')
+                        if at == 'void':
+                            errs.append('TH104')
+                    if name in self.fns:
+                        return self.fn_ret.get(name) or 'void', False
+                    return self.fn_ret.get(name), False
+                if name in self.fns:
+                    # Function identifiers are not first-class
+                    # values (spec 5.5.3): value/reference use
+                    # without a call is TH058, not a generic
+                    # type mismatch.
+                    errs.append('TH058')
+                    return None, False
+                if name in self.geo_env_all:
+                    return self.geo_env_all[name]['static'], False
+                if env is not None and name in env:
+                    return env[name], False
+                return self.var_types.get(name), False
+            return None, False
+        def unary():
+            _start = idx[0]
+            ty, z = unary_inner()
+            if ty == 'int' and z:
+                # zero polymorphism is a token-form property (2.6.1):
+                # --0, -(-0), (((0))) are not zero-polymorphic
+                z = refparser.is_zero_polymorphic(
+                    ''.join(x.text for x in toks[_start:idx[0]]))
+            return ty, z
+        def unary_inner():
+            t = peek()
+            if t and t.text in ('-', '+', '!', '~'):
+                nxt(); ty, z = unary()
+                if t.text == '!':
+                    if ty not in (None, 'bool'):
+                        errs.append('TH024')
+                    return 'bool', False
+                if t.text == '~':
+                    if ty not in (None, 'int'):
+                        errs.append('TH024')
+                    return 'int', False
+                if ty in ('bool', 'void'):
+                    errs.append('TH024')
+                return ty, z
+            return primary()
+        def combine(o, a, b):
+            (ta, za), (tb, zb) = a, b
+            if ta in GEO_TYPES or tb in GEO_TYPES or \
+                    ta == 'void' or tb == 'void':
+                errs.append('TH023' if o in
+                            ('==', '!=', '<', '>', '<=', '>=')
+                            else 'TH104')
+                return None, False
+            if o in ('&&', '||'):
+                if (ta not in (None, 'bool')) or (tb not in (None, 'bool')):
+                    errs.append('TH104')
+                return 'bool', False
+            if o in ('==', '!=', '<', '>', '<=', '>='):
+                if ta == tb == 'bool' and o not in ('==', '!='):
+                    errs.append('TH023')  # bool order comparison
+                elif ta and tb and ta != tb:
+                    if za or zb:
+                        other = tb if za else ta
+                        if other in UNITS:
+                            pass  # zero-polymorphic comparison allowed
+                        elif other == 'bool':
+                            errs.append('TH023')
+                    elif ta in UNITS and tb == 'int' or \
+                            tb in UNITS and ta == 'int':
+                        errs.append('TH038')
+                    else:
+                        errs.append('TH023')
+                return 'bool', False
+            if o in ('<<', '>>', '&', '|', '^'):
+                if (ta not in (None, 'int') and not za) or \
+                        (tb not in (None, 'int') and not zb):
+                    errs.append('TH104')
+                return 'int', False
+            # arithmetic + - * / %
+            if za and tb:
+                return tb, False
+            if zb and ta:
+                return ta, False
+            if ta is None or tb is None:
+                return ta or tb, False
+            if ta == 'bool' or tb == 'bool':
+                errs.append('TH104'); return None, False
+            if ta == tb:
+                if o == '/' and ta in UNITS:
+                    return 'int', False
+                if o == '*' and ta in UNITS:
+                    errs.append('TH104'); return None, False
+                return ta, False
+            if o == '*' and 'int' in (ta, tb):
+                return tb if ta == 'int' else ta, False
+            if o in ('/', '%') and tb == 'int' and ta in UNITS:
+                return ta, False
+            errs.append('TH104')
+            return None, False
+        def level(sub, ops):
+            def parse():
+                v = sub()
+                while peek() and peek().text in ops:
+                    o = nxt().text
+                    v = combine(o, v, sub())
+                return v
+            return parse
+        mul = level(unary, ('*', '/', '%'))
+        add = level(mul, ('+', '-'))
+        shift = level(add, ('<<', '>>'))
+        rel = level(shift, ('<', '>', '<=', '>='))
+        eq = level(rel, ('==', '!='))
+        band = level(eq, ('&',)); bxor = level(band, ('^',))
+        bor = level(bxor, ('|',)); land = level(bor, ('&&',))
+        or_expr = level(land, ('||',))
+        # zero-polymorphic whole-expression forms: -(0), ((0)), +0 ...
+        joined = ''.join(t.text for t in toks)
+        if refparser.is_zero_polymorphic(joined):
+            return 'int', True
+        # whole-expression geometric chain / geo method call: static
+        # handle type (void for methods), so scalar contexts reject
+        # it with TH104 instead of treating it as unknown.
+        gm = re.fullmatch(
+            r'(VerticalPair\.\w+|HorizontalBar\.\w+'
+            r'|Contour\[\d+\]\.Extremes\.\w+|Baseline|CapHeight'
+            r'|raw_pt\(\d+\)|[A-Za-z_]\w*)((?:\.\w+)*)'
+            r'(?:\.(AlignToGrid|ConstrainTo|InterpolateBetween|Touch'
+            r'|ShiftX|ShiftY|Shift)\(.*\))?', joined)
+        if gm and (gm.group(1).split('.')[0] in
+                   ('VerticalPair', 'HorizontalBar', 'Contour',
+                    'Baseline', 'CapHeight', 'raw_pt')
+                   or gm.group(1) in self.geo_env_all):
+            token_env = {}
+            for te in self.token_envs:
+                token_env.update(te)
+            h, _err = self._chain_handle(
+                gm.group(1) + gm.group(2), self.geo_env_all, token_env)
+            if h is not None and h['kind'] not in (
+                    'intermediate', 'token_candidate'):
+                return ('void' if gm.group(3) else h['static']), False
+        result = or_expr() if toks else (None, False)
+        if emit:
+            # Constant-folding internal errors apply to every
+            # constant subexpression, not only ConstExpr contexts
+            # (spec 3.4: TH049 overflow, TH061 shift amount,
+            # TH106 division by zero; short-circuit operands are
+            # checked symmetrically).  _const_eval already
+            # implements the folding rules; other error codes it
+            # reports (TH022 geometric, TH001 form) belong to
+            # their own stages and are not re-emitted here.
+            _v, _ty, _c, err = self._const_eval(toks)
+            if err in ('TH049', 'TH061', 'TH106') \
+                    and err not in errs:
+                errs.append(err)
+            for code in dict.fromkeys(errs):
+                self._sdiag(code, pos)
+        return result
+
+    @staticmethod
+    def _compound_ok(op, lt, ty, z):
+        """Compound assignment typing (spec 3.4 / 7.1): the base
+        binary operation must be in the operator table and its
+        result type must equal the left-hand type, else TH104.
+        '=' is the plain assignment check.  Unknown types pass."""
+        if lt not in KNOWN_TYPES or ty is None:
+            return True
+        if op == '=':
+            return ty == lt
+        base = op[:-1]
+        if base in ('<<', '>>', '&', '|', '^'):
+            return lt == 'int' and ty == 'int'
+        if z:  # zero-polymorphic RHS adopts the LHS type (3.4)
+            return True
+        if lt == 'bool' or ty == 'bool':
+            return False
+        if lt == ty:
+            if base == '*' and lt in UNITS:
+                return False
+            if base == '/' and lt in UNITS:
+                return False  # result int != unit LHS
+            return True
+        if base == '*' and 'int' in (lt, ty):
+            return (ty if lt == 'int' else lt) == lt
+        if base in ('/', '%') and ty == 'int' and lt in UNITS:
+            return True
+        return False
+
+    def _check_body_types(self, body, extra=None):
+        """Assignment / return / condition type checks in one body."""
+        saved = dict(self.var_types)
+        if extra:
+            self.var_types.update({k: v for k, v in extra.items() if v})
+        i = 0
+        def stmt_end(j):
+            depth = 0
+            while j < len(body):
+                if body[j].text in '([{':
+                    depth += 1
+                elif body[j].text in ')]}':
+                    depth -= 1
+                elif depth == 0 and body[j].text in (';', ')'):
+                    return j
+                j += 1
+            return j
+        while i < len(body):
+            t = body[i]
+            if t.text == 'return' and i + 1 < len(body) \
+                    and body[i + 1].text != ';':
+                end = stmt_end(i + 1)
+                self._infer(body[i + 1:end], t.pos)
+                i = end; continue
+            if t.text in ('if', 'while') and i + 1 < len(body) \
+                    and body[i + 1].text == '(':
+                depth, k = 0, i + 1
+                while k < len(body):
+                    depth += (body[k].text == '(') - (body[k].text == ')')
+                    k += 1
+                    if depth == 0:
+                        break
+                ty, _z = self._infer(body[i + 2:k - 1], t.pos)
+                if ty not in (None, 'bool'):
+                    self.diag('TH107', t.pos)
+                i = k; continue
+            if t.kind in ('ident', 'keyword') and i + 1 < len(body) \
+                    and body[i + 1].text in ('=', '+=', '-=', '*=', '/=',
+                                             '%=', '&=', '|=', '^=',
+                                             '<<=', '>>=') \
+                    and not (i and body[i - 1].text in ('var', 'val', '.')):
+                end = stmt_end(i + 2)
+                ty, z = self._infer(body[i + 2:end], t.pos)
+                lt = self.var_types.get(t.text)
+                if not self._compound_ok(body[i + 1].text, lt, ty, z):
+                    self.diag('TH104', t.pos)
+                i = end; continue
+            if t.kind in ('ident', 'keyword') and i + 1 < len(body) \
+                    and body[i + 1].text == '[':
+                # tape[idx] op= expr
+                depth, k = 0, i + 1
+                while k < len(body):
+                    depth += (body[k].text == '[') - (body[k].text == ']')
+                    k += 1
+                    if depth == 0:
+                        break
+                if k < len(body) and body[k].text in (
+                        '=', '+=', '-=', '*=', '/=', '%=', '&=', '|=',
+                        '^=', '<<=', '>>='):
+                    end = stmt_end(k + 1)
+                    ity, _iz = self._infer(body[i + 2:k - 1], t.pos)
+                    if t.text in self.tape_types:
+                        # write-side index: int type (TH104) and
+                        # constant range (TH025), same as reads
+                        if ity not in (None, 'int'):
+                            self._sdiag('TH104', t.pos)
+                        length = getattr(
+                            self, 'tape_lengths', {}).get(t.text)
+                        if length:
+                            v, _ferr = self._tape_index_const(
+                                body[i + 2:k - 1])
+                            if v is not None and \
+                                    not 0 <= v < length:
+                                self._sdiag('TH025', t.pos)
+                    ty, _z = self._infer(body[k + 1:end], t.pos)
+                    lt = self.tape_types.get(t.text)
+                    if not self._compound_ok(body[k].text, lt, ty, _z):
+                        self.diag('TH104', t.pos)
+                    i = end; continue
+            i += 1
+        self.var_types = saved
+
+    def _empty_glyph_side_effects(self, gi, body):
+        """TH069 for a contour-count-0 simple glyph (spec 5.3/7.1).
+
+        Triggers: compute/asm/when/stab blocks and a geometric
+        operation on raw_pt (directly or via an alias) at glyph
+        level or in a non-control unsafe chain.  A composite
+        glyph is exempt (pure compute is legal there, geometric
+        ops are TH032).  Context prohibitions inside the trigger
+        construct outrank TH069 (TH032/TH056/TH014 > TH069);
+        TH069 outranks the RawPoints permission TH007 for the
+        same operation, recorded in _th069_suppress_th007 for
+        raw_pt_stage.  A bare raw_pt reference is not a side
+        effect and keeps its existing TH007/TH027 verdict."""
+        if any(t.text == 'compose' for t in body):
+            return
+        if not hasattr(self, '_th069_suppress_th007'):
+            self._th069_suppress_th007 = set()
+        triggers = []   # (pos, span_lo, span_hi)
+        aliases = {}    # name -> raw_pt token pos of its binding
+
+        def stmt_end(toks, i):
+            depth = 0
+            while i < len(toks):
+                x = toks[i]
+                depth += (x.text in '([{') - (x.text in ')]}')
+                if depth == 0 and x.text == ';':
+                    return x.pos
+                i += 1
+            return toks[-1].pos if toks else 0
+
+        def walk(toks, ctx):
+            i = 0
+            while i < len(toks):
+                t = toks[i]
+                if t.text in ('unsafe', 'compute', 'if', 'while',
+                              'for', 'else', 'when', 'stab', 'asm'):
+                    j = i + 1
+                    if j < len(toks) and toks[j].text == '(':
+                        depth = 0
+                        while j < len(toks):
+                            depth += (toks[j].text == '(') \
+                                - (toks[j].text == ')')
+                            j += 1
+                            if depth == 0:
+                                break
+                    if j < len(toks) and toks[j].text == '{':
+                        end = _brace_span(toks, j)
+                        if end is not None:
+                            if ctx == 'glyph' and t.text in (
+                                    'compute', 'asm', 'when', 'stab'):
+                                triggers.append(
+                                    (t.pos, t.pos, toks[end - 1].pos))
+                            nctx = ctx
+                            if t.text == 'compute':
+                                nctx = 'compute'
+                            elif t.text in ('if', 'while', 'for',
+                                            'else'):
+                                nctx = 'control' if ctx == 'glyph' \
+                                    else ctx
+                            elif t.text in ('when', 'stab', 'asm'):
+                                nctx = t.text if ctx == 'glyph' else ctx
+                            walk(toks[j + 1:end - 1], nctx)
+                            i = end; continue
+                # raw_pt alias binding (val/var name [: T] = raw_pt(..)
+                # or name = raw_pt(..) / name = alias)
+                name = rhs = None
+                if t.text in ('val', 'var') and i + 1 < len(toks) \
+                        and toks[i + 1].kind == 'ident':
+                    name = toks[i + 1].text
+                    k = i + 2
+                    while k < len(toks) and toks[k].text not in ('=', ';'):
+                        k += 1
+                    if k < len(toks) and toks[k].text == '=':
+                        rhs = k + 1
+                elif t.kind == 'ident' and i + 2 < len(toks) \
+                        and toks[i + 1].text == '=':
+                    name, rhs = t.text, i + 2
+                if name is not None and rhs is not None:
+                    k = rhs
+                    while k < len(toks) and toks[k].text == '(':
+                        k += 1
+                    if k < len(toks) and toks[k].text == 'raw_pt':
+                        aliases[name] = toks[k].pos
+                    elif k < len(toks) and toks[k].text in aliases:
+                        aliases[name] = aliases[toks[k].text]
+                if ctx == 'glyph':
+                    if t.text == 'raw_pt':
+                        j = i + 1
+                        if j < len(toks) and toks[j].text == '(':
+                            depth = 0
+                            while j < len(toks):
+                                depth += (toks[j].text == '(') \
+                                    - (toks[j].text == ')')
+                                j += 1
+                                if depth == 0:
+                                    break
+                        if j + 1 < len(toks) and toks[j].text == '.' \
+                                and toks[j + 1].text in GEO_METHODS:
+                            triggers.append(
+                                (t.pos, t.pos, stmt_end(toks, i)))
+                            self._th069_suppress_th007.add(t.pos)
+                    elif t.text in aliases and i + 2 < len(toks) \
+                            and toks[i + 1].text == '.' \
+                            and toks[i + 2].text in GEO_METHODS:
+                        triggers.append(
+                            (t.pos, t.pos, stmt_end(toks, i)))
+                        self._th069_suppress_th007.add(aliases[t.text])
+                i += 1
+
+        walk(body, 'glyph')
+        for pos, lo, hi in triggers:
+            if any(d.code in ('TH032', 'TH056', 'TH014')
+                   and d.glyph == gi and lo <= d.pos <= hi
+                   for d in self.diags):
+                continue
+            self.diag('TH069', pos, glyph=gi)
+
+    def type_stage(self, toks):
+        # tape lengths for constant-index range checks (TH025)
+        self._refresh_tape_decls()
+        # declarations anywhere: var/val name [: type] = expr ;
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t.text in ('tokens', 'metrics', 'kerning'):
+                # design-space declarations are ConstExpr-checked in
+                # design_stage, not as scalar var decls (3.4.3)
+                j = i + 1
+                while j < len(toks) and toks[j].text != '{':
+                    j += 1
+                end = _brace_span(toks, j) if j < len(toks) else None
+                i = end if end is not None else i + 1
+                continue
+            if t.text == 'tape' and i + 1 < len(toks) and toks[i + 1].text == '<':
+                span = self._tape_span(toks, i)
+                if span is None:
+                    i += 1; continue
+                if span['elem']:
+                    self.tape_types[span['name_tok'].text] = \
+                        span['elem'][0].text
+                # element/scope/length diagnosis is owned by the
+                # scope stage (top-level by _tape_decl), spec 3.3
+                i = span['end']; continue
+            if t.text in ('var', 'val') and i + 1 < len(toks) \
+                    and toks[i + 1].kind == 'ident':
+                name = toks[i + 1].text
+                j = i + 2
+                decl_type = None
+                if j < len(toks) and toks[j].text == ':':
+                    if not (j + 1 < len(toks)
+                            and toks[j + 1].text == 'tape'):
+                        # tape annotation is scope-stage owned (3.3)
+                        self._check_type_name(toks, j + 1)
+                    decl_type = toks[j + 1].text if j + 1 < len(toks) else None
+                    j = self._type_span_end(toks, j + 1)
+                if j < len(toks) and toks[j].text == '=':
+                    k, depth = j + 1, 0
+                    while k < len(toks) and not (depth == 0 and toks[k].text == ';'):
+                        if toks[k].text in '([{':
+                            depth += 1
+                        elif toks[k].text in ')]}':
+                            depth -= 1
+                        k += 1
+                    expr = toks[j + 1:k]
+                    self._check_decl(name, decl_type, expr, t.pos)
+                    i = k + 1; continue
+                if decl_type in KNOWN_TYPES:
+                    self.var_types[name] = decl_type
+                i = j; continue
+            i += 1
+        for label, body in self.entries:
+            self._check_body_types(body)
+        for fn in self.fns.values():
+            extra = dict(zip(fn.params,
+                             self.fn_param_types.get(fn.name, [])))
+            self._check_body_types(fn.body, extra)
+            # return type vs declared (TH017 mismatch, TH021
+            # value/void form mismatch)
+            ret = self.fn_ret.get(fn.name)
+            self.var_types.update({k: v for k, v in extra.items() if v})
+            j = 0
+            while j < len(fn.body):
+                if fn.body[j].text == 'return':
+                    has_expr = j + 1 < len(fn.body) \
+                        and fn.body[j + 1].text != ';'
+                    if ret in KNOWN_TYPES and not has_expr:
+                        self.diag('TH021', fn.body[j].pos)
+                    elif ret not in KNOWN_TYPES and has_expr:
+                        self.diag('TH021', fn.body[j].pos)
+                    elif has_expr:
+                        k, depth = j + 1, 0
+                        while k < len(fn.body) and not (
+                                depth == 0 and fn.body[k].text == ';'):
+                            depth += (fn.body[k].text in '([{') - \
+                                (fn.body[k].text in ')]}')
+                            k += 1
+                        ty, _z = self._infer(fn.body[j + 1:k],
+                                             fn.body[j].pos, emit=False)
+                        if ty and ty != ret:
+                            self.diag('TH017', fn.body[j].pos)
+                        j = k
+                j += 1
+        # return outside a function (TH015); argument count (TH016)
+        for _label, body in self.entries:
+            for t in body:
+                if t.text == 'return':
+                    self._sdiag('TH015', t.pos)
+        bodies = [b for _l, b in self.entries] \
+            + [fn.body for fn in self.fns.values()]
+        for body in bodies:
+            for q, t in enumerate(body):
+                if t.text in self.fns and q + 1 < len(body) \
+                        and body[q + 1].text == '(' \
+                        and (q == 0 or body[q - 1].text not in
+                             ('.', 'fn')):
+                    depth, angle, k, commas, has = \
+                        0, 0, q + 1, 0, False
+                    while k < len(body):
+                        x = body[k]
+                        depth += (x.text == '(') - (x.text == ')')
+                        if depth == 0:
+                            break
+                        if x.text == '<' and k > q + 1 \
+                                and body[k - 1].text in ('cast', 'tape'):
+                            angle += 1
+                        elif x.text == '>' and angle:
+                            angle -= 1
+                        if depth == 1 and angle == 0 and x.text == ',':
+                            commas += 1
+                        if k > q + 1:
+                            has = True
+                        k += 1
+                    argc = commas + 1 if has else 0
+                    if argc != len(self.fns[t.text].params):
+                        self._sdiag('TH016', t.pos)
+                    # Constant-folding errors inside an argument
+                    # (TH049/TH106/TH061) are internal errors of
+                    # the argument expression, as in a declaration
+                    # RHS; the call itself being dynamic does not
+                    # suppress them.
+                    inner = body[q + 2:k]
+                    parts, start = [], 0
+                    depth = angle = 0
+                    for r, x in enumerate(inner):
+                        depth += (x.text in '([{') \
+                            - (x.text in ')]}')
+                        if x.text == '<' and r \
+                                and inner[r - 1].text in (
+                                    'cast', 'tape'):
+                            angle += 1
+                        elif x.text == '>' and angle:
+                            angle -= 1
+                        if depth == 0 and angle == 0 \
+                                and x.text == ',':
+                            parts.append(inner[start:r])
+                            start = r + 1
+                    if inner:
+                        parts.append(inner[start:])
+                    for part in parts:
+                        if not part:
+                            continue
+                        _v, _ty, _c, err = self._const_eval(part)
+                        if err in ('TH049', 'TH106', 'TH061'):
+                            self._sdiag(err, part[0].pos)
+        # definite return (TH020): syntactic rule of spec 3.7 --
+        # a non-void fn must return on every path; if/else both
+        # returning counts, loops never do.
+        def definite(body):
+            stmts = self._split_stmts(body)
+            for stmt in stmts:
+                if not stmt:
+                    continue
+                if stmt[0].text == 'return':
+                    return True
+                if stmt[0].text == 'if':
+                    depth, k = 0, 1
+                    while k < len(stmt):
+                        depth += (stmt[k].text == '(') - \
+                            (stmt[k].text == ')')
+                        k += 1
+                        if depth == 0:
+                            break
+                    rest = stmt[k:]
+                    then = self._split_stmts(rest)
+                    if not then:
+                        continue
+                    tail = rest[len(then[0]):]
+                    if tail and tail[0].text == 'else':
+                        else_body = tail[1:]
+                        if else_body and else_body[0].text == '{':
+                            else_body = else_body[1:-1]
+                        then_body = then[0][1:-1] \
+                            if then[0] and then[0][0].text == '{' \
+                            else then[0]
+                        if definite(then_body) and \
+                                definite(else_body):
+                            return True
+                if stmt[0].text == '{' and stmt[-1].text == '}':
+                    if definite(stmt[1:-1]):
+                        return True
+                if stmt[0].text in ('compute', 'unsafe'):
+                    brace = next((q for q, x in enumerate(stmt)
+                                  if x.text == '{'), None)
+                    if brace is not None and \
+                            definite(stmt[brace + 1:-1]):
+                        return True
+            return False
+        for fn in self.fns.values():
+            if self.fn_ret.get(fn.name) in KNOWN_TYPES and \
+                    not definite(fn.body):
+                self._sdiag('TH020', fn.pos)
+        # expression statements (TH027) and assignment targets
+        # (TH008/TH009), from the grammar stage's recorded spans
+        grammar = getattr(self, '_grammar', None)
+        if grammar is not None:
+            val_names, var_names = set(), set()
+            for q, t in enumerate(toks):
+                if t.text in ('var', 'val') and q + 1 < len(toks) \
+                        and toks[q + 1].kind == 'ident':
+                    (val_names if t.text == 'val'
+                     else var_names).add(toks[q + 1].text)
+            param_names = {p for fn in self.fns.values()
+                           for p in fn.params}
+            known_values = var_names | val_names | param_names \
+                | set(self.tape_types) \
+                | set(getattr(self, '_globals', ()) or ()) \
+                | set(self.geo_env_all)
+            for a, b in grammar.expr_stmts:
+                stmt = toks[a:b]
+                if not stmt:
+                    continue
+                # legal: user fn call, geometric side-effect call
+                if stmt[0].text in self.fns and len(stmt) > 1 \
+                        and stmt[1].text == '(':
+                    continue
+                if any(x.text in GEO_METHODS for x in stmt) and \
+                        stmt[-1].text == ')':
+                    continue
+                if stmt[0].text == 'raw_pt':
+                    continue  # context priority owns raw_pt (5.1)
+                if len(stmt) == 1 and stmt[0].text in self.tape_types:
+                    continue  # tape value use is TH104, not TH027
+                if len(stmt) == 1 and stmt[0].text in self.fns:
+                    # Bare function name as a statement is a value
+                    # use, TH058 (spec 5.5.3), not TH027.
+                    self._sdiag('TH058', stmt[0].pos)
+                    continue
+                # Call form on a non-callable (spec 5.5.3): a call
+                # statement is not a side-effect-free expression
+                # statement, so TH027 does not apply; the callee
+                # being a variable/tape/literal/element is TH065.
+                # An unknown callee name is TH057 (name stage).
+                if len(stmt) > 2 and stmt[1].text == '(' \
+                        and stmt[-1].text == ')':
+                    head = stmt[0]
+                    if head.text in known_values or \
+                            head.kind in ('int',) + UNITS or \
+                            head.text in ('true', 'false', 'ppem'):
+                        self._sdiag('TH065', head.pos)
+                        continue
+                    if head.kind == 'ident' \
+                            and head.text not in self.fns \
+                            and not head.text[0].isupper():
+                        continue  # undefined function: TH057 owns it
+                if len(stmt) > 3 and stmt[-1].text == ')' \
+                        and stmt[0].text in known_values \
+                        and any(x.text == '[' for x in stmt):
+                    # tape element call t[0]() (member calls are
+                    # TH059 / geometric methods, handled elsewhere)
+                    depth = 0
+                    for q, x in enumerate(stmt):
+                        depth += (x.text in '([{') - (x.text in ')]}')
+                        if x.text == '(' and depth == 1 and q > 0 \
+                                and stmt[q - 1].text == ']':
+                            self._sdiag('TH065', stmt[0].pos)
+                            break
+                    else:
+                        self._sdiag('TH027', stmt[0].pos)
+                    continue
+                self._sdiag('TH027', stmt[0].pos)
+            for a, b, _op in grammar.assigns:
+                lhs = toks[a:b]
+                if not lhs:
+                    continue
+                if len(lhs) == 1 and lhs[0].kind == 'ident':
+                    if lhs[0].text in val_names - var_names:
+                        self._sdiag('TH009', lhs[0].pos)
+                    elif lhs[0].text in self.fns or \
+                            lhs[0].text in self.tape_types:
+                        self._sdiag('TH008', lhs[0].pos)
+                elif lhs[0].text == 'raw_pt':
+                    continue  # TH022/TH032/TH007 priority (5.1)
+                elif len(lhs) >= 3 and lhs[1].text == '[' and \
+                        lhs[0].text in self.tape_types:
+                    pass  # tape element assignment
+                elif any(x.text == '.' for x in lhs):
+                    self._sdiag('TH008', lhs[0].pos)
+                else:
+                    self._sdiag('TH008', lhs[0].pos)
+        # empty-glyph side effects (TH069); a missing outline item
+        # is TH071, and TH069 must not be guessed for it (1.1.2(5))
+        for gi, (name, body, _text, pos) in enumerate(self.glyphs):
+            if not self._contours_for(gi, name) \
+                    and not self._outline_missing(gi, name):
+                self._empty_glyph_side_effects(gi, body)
+
+    def _check_decl(self, name, decl_type, expr, pos):
+        # literal range (unary-minus exception) on plain literals
+        joined = ''.join(t.text for t in expr)
+        if re.fullmatch(r'[+-]?\(?-?\d+(?:\.(?:px|funits|frames))?\)?', joined) \
+                or re.fullmatch(r'--\d+', joined):
+            code = refparser.check_literal_range(joined)
+            if code:
+                self.diag(code, pos)
+        etype, zero_poly = self._infer(expr, pos)
+        if decl_type in GEO_TYPES:
+            pass  # geometry_type_stage owns handle decl validation
+        elif decl_type in KNOWN_TYPES:
+            self.var_types[name] = decl_type
+            if etype is not None and etype != decl_type and \
+                    etype not in GEO_TYPES:
+                # zero polymorphism does NOT apply to assignment (TH104);
+                # geo RHS into scalar decl is TH104 from geometry stage
+                self.diag('TH104', pos)
+        elif decl_type is None and etype is not None and \
+                etype not in GEO_TYPES:
+            self.var_types[name] = etype
+
+    # ---------- geometric handle typing (3.2 / 3.6) ----------
+    @staticmethod
+    def _handle(static, concrete, axis, origin, kind, head=None,
+                members=(), token=None):
+        return dict(static=static, concrete=concrete, axis=axis,
+                    origin=origin, kind=kind, head=head,
+                    members=tuple(members), token=token)
+
+    def _apply_geo_members(self, h, members):
+        """Member access on a handle by its STATIC type.
+        Returns (handle|None, error_code|None). Metadata (axis,
+        origin, concrete) is preserved through derivation."""
+        for mem in members:
+            st = h['static']
+            if h['kind'] == 'width' or st in ('Selector', 'EdgeRef',
+                                              'PointRef', 'TokenRef'):
+                return None, 'TH014'
+            if st == 'StemPair':
+                if mem not in ('Outer', 'Inner'):
+                    return None, 'TH014'
+                h = self._handle('EdgeRef', 'EdgeRef', h['axis'],
+                                 h['origin'], 'edge', h['head'],
+                                 h['members'] + (mem,))
+            elif st == 'VerticalStemPair':
+                if mem in ('Outer', 'Inner', 'Left', 'Right'):
+                    h = self._handle('EdgeRef', 'EdgeRef', 'X',
+                                     h['origin'], 'edge', h['head'],
+                                     h['members'] + (mem,))
+                elif mem == 'Width':
+                    h = self._handle('Width', h['concrete'], 'X',
+                                     h['origin'], 'width', h['head'],
+                                     h['members'] + (mem,))
+                else:
+                    return None, 'TH014'
+            elif st == 'HorizontalStemPair':
+                if mem in ('Outer', 'Inner', 'Top', 'Bottom'):
+                    h = self._handle('EdgeRef', 'EdgeRef', 'Y',
+                                     h['origin'], 'edge', h['head'],
+                                     h['members'] + (mem,))
+                elif mem == 'Height':
+                    h = self._handle('Height', h['concrete'], 'Y',
+                                     h['origin'], 'width', h['head'],
+                                     h['members'] + (mem,))
+                else:
+                    return None, 'TH014'
+            else:
+                return None, 'TH014'
+        return h, None
+
+    def _const_index_value(self, text):
+        lexed = refparser.lex(text.encode())
+        if lexed.errors:
+            return None
+        v, ty, c, err = self._const_eval(lexed.tokens)
+        return v if c and ty == 'int' and not err else None
+
+    def _chain_handle(self, expr, env, token_env):
+        """Static handle for a chain expression string.
+        Returns (handle|None, error|None); handle kind may be
+        'intermediate' or 'token_candidate'."""
+        # whitespace/comments/newlines between chain tokens are not
+        # significant; token-joined input already has none, but
+        # stab-exception LHS strings may
+        expr = re.sub(r'\s+', '', expr)
+        while expr.startswith('(') and expr.endswith(')') and \
+                expr.count('(') == expr.count(')'):
+            inner = expr[1:-1].strip()
+            # only strip a truly enclosing pair
+            depth, ok = 0, True
+            for i, ch in enumerate(expr):
+                depth += (ch == '(') - (ch == ')')
+                if depth == 0 and i < len(expr) - 1:
+                    ok = False; break
+            if not ok:
+                break
+            expr = inner
+        m = re.fullmatch(r'Tokens\.(\w+)', expr)
+        if m:
+            return self._handle('TokenRef', 'TokenRef', None,
+                                f'Tokens.{m.group(1)}', 'token_candidate',
+                                token=m.group(1)), None
+        if expr in ('Tokens', 'VerticalPair', 'HorizontalBar', 'Contour') \
+                or re.fullmatch(r'Contour\[[^\]]+\](\.Extremes)?', expr):
+            return self._handle(None, None, None, expr,
+                                'intermediate'), None
+        m = re.fullmatch(
+            r'(VerticalPair|HorizontalBar)\.(\w+)'
+            r'((?:\.\w+)*)', expr)
+        if m:
+            head, which = m.group(1), m.group(2)
+            members = [x for x in m.group(3).split('.') if x]
+            if head == 'VerticalPair':
+                if which not in ('Leftmost', 'Rightmost'):
+                    return None, 'TH014'
+                h = self._handle('VerticalStemPair', 'VerticalStemPair',
+                                 'X', f'VerticalPair.{which}', 'pair',
+                                 head=f'VerticalPair.{which}')
+            else:
+                if which != 'Middle':
+                    return None, 'TH014'
+                h = self._handle('HorizontalStemPair',
+                                 'HorizontalStemPair', 'Y',
+                                 'HorizontalBar.Middle', 'pair',
+                                 head='HorizontalBar.Middle')
+            return self._apply_geo_members(h, members)
+        m = re.fullmatch(r'Contour\[(.+)\]\.Extremes\.(\w+)', expr)
+        if m:
+            which = m.group(2)
+            if which not in ('Top', 'Bottom', 'Left', 'Right'):
+                return None, 'TH014'
+            idx = self._const_index_value(m.group(1))
+            head = f'Contour[{idx}].Extremes.{which}' \
+                if idx is not None else expr
+            return self._handle(
+                'PointRef', 'PointRef',
+                'Y' if which in ('Top', 'Bottom') else 'X',
+                head, 'point', head=head), None
+        if expr in ('Baseline', 'CapHeight'):
+            return self._handle('EdgeRef', 'EdgeRef', 'Y', expr,
+                                'edge', head=expr), None
+        m = re.fullmatch(r'raw_pt\((.+)\)', expr)
+        if m:
+            # raw_pt origin: no intrinsic axis (3.6.1 metadata rule);
+            # the index is a ConstExpr int (may be negative / an
+            # expression / Tokens.const), normalized for generation
+            idx = self._const_index_value(m.group(1))
+            head = f'raw_pt({idx})' if idx is not None else expr
+            return self._handle('PointRef', 'PointRef', None, head,
+                                'point', head=head), None
+        m = re.fullmatch(r'([A-Za-z_]\w*)((?:\.\w+)*)', expr)
+        if m:
+            name = m.group(1)
+            members = [x for x in m.group(2).split('.') if x]
+            if name in token_env and not members:
+                return self._handle('TokenRef', 'TokenRef', None,
+                                    f'Tokens.{token_env[name]}', 'token',
+                                    token=token_env[name]), None
+            if name in env:
+                return self._apply_geo_members(dict(env[name]), members)
+            return None, None
+        return None, None
+
+    @staticmethod
+    def _geo_method_ok(h, method):
+        st = h['static']
+        if h['kind'] == 'width':
+            return method == 'ConstrainTo'
+        if st == 'Selector' or st == 'TokenRef':
+            return False
+        if st == 'StemPair':
+            return method in ('AlignToGrid', 'Touch')
+        if st in ('VerticalStemPair', 'HorizontalStemPair'):
+            return method in ('AlignToGrid', 'Touch')
+        if st == 'EdgeRef':
+            return method in ('AlignToGrid', 'Touch', 'Shift',
+                              'ShiftX', 'ShiftY')
+        if st == 'PointRef':
+            # .Shift needs an intrinsic axis; PointRef has none in
+            # the method table (ShiftX/ShiftY only, 3.6)
+            return method in ('AlignToGrid', 'Touch', 'ShiftX',
+                              'ShiftY', 'InterpolateBetween')
+        return False
+
+    def _validate_index_toks(self, toks, gi):
+        """Contour[expr] / raw_pt(expr) index validation (3.2.2):
+        TH016 arity > TH044 constancy > TH104 type > TH108 range.
+        Returns True if a diagnostic was emitted for any index in
+        toks.  Each construct position is checked once."""
+        bad = False
+        checked = getattr(self, '_index_checked', None)
+        if checked is None:
+            checked = self._index_checked = {}
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t.text == 'Contour' and i + 1 < len(toks) \
+                    and toks[i + 1].text == '[':
+                if t.pos in checked:
+                    bad = bad or checked[t.pos]
+                    i += 1; continue
+                depth, j = 0, i + 1
+                while j < len(toks):
+                    depth += (toks[j].text == '[') - (toks[j].text == ']')
+                    j += 1
+                    if depth == 0:
+                        break
+                expr = toks[i + 2:j - 1]
+                contours = self._contours_for(
+                    gi, self.glyphs[gi][0]) if gi is not None else []
+                # Missing outline item: TH071 owns the glyph and
+                # the index range must not be guessed (1.1.2(5));
+                # constancy/type checks still apply.
+                count = 10 ** 9 if gi is not None and \
+                    self._outline_missing(gi, self.glyphs[gi][0]) \
+                    else len(contours)
+                got = self._constexpr_check(
+                    'contour.index', expr, t.pos, glyph=gi,
+                    contour_count=count)
+                checked[t.pos] = got is None
+                bad = bad or got is None
+                if got is None and self.diags:
+                    self._ctx_spans.append(
+                        (t.pos, toks[j - 1].pos, self.diags[-1].code,
+                         ('geometry', 'lexical')))
+                i = j; continue
+            if t.text == 'raw_pt' and i + 1 < len(toks) \
+                    and toks[i + 1].text == '(':
+                if t.pos in checked:
+                    bad = bad or checked[t.pos]
+                    i += 1; continue
+                depth, j = 0, i + 1
+                while j < len(toks):
+                    depth += (toks[j].text == '(') - (toks[j].text == ')')
+                    j += 1
+                    if depth == 0:
+                        break
+                inner = toks[i + 2:j - 1]
+                parts, depth, start = [], 0, 0
+                for q, x in enumerate(inner):
+                    depth += (x.text in '([{') - (x.text in ')]}')
+                    if depth == 0 and x.text == ',':
+                        parts.append(inner[start:q]); start = q + 1
+                if inner:
+                    parts.append(inner[start:])
+                if len(parts) != 1:
+                    self.diag('TH016', t.pos, glyph=gi)
+                    checked[t.pos] = True; bad = True
+                else:
+                    got = self._constexpr_check(
+                        'raw_pt.index', parts[0], t.pos, glyph=gi)
+                    checked[t.pos] = got is None
+                    bad = bad or got is None
+                if bad and self.diags:
+                    self._ctx_spans.append(
+                        (t.pos, toks[j - 1].pos, self.diags[-1].code,
+                         ('geometry', 'lexical')))
+                i = j; continue
+            i += 1
+        return bad
+
+    def geometry_type_stage(self, result):
+        """PointRef/EdgeRef/StemPair typing: alias binding, type
+        annotation, upcast (metadata preserved, method set narrowed
+        to the static type), downcast/mismatch TH104, var storage
+        TH054, inapplicable member/method TH014 (3.2, 3.6).
+
+        Token-based single pass in source order (C05): comments and
+        string contents never reach this stage, declarations and
+        method calls are interleaved so a sibling-block rebinding
+        does not retroactively change an earlier call's receiver
+        type, and each binding records its declaration position and
+        enclosing-block end so generation resolves the binding that
+        was in scope at the call site."""
+        self.geo_bindings = []
+        for gi, (name, body, _text, _gpos) in enumerate(self.glyphs):
+            env, token_env = {}, {}
+            bindings = []
+            scalar_names = set(getattr(self, '_globals', ()) or ()) \
+                - set(getattr(self, '_all_tape_names', ()) or ())
+            composite = any(t.text == 'compose' for t in body)
+            # brace matching for block kinds / scope ends
+            match, stack = {}, []
+            for q, t in enumerate(body):
+                if t.text == '{':
+                    stack.append(q)
+                elif t.text == '}' and stack:
+                    o = stack.pop()
+                    match[o] = q; match[q] = o
+            glyph_end = body[-1].pos + 1 if body else 0
+            frames = [('glyph', glyph_end)]  # (kind, end_pos)
+
+            def context():
+                # outermost special context wins: a when block
+                # inside compute is a placement violation (TH056),
+                # not a when action
+                for kind, _e in frames[1:]:
+                    if kind in ('when', 'compute', 'control', 'stab',
+                                'asm'):
+                        return kind
+                return 'glyph'
+
+            def emit(code, pos, span_end=None):
+                if composite:
+                    return
+                self.diag(code, pos, glyph=gi)
+                if span_end is not None:
+                    # local priority: this diagnosis owns the
+                    # construct; competing fatals inside are dropped
+                    self._ctx_spans.append((pos, span_end, code))
+
+            def process_call(recv_toks, method, arg_toks, pos,
+                             span_end):
+                ctx = context()
+                recv = ''.join(t.text for t in recv_toks)
+                # context prohibition outranks applicability/index
+                if ctx == 'when' and method not in (
+                        'Shift', 'ShiftX', 'ShiftY'):
+                    emit('TH014', pos, span_end)
+                    return
+                kinds = [k for k, _e in frames[1:]]
+                if 'when' in kinds and any(
+                        k in ('compute', 'control')
+                        for k in kinds[:kinds.index('when')]):
+                    # when placement inside compute/control is
+                    # TH056 and outranks the arm's own diagnostics
+                    # (TH044/TH014), unlike a direct Phase 3 Shift.
+                    emit('TH056', pos, span_end)
+                    return
+                if ctx in ('compute', 'control') and method in (
+                        'AlignToGrid', 'ConstrainTo',
+                        'InterpolateBetween', 'Touch'):
+                    # Static ops only: Shift/ShiftX/ShiftY are
+                    # Phase 3 dynamic displacements and are legal
+                    # inside compute/control (spec 5.3(3), DoF rule
+                    # for conditional displacement).
+                    emit('TH056', pos, span_end)
+                    return
+                if not composite:
+                    self._validate_index_toks(recv_toks, gi)
+                h, err = self._chain_handle(recv, env, token_env)
+                if err:
+                    emit(err, pos)
+                    return
+                if h is None:
+                    head = recv_toks[0].text if recv_toks else ''
+                    if head in scalar_names or head in self.var_types:
+                        emit('TH014', pos)
+                    elif ctx == 'when':
+                        emit('TH014', pos, span_end)
+                    # unknown geometry-like chain: Checker TH004
+                    return
+                if h['kind'] in ('intermediate', 'token_candidate'):
+                    emit('TH014', pos)
+                    return
+                if not self._geo_method_ok(h, method):
+                    emit('TH014', pos)
+                    return
+                if method == 'ConstrainTo':
+                    # CVT context (spec 5.2.1): the argument must be
+                    # a val token (directly or via a TokenRef alias);
+                    # a const token is TH036 in the type phase, so
+                    # it outranks geometry-phase TH002/TH004 for the
+                    # same glyph.  Generation used to be the only
+                    # place this was diagnosed, which a geometry
+                    # fatal masked entirely.
+                    arg = [t.text for t in arg_toks]
+                    while len(arg) >= 2 and arg[0] == '(' \
+                            and arg[-1] == ')':
+                        arg = arg[1:-1]
+                    tok_name = None
+                    if len(arg) == 3 and arg[0] == 'Tokens' \
+                            and arg[1] == '.':
+                        tok_name = arg[2]
+                    elif len(arg) == 1 and arg[0] in token_env:
+                        tok_name = token_env[arg[0]]
+                    if tok_name is not None:
+                        d = self.token_defs.get(tok_name)
+                        if d is None:
+                            emit('TH005', pos)
+                        elif d['kind'] == 'const':
+                            emit('TH036', pos)
+                if method == 'InterpolateBetween':
+                    if not composite:
+                        self._validate_index_toks(arg_toks, gi)
+                    parts, depth, start = [], 0, 0
+                    for q, x in enumerate(arg_toks):
+                        depth += (x.text in '([{') - (x.text in ')]}')
+                        if depth == 0 and x.text == ',':
+                            parts.append(arg_toks[start:q])
+                            start = q + 1
+                    if arg_toks:
+                        parts.append(arg_toks[start:])
+                    for part in parts:
+                        ah, aerr = self._chain_handle(
+                            ''.join(t.text for t in part), env, token_env)
+                        if aerr or ah is None or \
+                                ah['static'] != 'PointRef':
+                            emit('TH104', pos)
+                            break
+                if method in ('Shift', 'ShiftX', 'ShiftY') \
+                        and ctx != 'when' and arg_toks:
+                    # when-arm displacement constancy/type is owned
+                    # by _when_disp (TH044 > TH104); elsewhere a
+                    # type error inside the argument (1.px + 1) is
+                    # TH104 here, not silently dropped
+                    before = len(self.diags)
+                    ty, _z = self._infer(arg_toks, pos,
+                                         emit=not composite)
+                    if len(self.diags) == before and ty is not None \
+                            and ty != 'px':
+                        emit('TH104', pos)
+
+            def scan_calls(toks):
+                """Process geo method calls inside a token segment
+                (declaration RHS, arguments)."""
+                q = 0
+                while q < len(toks):
+                    parsed = parse_call(toks, q)
+                    if parsed:
+                        recv, method, args, end = parsed
+                        process_call(recv, method, args,
+                                     toks[q].pos, toks[end - 1].pos)
+                        q = end
+                    else:
+                        q += 1
+
+            def parse_call(toks, q):
+                """Chain .Method(args) starting at q, or None.
+                Receiver: head (ident / Contour[..] / raw_pt(..))
+                plus .member segments."""
+                t = toks[q]
+                if t.kind not in ('ident', 'keyword') or q > 0 and \
+                        toks[q - 1].text == '.':
+                    return None
+                j = q + 1
+                if t.text == 'Contour' and j < len(toks) \
+                        and toks[j].text == '[':
+                    depth = 0
+                    while j < len(toks):
+                        depth += (toks[j].text == '[') \
+                            - (toks[j].text == ']')
+                        j += 1
+                        if depth == 0:
+                            break
+                elif t.text == 'raw_pt' and j < len(toks) \
+                        and toks[j].text == '(':
+                    depth = 0
+                    while j < len(toks):
+                        depth += (toks[j].text == '(') \
+                            - (toks[j].text == ')')
+                        j += 1
+                        if depth == 0:
+                            break
+                recv_end = j
+                while j + 2 < len(toks) and toks[j].text == '.' \
+                        and toks[j + 1].kind in ('ident', 'keyword'):
+                    if toks[j + 1].text in GEO_METHODS and \
+                            toks[j + 2].text == '(':
+                        depth, k = 0, j + 2
+                        while k < len(toks):
+                            depth += (toks[k].text == '(') \
+                                - (toks[k].text == ')')
+                            k += 1
+                            if depth == 0:
+                                break
+                        return (toks[q:j], toks[j + 1].text,
+                                toks[j + 3:k - 1], k)
+                    j += 2
+                    recv_end = j
+                return None
+
+            i = 0
+            while i < len(body):
+                t = body[i]
+                if t.text == '{':
+                    kind = 'block'
+                    k = i - 1
+                    if k >= 0 and body[k].text == ')':
+                        depth = 0
+                        while k >= 0:
+                            depth += (body[k].text == ')') \
+                                - (body[k].text == '(')
+                            k -= 1
+                            if depth == 0:
+                                break
+                    prev = body[k].text if k >= 0 else ''
+                    if prev == 'compute':
+                        kind = 'compute'
+                    elif prev in ('if', 'else', 'while', 'for'):
+                        kind = 'control'
+                    elif prev in ('when', 'stab', 'asm', 'unsafe'):
+                        kind = prev
+                    elif prev == '=>':
+                        kind = 'when'
+                    end = match.get(i)
+                    frames.append((kind, body[end].pos
+                                   if end is not None else glyph_end))
+                    i += 1
+                    continue
+                if t.text == '}':
+                    if len(frames) > 1:
+                        frames.pop()
+                    i += 1
+                    continue
+                if t.text == 'asm' and i + 1 < len(body) \
+                        and body[i + 1].text == '{':
+                    end = match.get(i + 1)
+                    i = end + 1 if end is not None else len(body)
+                    continue
+                if t.text == 'stab' and i + 1 < len(body) \
+                        and body[i + 1].text == '{':
+                    # exceptions LHS validated in stab stage
+                    end = match.get(i + 1)
+                    i = end + 1 if end is not None else len(body)
+                    continue
+                if t.text == 'tape' and i + 1 < len(body) \
+                        and body[i + 1].text == '<':
+                    span = self._tape_span(body, i)
+                    i = span['end'] if span else i + 1
+                    continue
+                if t.text in ('val', 'var') and i + 1 < len(body) \
+                        and body[i + 1].kind in ('ident', 'keyword'):
+                    vname = body[i + 1].text
+                    j = i + 2
+                    decl_type = None
+                    if j < len(body) and body[j].text == ':':
+                        if j + 1 < len(body) \
+                                and body[j + 1].text == 'tape':
+                            decl_type = 'tape'
+                            span = self._tape_span(body, j + 1)
+                            j = span['end'] - 1 if span else j + 2
+                        elif j + 1 < len(body):
+                            decl_type = body[j + 1].text
+                            j += 2
+                    rhs = []
+                    if j < len(body) and body[j].text == '=':
+                        k, depth = j + 1, 0
+                        while k < len(body) and not (
+                                depth == 0 and body[k].text in (';', '}')):
+                            depth += (body[k].text in '([{') \
+                                - (body[k].text in ')]}')
+                            k += 1
+                        rhs = body[j + 1:k]
+                        end_i = k
+                    else:
+                        end_i = j
+                    if rhs:
+                        scan_calls(rhs)
+                    pos = t.pos
+                    bound = None
+                    if rhs and decl_type != 'tape':
+                        index_bad = False
+                        if not composite:
+                            index_bad = self._validate_index_toks(
+                                rhs, gi)
+                        h, err = self._chain_handle(
+                            ''.join(x.text for x in rhs), env, token_env)
+                        if err:
+                            emit(err, pos)
+                        elif h is None:
+                            if decl_type in GEO_TYPES and not index_bad:
+                                emit('TH104', pos)
+                        elif h['kind'] in ('intermediate', 'width'):
+                            emit('TH014', pos)
+                        elif t.text == 'var':
+                            emit('TH104' if decl_type in KNOWN_TYPES
+                                 else 'TH054', pos)
+                            if h['kind'] != 'token_candidate':
+                                bound = h
+                        elif h['kind'] == 'token_candidate':
+                            if decl_type == 'TokenRef':
+                                # TokenRef binding is a CVT context:
+                                # a const token here is TH036 (5.2.1)
+                                d = self.token_defs.get(h['token'])
+                                if d is None:
+                                    emit('TH005', pos)
+                                elif d['kind'] == 'const':
+                                    emit('TH036', pos)
+                                token_env[vname] = h['token']
+                                bound = self._handle(
+                                    'TokenRef', 'TokenRef', None,
+                                    h['origin'], 'token',
+                                    token=h['token'])
+                            elif decl_type in GEO_TYPES:
+                                emit('TH104', pos)
+                        elif decl_type is None:
+                            bound = h
+                        elif decl_type in GEO_TYPES:
+                            if _geo_subtype(h['static'], decl_type):
+                                bound = dict(h)
+                                bound['static'] = decl_type
+                                if decl_type == 'TokenRef' \
+                                        and h.get('token'):
+                                    token_env[vname] = h['token']
+                            else:
+                                emit('TH104', pos)
+                        elif decl_type in KNOWN_TYPES:
+                            emit('TH104', pos)
+                    if bound is not None:
+                        env[vname] = bound
+                        scalar_names.discard(vname)
+                        bindings.append(dict(
+                            name=vname, handle=bound, decl_pos=pos,
+                            scope_end=frames[-1][1]))
+                    else:
+                        env.pop(vname, None)
+                        token_env.pop(vname, None)
+                        if decl_type not in GEO_TYPES:
+                            scalar_names.add(vname)
+                    i = end_i + 1 if end_i < len(body) \
+                        and body[end_i].text == ';' else end_i
+                    continue
+                # geo method call statement / expression
+                parsed = parse_call(body, i)
+                if parsed:
+                    recv, method, args, end = parsed
+                    span_end = body[end - 1].pos
+                    if end < len(body) and body[end].text == ';':
+                        span_end = body[end].pos
+                    process_call(recv, method, args, t.pos, span_end)
+                    i = end
+                    continue
+                # bare raw_pt statement / assignment
+                if t.text == 'raw_pt' and i + 1 < len(body) \
+                        and body[i + 1].text == '(' and (
+                        i == 0 or body[i - 1].text in
+                        (';', '{', '}', '=>')):
+                    depth, j = 0, i + 1
+                    while j < len(body):
+                        depth += (body[j].text == '(') \
+                            - (body[j].text == ')')
+                        j += 1
+                        if depth == 0:
+                            break
+                    nxt = body[j].text if j < len(body) else ''
+                    if nxt in (';', '='):
+                        ctx = context()
+                        span_end = body[j].pos
+                        if ctx == 'when':
+                            emit('TH014', t.pos, span_end)
+                        elif ctx in ('compute', 'control'):
+                            emit('TH056', t.pos, span_end)
+                        elif not composite:
+                            flags = self.glyph_flags[gi] \
+                                if gi < len(self.glyph_flags) else set()
+                            # unsafe(RawPoints) block flags are not
+                            # tracked here; raw_pt_stage owns TH007
+                            # and only fires without the flag, so
+                            # emit 008/027 only when the glyph-level
+                            # flag is present or an enclosing unsafe
+                            # block grants it (checked by span drop
+                            # of the competing Checker diagnosis)
+                            if 'RawPoints' in flags or any(
+                                    x.text == 'RawPoints'
+                                    for x in body[:i]):
+                                emit('TH008' if nxt == '=' else 'TH027',
+                                     t.pos, span_end)
+                            else:
+                                self._validate_index_toks(
+                                    body[i:j], gi)
+                        i = j
+                        continue
+                # when-arm non-displacement action: foo(); / x;
+                if context() == 'when' and t.kind in ('ident', 'keyword') \
+                        and (i == 0 or body[i - 1].text in
+                             (';', '{', '}', '=>')) \
+                        and t.text not in ('in', 'when', 'true', 'false'):
+                    nxt = body[i + 1].text if i + 1 < len(body) else ''
+                    if nxt == '(' and t.text not in (
+                            'raw_pt', 'cast', 'Tokens'):
+                        j = i
+                        while j < len(body) and body[j].text != ';':
+                            j += 1
+                        emit('TH014', t.pos,
+                             body[j].pos if j < len(body) else t.pos)
+                        i = j
+                        continue
+                    if nxt == ';':
+                        emit('TH014', t.pos, body[i + 1].pos)
+                        i += 2
+                        continue
+                # val alias reassignment TH009
+                if t.text in env and i + 1 < len(body) and \
+                        body[i + 1].text in ('=', '+=', '-=', '*=',
+                                             '/=', '%=', '<<=', '>>=') \
+                        and (i == 0 or body[i - 1].text not in
+                             ('.', 'val', 'var')):
+                    emit('TH009', t.pos)
+                    i += 2
+                    continue
+                i += 1
+            self.geo_envs.append(env)
+            self.token_envs.append(token_env)
+            self.geo_bindings.append(bindings)
+            self.geo_env_all.update(env)
+            result.geo_handles[name] = {
+                k: {f: v[f] for f in
+                    ('static', 'concrete', 'axis', 'origin', 'kind')}
+                for k, v in env.items()}
+
+
+    def _check_comparisons(self, toks):
+        for i, t in enumerate(toks):
+            if t.text not in ('==', '!='):
+                continue
+            left, right = toks[i - 1] if i else None, \
+                toks[i + 1] if i + 1 < len(toks) else None
+            if left is None or right is None:
+                continue
+            for a, b in ((left, right), (right, left)):
+                a_type = self.var_types.get(a.text) if a.kind == 'ident' else \
+                    (a.kind if a.kind in UNITS else None)
+                if a_type in UNITS:
+                    if b.kind in ('int',) + UNITS:
+                        code = refparser.check_unit_comparison(
+                            a_type, b.text, b.kind)
+                        if code:
+                            self.diag(code, t.pos)
+                    elif b.kind == 'ident' and self.var_types.get(b.text):
+                        code = refparser.check_unit_comparison(
+                            a_type, b.text, self.var_types[b.text])
+                        if code:
+                            self.diag(code, t.pos)
+                    break
+
+
+    # ---------- ConstExpr evaluation (tokens/metrics/kerning/stab) ----------
+    def _const_eval(self, expr, design=False, upto=None,
+                    const_env=None):
+        """-> (value, type, is_const, error_code).  ConstExpr subset
+        (spec 3.4.3): literals, Tokens.const (Tokens.val only in a
+        design-space context), visible tape ident.length, val
+        constants from const_env (TH074 analysis only; var never
+        propagates), unary/binary ops and non-ppem casts.  Dynamic
+        references (variables, ppem, tape elements, fn calls) yield
+        is_const False with their declared type when known, so an
+        operator type error inside a dynamic expression is still an
+        internal error (TH104/TH023/TH038/TH024) outranking the
+        constancy violation.  Operator typing mirrors _infer /
+        spec 3.4; zero-polymorphic forms (2.6.1) are tracked as
+        internal 'z*' pseudo-types and normalized to int on return.
+        """
+        toks = list(expr); pos = [0]
+        GEO = {'VerticalPair', 'HorizontalBar', 'Contour', 'Baseline',
+               'CapHeight', 'raw_pt'}
+        class Bad(Exception):
+            def __init__(s, code): s.code = code
+        def peek(): return toks[pos[0]] if pos[0] < len(toks) else None
+        def nxt():
+            t = peek(); pos[0] += 1; return t
+        def is_zero(ty):
+            return ty is not None and ty.startswith('z')
+        def base(ty):
+            return 'int' if is_zero(ty) else ty
+        def consume_balanced(open_t, close_t):
+            depth = 0
+            while peek():
+                x = nxt()
+                depth += (x.text == open_t) - (x.text == close_t)
+                if depth == 0:
+                    break
+        def primary():
+            t = nxt()
+            if t is None:
+                raise Bad('TH001')
+            if t.text == '(':
+                v, ty, c = or_expr()
+                if not peek() or nxt().text != ')':
+                    raise Bad('TH001')
+                if ty == 'z0':
+                    ty = 'zp1'
+                elif ty == 'zp1':
+                    ty = 'zp2'
+                elif is_zero(ty):
+                    ty = 'int'
+                return v, ty, c
+            if t.kind == 'int':
+                return t.value, ('z0' if t.value == 0 and
+                                 refparser.is_zero_polymorphic(t.text)
+                                 else 'int'), True
+            if t.kind in UNITS:
+                return t.value, t.kind, True
+            if t.text in ('true', 'false'):
+                return (1 if t.text == 'true' else 0), 'bool', True
+            if t.text in GEO:
+                raise Bad('TH022')
+            if t.text == 'ppem':
+                return 0, 'int', False
+            if t.text == 'Tokens':
+                if not peek() or nxt().text != '.':
+                    raise Bad('TH001')
+                name_tok = nxt()
+                name = name_tok.text if name_tok else ''
+                d = self.token_defs.get(name)
+                if d is None or (upto is not None and name not in upto):
+                    raise Bad('TH005')
+                if d['value'] is None:
+                    return 0, d['type'] or 'funits', False
+                if d['kind'] == 'val' and not design:
+                    return d['value'], 'px', False  # RCVT dynamic
+                return d['value'], d['type'], True
+            if t.text == 'cast':
+                # cast < T > ( expr )
+                if not peek() or nxt().text != '<':
+                    raise Bad('TH001')
+                _tstart = pos[0]
+                tt = nxt(); target = tt.text if tt else ''
+                if target == 'tape':
+                    _k = _tstart
+                    _elem = toks[_k + 2] if _k + 2 < len(toks) \
+                        and toks[_k + 1].text == '<' else None
+                    while _elem is not None and _elem.text == 'tape':
+                        _k += 2
+                        _elem = toks[_k + 2] if _k + 2 < len(toks) \
+                            and toks[_k + 1].text == '<' else None
+                    if _elem is not None \
+                            and _elem.text not in KNOWN_TYPES \
+                            and _elem.text not in GEO_TYPES:
+                        raise Bad('TH051')
+                    raise Bad('TH104')
+                if target in GEO_TYPES:
+                    raise Bad('TH104')
+                if target not in KNOWN_TYPES:
+                    raise Bad('TH051')
+                if not peek() or nxt().text != '>':
+                    raise Bad('TH001')
+                if not peek() or nxt().text != '(':
+                    raise Bad('TH001')
+                v, ty, c = or_expr()
+                if not peek() or nxt().text != ')':
+                    raise Bad('TH001')
+                ty = base(ty)
+                if ty is not None and ty != target and \
+                        (target, ty) not in CAST_ALLOWED:
+                    raise Bad('TH104')
+                if {target, ty} == {'px', 'funits'}:
+                    return v, target, False  # ppem-dependent
+                if target == 'px' and ty == 'int':
+                    v = v * 64
+                elif target == 'int' and ty == 'px':
+                    v = int(v / 64)
+                elif target == 'bool' and ty == 'int':
+                    v = 1 if v else 0
+                if c and target in ('int', 'funits', 'frames', 'px') \
+                        and not (-2**31 <= v <= 2**31 - 1):
+                    raise Bad('TH049')
+                return v, target, c
+            if t.kind in ('ident', 'keyword'):
+                if const_env and t.text in const_env and not (
+                        peek() and peek().text in ('(', '.', '[')):
+                    v, ty = const_env[t.text]
+                    return v, ty, True
+                if peek() and peek().text == '(':
+                    consume_balanced('(', ')')
+                    return 0, self.fn_ret.get(t.text), False
+                if peek() and peek().text == '[':
+                    consume_balanced('[', ']')
+                    # tape element access is dynamic (3.4.3); the
+                    # element type is known from the declaration
+                    return 0, self.tape_types.get(t.text), False
+                if peek() and peek().text == '.':
+                    nxt(); member = nxt()
+                    mname = member.text if member else ''
+                    if mname == 'length':
+                        # visible tape length is a ConstExpr
+                        # (3.4.3 item 3): latest declaration whose
+                        # name precedes this use and whose lexical
+                        # scope still contains it (a sibling block's
+                        # same-name tape does not resolve)
+                        decls = getattr(self, '_tape_length_decls',
+                                        {}).get(t.text, ())
+                        cand = [n for dpos, n, until in decls
+                                if dpos < t.pos < until]
+                        if cand:
+                            return cand[-1], 'int', True
+                        return 0, 'int', False
+                    if t.text in self.tape_types or \
+                            self.var_types.get(t.text) in KNOWN_TYPES:
+                        raise Bad('TH059')
+                    while peek() and peek().text == '.':
+                        nxt(); nxt()
+                    if peek() and peek().text == '(':
+                        consume_balanced('(', ')')
+                    return 0, None, False
+                # dynamic reference (variable); declared type if known
+                return 0, self.var_types.get(t.text), False
+            raise Bad('TH001')
+        def unary():
+            t = peek()
+            if t and t.text in ('-', '+', '!', '~'):
+                nxt(); v, ty, c = unary()
+                if t.text == '!':
+                    if ty is not None and base(ty) != 'bool':
+                        raise Bad('TH024')
+                    return (0 if v else 1), 'bool', c
+                if t.text == '~':
+                    if ty is not None and base(ty) != 'int':
+                        raise Bad('TH024')
+                    return ~v, 'int', c
+                if base(ty) == 'bool':
+                    raise Bad('TH024')
+                if t.text == '-':
+                    v = -v
+                    if c and base(ty) in ('int', 'funits', 'frames',
+                                          'px') and not (
+                            -2**31 <= v <= 2**31 - 1):
+                        raise Bad('TH049')
+                if ty == 'z0':
+                    ty = 'zs'
+                elif ty == 'zp1':
+                    ty = 'zsp'
+                elif is_zero(ty):
+                    ty = 'int'
+                return v, ty, c
+            return primary()
+        def combine_type(o, ty, ty2):
+            """Result type per spec 3.4, or raise the internal
+            operator diagnostic.  Unknown (None) operand types do
+            not diagnose; the known side propagates."""
+            za, zb = is_zero(ty), is_zero(ty2)
+            ta, tb = base(ty), base(ty2)
+            if o in ('&&', '||'):
+                if ta not in (None, 'bool') or tb not in (None, 'bool'):
+                    raise Bad('TH104')
+                return 'bool'
+            if o in ('==', '!=', '<', '>', '<=', '>='):
+                if ta == tb == 'bool':
+                    if o not in ('==', '!='):
+                        raise Bad('TH023')
+                elif ta and tb and ta != tb:
+                    if (za and tb in UNITS) or (zb and ta in UNITS):
+                        pass  # zero-polymorphic comparison
+                    elif ta in UNITS and tb == 'int' or \
+                            tb in UNITS and ta == 'int':
+                        raise Bad('TH038')
+                    else:
+                        raise Bad('TH023')
+                return 'bool'
+            if o in ('<<', '>>', '&', '|', '^'):
+                if ta not in (None, 'int') or tb not in (None, 'int'):
+                    raise Bad('TH104')
+                return 'int'
+            # arithmetic + - * / %
+            if za and tb:
+                return tb
+            if zb and ta:
+                return ta
+            if ta is None or tb is None:
+                return ta or tb
+            if ta == 'bool' or tb == 'bool':
+                raise Bad('TH104')
+            if ta == tb:
+                if o == '*' and ta in UNITS:
+                    raise Bad('TH104')
+                if o == '/' and ta in UNITS:
+                    return 'int'
+                return ta
+            if o == '*' and 'int' in (ta, tb):
+                return tb if ta == 'int' else ta
+            if o in ('/', '%') and tb == 'int' and ta in UNITS:
+                return ta
+            raise Bad('TH104')
+        def level(sub, ops):
+            def parse():
+                v, ty, c = sub()
+                while peek() and peek().text in ops:
+                    o = nxt().text
+                    v2, ty2, c2 = sub()
+                    rty = combine_type(o, ty, ty2)
+                    c = c and c2
+                    if o == '+': v = v + v2
+                    elif o == '-': v = v - v2
+                    elif o == '*': v = v * v2
+                    elif o == '/':
+                        if c and v2 == 0: raise Bad('TH106')
+                        if c and v == -2**31 and v2 == -1:
+                            # Division overflow is TH106, not the
+                            # generic folding overflow TH049 (7.1.2)
+                            raise Bad('TH106')
+                        v = int(v / v2) if v2 else 0
+                    elif o == '%':
+                        if c and v2 == 0: raise Bad('TH106')
+                        v = (abs(v) % abs(v2)) * (1 if v >= 0 else -1) if v2 else 0
+                    elif o == '<<':
+                        if c and not 0 <= v2 <= 31: raise Bad('TH061')
+                        v = v << v2 if 0 <= v2 <= 31 else 0
+                    elif o == '>>':
+                        if c and not 0 <= v2 <= 31: raise Bad('TH061')
+                        v = v >> v2 if 0 <= v2 <= 31 else 0
+                    elif o == '&': v = v & v2
+                    elif o == '|': v = v | v2
+                    elif o == '^': v = v ^ v2
+                    elif o in ('==', '!=', '<', '>', '<=', '>='):
+                        v = int({'==': v == v2, '!=': v != v2, '<': v < v2,
+                                 '>': v > v2, '<=': v <= v2, '>=': v >= v2}[o])
+                    elif o == '&&':
+                        v = int(bool(v) and bool(v2))
+                    elif o == '||':
+                        v = int(bool(v) or bool(v2))
+                    ty = rty
+                    if c and ty in ('int', 'funits', 'frames', 'px') \
+                            and not (-2**31 <= v <= 2**31 - 1):
+                        # constant-folding overflow is an internal
+                        # error even if a later operand is dynamic
+                        raise Bad('TH049')
+                return v, ty, c
+            return parse
+        mul = level(unary, ('*', '/', '%'))
+        add = level(mul, ('+', '-'))
+        shift = level(add, ('<<', '>>'))
+        rel = level(shift, ('<', '>', '<=', '>='))
+        eq = level(rel, ('==', '!='))
+        band = level(eq, ('&',))
+        bxor = level(band, ('^',))
+        bor = level(bxor, ('|',))
+        land = level(bor, ('&&',))
+        or_expr = level(land, ('||',))
+        try:
+            v, ty, c = or_expr()
+            if pos[0] != len(toks):
+                return 0, None, False, 'TH001'
+            ty = base(ty)
+            if c and ty in ('int', 'funits', 'frames', 'px') and \
+                    not (-2**31 <= v <= 2**31 - 1):
+                return v, ty, c, 'TH049'
+            return v, ty, c, None
+        except Bad as e:
+            return 0, None, False, e.code
+
+    def _constexpr_check(self, context, expr, pos, design=False, upto=None, glyph=None, **ctx):
+        if design:
+            # internal errors outrank constancy (3.4.3): an
+            # undefined bare name / function in a design-space
+            # expression is TH010/TH057, not TH044.  Declared
+            # variables and ppem stay dynamic (TH044/TH041).
+            for q, t in enumerate(expr):
+                if t.kind not in ('ident', 'keyword'):
+                    continue
+                prev = expr[q - 1].text if q else ''
+                nxt = expr[q + 1].text if q + 1 < len(expr) else ''
+                if prev in ('.', '<') or t.text in (
+                        'Tokens', 'cast', 'true', 'false', 'ppem',
+                        'VerticalPair', 'HorizontalBar', 'Contour',
+                        'Baseline', 'CapHeight', 'raw_pt'):
+                    continue
+                if nxt == '(':
+                    if t.text not in self.fns:
+                        self.diag('TH057', t.pos, glyph=glyph)
+                        return None
+                elif t.text not in getattr(self, '_globals', ()) \
+                        and t.text not in getattr(
+                            self, '_global_tape_names', ()):
+                    self.diag('TH010', t.pos, glyph=glyph)
+                    return None
+        v, ty, c, err = self._const_eval(expr, design=design, upto=upto)
+        if err in ('TH022', 'TH005', 'TH051', 'TH049', 'TH106', 'TH061',
+                   'TH001', 'TH104', 'TH023', 'TH038', 'TH024',
+                   'TH059'):
+            self.diag(err, pos, glyph=glyph)
+            return None
+        if c and ty == 'int' and v == 0 and refparser.is_zero_polymorphic(
+                ''.join(t.text for t in expr)):
+            # A zero-polymorphic FORM (2.6.1) satisfies a unit
+            # expectation in a ConstExpr context (compose @(0, 0));
+            # a computed zero (1 - 1, Tokens.const 0) is plain int
+            # and stays TH104 (3.4.3, E14).
+            expected = refparser.CONSTEXPR_TABLE[context][0]
+            if len(expected) == 1:
+                ty = next(iter(expected))
+        code = refparser.check_constexpr(context, is_const=c,
+                                         expr_type=ty or 'int', value=v,
+                                         **ctx)
+        if code:
+            self.diag(code, pos, glyph=glyph)
+            return None
+        return v, ty
+
+    # ---------- static cast diagnostics (TH049 / TH051 / TH074) ----------
+    @staticmethod
+    def _iv_intersect(a_list, b_list):
+        out = []
+        for a_lo, a_hi in a_list:
+            for b_lo, b_hi in b_list:
+                lo = b_lo if a_lo is None else a_lo if b_lo is None \
+                    else max(a_lo, b_lo)
+                hi = b_hi if a_hi is None else a_hi if b_hi is None \
+                    else min(a_hi, b_hi)
+                if lo is None or hi is None or lo <= hi:
+                    out.append((lo, hi))
+        return out
+
+    @classmethod
+    def _iv_complement(cls, ivs):
+        out = [(None, None)]
+        for lo, hi in ivs:
+            cut = []
+            if lo is not None:
+                cut.append((None, lo - 1))
+            if hi is not None:
+                cut.append((hi + 1, None))
+            out = cls._iv_intersect(out, cut) if cut else []
+        return out
+
+    # ----- TH074/TH049 static-analysis state (spec draft 3.5.1) -----
+    # state: alias name->(a,b) meaning a*ppem+b; const name->(v,ty)
+    # (val only); pred name->ppem interval list where the bool is true;
+    # var = mutable names (killed by any user-fn call); g* = prep/top
+    # val bindings visible in glyphs and fns.
+    @staticmethod
+    def _st_new():
+        return {'alias': {}, 'const': {}, 'pred': {}, 'var': set(),
+                'galias': {}, 'gconst': {}, 'gpred': {}}
+
+    @staticmethod
+    def _st_copy(st):
+        return {k: (set(v) if k == 'var' else dict(v))
+                for k, v in st.items()}
+
+    @staticmethod
+    def _st_get(st, kind, name):
+        if name in st[kind]:
+            return st[kind][name]
+        return st['g' + kind].get(name)
+
+    def _st_const_env(self, st):
+        env = dict(st['gconst'])
+        env.update(st['const'])
+        return env
+
+    def _has_user_call(self, toks):
+        return any(t.text in self.fns and i + 1 < len(toks) and
+                   toks[i + 1].text == '(' and
+                   (i == 0 or toks[i - 1].text != '.')
+                   for i, t in enumerate(toks))
+
+    @staticmethod
+    def _kill_var_facts(st, keep=None):
+        for n in list(st['var']):
+            if n != keep:
+                st['alias'].pop(n, None)
+                st['pred'].pop(n, None)
+
+    @staticmethod
+    def _st_kill(st, name):
+        for k in ('alias', 'const', 'pred'):
+            st[k].pop(name, None)
+
+    @staticmethod
+    def _split_top(toks, sep):
+        parts, depth, start = [], 0, 0
+        for i, t in enumerate(toks):
+            depth += (t.text in '([{') - (t.text in ')]}')
+            if depth == 0 and t.text == sep:
+                parts.append(toks[start:i]); start = i + 1
+        parts.append(toks[start:])
+        return parts
+
+    @staticmethod
+    def _strip_parens(toks):
+        toks = list(toks)
+        while len(toks) >= 2 and toks[0].text == '(' and \
+                toks[-1].text == ')':
+            depth, enclosing = 0, True
+            for i, t in enumerate(toks):
+                depth += (t.text == '(') - (t.text == ')')
+                if depth == 0 and i < len(toks) - 1:
+                    enclosing = False; break
+            if not enclosing:
+                break
+            toks = toks[1:-1]
+        return toks
+
+    def _parse_call(self, toks):
+        toks = self._strip_parens(toks)
+        if len(toks) >= 3 and toks[0].text in self.fns and \
+                toks[1].text == '(' and toks[-1].text == ')':
+            depth = 0
+            for i, t in enumerate(toks[1:], 1):
+                depth += (t.text == '(') - (t.text == ')')
+                if depth == 0 and i < len(toks) - 1:
+                    return None
+            inner = toks[2:-1]
+            args = [] if not inner else self._split_top(inner, ',')
+            return toks[0].text, args
+        return None
+
+    def _affine(self, toks, st, depth=0):
+        """(a,b) for a*ppem+b, or None.  Required scope only:
+        ppem, alias/val-const names, literals, +,-,*(const), unary,
+        cast<int/funits/frames>(affine), analyzable fn call."""
+        toks = self._strip_parens(toks)
+        if not toks or depth > 16:
+            return None
+        # binary + / - at top level (rightmost, not unary)
+        d = 0
+        for i in range(len(toks) - 1, 0, -1):
+            t = toks[i]
+            d += (t.text in ')]}') - (t.text in '([{')
+            if d == 0 and t.text in ('+', '-') and \
+                    toks[i - 1].text not in ('+', '-', '*', '/', '%',
+                                             '(', ',', '<', '>', '=',
+                                             '!', '&', '|', '^'):
+                left = self._affine(toks[:i], st, depth + 1)
+                right = self._affine(toks[i + 1:], st, depth + 1)
+                if left is None or right is None:
+                    return None
+                s = 1 if t.text == '+' else -1
+                return (left[0] + s * right[0], left[1] + s * right[1])
+        d = 0
+        for i in range(len(toks) - 1, 0, -1):
+            t = toks[i]
+            d += (t.text in ')]}') - (t.text in '([{')
+            if d == 0 and t.text == '*':
+                left = self._affine(toks[:i], st, depth + 1)
+                right = self._affine(toks[i + 1:], st, depth + 1)
+                if left is None or right is None:
+                    return None
+                if left[0] == 0:
+                    return (left[1] * right[0], left[1] * right[1])
+                if right[0] == 0:
+                    return (right[1] * left[0], right[1] * left[1])
+                return None
+            if d == 0 and t.text == '/':
+                left = self._affine(toks[:i], st, depth + 1)
+                right = self._affine(toks[i + 1:], st, depth + 1)
+                if left is None or right is None or right[0] != 0 \
+                        or right[1] == 0 or left[0] % right[1] \
+                        or left[1] % right[1]:
+                    return None
+                return (left[0] // right[1], left[1] // right[1])
+        if toks[0].text in ('-', '+') and len(toks) > 1:
+            inner = self._affine(toks[1:], st, depth + 1)
+            if inner is None:
+                return None
+            return (-inner[0], -inner[1]) if toks[0].text == '-' else inner
+        if len(toks) == 1:
+            t = toks[0]
+            if t.text == 'ppem':
+                return (1, 0)
+            if t.kind == 'int':
+                return (0, t.value)
+            if t.text in ('true', 'false'):
+                return (0, 1 if t.text == 'true' else 0)
+            got = self._st_get(st, 'alias', t.text)
+            if got is not None:
+                return got
+            got = self._st_get(st, 'const', t.text)
+            if got is not None:
+                return (0, got[0])
+            return None
+        if toks[0].text == 'cast' and len(toks) > 5 and \
+                toks[1].text == '<' and toks[3].text == '>' and \
+                toks[2].text in ('int', 'funits', 'frames') and \
+                toks[4].text == '(' and toks[-1].text == ')':
+            return self._affine(toks[5:-1], st, depth + 1)
+        call = self._parse_call(toks)
+        if call:
+            return self._fn_summary(call[0], call[1], st, 'affine',
+                                    depth + 1)
+        v, _ty, is_const, err = self._const_eval(
+            toks, const_env=self._st_const_env(st))
+        if is_const and not err:
+            return (0, v)
+        return None
+
+    def _ppem_truth(self, toks, st=None, depth=0):
+        """Interval list where cond is true, or None if unknown.
+        && with an unknown conjunct still bounds ppem by the known
+        conjuncts (sound for the then-branch).  Alias variables,
+        bool predicates and analyzable fn calls are resolved."""
+        if st is None:
+            st = self._st_new()
+        if depth > 16:
+            return None
+        toks = self._strip_parens(toks)
+        if not toks:
+            return None
+        d = 0
+        for i, t in enumerate(toks):
+            d += (t.text in '([{') - (t.text in ')]}')
+            if d == 0 and t.text == '=':
+                return self._ppem_truth(toks[i + 1:], st, depth + 1)
+        for op in ('||', '&&'):
+            parts = self._split_top(toks, op)
+            if len(parts) > 1:
+                truths = [self._ppem_truth(p, st, depth + 1)
+                          for p in parts]
+                if op == '||':
+                    if any(t is None for t in truths):
+                        return None
+                    return [iv for t in truths for iv in t]
+                known = [t for t in truths if t is not None]
+                if not known:
+                    return None
+                out = [(None, None)]
+                for t in known:
+                    out = self._iv_intersect(out, t)
+                return out
+        if toks[0].text == '!':
+            inner = self._ppem_truth(toks[1:], st, depth + 1)
+            return None if inner is None else self._iv_complement(inner)
+        if len(toks) == 1:
+            got = self._st_get(st, 'pred', toks[0].text)
+            if got is not None:
+                return list(got)
+            got = self._st_get(st, 'const', toks[0].text)
+            if got is not None and got[1] == 'bool':
+                return [(None, None)] if got[0] else []
+        call = self._parse_call(toks)
+        if call:
+            return self._fn_summary(call[0], call[1], st, 'truth',
+                                    depth + 1)
+        # comparison of affine forms: a*ppem + b <op> 0
+        d = 0
+        for i, t in enumerate(toks):
+            d += (t.text in '([{') - (t.text in ')]}')
+            if d == 0 and t.text in ('<', '<=', '>', '>=', '==', '!='):
+                left, right = toks[:i], toks[i + 1:]
+                # fn-bool compared with a bool literal
+                for side, other in ((left, right), (right, left)):
+                    c = self._parse_call(side)
+                    if c and len(other) == 1 and \
+                            other[0].text in ('true', 'false'):
+                        truth = self._fn_summary(c[0], c[1], st,
+                                                 'truth', depth + 1)
+                        if truth is None:
+                            return None
+                        want = (other[0].text == 'true') == \
+                            (t.text == '==')
+                        return truth if want else \
+                            self._iv_complement(truth)
+                la = self._affine(left, st, depth + 1)
+                ra = self._affine(right, st, depth + 1)
+                if la is None or ra is None:
+                    # fn returning int compared with affine: ask the
+                    # callee's return expressions directly.
+                    for side, other, flip in (
+                            (left, right, False), (right, left, True)):
+                        c = self._parse_call(side)
+                        oa = self._affine(other, st, depth + 1)
+                        if c and oa is not None:
+                            return self._fn_summary(
+                                c[0], c[1], st,
+                                ('compare', t.text, oa, flip), depth + 1)
+                    return None
+                a, b = la[0] - ra[0], la[1] - ra[1]
+                op = t.text
+                if a == 0:
+                    ok = {'<': b < 0, '<=': b <= 0, '>': b > 0,
+                          '>=': b >= 0, '==': b == 0, '!=': b != 0}[op]
+                    return [(None, None)] if ok else []
+                if a < 0:
+                    a, b = -a, -b
+                    op = {'<': '>', '<=': '>=', '>': '<', '>=': '<=',
+                          '==': '==', '!=': '!='}[op]
+                # a*ppem + b <op> 0 with a > 0
+                if op == '==':
+                    return [(-b // a, -b // a)] if b % a == 0 else []
+                if op == '!=':
+                    return self._iv_complement(
+                        [(-b // a, -b // a)] if b % a == 0
+                        else [(None, None)])
+                if op == '<':    # ppem < -b/a
+                    return [(None, (-b - 1) // a)]
+                if op == '<=':   # ppem <= -b/a
+                    return [(None, (-b) // a)]
+                if op == '>':    # ppem > -b/a
+                    return [((-b) // a + 1, None)]
+                return [((-b - 1) // a + 1, None)]  # >=
+        v, ty, is_const, err = self._const_eval(
+            toks, const_env=self._st_const_env(st))
+        if is_const and not err and ty == 'bool':
+            return [(None, None)] if v else []
+        return None
+
+    # ----- fn summaries / callsite cast analysis -----
+    def _split_stmts(self, toks):
+        """Split a body into statements (if/while/for keep their
+        controlled statement; blocks stay whole)."""
+        out, i = [], 0
+        def matching(j, o, c):
+            depth = 0
+            while j < len(toks):
+                depth += (toks[j].text == o) - (toks[j].text == c)
+                j += 1
+                if depth == 0:
+                    return j
+            return j
+        def one(j):
+            if j >= len(toks):
+                return j
+            t = toks[j]
+            if t.text in ('if', 'while', 'for') and j + 1 < len(toks) \
+                    and toks[j + 1].text == '(':
+                k = matching(j + 1, '(', ')')
+                k = one(k)
+                if t.text == 'if' and k < len(toks) and \
+                        toks[k].text == 'else':
+                    k = one(k + 1)
+                return k
+            if t.text == '{':
+                return matching(j, '{', '}')
+            depth, k = 0, j
+            while k < len(toks):
+                x = toks[k]
+                if depth == 0 and x.text == ';':
+                    return k + 1
+                if depth == 0 and x.text == '{':
+                    return matching(k, '{', '}')
+                depth += (x.text in '([{') - (x.text in ')]}')
+                k += 1
+            return k
+        while i < len(toks):
+            j = one(i)
+            if j <= i:
+                j = i + 1
+            out.append(toks[i:j]); i = j
+        return out
+
+    def _bind_params(self, fn, args, caller_st, depth=0):
+        st = self._st_new()
+        st['galias'] = dict(caller_st['galias'])
+        st['gconst'] = dict(caller_st['gconst'])
+        st['gpred'] = dict(caller_st['gpred'])
+        for name, arg in zip(fn.params, args):
+            aff = self._affine(arg, caller_st, depth + 1)
+            if aff is not None:
+                st['alias'][name] = aff
+            v, ty, is_const, err = self._const_eval(
+                arg, const_env=self._st_const_env(caller_st))
+            if is_const and not err and ty is not None:
+                st['const'][name] = (v, ty)
+            truth = self._ppem_truth(arg, caller_st, depth + 1)
+            if truth is not None:
+                st['pred'][name] = truth
+            st['var'].add(name)
+        return st
+
+    def _fn_summary(self, name, args, caller_st, mode, depth=0):
+        """Truth intervals / affine form / comparison truth of a
+        callee's return value, or None when the body is outside the
+        analyzable scope (loops with return, asm, recursion)."""
+        if depth > 16 or name not in self.fns \
+                or name in getattr(self, 'cyclic_fns', ()):
+            return None
+        fn = self.fns[name]
+        if any(t.text == 'asm' for t in fn.body):
+            return None
+        st = self._bind_params(fn, args, caller_st, depth)
+        returns = []   # (expr_toks, state, ivs)
+        ok = self._fn_exec(fn.body, st, [(None, None)], depth,
+                           frozenset({name}), emit=False,
+                           returns=returns)
+        if not ok or not returns:
+            return None
+        if mode == 'affine':
+            vals = [self._affine(e, s, depth + 1)
+                    for e, s, _ivs in returns]
+            if any(v is None for v in vals) or len(set(vals)) != 1:
+                return None
+            return vals[0]
+        out = []
+        for expr, s, ivs in returns:
+            if mode == 'truth':
+                truth = self._ppem_truth(expr, s, depth + 1)
+            else:
+                _tag, op, oa, flip = mode
+                aff = self._affine(expr, s, depth + 1)
+                if aff is None:
+                    return None
+                # build a synthetic comparison via interval algebra:
+                # (aff <op> oa) as truth of a*ppem+b <op> 0
+                la, ra = (oa, aff) if flip else (aff, oa)
+                a, b = la[0] - ra[0], la[1] - ra[1]
+                if a == 0:
+                    okv = {'<': b < 0, '<=': b <= 0, '>': b > 0,
+                           '>=': b >= 0, '==': b == 0,
+                           '!=': b != 0}[op]
+                    truth = [(None, None)] if okv else []
+                else:
+                    # reuse _ppem_truth on a fabricated comparison is
+                    # not possible; solve directly like there.
+                    if a < 0:
+                        a, b = -a, -b
+                        op = {'<': '>', '<=': '>=', '>': '<',
+                              '>=': '<=', '==': '==', '!=': '!='}[op]
+                    if op == '==':
+                        truth = [(-b // a, -b // a)] if b % a == 0 \
+                            else []
+                    elif op == '!=':
+                        truth = self._iv_complement(
+                            [(-b // a, -b // a)] if b % a == 0
+                            else [(None, None)])
+                    elif op == '<':
+                        truth = [(None, (-b - 1) // a)]
+                    elif op == '<=':
+                        truth = [(None, (-b) // a)]
+                    elif op == '>':
+                        truth = [((-b) // a + 1, None)]
+                    else:
+                        truth = [((-b - 1) // a + 1, None)]
+            if truth is None:
+                return None
+            out.extend(self._iv_intersect(ivs, truth))
+        return out
+
+    def _assigned_names(self, toks):
+        names = set()
+        for i, t in enumerate(toks):
+            if t.kind == 'ident' and i + 1 < len(toks) and \
+                    toks[i + 1].text in ('=', '+=', '-=', '*=', '/=',
+                                         '%=') and \
+                    (i == 0 or toks[i - 1].text != '.'):
+                names.add(t.text)
+        return names
+
+    def _fn_exec(self, toks, st, ivs, depth, visited, emit, returns):
+        """Execute a fn body abstractly.  Returns False when outside
+        analyzable scope (summary mode).  In emit mode, casts and
+        nested callsites are diagnosed under the current ivs and
+        return values are irrelevant."""
+        stmts = self._split_stmts(toks)
+        for idx, stmt in enumerate(stmts):
+            if not stmt:
+                continue
+            t = stmt[0]
+            if t.text == 'return':
+                expr = stmt[1:-1] if stmt[-1].text == ';' else stmt[1:]
+                if emit:
+                    self._cast_scan_expr(expr, ivs, None, st, depth,
+                                         visited, emit=True)
+                returns.append((expr, self._st_copy(st), list(ivs)))
+                return True
+            if t.text == 'if' and len(stmt) > 1 and stmt[1].text == '(':
+                # locate cond / then / else spans
+                depth_p, k = 0, 1
+                while k < len(stmt):
+                    depth_p += (stmt[k].text == '(') - \
+                        (stmt[k].text == ')')
+                    k += 1
+                    if depth_p == 0:
+                        break
+                cond = stmt[2:k - 1]
+                rest = stmt[k:]
+                then_stmts = self._split_stmts(rest)
+                then_toks = then_stmts[0] if then_stmts else []
+                else_toks = []
+                tail = rest[len(then_toks):]
+                if tail and tail[0].text == 'else':
+                    else_toks = tail[1:]
+                if emit:
+                    self._cast_scan_expr(cond, ivs, None, st, depth,
+                                         visited, emit=True)
+                truth = self._ppem_truth(cond, st, depth + 1)
+                if self._has_user_call(cond):
+                    self._kill_var_facts(st)
+                then_ivs = self._iv_intersect(ivs, truth) \
+                    if truth is not None else ivs
+                else_ivs = self._iv_intersect(
+                    ivs, self._iv_complement(truth)) \
+                    if truth is not None else ivs
+                st_then = self._st_copy(st)
+                ret_then = self._fn_exec(then_toks, st_then, then_ivs,
+                                         depth, visited, emit, returns)
+                if ret_then is False:
+                    return False
+                st_else = self._st_copy(st)
+                ret_else = False
+                if else_toks:
+                    ret_else = self._fn_exec(else_toks, st_else,
+                                             else_ivs, depth, visited,
+                                             emit, returns)
+                    if ret_else is False:
+                        return False
+                if ret_then and (ret_else or not else_toks and False):
+                    return True
+                if ret_then and else_toks and ret_else:
+                    return True
+                # merge surviving paths; refine ivs when one path
+                # returned (the rest runs under the other condition)
+                if ret_then and not else_toks:
+                    ivs = else_ivs
+                    # st unchanged (else path)
+                elif ret_then:
+                    st.clear(); st.update(st_else); ivs = else_ivs
+                elif ret_else:
+                    st.clear(); st.update(st_then); ivs = then_ivs
+                else:
+                    merged = self._st_merge(st_then, st_else)
+                    st.clear(); st.update(merged)
+                continue
+            if t.text in ('while', 'for'):
+                if any(x.text == 'return' for x in stmt):
+                    if not emit:
+                        return False
+                    # emit mode: diagnose casts in the loop body
+                    # under the loop condition, then continue.
+                    self._cast_scan_seq(stmt, ivs, None, st, depth,
+                                        visited, emit=True)
+                    for n in self._assigned_names(stmt):
+                        self._st_kill(st, n)
+                    continue
+                self._cast_scan_seq(stmt, ivs, None, st, depth,
+                                    visited, emit=emit)
+                continue
+            if t.text == '{' and stmt[-1].text == '}':
+                inner = stmt[1:-1]
+                declared = {s[1].text for s in self._split_stmts(inner)
+                            if len(s) > 1 and s[0].text in ('var', 'val')}
+                saved = {n: (self._st_get(st, 'alias', n),
+                             self._st_get(st, 'const', n),
+                             self._st_get(st, 'pred', n),
+                             n in st['var']) for n in declared}
+                ret = self._fn_exec(inner, st, ivs, depth, visited,
+                                    emit, returns)
+                for n, (a, c, p, is_var) in saved.items():
+                    self._st_kill(st, n)
+                    if a is not None:
+                        st['alias'][n] = a
+                    if c is not None:
+                        st['const'][n] = c
+                    if p is not None:
+                        st['pred'][n] = p
+                    if is_var:
+                        st['var'].add(n)
+                    else:
+                        st['var'].discard(n)
+                if ret is False:
+                    return False
+                if ret:
+                    return True
+                continue
+            # simple statement (decl / assign / expr / compute block)
+            if any(x.text == '{' for x in stmt) and \
+                    t.text in ('compute', 'unsafe'):
+                inner = stmt[stmt.index(next(
+                    x for x in stmt if x.text == '{')) + 1:-1]
+                ret = self._fn_exec(inner, st, ivs, depth, visited,
+                                    emit, returns)
+                if ret is False:
+                    return False
+                if ret:
+                    return True
+                continue
+            self._cast_scan_seq(stmt, ivs, None, st, depth, visited,
+                                emit=emit)
+        return False
+
+    @staticmethod
+    def _st_merge(a, b):
+        out = Compiler._st_copy(a)
+        for k in ('alias', 'const', 'pred'):
+            out[k] = {n: v for n, v in a[k].items()
+                      if b[k].get(n) == v}
+        out['var'] = a['var'] | b['var']
+        return out
+
+    def _scan_callsite(self, name, args, ivs, st, depth, visited):
+        """Diagnose casts inside the callee under the callsite ppem
+        interval and parameter bindings (TH074/TH049)."""
+        if name in visited or depth > 16 or name not in self.fns \
+                or name in getattr(self, 'cyclic_fns', ()):
+            return
+        fn = self.fns[name]
+        if any(t.text == 'asm' for t in fn.body):
+            return
+        callee_st = self._bind_params(fn, args, st, depth)
+        self._fn_exec(fn.body, callee_st, list(ivs), depth + 1,
+                      visited | {name}, emit=True, returns=[])
+
+    def _cast_one(self, target, inner, pos, ivs, env, st=None):
+        if st is None:
+            st = self._st_new()
+        ity = self._infer(inner, pos, emit=False, env=env)[0] if inner \
+            else None
+        if target in GEO_TYPES or target == 'tape':
+            self.diag('TH104', pos)
+            return
+        if target not in KNOWN_TYPES:
+            self.diag('TH051', pos)
+            return
+        if ity is not None and ity != target and \
+                (target, ity) not in CAST_ALLOWED:
+            self.diag('TH104', pos)
+            return
+        if not ivs:
+            return  # unreachable under the ppem interval: no TH074/49
+        # TH074: ppem premise statically outside the valid range.
+        # cast<funits> at ppem == 0 is the defined 0 result, so its
+        # valid premise range includes 0.
+        if (target, ity) in (('px', 'funits'), ('funits', 'px')):
+            valid = (1, 65535) if target == 'px' else (0, 65535)
+            if not self._iv_intersect(ivs, [valid]):
+                self.diag('TH074', pos)
+                return
+        v, ty, is_const, err = self._const_eval(
+            inner, const_env=self._st_const_env(st))
+        if err in ('TH049', 'TH106', 'TH061'):
+            self.diag(err, pos)
+            return
+        if not is_const or ty is None:
+            return
+        HI, LO = 2**31 - 1, -2**31
+        def rha(num, den):
+            q, r = divmod(abs(num), den)
+            if 2 * r >= den:
+                q += 1
+            return q if num >= 0 else -q
+        if (target, ty) == ('px', 'int'):
+            if not LO <= v * 64 <= HI:
+                self.diag('TH049', pos)
+        elif (target, ty) == ('px', 'funits'):
+            valid = self._iv_intersect(ivs, [(1, 65535)])
+            if valid:
+                lo = min(a for a, _b in valid)
+                if not LO <= rha(v * lo, 32) <= HI:
+                    self.diag('TH049', pos)
+        elif (target, ty) == ('funits', 'px'):
+            valid = self._iv_intersect(ivs, [(1, 65535)])
+            if valid and all(b is not None for _a, b in valid):
+                hi = max(b for _a, b in valid)
+                if not LO <= rha(v * 32, hi) <= HI:
+                    self.diag('TH049', pos)
+
+    def _cast_scan_expr(self, toks, ivs, env, st=None, depth=0,
+                        visited=frozenset(), emit=True):
+        if st is None:
+            st = self._st_new()
+        toks = list(toks)
+        # short-circuit refinement for later segments
+        for op in ('&&', '||'):
+            parts = self._split_top(toks, op)
+            if len(parts) > 1:
+                cur = ivs
+                for p in parts:
+                    self._cast_scan_expr(p, cur, env, st, depth,
+                                         visited, emit)
+                    truth = self._ppem_truth(p, st, depth + 1)
+                    if truth is not None:
+                        cur = self._iv_intersect(
+                            cur, truth if op == '&&'
+                            else self._iv_complement(truth))
+                    if self._has_user_call(p):
+                        self._kill_var_facts(st)
+                return
+        i = 0
+        while i < len(toks):
+            t = toks[i]
+            if t.text == 'cast' and i + 2 < len(toks) and \
+                    toks[i + 1].text == '<':
+                target = toks[i + 2].text
+                j = self._type_span_end(toks, i + 2)
+                if j < len(toks) and toks[j].text == '>':
+                    j += 1
+                if j < len(toks) and toks[j].text == '(':
+                    d, k = 1, j + 1
+                    while k < len(toks) and d:
+                        d += (toks[k].text == '(') - (toks[k].text == ')')
+                        k += 1
+                    inner = toks[j + 1:k - 1]
+                    self._cast_scan_expr(inner, ivs, env, st, depth,
+                                         visited, emit)
+                    if emit:
+                        self._cast_one(target, inner, t.pos, ivs, env,
+                                       st)
+                    i = k
+                    continue
+                i = j
+                continue
+            if t.text in self.fns and i + 1 < len(toks) and \
+                    toks[i + 1].text == '(' and \
+                    (i == 0 or toks[i - 1].text != '.'):
+                d, k = 1, i + 2
+                while k < len(toks) and d:
+                    d += (toks[k].text == '(') - (toks[k].text == ')')
+                    k += 1
+                inner = toks[i + 2:k - 1]
+                args = [] if not inner else self._split_top(inner, ',')
+                for arg in args:
+                    self._cast_scan_expr(arg, ivs, env, st, depth,
+                                         visited, emit)
+                if emit:
+                    self._scan_callsite(t.text, args, ivs, st, depth,
+                                        visited)
+                i = k
+                continue
+            if t.text == '(':
+                d, k = 1, i + 1
+                while k < len(toks) and d:
+                    d += (toks[k].text == '(') - (toks[k].text == ')')
+                    k += 1
+                self._cast_scan_expr(toks[i + 1:k - 1], ivs, env, st,
+                                     depth, visited, emit)
+                i = k
+                continue
+            i += 1
+
+    def _st_update_stmt(self, toks, st, global_decl=False):
+        """Apply decl/assign effects of a simple statement to st.
+        Returns True if it was a decl/assign (state handled)."""
+        toks = [t for t in toks if t.text != ';']
+        if not toks:
+            return True
+        if toks[0].text in ('var', 'val') and len(toks) > 1:
+            kind, name = toks[0].text, toks[1].text
+            eq = next((i for i, t in enumerate(toks)
+                       if t.text == '='), None)
+            self._st_kill(st, name)
+            if global_decl:
+                for k in ('galias', 'gconst', 'gpred'):
+                    st[k].pop(name, None)
+            if kind == 'var':
+                st['var'].add(name)
+            else:
+                st['var'].discard(name)
+            if eq is None:
+                return True
+            rhs = toks[eq + 1:]
+            aff = self._affine(rhs, st)
+            truth = self._ppem_truth(rhs, st)
+            if kind == 'val':
+                v, ty, is_const, err = self._const_eval(
+                    rhs, const_env=self._st_const_env(st))
+                if is_const and not err and ty is not None:
+                    st['gconst' if global_decl else 'const'][name] = \
+                        (v, ty)
+                if aff is not None:
+                    st['galias' if global_decl else 'alias'][name] = aff
+                if truth is not None:
+                    st['gpred' if global_decl else 'pred'][name] = truth
+            else:
+                if aff is not None:
+                    st['alias'][name] = aff
+                if truth is not None:
+                    st['pred'][name] = truth
+            return True
+        if toks[0].kind == 'ident' and len(toks) > 1 and \
+                toks[1].text in ('=', '+=', '-=', '*=', '/=', '%='):
+            name, op, rhs = toks[0].text, toks[1].text, toks[2:]
+            aff = self._affine(rhs, st)
+            truth = self._ppem_truth(rhs, st)
+            old_aff = self._st_get(st, 'alias', name)
+            self._st_kill(st, name)
+            st['var'].add(name)
+            if op == '=':
+                if aff is not None:
+                    st['alias'][name] = aff
+                if truth is not None:
+                    st['pred'][name] = truth
+            elif old_aff is not None and aff is not None:
+                if op == '+=':
+                    st['alias'][name] = (old_aff[0] + aff[0],
+                                         old_aff[1] + aff[1])
+                elif op == '-=':
+                    st['alias'][name] = (old_aff[0] - aff[0],
+                                         old_aff[1] - aff[1])
+                elif op == '*=' and aff[0] == 0:
+                    st['alias'][name] = (old_aff[0] * aff[1],
+                                         old_aff[1] * aff[1])
+                elif op == '/=' and aff[0] == 0 and aff[1] != 0 and \
+                        old_aff[0] % aff[1] == 0 and \
+                        old_aff[1] % aff[1] == 0:
+                    st['alias'][name] = (old_aff[0] // aff[1],
+                                         old_aff[1] // aff[1])
+            return True
+        return False
+
+    def _cast_scan_seq(self, toks, ivs, env, st=None, depth=0,
+                       visited=frozenset(), emit=True,
+                       global_decl=False):
+        if st is None:
+            st = self._st_new()
+        for stmt in self._split_stmts(toks):
+            if not stmt:
+                continue
+            t = stmt[0]
+            if t.text == 'if' and len(stmt) > 1 and stmt[1].text == '(':
+                d, k = 0, 1
+                while k < len(stmt):
+                    d += (stmt[k].text == '(') - (stmt[k].text == ')')
+                    k += 1
+                    if d == 0:
+                        break
+                cond, rest = stmt[2:k - 1], stmt[k:]
+                then_stmts = self._split_stmts(rest)
+                then_toks = then_stmts[0] if then_stmts else []
+                tail = rest[len(then_toks):]
+                else_toks = tail[1:] if tail and \
+                    tail[0].text == 'else' else []
+                self._cast_scan_expr(cond, ivs, env, st, depth,
+                                     visited, emit)
+                truth = self._ppem_truth(cond, st, depth + 1)
+                if self._has_user_call(cond):
+                    self._kill_var_facts(st)
+                then_ivs = self._iv_intersect(ivs, truth) \
+                    if truth is not None else ivs
+                else_ivs = self._iv_intersect(
+                    ivs, self._iv_complement(truth)) \
+                    if truth is not None else ivs
+                st_then = self._st_copy(st)
+                self._cast_scan_seq(then_toks, then_ivs, env, st_then,
+                                    depth, visited, emit)
+                st_else = self._st_copy(st)
+                if else_toks:
+                    self._cast_scan_seq(else_toks, else_ivs, env,
+                                        st_else, depth, visited, emit)
+                merged = self._st_merge(st_then, st_else)
+                # global val bindings are immutable; keep them
+                for k in ('galias', 'gconst', 'gpred'):
+                    merged[k] = st[k]
+                st.clear(); st.update(merged)
+                continue
+            if t.text in ('while', 'for') and len(stmt) > 1 and \
+                    stmt[1].text == '(':
+                d, k = 0, 1
+                while k < len(stmt):
+                    d += (stmt[k].text == '(') - (stmt[k].text == ')')
+                    k += 1
+                    if d == 0:
+                        break
+                header, body = stmt[2:k - 1], stmt[k:]
+                assigned = self._assigned_names(stmt)
+                declared = {s[1].text for s in self._split_stmts(body)
+                            if len(s) > 1 and s[0].text in ('var', 'val')}
+                if t.text == 'for':
+                    parts = self._split_top(header, ';')
+                    for p in parts:
+                        self._cast_scan_expr(p, ivs, env, st, depth,
+                                             visited, emit)
+                        self._st_update_stmt(p, st)
+                    cond = parts[1] if len(parts) > 1 else []
+                else:
+                    self._cast_scan_expr(header, ivs, env, st, depth,
+                                         visited, emit)
+                    cond = header
+                truth = self._ppem_truth(cond, st, depth + 1)
+                if self._has_user_call(header):
+                    self._kill_var_facts(st)
+                body_ivs = self._iv_intersect(ivs, truth) \
+                    if truth is not None else ivs
+                st_body = self._st_copy(st)
+                for n in assigned - declared:
+                    self._st_kill(st_body, n)
+                self._cast_scan_seq(body, body_ivs, env, st_body,
+                                    depth, visited, emit)
+                for n in assigned | declared:
+                    self._st_kill(st, n)
+                continue
+            if t.text == '{' and stmt[-1].text == '}':
+                inner = stmt[1:-1]
+                declared = {s[1].text for s in self._split_stmts(inner)
+                            if len(s) > 1 and s[0].text in ('var', 'val')}
+                saved = {n: (self._st_get(st, 'alias', n),
+                             self._st_get(st, 'const', n),
+                             self._st_get(st, 'pred', n),
+                             n in st['var']) for n in declared}
+                self._cast_scan_seq(inner, ivs, env, st, depth,
+                                    visited, emit)
+                for n, (a, c, p, is_var) in saved.items():
+                    self._st_kill(st, n)
+                    if a is not None:
+                        st['alias'][n] = a
+                    if c is not None:
+                        st['const'][n] = c
+                    if p is not None:
+                        st['pred'][n] = p
+                    if is_var:
+                        st['var'].add(n)
+                    else:
+                        st['var'].discard(n)
+                continue
+            # simple statement; compute/unsafe block header + body
+            brace = next((i for i, x in enumerate(stmt)
+                          if x.text == '{'), None)
+            if brace is not None and t.text in ('compute', 'unsafe',
+                                                'when', 'stab', 'asm'):
+                self._cast_scan_expr(stmt[:brace], ivs, env, st, depth,
+                                     visited, emit)
+                if t.text in ('compute', 'unsafe'):
+                    inner = stmt[brace + 1:-1] \
+                        if stmt[-1].text == '}' else stmt[brace + 1:]
+                    declared = {s[1].text
+                                for s in self._split_stmts(inner)
+                                if len(s) > 1
+                                and s[0].text in ('var', 'val')}
+                    saved = {n: (self._st_get(st, 'alias', n),
+                                 self._st_get(st, 'const', n),
+                                 self._st_get(st, 'pred', n),
+                                 n in st['var']) for n in declared}
+                    self._cast_scan_seq(inner, ivs, env, st, depth,
+                                        visited, emit)
+                    for n, (a, c, p, is_var) in saved.items():
+                        self._st_kill(st, n)
+                        if a is not None:
+                            st['alias'][n] = a
+                        if c is not None:
+                            st['const'][n] = c
+                        if p is not None:
+                            st['pred'][n] = p
+                        if is_var:
+                            st['var'].add(n)
+                        else:
+                            st['var'].discard(n)
+                continue
+            self._cast_scan_expr(stmt, ivs, env, st, depth, visited,
+                                 emit)
+            handled = self._st_update_stmt(stmt, st,
+                                           global_decl=global_decl)
+            if self._has_user_call(stmt):
+                # a user-fn call may mutate mutable globals: var
+                # alias/predicate facts do not survive it (val do);
+                # the decl/assign target fact is set from the call
+                # result itself, so it is kept.
+                keep = stmt[1].text if handled and len(stmt) > 1 and \
+                    stmt[0].text in ('var', 'val') else \
+                    stmt[0].text if handled else None
+                self._kill_var_facts(st, keep=keep)
+        return st
+
+    def cast_stage(self):
+        """Static cast checks over every body, with ppem interval
+        analysis through branch conditions (TH074), alias variables,
+        bool predicates, analyzable fn calls (condition, return and
+        callsite cast), and val constant propagation (TH049).
+        Dynamic overflow saturates at runtime."""
+        full = [(None, None)]
+        start = len(self.diags)
+        global_st = self._st_new()
+        # prep/top first: val bindings are visible in glyphs and fns
+        # regardless of declaration order (scope rule).
+        for label, body in self.entries:
+            if label in ('prep', 'top'):
+                self._cast_scan_seq(body, full, None, global_st,
+                                    global_decl=True)
+        for label, body in self.entries:
+            if label in ('prep', 'top'):
+                continue
+            self._cast_scan_seq(body, full, None,
+                                self._st_copy(global_st))
+        for name, fn in self.fns.items():
+            env = dict(zip(fn.params,
+                           self.fn_param_types.get(name, [])))
+            st = self._st_new()
+            st['galias'] = dict(global_st['galias'])
+            st['gconst'] = dict(global_st['gconst'])
+            st['gpred'] = dict(global_st['gpred'])
+            for p in fn.params:
+                st['var'].add(p)
+            self._cast_scan_seq(fn.body, full, env, st,
+                                visited=frozenset({name}))
+        # dedupe cast diagnostics at the same position (a callee cast
+        # can be reached both standalone and via a callsite)
+        seen, kept = set(), []
+        for d in self.diags[start:]:
+            key = (d.code, d.pos)
+            if key in seen:
+                continue
+            seen.add(key); kept.append(d)
+        self.diags[start:] = kept
+        # when arm syntax (MatchRange is IntLiteral-only: negative or
+        # non-literal bounds are TH001) and displacement constancy,
+        # checked here so syntax/constancy diagnostics are not masked
+        # by later geometry diagnostics or skipped generation.
+        _int = r'(0[xX][0-9a-fA-F]+|\d+)'
+        arm_re = re.compile(
+            r'(?:in\s+' + _int + r'\s*\.\.\s*' + _int +
+            r'|(<|<=|>|>=|==)\s*' + _int + r')'
+            r'\s*=>\s*(\{[^}]*\}|[^;,}]+)[;,]?')
+        for gi, (_name, _body, text, gpos) in enumerate(self.glyphs):
+            text = strip_comments_preserve(text)
+            for m in re.finditer(r'when\s*\(\s*ppem\s*\)\s*\{', text):
+                depth, k = 1, m.end()
+                while k < len(text) and depth:
+                    depth += {'{': 1, '}': -1}.get(text[k], 0)
+                    k += 1
+                inner = text[m.end():k - 1]
+                arms = list(arm_re.finditer(inner))
+                rest = inner
+                for arm in reversed(arms):
+                    rest = rest[:arm.start()] + ' ' + rest[arm.end():]
+                rest = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', rest,
+                              flags=re.S)
+                if re.sub(r'[\s;,]', '', rest):
+                    self.diag('TH001', gpos + m.start(), glyph=gi)
+                for arm in arms:
+                    # MatchRange literal beyond int32 is TH049 (3.5.1)
+                    for g in (1, 2, 4):
+                        if arm.group(g) is not None and \
+                                int(arm.group(g), 0) > 2147483647:
+                            self.diag('TH049', gpos + m.start()
+                                      + arm.start(), glyph=gi)
+                    if any(d.code in ('TH022', 'TH032', 'TH056')
+                           and gpos + m.start() <= d.pos <= gpos + k
+                           for d in self.diags):
+                        continue  # placement diagnosis owns the block
+                    for gm in self._GEO_RE.finditer(arm.group(5) + ';'):
+                        if gm.group('method') in ('Shift', 'ShiftX',
+                                                  'ShiftY'):
+                            self._when_disp(gm.group('arg'),
+                                            gpos + m.start()
+                                            + arm.start(), gi)
+
+    def design_stage(self, result):
+        """tokens -> CVT, metrics complement, kerning values."""
+        seen = set()
+        for name in self.token_order:
+            d = self.token_defs[name]
+            ctx = 'tokens.val' if d['kind'] == 'val' else 'tokens.const'
+            got = self._constexpr_check(ctx, d['expr'], d['pos'],
+                                        design=True, upto=seen)
+            seen.add(name)
+            if got is None:
+                continue
+            d['value'], d['type'] = got
+            if d['kind'] == 'val':
+                d['index'] = len(result.cvt)
+                result.cvt.append(got[0])
+            result.tokens[name] = (d['kind'], got[0], got[1])
+        # token values are known now: a tape length written via
+        # Tokens.const resolves before the metrics/kerning/compose
+        # design-space checks below, so its .length is a ConstExpr
+        # there too (3.4.3 item 3), not only in later stages
+        self._refresh_tape_decls()
+        if len(result.cvt) > 65535:
+            self.diag('TH105', 0)
+        glyph_names = {g[0] for g in self.glyphs} | {'.notdef'} \
+            | self.known_glyph_names
+        for gname in self.metrics_raw:
+            if gname not in glyph_names:
+                self.diag('TH042', 0)
+        # Metrics completion (spec 5.2.2) applies to every glyph,
+        # not only those with an explicit metrics block: whole
+        # omission derives lsb = xmin and advance =
+        # max(0, xmax + min(|xmin|, 32767)) for contoured glyphs
+        # (RECT: 500 + 100 = 600), the Unicode-dependent defaults
+        # for blank glyphs, and 1024/100/100 for the auto .notdef.
+        # result.metrics therefore always carries the completed
+        # values that hmtx synthesis writes; there is no separate
+        # synthesis-side default.
+        complete_names = []
+        for g in self.glyphs:
+            if g[0] not in complete_names:
+                complete_names.append(g[0])
+        if '.notdef' not in complete_names:
+            complete_names.append('.notdef')
+        # Explicit metrics for a glyph that exists only in the
+        # Modify input font still needs its completed values
+        # (advance/lsb derivation) for the hmtx overwrite.
+        for gname in self.metrics_raw:
+            if gname not in complete_names:
+                complete_names.append(gname)
+        for gname in complete_names:
+            props = self.metrics_raw.get(gname, {})
+            explicit = gname in self.metrics_raw
+            vals = {}
+            for prop, (expr, pos) in props.items():
+                got = self._constexpr_check(f'metrics.{prop}', expr, pos,
+                                            design=True)
+                if got is not None:
+                    vals[prop] = got[0]
+            gi = next((i for i, g in enumerate(self.glyphs)
+                       if g[0] == gname), None)
+            if gi is not None:
+                contours = self._contours_for(gi, gname)
+            elif isinstance(self.contours, dict) \
+                    and gname in self.contours:
+                contours = self.contours[gname]
+            elif gname == '.notdef':
+                # Auto-synthesized .notdef geometry (5.2.5):
+                # x 100..924, so completion yields 1024/100/100.
+                contours = [[(100, 0, True), (924, 0, True),
+                             (924, 1400, True), (100, 1400, True)]]
+            else:
+                contours = []
+            xs = [q[0] for c in contours for q in c]
+            xmin, xmax = (min(xs), max(xs)) if xs else (0, 0)
+            width = xmax - xmin if xs else 0
+            lsb = vals.get('lsb', xmin if xs else 0)
+            if 'advance' in vals:
+                adv = vals['advance']
+            elif 'rsb' in vals:
+                adv = lsb + width + vals['rsb']
+            elif xs:
+                adv = min(65535, max(0, lsb + width + min(abs(lsb), 32767)))
+            else:
+                # Blank glyph default by mapped codepoint (5.2.2).
+                cp = _unicode_of_glyph(gname)
+                adv = 0 if cp in (0x200B, 0x200C, 0x200D, 0x2060,
+                                  0xFEFF) else \
+                    512 if cp in (0x20, 0xA0) else 2048
+            rsb = vals.get('rsb', adv - lsb - width)
+            if not 0 <= adv <= 65535 or not -32768 <= lsb <= 32767 or \
+                    (xs and not -32768 <= rsb <= 32767):
+                self.diag('TH063', 0)
+            width_known = gi is None or \
+                not self._outline_missing(gi, gname)
+            if explicit and width_known and 'rsb' in vals \
+                    and vals['rsb'] != adv - lsb - width:
+                self.diag('TH202', 0)
+            # TH201 (spec 5.2.2): explicit metrics that overlap the
+            # neighbouring glyph; a declared zero-width combining
+            # mark (advance == 0 with rsb omitted or geometrically
+            # consistent) is intentional overlap, not a warning.
+            zero_width_ok = vals.get('advance') == 0 and (
+                'rsb' not in vals or rsb == adv - lsb - width)
+            if explicit and width_known and not zero_width_ok and (
+                    lsb < 0 or rsb < 0 or adv < lsb + width + rsb):
+                self.diag('TH201', 0)
+            result.metrics[gname] = dict(advance=adv, lsb=lsb, rsb=rsb)
+        for a, b, expr, pos in self.kerning_raw:
+            # TH033 (spec 5.2.4): either pair glyph must exist in
+            # the font definition (auto .notdef included).
+            if a not in glyph_names or b not in glyph_names:
+                self.diag('TH033', pos)
+            got = self._constexpr_check('kerning.pair', expr, pos, design=True)
+            if got is not None:
+                result.kerning.append((a, b, got[0]))
+        result.kerning.sort()
+        # compose @(x, y): each offset is a design-space ConstExpr
+        # funits in int16 range (TH041 > TH104 > TH063); a geometric
+        # offset is TH032 from context_geo_stage and is skipped here
+        # so the context diagnosis keeps priority (3.4.3).
+        heads = {'VerticalPair', 'HorizontalBar', 'Contour',
+                 'Baseline', 'CapHeight', 'raw_pt'}
+        for gi, (_name, body, _text, _pos) in enumerate(self.glyphs):
+            for i, t in enumerate(body):
+                if t.text != '@' or i + 1 >= len(body) \
+                        or body[i + 1].text != '(':
+                    continue
+                depth, j, inner = 0, i + 1, []
+                while j < len(body):
+                    x = body[j]
+                    depth += (x.text == '(') - (x.text == ')')
+                    if depth == 0:
+                        break
+                    inner.append(x); j += 1
+                inner = inner[1:]  # drop '('
+                if any(x.text in heads for x in inner):
+                    continue
+                parts, depth, start = [], 0, 0
+                for q, x in enumerate(inner):
+                    depth += (x.text in '([{') - (x.text in ')]}')
+                    if depth == 0 and x.text == ',':
+                        parts.append(inner[start:q]); start = q + 1
+                parts.append(inner[start:])
+                for part in parts:
+                    if part:
+                        self._constexpr_check(
+                            'compose.offset', part, part[0].pos,
+                            design=True, glyph=gi)
+        # token values are known now: lengths written via
+        # Tokens.const resolve for the later stages
+        self._refresh_tape_decls()
+
+    # ---------- stab / asm validation ----------
+    def _scan_blocks(self, body, want):
+        """Yield (inner_toks, flags, pos, context) for want blocks at any
+        nesting; context in glyph/compute/control/prep/fn/unsafe."""
+        out = []
+        def walk(toks, flags, context):
+            i = 0
+            while i < len(toks):
+                t = toks[i]
+                if t.text in ('unsafe', 'compute', 'if', 'while', 'for',
+                              'else') or t.text == want:
+                    j = i + 1
+                    fl = set(flags)
+                    if t.text == 'unsafe' and j < len(toks) \
+                            and toks[j].text == '(':
+                        depth = 0
+                        while j < len(toks):
+                            if toks[j].text == '(':
+                                depth += 1
+                            elif toks[j].text == ')':
+                                depth -= 1
+                                if depth == 0:
+                                    break
+                            elif depth == 1 and toks[j].kind == 'ident':
+                                fl.add(toks[j].text)
+                            j += 1
+                        j += 1
+                    if t.text in ('if', 'while', 'for') and j < len(toks) \
+                            and toks[j].text == '(':
+                        depth = 0
+                        while j < len(toks):
+                            depth += (toks[j].text == '(') - (toks[j].text == ')')
+                            j += 1
+                            if depth == 0:
+                                break
+                    if j < len(toks) and toks[j].text == '{':
+                        end = _brace_span(toks, j)
+                        if end is None:
+                            return
+                        inner = toks[j + 1:end - 1]
+                        if t.text == want:
+                            out.append((inner, fl, t.pos, context))
+                        else:
+                            ctx = context
+                            if t.text == 'compute':
+                                ctx = 'compute'
+                            elif t.text in ('if', 'while', 'for', 'else'):
+                                ctx = 'control'
+                            walk(inner, fl, ctx)
+                        i = end
+                        continue
+                i += 1
+        return walk, out
+
+    def stab_asm_stage(self, result):
+        # asm permission + encoding validation everywhere
+        contexts = []
+        glyph_entry = 0
+        for label, body in self.entries:
+            # Glyph entries appear in glyph declaration order (the
+            # label alone cannot identify unnamed/duplicate glyphs);
+            # prep/top/top-level compute are prep context.
+            if label.startswith('glyph:'):
+                ctx, gi = 'glyph', glyph_entry
+                glyph_entry += 1
+            else:
+                ctx, gi = 'prep', None
+            flags = self.glyph_flags[gi] if gi is not None \
+                and gi < len(self.glyph_flags) else set()
+            contexts.append((body, flags, ctx, gi, None))
+        for fn in self.fns.values():
+            contexts.append((fn.body, set(), 'fn', None, fn.name))
+        for body, flags, ctx, gi, fn_name in contexts:
+            walk, found = self._scan_blocks(body, 'asm')
+            walk(body, flags, ctx)
+            for inner, fl, pos, _c in found:
+                if 'AllowStackGlitch' not in fl:
+                    self.diag('TH048', pos, glyph=gi)
+                try:
+                    self._encode_asm(inner)
+                except ValueError:
+                    self.diag('TH001', pos, glyph=gi)
+                    continue
+                accesses = []
+                unknown = []
+                zstate = {'zp': [1, 1, 1], 'zone0': []}
+                net, peak, known, under = self._asm_stack_effect(
+                    inner, accesses, unknown, zstate)
+                if zstate['zone0']:
+                    self._asm_zone0.append(
+                        (ctx, fn_name, max(zstate['zone0'])))
+                for kind, slot in accesses:
+                    record = (ctx, fn_name, pos, gi, slot,
+                               self._asm_access_seq)
+                    self._asm_access_seq += 1
+                    if kind == 'WS':
+                        self.asm_ws_writes.append(record)
+                    else:
+                        self.asm_rs_reads.append(record)
+                self.asm_effects.append((net, peak, known))
+                self.asm_peak = max(self.asm_peak, peak)
+                if (known and (net != 0 or under)) or (
+                        not known and any(
+                            u != 'modify-call' for u in unknown)):
+                    # E09: leaked / underflowing asm, or a stack
+                    # effect that cannot be statically determined
+                    # (undecodable BYTE, absolute CALL/LOOPCALL,
+                    # non-constant loop/delta count, IF/ELSE merge
+                    # mismatch, jump/FDEF/IDEF/DEBUG/GETVARIATION,
+                    # dynamic CINDEX/MINDEX), is TH115 at statement
+                    # level.  The sole exception is a Modify-profile
+                    # absolute CALL/LOOPCALL, whose unknown effect
+                    # is stopped by the profile phase as TH073
+                    # (spec 5.7.7.2); TH116 still takes priority.
+                    self.diag('TH115', pos, glyph=gi)
+        # stab placement + properties
+        for gi, (name, body, _text, pos) in enumerate(self.glyphs):
+            walk, found = self._scan_blocks(body, 'stab')
+            walk(body, self.glyph_flags[gi] if gi < len(self.glyph_flags)
+                 else set(), 'glyph')
+            compose = any(t.text == 'compose' for t in body)
+            if len(found) > 1:
+                self.diag('TH046', found[1][2], glyph=gi)
+            for inner, fl, spos, ctx in found[:1]:
+                if compose:
+                    pass  # TH032 from geometry Checker
+                elif ctx in ('compute', 'control'):
+                    self.diag('TH046', spos, glyph=gi)
+                elif 'AllowCorruptor' not in fl:
+                    self.diag('TH047', spos, glyph=gi)
+                info = self._parse_stab(inner, spos, gi, fl)
+                if info is not None:
+                    self.stab_info[name] = info
+                    result.stab[name] = {k: v for k, v in info.items()
+                                         if k != 'exceptions'}
+                    result.stab[name]['exceptions'] = [
+                        (a, b) for a, b in info.get('exceptions', [])]
+        for label, body in self.entries:
+            if label == 'prep':
+                walk, found = self._scan_blocks(body, 'stab')
+                walk(body, set(), 'prep')
+                for _i, _f, spos, _c in found:
+                    self.diag('TH022', spos)
+        for fn in self.fns.values():
+            walk, found = self._scan_blocks(fn.body, 'stab')
+            walk(fn.body, set(), 'fn')
+            for _i, _f, spos, _c in found:
+                self.diag('TH022', spos)
+
+    def _parse_stab(self, toks, pos, gi, flags):
+        info = dict(select='All', stepping='Discrete', inject=False,
+                    default=0, exceptions=[])
+        seen = set()
+        i = 0
+        def expr_until(i, stops):
+            j, depth = i, 0
+            while j < len(toks) and not (depth == 0 and toks[j].text in stops):
+                depth += (toks[j].text in '([{') - (toks[j].text in ')]}')
+                j += 1
+            return toks[i:j], j
+        while i < len(toks):
+            t = toks[i]
+            if t.text == 'displacement':
+                if 'displacement' in seen:
+                    self.diag('TH050', t.pos, glyph=gi)
+                seen.add('displacement')
+                if i + 1 >= len(toks) or toks[i + 1].text != '{':
+                    self.diag('TH001', t.pos, glyph=gi); return None
+                end = _brace_span(toks, i + 1)
+                inner = toks[i + 2:end - 1]
+                j = 0
+                dseen = set()
+                while j < len(inner):
+                    prop = inner[j].text
+                    if prop in dseen:
+                        self.diag('TH050', inner[j].pos, glyph=gi)
+                    dseen.add(prop)
+                    if prop == 'default' and j + 1 < len(inner) \
+                            and inner[j + 1].text == '=':
+                        k = j + 2; depth = 0
+                        while k < len(inner) and not (depth == 0 and inner[k].text == ';'):
+                            depth += (inner[k].text in '([{') - (inner[k].text in ')]}')
+                            k += 1
+                        got = self._constexpr_check(
+                            'stab.displacement', inner[j + 2:k], inner[j].pos)
+                        if got is not None:
+                            info['default'] = got[0]
+                        j = k + 1
+                    elif prop == 'exceptions' and j + 2 < len(inner) \
+                            and inner[j + 1].text == '=' and inner[j + 2].text == '{':
+                        eend = _brace_span(inner, j + 2)
+                        arms = inner[j + 3:eend - 1]
+                        # split arms on top-level commas
+                        parts, depth, start = [], 0, 0
+                        for q, x in enumerate(arms):
+                            depth += (x.text in '([{') - (x.text in ')]}')
+                            if depth == 0 and x.text == ',':
+                                parts.append(arms[start:q]); start = q + 1
+                        if start < len(arms):
+                            parts.append(arms[start:])
+                        for part in parts:
+                            if not part:
+                                continue
+                            arrow = next((q for q, x in enumerate(part)
+                                          if x.text == '=>'), None)
+                            if arrow is None:
+                                self.diag('TH001', part[0].pos, glyph=gi)
+                                continue
+                            lhs_toks = part[:arrow]
+                            lhs = ''.join(x.text for x in lhs_toks)
+                            # exceptions LHS must be a concrete
+                            # EdgeRef/PointRef (5.6.2): TH014 >
+                            # TH007 (raw_pt flag) > TH044 > TH104
+                            env = self.geo_envs[gi] \
+                                if gi < len(self.geo_envs) else {}
+                            tenv = self.token_envs[gi] \
+                                if gi < len(self.token_envs) else {}
+                            h, herr = self._chain_handle(lhs, env, tenv)
+                            lhs_bad = False
+                            if herr or h is not None and (
+                                    h['kind'] in ('intermediate',
+                                                  'width',
+                                                  'token_candidate')
+                                    or h['static'] not in (
+                                        'EdgeRef', 'PointRef')):
+                                self.diag('TH014', part[0].pos, glyph=gi)
+                                lhs_bad = True
+                            elif h is None:
+                                self.diag(
+                                    'TH005' if lhs.startswith('Tokens.')
+                                    else 'TH004', part[0].pos, glyph=gi)
+                                lhs_bad = True
+                            elif lhs.startswith('raw_pt') \
+                                    and 'RawPoints' not in flags:
+                                self.diag('TH007', part[0].pos, glyph=gi)
+                                lhs_bad = True
+                            elif self._validate_index_toks(lhs_toks, gi):
+                                lhs_bad = True
+                            if lhs_bad:
+                                continue
+                            got = self._constexpr_check(
+                                'stab.displacement', part[arrow + 1:],
+                                part[0].pos, glyph=gi)
+                            if got is not None:
+                                info['exceptions'].append((lhs, got[0]))
+                        j = eend
+                        if j < len(inner) and inner[j].text == ';':
+                            j += 1
+                    else:
+                        self.diag('TH001', inner[j].pos, glyph=gi)
+                        return None
+                i = end
+                continue
+            if t.text not in ('interval', 'select', 'stepping',
+                              'inject_bytecode_glitch'):
+                self.diag('TH001', t.pos, glyph=gi); return None
+            if t.text in seen:
+                self.diag('TH050', t.pos, glyph=gi)
+            seen.add(t.text)
+            if i + 1 >= len(toks) or toks[i + 1].text != '=':
+                self.diag('TH001', t.pos, glyph=gi); return None
+            expr, j = expr_until(i + 2, (';',))
+            if t.text == 'interval':
+                got = self._constexpr_check('stab.interval', expr, t.pos)
+                if got is not None:
+                    info['interval'] = got[0]
+            elif t.text == 'inject_bytecode_glitch':
+                got = self._constexpr_check('stab.inject', expr, t.pos)
+                if got is not None:
+                    info['inject'] = bool(got[0])
+                    if info['inject'] and 'AllowStackGlitch' not in flags:
+                        self.diag('TH048', t.pos, glyph=gi)
+            elif t.text == 'select':
+                v = expr[0].text if len(expr) == 1 else ''
+                if v not in ('RandomSinglePoint', 'All'):
+                    self.diag('TH001', t.pos, glyph=gi)
+                else:
+                    info['select'] = v
+            else:
+                v = expr[0].text if len(expr) == 1 else ''
+                if v not in ('Discrete', 'Continuous'):
+                    self.diag('TH001', t.pos, glyph=gi)
+                else:
+                    info['stepping'] = v
+            i = j + 1
+        if 'interval' not in seen:
+            self.diag('TH053', pos, glyph=gi)
+            return None
+        return info
+
+    # Every OpenType 1.9.1 standard mnemonic (spec 4.4): asm
+    # identifiers are mnemonics only, never variable/function/
+    # selector references; anything not in this table (plus the
+    # PUSHB/PUSHW/NPUSHB/NPUSHW/BYTE special forms) is TH001.
+    _ASM_OPS = dict(OP)
+    _ASM_OPS.update(DELTAP1=0x5D, DELTAP2=0x71, DELTAP3=0x72,
+                    DELTAC1=0x73, DELTAC2=0x74, DELTAC3=0x75,
+                    MDRP=0xC0, MIRP=0xE0, ROUND=0x68, NROUND=0x6C,
+                    SHP=0x32, MDAP=0x2E, MIAP=0x3E, GC=0x46, MD=0x49,
+                    IUP=0x30, SVTCA=0x00, SPVTCA=0x02, SFVTCA=0x04,
+                    SPVTL=0x06, SFVTL=0x08, SPVFS=0x0A, SFVFS=0x0B,
+                    GPV=0x0C, GFV=0x0D, SFVTPV=0x0E, ISECT=0x0F,
+                    RTHG=0x19, SHC=0x34, SHZ=0x36, MSIRP=0x3A,
+                    DEBUG=0x4F, SROUND=0x76, ROFF=0x7A, RUTG=0x7C,
+                    RDTG=0x7D, SANGW=0x7E, AA=0x7F, FLIPPT=0x80,
+                    FLIPRGON=0x81, FLIPRGOFF=0x82, SDPVTL=0x86,
+                    GETINFO=0x88, IDEF=0x89, ROLL=0x8A,
+                    GETVARIATION=0x91)
+    _ASM_FLAG_MAX = {'SVTCA': 1, 'SPVTCA': 1, 'SFVTCA': 1, 'MDAP': 1,
+                     'MIAP': 1, 'SHP': 1, 'GC': 1, 'MD': 1, 'IUP': 1,
+                     'ROUND': 2, 'NROUND': 2, 'MDRP': 31, 'MIRP': 31,
+                     'SPVTL': 1, 'SFVTL': 1, 'SHC': 1, 'SHZ': 1,
+                     'MSIRP': 1, 'SDPVTL': 1}
+
+    # (pops, pushes); None = dynamic/unknown (MayLeakAsm)
+    _ASM_EFFECT = {
+        'POP': (1, 0), 'CLEAR': None, 'SWAP': (2, 2), 'DEPTH': (0, 1),
+        'CINDEX': (1, 1), 'MINDEX': (2, 1), 'ROLL': (3, 3),
+        'ADD': (2, 1), 'SUB': (2, 1), 'DIV': (2, 1), 'MUL': (2, 1),
+        'EQ': (2, 1), 'NEQ': (2, 1), 'LT': (2, 1), 'LTEQ': (2, 1),
+        'GT': (2, 1), 'GTEQ': (2, 1), 'AND': (2, 1), 'OR': (2, 1),
+        'NOT': (1, 1), 'NEG': (1, 1), 'ABS': (1, 1), 'FLOOR': (1, 1),
+        'CEILING': (1, 1), 'MAX': (2, 1), 'MIN': (2, 1),
+        'DUP': (1, 2), 'RS': (1, 1), 'WS': (2, 0), 'RCVT': (1, 1),
+        'WCVTP': (2, 0), 'WCVTF': (2, 0), 'MPPEM': (0, 1),
+        'MPS': (0, 1), 'GC': (1, 1), 'MD': (2, 1), 'ROUND': (1, 1),
+        'NROUND': (1, 1), 'SVTCA': (0, 0), 'SPVTCA': (0, 0),
+        'SFVTCA': (0, 0), 'SPVTL': (2, 0), 'SFVTL': (2, 0),
+        'SZP0': (1, 0), 'SZP1': (1, 0), 'SZP2': (1, 0),
+        'SZPS': (1, 0), 'SLOOP': (1, 0), 'SRP0': (1, 0),
+        'SRP1': (1, 0), 'SRP2': (1, 0), 'SMD': (1, 0),
+        'SCVTCI': (1, 0), 'SSWCI': (1, 0), 'SSW': (1, 0),
+        'SDB': (1, 0), 'SDS': (1, 0), 'RTG': (0, 0), 'RTHG': (0, 0),
+        'RTDG': (0, 0), 'RDTG': (0, 0), 'ROFF': (0, 0),
+        'FLIPON': (0, 0), 'FLIPOFF': (0, 0), 'MDAP': (1, 0),
+        'MIAP': (2, 0), 'MDRP': (1, 0), 'MIRP': (2, 0),
+        'SHP': None, 'SHPIX': None, 'IP': None, 'IUP': (0, 0),
+        'DELTAP1': None, 'DELTAP2': None, 'DELTAP3': None,
+        'DELTAC1': None, 'DELTAC2': None, 'DELTAC3': None,
+        'IF': (1, 0), 'ELSE': (0, 0), 'EIF': (0, 0),
+        'CALL': None, 'LOOPCALL': None, 'FDEF': (1, 0),
+        'ENDF': (0, 0), 'IDEF': (1, 0), 'JMPR': (1, 0),
+        'JROT': (2, 0), 'JROF': (2, 0), 'GETINFO': (1, 1),
+        'SCANCTRL': (1, 0), 'SCANTYPE': (1, 0), 'INSTCTRL': (2, 0),
+        'SANGW': (1, 0), 'AA': (1, 0), 'ALIGNRP': None,
+        'FLIPPT': None, 'FLIPRGON': (2, 0), 'FLIPRGOFF': (2, 0),
+        'UTP': (1, 0), 'MSIRP': (2, 0), 'ALIGNPTS': (2, 0),
+        'SETCA': (2, 0), 'EVEN': (1, 1), 'ODD': (1, 1),
+        'SCFS': (2, 0), 'GPV': (0, 2), 'GFV': (0, 2),
+        'SPVFS': (2, 0), 'SFVFS': (2, 0), 'SFVTPV': (0, 0),
+        'ISECT': (5, 0), 'SROUND': (1, 0), 'SDPVTL': (2, 0),
+        'SHC': None, 'SHZ': None, 'RUTG': (0, 0),
+    }
+
+    # BYTE opcodes not in vtlib.OP: fixed/loop effects are in
+    # _ASM_EFFECT; DEBUG/GETVARIATION/IDEF are named so the analyser
+    # can reject them as unknown-effect (TH115) instead of guessing.
+    _BYTE_EXTRA = {0x06: 'SPVTL', 0x07: 'SPVTL', 0x08: 'SFVTL',
+                   0x09: 'SFVTL', 0x0A: 'SPVFS', 0x0B: 'SFVFS',
+                   0x0C: 'GPV', 0x0D: 'GFV', 0x0E: 'SFVTPV',
+                   0x0F: 'ISECT', 0x19: 'RTHG', 0x34: 'SHC',
+                   0x35: 'SHC', 0x36: 'SHZ', 0x37: 'SHZ',
+                   0x4F: 'DEBUG', 0x76: 'SROUND', 0x7A: 'ROFF',
+                   0x7C: 'RUTG', 0x7D: 'RDTG', 0x7E: 'SANGW',
+                   0x7F: 'AA', 0x80: 'FLIPPT', 0x81: 'FLIPRGON',
+                   0x82: 'FLIPRGOFF', 0x86: 'SDPVTL',
+                   0x87: 'SDPVTL', 0x88: 'GETINFO', 0x89: 'IDEF',
+                   0x8A: 'ROLL', 0x91: 'GETVARIATION'}
+
+    def _decode_byte_asm(self, data):
+        """BYTE stream -> [(name,args)] or None if undecodable."""
+        rev = {}
+        for name, code in OP.items():
+            rev.setdefault(code, name)
+        out, i = [], 0
+        while i < len(data):
+            b = data[i]; i += 1
+            if 0xB0 <= b <= 0xB7:
+                n = b - 0xB0 + 1
+                if i + n > len(data): return None
+                out.append(('PUSHB', list(data[i:i + n]))); i += n
+            elif 0xB8 <= b <= 0xBF:
+                n = b - 0xB8 + 1
+                if i + 2 * n > len(data): return None
+                out.append(('PUSHW', [int.from_bytes(
+                    data[i + 2 * j:i + 2 * j + 2], 'big', signed=True)
+                    for j in range(n)])); i += 2 * n
+            elif b in (0x40, 0x41):
+                if i >= len(data): return None
+                n = data[i]; i += 1
+                w = 1 if b == 0x40 else 2
+                if i + w * n > len(data): return None
+                if w == 1:
+                    out.append(('NPUSHB', list(data[i:i + n])))
+                else:
+                    out.append(('NPUSHW', [int.from_bytes(
+                        data[i + 2 * j:i + 2 * j + 2], 'big',
+                        signed=True) for j in range(n)]))
+                i += w * n
+            elif 0xC0 <= b <= 0xDF:
+                out.append(('MDRP', []))
+            elif 0xE0 <= b <= 0xFF:
+                out.append(('MIRP', []))
+            elif 0x68 <= b <= 0x6B:
+                out.append(('ROUND', []))
+            elif 0x6C <= b <= 0x6F:
+                out.append(('NROUND', []))
+            elif b in self._BYTE_EXTRA:
+                out.append((self._BYTE_EXTRA[b], []))
+            elif b in (0x5D, 0x71, 0x72):
+                out.append(('DELTAP1', []))
+            elif b in (0x73, 0x74, 0x75):
+                out.append(('DELTAC1', []))
+            elif b in rev:
+                name = rev[b]
+                for suf in ('0', '1'):
+                    if name.endswith(suf) and name[:-1] in self._ASM_EFFECT:
+                        name = name[:-1]
+                out.append((name, []))
+            else:
+                return None
+        return out
+
+    def _asm_analyze(self, instrs, stack, loop_const, accesses=None,
+                     unknown=None, zstate=None):
+        """Abstract interpretation over [(name,args)].
+
+        Stack elements are int constants or None (unknown).
+        Returns (stack, loop_const, known, underflow, peak).
+        When accesses is a list, each WS[]/RS[] appends
+        (kind, slot) with the statically known slot (int) or None
+        for a dynamic/unknown slot, in analysis order;
+        undecodable BYTE, FDEF/IDEF bodies and unknown CALL
+        targets append unknown WS[] and RS[] (neither a write nor
+        a read there can be excluded).
+        Dynamic effects (SHP/IP/SHPIX loop count, DELTAP pair
+        count, IF/ELSE merge) are resolved when operands are
+        constant; otherwise known=False and a reason is appended
+        to unknown (E09: the caller diagnoses TH115, except a
+        Modify-profile absolute CALL/LOOPCALL, reason
+        'modify-call', which the profile phase stops as TH073).
+        Absolute CALL/LOOPCALL/FDEF/IDEF/ENDF, jumps, DEBUG and
+        GETVARIATION are always unknown-effect: their destination
+        signature / control flow is not source-determinable."""
+        def unk(reason):
+            if unknown is not None:
+                unknown.append(reason)
+        stack = list(stack); known = True; under = False
+        peak = len(stack)
+        # Zone registers for the twilight (Zone 0) requirement,
+        # TH109 (spec 3.2.2): zstate['zp'] is [ZP0, ZP1, ZP2]
+        # (int or None when not statically known; default 1) and
+        # zstate['zone0'] collects required twilight point counts
+        # (referenced Zone 0 point index + 1).
+        zp = zstate['zp'] if zstate is not None else [1, 1, 1]
+
+        def zone0_ref(zone, point):
+            if zstate is not None and zp[zone] == 0 \
+                    and isinstance(point, int) and point >= 0:
+                zstate['zone0'].append(point + 1)
+        def pop(n=1):
+            nonlocal under
+            vals = []
+            for _ in range(n):
+                if stack:
+                    vals.append(stack.pop())
+                else:
+                    under = True; vals.append(None)
+            return vals
+        def push(v):
+            nonlocal peak
+            stack.append(v); peak = max(peak, len(stack))
+        i = 0
+        while i < len(instrs):
+            name, args = instrs[i]; i += 1
+            if name[-1:] in ('0', '1') and name[:-1] in (
+                    'SHP', 'MDAP', 'MIAP', 'GC', 'MD', 'IUP',
+                    'SVTCA', 'SPVTCA', 'SFVTCA', 'MSIRP',
+                    'ROUND', 'NROUND'):
+                name = name[:-1]
+            if name in ('PUSHB', 'PUSHW', 'NPUSHB', 'NPUSHW'):
+                for a in args: push(a)
+                continue
+            if name == 'BYTE_UNKNOWN':
+                known = False; unk('byte-undecodable')
+                if accesses is not None:
+                    accesses += [('WS', None), ('RS', None)]
+                continue
+            if name in ('FDEF', 'IDEF'):
+                known = False; unk('fdef')
+                if accesses is not None:
+                    accesses += [('WS', None), ('RS', None)]
+                pop(1)
+                depth = 1
+                while i < len(instrs) and depth:
+                    if instrs[i][0] in ('FDEF', 'IDEF'): depth += 1
+                    elif instrs[i][0] == 'ENDF': depth -= 1
+                    i += 1
+                continue
+            if name == 'IF':
+                pop(1)
+                # split then/else at matching ELSE/EIF
+                depth, j, else_at = 1, i, None
+                while j < len(instrs):
+                    if instrs[j][0] == 'IF': depth += 1
+                    elif instrs[j][0] == 'EIF':
+                        depth -= 1
+                        if depth == 0: break
+                    elif instrs[j][0] == 'ELSE' and depth == 1:
+                        else_at = j
+                    j += 1
+                if j >= len(instrs):
+                    known = False; unk('if-unmatched'); break
+                then = instrs[i:else_at if else_at is not None else j]
+                els = instrs[else_at + 1:j] if else_at is not None else []
+                z1 = {'zp': list(zp),
+                      'zone0': zstate['zone0']} \
+                    if zstate is not None else None
+                z2 = {'zp': list(zp),
+                      'zone0': zstate['zone0']} \
+                    if zstate is not None else None
+                s1, l1, k1, u1, p1 = self._asm_analyze(
+                    then, stack, loop_const, accesses, unknown, z1)
+                s2, l2, k2, u2, p2 = self._asm_analyze(
+                    els, stack, loop_const, accesses, unknown, z2)
+                if zstate is not None:
+                    for q in range(3):
+                        zp[q] = z1['zp'][q] \
+                            if z1['zp'][q] == z2['zp'][q] else None
+                known = known and k1 and k2
+                under = under or u1 or u2
+                peak = max(peak, p1, p2)
+                if len(s1) != len(s2):
+                    known = False; unk('if-merge-mismatch')
+                    stack = [None] * max(len(s1), len(s2))
+                else:
+                    stack = [a if a == b else None
+                             for a, b in zip(s1, s2)]
+                loop_const = l1 if l1 == l2 else None
+                i = j + 1
+                continue
+            if name in ('ELSE', 'EIF', 'ENDF', 'DEBUG',
+                        'GETVARIATION'):
+                known = False; unk(name.lower() + '-unknown')
+                continue
+            if name == 'CLEAR':
+                stack = []; continue
+            if name == 'SLOOP':
+                v = pop(1)[0]
+                loop_const = v if isinstance(v, int) and v >= 1 else None
+                continue
+            if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT', 'SHC',
+                        'SHZ', 'SHPIX'):
+                # SHPIX pops loop point numbers plus the
+                # displacement; the others pop loop point numbers.
+                # SHP/IP/ALIGNRP/FLIPPT/SHPIX points are in ZP2.
+                if loop_const is None:
+                    known = False; unk('loop-count')
+                else:
+                    vals = pop(loop_const
+                               + (1 if name == 'SHPIX' else 0))
+                    if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT',
+                                'SHPIX'):
+                        pts = vals[1:] if name == 'SHPIX' else vals
+                        for pt in pts:
+                            zone0_ref(2, pt)
+                loop_const = 1
+                continue
+            if name.startswith(('DELTAP', 'DELTAC')):
+                v = pop(1)[0]
+                if isinstance(v, int) and v >= 0:
+                    pop(2 * v)
+                else:
+                    known = False; unk('delta-count')
+                continue
+            if name in ('CALL', 'LOOPCALL'):
+                pop(1)
+                if name == 'LOOPCALL':
+                    pop(1)
+                # Absolute Function ID: the destination signature
+                # is not source-determinable (user/helper ID
+                # allocation is compiler-internal; under Modify
+                # existing FDEFs occupy the low IDs), so the
+                # effect is unknown in both profiles.  Standalone
+                # diagnoses TH115; Modify stops it as TH073.
+                known = False
+                unk('modify-call' if self.asm_call_unknown
+                    else 'absolute-call')
+                if accesses is not None:
+                    accesses += [('WS', None), ('RS', None)]
+                continue
+            if name in ('JMPR', 'JROT', 'JROF'):
+                pop(1 if name == 'JMPR' else 2)
+                known = False; unk('jump')
+                continue
+            if name == 'DEPTH':
+                push(len(stack)); continue
+            if name == 'DUP':
+                v = pop(1)[0]; push(v); push(v); continue
+            if name == 'SWAP':
+                a, b = pop(2); push(a); push(b); continue
+            if name == 'ROLL':
+                a, b, c = pop(3); push(b); push(a); push(c); continue
+            if name == 'CINDEX':
+                idx = pop(1)[0]
+                if isinstance(idx, int) and 1 <= idx <= len(stack):
+                    push(stack[-idx])
+                else:
+                    if isinstance(idx, int): under = True
+                    else: known = False; unk('cindex-dynamic')
+                    push(None)
+                continue
+            if name == 'MINDEX':
+                idx = pop(1)[0]
+                if isinstance(idx, int) and 1 <= idx <= len(stack):
+                    stack.append(stack.pop(-idx))
+                else:
+                    if isinstance(idx, int): under = True
+                    else: known = False; unk('mindex-dynamic')
+                    stack = [None] * len(stack)
+                continue
+            eff = self._ASM_EFFECT.get(name)
+            if eff is None:
+                known = False; unk('unknown-opcode'); continue
+            pops, pushes = eff
+            if name in ('WS', 'RS'):
+                # E03 generation-time guard (spec 5.5.1): a
+                # dynamic-slot access is rewritten with a
+                # canonical guard whose accounted peak is
+                # depth_before + 5 (WS) / + 3 (RS), depth_before
+                # including the slot (and value for WS).
+                slot = stack[-2] if name == 'WS' and len(stack) >= 2 \
+                    else stack[-1] if name == 'RS' and stack else None
+                if slot is None:
+                    peak = max(peak, len(stack)
+                               + (5 if name == 'WS' else 3))
+            vals = pop(pops)
+            if name in ('SZP0', 'SZP1', 'SZP2', 'SZPS'):
+                v = vals[0] if vals else None
+                v = v if v in (0, 1) else None
+                if name == 'SZPS':
+                    zp[0] = zp[1] = zp[2] = v
+                else:
+                    zp[int(name[-1])] = v
+            # Single-point instructions and their zone register:
+            # MDAP/MIAP/UTP use ZP0, MDRP/MIRP/MSIRP use ZP1.
+            # Two-operand forms stack [point, cvt/distance], so
+            # the point is vals[1]; one-operand forms vals[0].
+            _pt_zone = {'MDAP': (0, 0), 'UTP': (0, 0),
+                        'MIAP': (0, 1), 'MDRP': (1, 0),
+                        'MIRP': (1, 1), 'MSIRP': (1, 1)}
+            if name in _pt_zone:
+                zone, vi = _pt_zone[name]
+                if vi < len(vals):
+                    zone0_ref(zone, vals[vi])
+            if accesses is not None and name in ('WS', 'RS'):
+                # WS stack [..., slot, value]: vals[1] is the slot;
+                # RS stack [..., slot]: vals[0] is the slot.
+                accesses.append((name, vals[1] if name == 'WS'
+                                 and len(vals) > 1 else
+                                 vals[0] if vals else None))
+            result = None
+            if pushes == 1 and pops >= 1 and all(
+                    isinstance(v, int) for v in vals):
+                a = vals[0]
+                b = vals[1] if len(vals) > 1 else None
+                # vals[0] is top of stack, vals[1] below it
+                try:
+                    result = {
+                        'ADD': b + a, 'SUB': b - a,
+                        'MUL': (b * a) >> 6,
+                        'DIV': int((b << 6) / a) if a else None,
+                        'EQ': int(b == a), 'NEQ': int(b != a),
+                        'LT': int(b < a), 'LTEQ': int(b <= a),
+                        'GT': int(b > a), 'GTEQ': int(b >= a),
+                        'AND': int(bool(b) and bool(a)),
+                        'OR': int(bool(b) or bool(a)),
+                        'MAX': max(b, a), 'MIN': min(b, a),
+                        'NOT': int(not a), 'NEG': -a, 'ABS': abs(a),
+                        'FLOOR': (a >> 6) << 6,
+                        'CEILING': -((-a >> 6) << 6),
+                    }.get(name)
+                except Exception:
+                    result = None
+            for _ in range(pushes):
+                push(result)
+            peak = max(peak, len(stack))
+        return stack, loop_const, known, under, peak
+
+    def _asm_stack_effect(self, toks, accesses=None, unknown=None,
+                          zstate=None):
+        """-> (net, peak, known, underflow). Abstract interpretation;
+        BYTE streams are decoded, dynamic opcodes resolved when
+        their operands are statically constant. WS[]/RS[] accesses
+        are appended to accesses when given as (kind, slot|None)."""
+        instrs, i = [], 0
+        while i < len(toks):
+            name = toks[i].text; i += 1
+            if i < len(toks) and toks[i].text == '[':
+                i += 1
+                if i < len(toks) and toks[i].text != ']':
+                    i += 1
+                i += 1
+            args = []
+            while i < len(toks) and toks[i].text != ';':
+                sign = 1
+                if toks[i].text == '-':
+                    sign = -1; i += 1
+                if i < len(toks) and toks[i].kind == 'int':
+                    args.append(sign * toks[i].value); i += 1
+                else:
+                    i += 1
+                if i < len(toks) and toks[i].text == ',':
+                    i += 1
+            i += 1
+            if name == 'BYTE':
+                decoded = self._decode_byte_asm(bytes(args)) \
+                    if all(0 <= a <= 255 for a in args) else None
+                if decoded is None:
+                    instrs.append(('BYTE_UNKNOWN', []))
+                else:
+                    instrs += decoded
+            else:
+                instrs.append((name, args))
+        stack, _loop, known, under, peak = self._asm_analyze(
+            instrs, [], 1, accesses, unknown, zstate)
+        return len(stack), peak, known, under
+
+    def _encode_asm(self, toks):
+        """Structured asm subset -> bytes. ValueError on TH001 forms."""
+        out = b''
+        i = 0
+        while i < len(toks):
+            name = toks[i].text; i += 1
+            flag = None
+            if i < len(toks) and toks[i].text == '[':
+                i += 1
+                if i < len(toks) and toks[i].text != ']':
+                    if toks[i].kind != 'int':
+                        raise ValueError(name)
+                    flag = toks[i].value; i += 1
+                if i >= len(toks) or toks[i].text != ']':
+                    raise ValueError(name)
+                i += 1
+            args = []
+            while i < len(toks) and toks[i].text != ';':
+                sign = 1
+                if toks[i].text == '-':
+                    sign = -1; i += 1
+                if i >= len(toks) or toks[i].kind != 'int':
+                    raise ValueError(name)
+                args.append(sign * toks[i].value); i += 1
+                if i < len(toks) and toks[i].text == ',':
+                    i += 1
+                elif i < len(toks) and toks[i].text != ';':
+                    raise ValueError(name)
+            if i >= len(toks):
+                raise ValueError(name)
+            i += 1  # ';'
+            if name == 'BYTE':
+                if not args or any(not 0 <= a <= 255 for a in args):
+                    raise ValueError(name)
+                out += bytes(args); continue
+            if name in ('PUSHB', 'PUSHW'):
+                if flag is None or not 0 <= flag <= 7 or len(args) != flag + 1:
+                    raise ValueError(name)
+                if name == 'PUSHB':
+                    if any(not 0 <= a <= 255 for a in args):
+                        raise ValueError(name)
+                    out += bytes([0xB0 + flag]) + bytes(args)
+                else:
+                    if any(not -32768 <= a <= 65535 for a in args):
+                        raise ValueError(name)
+                    out += pushw([a - 65536 if a > 32767 else a for a in args])
+                continue
+            if name in ('NPUSHB', 'NPUSHW'):
+                if not 1 <= len(args) <= 255:
+                    raise ValueError(name)
+                if name == 'NPUSHB':
+                    if any(not 0 <= a <= 255 for a in args):
+                        raise ValueError(name)
+                    out += bytes([0x40, len(args)]) + bytes(args)
+                else:
+                    if any(not -32768 <= a <= 65535 for a in args):
+                        raise ValueError(name)
+                    out += bytes([0x41, len(args)]) + b''.join(
+                        (a & 0xFFFF).to_bytes(2, 'big') for a in args)
+                continue
+            if name not in self._ASM_OPS or args:
+                raise ValueError(name)
+            base = self._ASM_OPS[name]
+            if name in self._ASM_FLAG_MAX:
+                # flagged mnemonic requires an explicit [n]
+                # (spec 4.4): [] or omission is TH001, not flag 0.
+                if flag is None \
+                        or not 0 <= flag <= self._ASM_FLAG_MAX[name]:
+                    raise ValueError(name)
+                f = flag
+                out += bytes([base + f])
+            else:
+                if flag is not None:
+                    raise ValueError(name)
+                out += bytes([base])
+        return out
+
+    # ---------- geometry ----------
+    def _outline_missing(self, gi, name):
+        """True when an outline was supplied but has no item for
+        this glyph (spec 1.1.2(4): TH071, distinct from an explicit
+        empty outline and from contours=None, the reference-model
+        RECT default where no outline input exists at all)."""
+        if isinstance(self.contours, dict):
+            return name not in self.contours
+        if isinstance(self.contours, list):
+            return gi is None or gi >= len(self.contours)
+        return False
+
+    def _contours_for(self, gi, name):
+        if isinstance(self.contours, dict):
+            return self.contours.get(name, [])
+        if isinstance(self.contours, list):
+            return self.contours[gi] if gi < len(self.contours) else []
+        return RECT
+
+    def _cap_height_ref(self):
+        """CapHeight reference y0 (spec 6.1 / 3.6.1 item 9): the
+        expanded ymax of a contoured declared 'H' glyph if one
+        exists, else font-wide head.yMax over all declared glyphs
+        plus the auto-synthesized .notdef (ymax 1400, 5.2.5/5.2.6).
+        Cached; glyphs/contours do not change after parse."""
+        ref = getattr(self, '_cap_ref_cache', None)
+        if ref is not None:
+            return ref
+        ymax = 1400
+        ref = None
+        for gi, (name, _body, _text, _pos) in enumerate(self.glyphs):
+            contours = self._contours_for(gi, name)
+            ys = [q[1] for c in contours for q in c]
+            if not ys:
+                continue
+            ymax = max(ymax, max(ys))
+            if name == 'H':
+                ref = max(ys)
+        if ref is None:
+            ref = ymax
+        self._cap_ref_cache = ref
+        return ref
+
+    def raw_pt_stage(self):
+        """raw_pt requires unsafe(RawPoints) in simple glyphs (TH007);
+        prep/fn/top contexts are TH022; composite is TH032 and
+        compute/control/when placement is TH056/TH014 (geometry-type
+        stage), so TH007 is not double-reported there: context and
+        permission priority is TH022 > TH032 > TH056 > TH014 >
+        TH007 > TH008/TH027 (spec 6.3).  A legal-form displacement
+        (when/control Shift) without the flag is still TH007."""
+        def walk(body, flags, gi, compose, ctx='glyph'):
+            i = 0
+            while i < len(body):
+                t = body[i]
+                if t.text in ('unsafe', 'compute', 'if', 'while',
+                              'for', 'else', 'when', 'stab', 'asm'):
+                    j = i + 1; fl = set(flags)
+                    if t.text == 'unsafe' and j < len(body) \
+                            and body[j].text == '(':
+                        depth = 0
+                        while j < len(body):
+                            if body[j].text == '(':
+                                depth += 1
+                            elif body[j].text == ')':
+                                depth -= 1
+                                if depth == 0:
+                                    break
+                            elif depth == 1 and body[j].kind == 'ident':
+                                fl.add(body[j].text)
+                            j += 1
+                        j += 1
+                    elif j < len(body) and body[j].text == '(':
+                        depth = 0
+                        while j < len(body):
+                            depth += (body[j].text == '(') \
+                                - (body[j].text == ')')
+                            j += 1
+                            if depth == 0:
+                                break
+                    if j < len(body) and body[j].text == '{':
+                        end = _brace_span(body, j)
+                        if end is None:
+                            return
+                        nctx = ctx
+                        if t.text == 'compute':
+                            nctx = 'compute'
+                        elif t.text in ('if', 'while', 'for', 'else'):
+                            nctx = 'control' if ctx == 'glyph' else ctx
+                        elif t.text in ('when', 'stab', 'asm'):
+                            nctx = t.text if ctx == 'glyph' else ctx
+                        walk(body[j + 1:end - 1], fl, gi, compose, nctx)
+                        i = end; continue
+                if t.text == 'raw_pt' and not compose \
+                        and not (i >= 2 and body[i - 1].text == '.'
+                                 and body[i - 2].text == 'Tokens') \
+                        and 'RawPoints' not in flags \
+                        and t.pos not in getattr(
+                            self, '_th069_suppress_th007', ()) \
+                        and ctx in ('glyph', 'when', 'control',
+                                    'compute'):
+                    # following .Method, if any
+                    j = i + 1
+                    if j < len(body) and body[j].text == '(':
+                        depth = 0
+                        while j < len(body):
+                            depth += (body[j].text == '(') \
+                                - (body[j].text == ')')
+                            j += 1
+                            if depth == 0:
+                                break
+                    method = body[j + 1].text if j + 1 < len(body) \
+                        and body[j].text == '.' else None
+                    if ctx == 'glyph' or method in (
+                            'Shift', 'ShiftX', 'ShiftY'):
+                        self.diag('TH007', t.pos, glyph=gi)
+                i += 1
+        for gi, (name, body, _text, _pos) in enumerate(self.glyphs):
+            compose = any(t.text == 'compose' for t in body)
+            walk(body, self.glyph_flags[gi]
+                 if gi < len(self.glyph_flags) else set(), gi, compose)
+        # Tokens.raw_pt is a tokens-namespace name (spec 2.5.2),
+        # not the built-in raw_pt function.
+        for label, body in self.entries:
+            if label in ('prep', 'top', 'compute'):
+                for q, t in enumerate(body):
+                    if t.text == 'raw_pt' and not (
+                            q >= 2 and body[q - 1].text == '.'
+                            and body[q - 2].text == 'Tokens'):
+                        self.diag('TH022', t.pos)
+        for fn in self.fns.values():
+            for q, t in enumerate(fn.body):
+                if t.text == 'raw_pt' and not (
+                        q >= 2 and fn.body[q - 1].text == '.'
+                        and fn.body[q - 2].text == 'Tokens'):
+                    self.diag('TH022', t.pos)
+
+    def context_geo_stage(self):
+        """Context/permission priority for geometric references (C06).
+
+        Spec 3.4.3/5.5.6(4)/7.1: within one construct, context
+        prohibition outranks internal name/type errors -- TH032 in a
+        composite (compose) glyph, TH022 in prep/fpgm/top-level.
+        The geometry Checker already emits TH032 for composite
+        glyphs, but name/type stages ran first and their TH057/
+        TH104/TH010/TH011 for the same construct (call argument,
+        return, control header, ConstrainTo argument, shadowing
+        alias) outranked it in diagnostic ordering; compose-offset
+        geometric/dynamic expressions and prep/fpgm geometric
+        statements were not diagnosed at all.  This stage emits the
+        context code at the reference position and records the
+        construct span (statement segment, or when/stab block) so
+        _finish can drop competing same-construct fatals.  Separate
+        constructs are untouched (7.1 local priority only)."""
+        heads = {'VerticalPair', 'HorizontalBar', 'Contour',
+                 'Baseline', 'CapHeight', 'raw_pt'}
+        ops = {'AlignToGrid', 'ConstrainTo', 'InterpolateBetween',
+               'Touch', 'Shift', 'ShiftX', 'ShiftY'}
+        members = {'Outer', 'Inner', 'Left', 'Right', 'Top',
+                   'Bottom', 'Width', 'Height', 'Extremes',
+                   'Leftmost', 'Rightmost', 'Middle'}
+
+        def segments(body):
+            seg = []
+            for t in body:
+                seg.append(t)
+                if t.text in (';', '{', '}'):
+                    yield seg; seg = []
+            if seg:
+                yield seg
+
+        def scan(body, code, glyph=None):
+            # when/stab placement itself is prohibited here
+            for i, t in enumerate(body):
+                if t.text in ('when', 'stab'):
+                    end = t.pos
+                    j = i + 1
+                    while j < len(body) and body[j].text != '{':
+                        j += 1
+                    if j < len(body):
+                        k = _brace_span(body, j)
+                        if k:
+                            end = body[k - 1].pos
+                    self.diag(code, t.pos, glyph=glyph)
+                    self._ctx_spans.append((t.pos, end, code))
+            aliases = set()
+            for seg in segments(body):
+                lo, hi = seg[0].pos, seg[-1].pos
+                hit = False
+                for i, t in enumerate(seg):
+                    if t.text in heads and \
+                            (i == 0 or seg[i - 1].text not in
+                             ('val', 'var', 'fn', '>', '.')):
+                        # a protected name in declaration position
+                        # (tape<int, 4> Baseline;) is TH011, not a
+                        # geometric reference
+                        self.diag(code, t.pos, glyph=glyph); hit = True
+                    elif t.text in aliases and \
+                            (i == 0 or seg[i - 1].text not in
+                             ('val', 'var', '.')):
+                        # bare geo-alias use (argument, return, ...)
+                        self.diag(code, t.pos, glyph=glyph); hit = True
+                    elif t.kind in ('ident', 'keyword') and \
+                            t.text not in ('Tokens', 'compose') and \
+                            (i == 0 or seg[i - 1].text != '.') and \
+                            i + 2 < len(seg) and seg[i + 1].text == '.':
+                        # unknown/alias geometric-looking chain
+                        chain = [t.text]; j = i
+                        while j + 2 < len(seg) and \
+                                seg[j + 1].text == '.' and \
+                                seg[j + 2].kind in ('ident', 'keyword'):
+                            chain.append(seg[j + 2].text); j += 2
+                        if len(chain) >= 2 and (chain[-1] in ops or
+                                any(c in members or c in ops
+                                    for c in chain[1:])):
+                            self.diag(code, t.pos, glyph=glyph)
+                            hit = True
+                if hit:
+                    self._ctx_spans.append((lo, hi, code))
+                    # track geo alias bindings for later bare uses
+                    for i, t in enumerate(seg[:-1]):
+                        if t.text in ('val', 'var') and \
+                                seg[i + 1].kind in ('ident', 'keyword'):
+                            aliases.add(seg[i + 1].text)
+                    if len(seg) > 2 and seg[1].text == '=' and \
+                            seg[0].kind in ('ident', 'keyword'):
+                        aliases.add(seg[0].text)
+
+        for gi, (name, body, _text, _pos) in enumerate(self.glyphs):
+            if not any(t.text == 'compose' for t in body):
+                continue
+            scan(body, 'TH032', glyph=gi)
+            # compose @(x, y) offset ConstExpr validation (TH041 >
+            # TH104 > TH063, geometric TH032 above) is in
+            # design_stage, after token values are known.
+        for label, body in self.entries:
+            if label in ('prep', 'top'):
+                scan(body, 'TH022')
+        for fn in self.fns.values():
+            scan(fn.body, 'TH022')
+
+    def geometry_stage(self):
+        class _DofChecker(Checker):
+            """Checker + per-point DoF recording (spec 5.3/F05).
+
+            The Checker anchors axes glyph-wide; DoF is per
+            contour and axis, counting only actually touched
+            in-range vertices.  Align/Touch/ConstrainTo touch the
+            representative plus SHP followers, and ConstrainTo
+            touches both pair edges (outer MDAP[0]+SHP, inner
+            MIRP+SHP), so those expand to the resolved object's
+            constituent points.  Shift already constrains per
+            point (anchor=False when conditional; when/stab never
+            reach constrain).  InterpolateBetween counts its
+            target point/axis only."""
+            def __init__(s, *a, **kw):
+                super().__init__(*a, **kw)
+                s.dof_pts = set()
+                s._last_obj = None
+            def resolve_chain(s, p, env):
+                obj = super().resolve_chain(p, env)
+                if obj is not None:
+                    s._last_obj = obj
+                return obj
+            def constrain(s, pt, axis, opkey, pos, anchor=True):
+                if anchor and not s.in_when and axis in ('X', 'Y'):
+                    pts = {pt}
+                    obj = s._last_obj
+                    if obj is not None and not obj.get('diagged') \
+                            and not opkey.startswith('Shift') \
+                            and opkey != 'InterpolateBetween':
+                        pts |= set(obj.get('pts') or [])
+                        if obj.get('kind') == 'pair':
+                            for side in ('outer', 'inner',
+                                         'left', 'right',
+                                         'bottom', 'top'):
+                                edge = obj.get(side)
+                                if isinstance(edge, dict):
+                                    pts |= set(edge.get('pts') or [])
+                    s.dof_pts |= {(q, axis) for q in pts}
+                super().constrain(pt, axis, opkey, pos, anchor=anchor)
+        for gi, (name, body, text, pos) in enumerate(self.glyphs):
+            composite = any(t.text == 'compose' for t in body)
+            if self._outline_missing(gi, name) and not composite:
+                # Spec 1.1.2(4)(5): a supplied outline with no item
+                # for a declared simple glyph is TH071 (profile
+                # phase); contour-dependent geometry diagnostics
+                # for it must not be guessed.
+                self.diag('TH071', pos, glyph=gi)
+                continue
+            contours = self._contours_for(gi, name)
+            if not contours:
+                if not composite:
+                    # Explicit empty outline (1.1.2(5)): a selector
+                    # has no candidate, TH004.  IgnoreDof exempts
+                    # only TH002 (5.3), never extraction.  Scan
+                    # selector heads directly on zero contours.
+                    for q, t in enumerate(body):
+                        if t.text in ('VerticalPair', 'HorizontalBar',
+                                      'Baseline', 'CapHeight') and \
+                                (q == 0 or body[q - 1].text not in
+                                 ('.', 'val', 'var', 'fn')):
+                            self.diag('TH004', t.pos, glyph=gi)
+                continue
+            checker = _DofChecker(
+                contours, cap_ref=self._cap_height_ref(),
+                const_tokens={n: d['value']
+                              for n, d in self.token_defs.items()
+                              if d['kind'] == 'const'
+                              and d['type'] == 'int'
+                              and isinstance(d['value'], int)})
+            try:
+                diags = checker.check(text)
+            except Exception as e:  # stage2 Diag or parse failure
+                code = getattr(e, 'code', 'TH001')
+                # The EBNF syntax stage already ran: a Checker
+                # TH001 here is its parser subset rejecting a
+                # grammatically valid construct (e.g. bare
+                # raw_pt, TH058 in the scope stage), not a syntax
+                # error.  Do not let it outrank an existing fatal
+                # diagnostic for this glyph.
+                if code == 'TH001' and body and any(
+                        not d.is_warning
+                        and body[0].pos <= d.pos <= body[-1].pos
+                        for d in self.diags):
+                    continue
+                self.diag(code, pos, glyph=gi)
+                continue
+            # Resolved InterpolateBetween axes for generation
+            # (3.6.1(3)): generation must emit IP on exactly the
+            # axes the Checker resolved, not re-derive an axis.
+            if not hasattr(self, '_interp_plan'):
+                self._interp_plan = {}
+            self._interp_plan[gi] = [
+                (rec['target'], tuple(rec['refs'] or ()),
+                 tuple(rec['axes']))
+                for rec in checker.interps]
+            # Per-contour DoF (5.3): every contour needs an X and a
+            # Y touched in-range vertex.  The Checker's glyph-wide
+            # axis verdict misses a contour anchored on neither
+            # axis while another contour is, and counts an
+            # out-of-range raw_pt as an anchor; add TH002 for
+            # those.  Never remove a Checker TH002.  Composite,
+            # glyph-decl IgnoreDof and selector failure keep their
+            # existing verdicts.  There is no geo_used gate: a
+            # contoured simple glyph with no geometric op at all
+            # (empty, compute-only, block-only IgnoreDof) is
+            # unanchored on both axes and is TH002; only the
+            # glyph-declaration unsafe(IgnoreDof) exempts it.
+            if not composite \
+                    and not checker.selector_failed \
+                    and not (gi < len(self.glyph_flags)
+                             and 'IgnoreDof' in self.glyph_flags[gi]) \
+                    and not any(d[0] == 'TH002' for d in diags):
+                anchored, start = set(), 0
+                ranges = []
+                for contour in contours:
+                    ranges.append((start, start + len(contour)))
+                    start += len(contour)
+                for pt, axis in checker.dof_pts:
+                    for ci, (lo, hi) in enumerate(ranges):
+                        if lo <= pt < hi:
+                            anchored.add((ci, axis))
+                if any((ci, axis) not in anchored
+                       for ci in range(len(contours))
+                       for axis in ('X', 'Y')):
+                    self.diag('TH002',
+                              body[-1].pos if body else pos, glyph=gi)
+            lines = text.split('\n')
+            for code, line, col, _msg in diags:
+                if code == 'TH002' and gi < len(self.glyph_flags) \
+                        and 'IgnoreDof' in self.glyph_flags[gi]:
+                    # Spec 5.3/5.6.1: unsafe(IgnoreDof) on the glyph
+                    # declaration exempts DoF validation (TH002)
+                    # only; extraction/conflict codes stand.
+                    continue
+                # TH069 handled in type stage; Checker does not emit it.
+                # Convert Checker (line, col) in the glyph decl text
+                # to a real byte offset so phase/source ordering and
+                # local-priority spans compare like positions.
+                prefix = '\n'.join(lines[:line - 1])
+                if line > 1:
+                    prefix += '\n'
+                if 1 <= line <= len(lines):
+                    prefix += lines[line - 1][:col - 1]
+                self.diags.append(Diagnostic(
+                    code, pos + len(prefix.encode()), glyph=gi))
+
+    # ---------- resource ----------
+    def _expr_peak(self, expr):
+        """Canonical relative stack peak of an expression token
+        slice (spec 5.2): leaf 1; binary peak is
+        max(relPeak(A), 1 + relPeak(B), 2 + opRelPeak(op)) with
+        opRelPeak +,-,comparisons 0, * 3, / 4, % 5, &,|,^ 3,
+        dynamic << 2 (constant-amount << inlines, 0), >> 62.
+        Fully constant subexpressions fold, so no operator term.
+        Short-circuit peak is max(relPeak(A) + 1, relPeak(B))."""
+        pos = [0]
+        op_rel = {'*': 3, '/': 4, '%': 5, '&': 3, '|': 3, '^': 3,
+                  '<<': 2, '>>': 62}
+
+        def parse_atom():
+            if pos[0] >= len(expr):
+                return 1, True
+            t = expr[pos[0]]; pos[0] += 1
+            if t.text == '(':
+                v = parse_level(0)
+                if pos[0] < len(expr) and expr[pos[0]].text == ')':
+                    pos[0] += 1
+                return v
+            if t.text in ('-', '!', '~', '+'):
+                return parse_atom()
+            if t.text == 'cast':
+                # cast<T>(expr): peak of the operand
+                depth = 0
+                while pos[0] < len(expr):
+                    x = expr[pos[0]]; pos[0] += 1
+                    depth += (x.text == '<') - (x.text == '>')
+                    if depth == 0:
+                        break
+                if pos[0] < len(expr) and expr[pos[0]].text == '(':
+                    pos[0] += 1
+                    v = parse_level(0)
+                    if pos[0] < len(expr) \
+                            and expr[pos[0]].text == ')':
+                        pos[0] += 1
+                    return v[0], False
+                return 1, False
+            peak, const = 1, t.kind in ('int',) + UNITS \
+                or t.text in ('true', 'false')
+            # postfix: member access, index, call
+            while pos[0] < len(expr):
+                x = expr[pos[0]]
+                if x.text == '.' and pos[0] + 1 < len(expr):
+                    pos[0] += 2
+                    const = False
+                elif x.text == '[':
+                    pos[0] += 1
+                    v = parse_level(0)
+                    peak = max(peak, 1 + v[0])
+                    const = False
+                    if pos[0] < len(expr) \
+                            and expr[pos[0]].text == ']':
+                        pos[0] += 1
+                elif x.text == '(':
+                    # call: args evaluated left-to-right, spilled
+                    pos[0] += 1
+                    nargs = 0
+                    while pos[0] < len(expr) \
+                            and expr[pos[0]].text != ')':
+                        v = parse_level(0)
+                        peak = max(peak, nargs + v[0])
+                        nargs += 1
+                        if pos[0] < len(expr) \
+                                and expr[pos[0]].text == ',':
+                            pos[0] += 1
+                    pos[0] += 1
+                    const = False
+                else:
+                    break
+            return peak, const
+
+        levels = [('||',), ('&&',), ('|',), ('^',), ('&',),
+                  ('==', '!='), ('<', '<=', '>', '>='),
+                  ('<<', '>>'), ('+', '-'), ('*', '/', '%')]
+
+        def parse_level(lv):
+            if lv >= len(levels):
+                return parse_atom()
+            left = parse_level(lv + 1)
+            while pos[0] < len(expr) \
+                    and expr[pos[0]].text in levels[lv]:
+                op = expr[pos[0]].text; pos[0] += 1
+                right = parse_level(lv + 1)
+                if op in ('&&', '||'):
+                    peak = max(left[0] + 1, right[0])
+                elif left[1] and right[1]:
+                    peak = max(left[0], 1 + right[0])
+                else:
+                    rel = op_rel.get(op, 0)
+                    if op == '<<' and right[1]:
+                        rel = 0
+                    peak = max(left[0], 1 + right[0], 2 + rel)
+                left = (peak, left[1] and right[1])
+            return left
+
+        return parse_level(0)[0] if expr else 0
+
+    # ---------- canonical Storage allocation plan ----------
+    _HELPER_DEPS = {
+        'tdiv_pos': (), 'signed_tdiv': ('tdiv_pos',),
+        'signed_mod': ('tdiv_pos',), 'mod_mul_div': ('tdiv_pos',),
+        'lerp32': ('signed_tdiv', 'mod_mul_div'),
+        'schrage': ('tdiv_pos',), 'bitop': (), 'shl5': (),
+        'ashr_spec': (), 'cast_px': ('signed_tdiv', 'mod_mul_div'),
+        'cast_funits': ('signed_tdiv', 'mod_mul_div'),
+    }
+    _BIN_HELPER = {'/': 'signed_tdiv', '%': 'signed_mod',
+                   '&': 'bitop', '|': 'bitop', '^': 'bitop',
+                   '<<': 'shl5', '>>': 'ashr_spec'}
+
+    @classmethod
+    def _ast_walk(cls, node):
+        if isinstance(node, tuple):
+            yield node
+            for x in node[1:]:
+                yield from cls._ast_walk(x)
+        elif isinstance(node, list):
+            for x in node:
+                yield from cls._ast_walk(x)
+
+    @classmethod
+    def _scratch_demand(cls, node):
+        """Max simultaneously-live call-arg spill slots in an AST."""
+        if isinstance(node, list):
+            return max([cls._scratch_demand(x) for x in node] + [0])
+        if not isinstance(node, tuple):
+            return 0
+        if node and node[0] == 'call':
+            args = node[2]
+            return max([min(i, len(args) - 1) + cls._scratch_demand(a)
+                        for i, a in enumerate(args)] + [0])
+        return max([cls._scratch_demand(x) for x in node[1:]] + [0])
+
+    def _context_info(self, stmts):
+        names, tapes, helpers, calls = [], [], set(), []
+        for node in self._ast_walk(stmts):
+            if not node:
+                continue
+            if node[0] in ('decl', 'assign') and node[1] not in names:
+                names.append(node[1])
+            elif node[0] == 'var' and node[1] not in names:
+                names.append(node[1])
+            elif node[0] == 'tape':
+                # Non-shared allocation (3.3): every declaration
+                # occurrence contributes its length; sibling
+                # same-name tapes arrive renamed name#occ, and a
+                # duplicate plain name is likewise summed, never
+                # merged into one slot range.
+                tapes.append((node[1], node[2]))
+            elif node[0] == 'bin' and node[1] in self._BIN_HELPER:
+                helpers.add(self._BIN_HELPER[node[1]])
+            elif node[0] == 'tcompound' and node[3] in self._BIN_HELPER:
+                helpers.add(self._BIN_HELPER[node[3]])
+            elif node[0] == 'cast':
+                if node[1] == 'cpx':
+                    helpers.add('cast_px')
+                elif node[1] == 'cfu':
+                    helpers.add('cast_funits')
+                elif node[1] == 'cinp':
+                    helpers.add('signed_tdiv')
+            elif node[0] == 'cast2':
+                ity = node[3] if len(node) > 3 else None
+                if (node[1], ity) == ('px', 'funits') or \
+                        (ity is None and node[1] == 'px'):
+                    helpers.add('cast_px')
+                elif (node[1], ity) == ('funits', 'px') or \
+                        (ity is None and node[1] == 'funits'):
+                    helpers.add('cast_funits')
+                elif (node[1], ity) == ('int', 'px'):
+                    helpers.add('signed_tdiv')
+            elif node[0] == 'hcall':
+                helpers.add(node[1])
+            elif node[0] == 'call':
+                calls.append(node[1])
+        return dict(names=names, tapes=tapes, helpers=helpers,
+                    calls=calls, scratch=self._scratch_demand(stmts))
+
+    # ---------- shadow identity / allocation plan ----------
+    # G (global identity set) is the prep scalar globals in
+    # declaration order followed by every global tape element in
+    # tape-declaration/index order; an identity is ('scalar', name)
+    # or ('tape', name, index).  S (shadow set) is a size-s subset
+    # of G chosen by the fixed-point search in _shadow_fixed_point:
+    # language-level glyph-context writes and unknown asm WS[]
+    # (S = G) are mandatory, a known glyph-context asm WS[] into G
+    # adds that identity, and s itself shifts the tape/glyph/frame
+    # regions, so classification is evaluated per candidate s.
+
+    def _glyph_effective(self, gi, name, body):
+        """Contour glyph or composite glyph (spec 5.5.1 S/R scope).
+        A contourless simple glyph emits no program, so its writes
+        do not expand S and it never receives a restore column."""
+        if any(t.text == 'compose' for t in body):
+            return True
+        try:
+            contours = self._contours_for(gi, name)
+            return bool(contours) and any(len(c) for c in contours)
+        except Exception:
+            return False
+
+    def _call_closure(self, starts):
+        seen, stack = set(), [n for n in starts if n in self.fns]
+        while stack:
+            n = stack.pop()
+            if n in seen:
+                continue
+            seen.add(n)
+            stack += [c for c, _p in self.fns[n].calls if c in self.fns]
+        return seen
+
+    def _language_access(self, stmts, prep_globals, global_tapes,
+                         params=()):
+        """Scalar-AST global access of one glyph/fn context.
+
+        Returns (read_or_write, write_identities).  A decl is a
+        local (glyph/fn decls never write a global); an assign to a
+        prep-global name writes that scalar (compound assign is an
+        assign whose RHS reads the var); a tape write with a lit
+        index writes that element (clamped as generation clamps),
+        any other index expression writes every element of the
+        tape; tcompound also reads.  var/tread of a global reads.
+        Locally declared names (incl. params) shadow nothing in a
+        valid program; treating them as local keeps the analysis
+        deterministic for already-diagnosed programs."""
+        local = set(params)
+        for node in self._ast_walk(stmts):
+            if node and node[0] in ('decl', 'tape') \
+                    and isinstance(node[1], str):
+                local.add(node[1])
+        tape_len = dict(global_tapes)
+        read = False
+        writes = set()
+        for node in self._ast_walk(stmts):
+            if not node:
+                continue
+            kind = node[0]
+            if kind == 'assign' and node[1] in prep_globals \
+                    and node[1] not in local:
+                writes.add(('scalar', node[1]))
+            elif kind in ('twrite', 'tcompound') \
+                    and node[1] in tape_len and node[1] not in local:
+                n = tape_len[node[1]]
+                idx = node[2]
+                if isinstance(idx, tuple) and len(idx) == 2 \
+                        and idx[0] == 'lit' \
+                        and isinstance(idx[1], int) and n > 0:
+                    writes.add(('tape', node[1],
+                                min(max(idx[1], 0), n - 1)))
+                else:
+                    writes |= {('tape', node[1], i) for i in range(n)}
+                if kind == 'tcompound':
+                    read = True
+            elif kind == 'var' and node[1] in prep_globals \
+                    and node[1] not in local:
+                read = True
+            elif kind == 'tread' and node[1] in tape_len \
+                    and node[1] not in local:
+                read = True
+        return (read or bool(writes)), writes
+
+    def _plan_base(self, reachable):
+        """s-independent part of the canonical Storage plan.
+
+        Raises ValueError when scalar translation is outside the
+        subset.  Cached per reachable set: the fixed-point search
+        evaluates many candidate shadow sizes s against one base."""
+        key = (tuple(reachable), len(self.asm_ws_writes),
+               len(self.asm_rs_reads))
+        if key in self._plan_base_cache:
+            return self._plan_base_cache[key]
+        prep_body = next((b for label, b in self.entries
+                          if label == 'prep'), [])
+        top_stmts = []
+        for label, body in self.entries:
+            if label == 'top':
+                top_stmts += self._scalar_stmts(body, context='top')
+        prep_stmts = self._scalar_stmts(
+            prep_body, context='prep') if prep_body else []
+        glyph_stmts_list = [
+            self._scalar_stmts(
+                body, context='glyph',
+                unsafe=(gi < len(self.glyph_unsafe)
+                        and self.glyph_unsafe[gi]))
+            for gi, (_n, body, _t, _p) in enumerate(self.glyphs)]
+        glyph_stmts = {name: glyph_stmts_list[gi]
+                       for gi, (name, _b, _t, _p)
+                       in enumerate(self.glyphs)}
+        fn_stmts = {n: self._scalar_stmts(
+                        self.fns[n].body, context='fn',
+                        env=dict(zip(self.fns[n].params,
+                                     self.fn_param_types.get(n, []))))
+                    for n in reachable}
+        top_info = self._context_info(top_stmts)
+        prep_info = self._context_info(prep_stmts)
+        prep_globals = list(dict.fromkeys(top_info['names']
+                                          + prep_info['names']))
+        glyph_info, stab_vars = [], {}
+        stab_slots, stab_points = {}, {}
+        for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
+            info = self._context_info(glyph_stmts_list[gi])
+            glyph_info.append(info)
+            vars_ = []
+            sinfo = self.stab_info.get(name)
+            contours = self._contours_for(gi, name)
+            points = sum(len(c) for c in contours) if contours else 0
+            required = 0
+            if sinfo and contours:
+                # Stab accounting: Continuous reserves
+                # max(20, 16 + 4P) slots (P = contour point count,
+                # phantom points excluded), every other stepping
+                # reserves 20.  Generation still uses the fixed 20
+                # named vars; the Continuous excess is planned with
+                # dummy names generation never looks up, so the
+                # accounted total includes it without emitting code
+                # that touches it.
+                required = max(20, 16 + 4 * points) \
+                    if sinfo.get('stepping') == 'Continuous' else 20
+                vars_ = ['__stab_t', '__stab_s', '__stab_x', '__stab_u',
+                         '__stab_r', '__stab_d0', '__stab_d1', '__stab_d',
+                         '__stab_pt0', '__stab_pt1', '__stab_ux0',
+                         '__stab_uy0', '__stab_ux1', '__stab_uy1',
+                         '__stab_x0', '__stab_x1', '__stab_pt',
+                         '__stab_ax', '__stab_ay', '__stab_aa']
+                vars_ += [f'__stab_field#{i}'
+                          for i in range(required - len(vars_))]
+                info['helpers'] |= {'signed_tdiv', 'signed_mod', 'bitop',
+                                    'schrage'}
+                if sinfo.get('stepping') == 'Continuous' \
+                        and sinfo.get('interval', 1) >= 2:
+                    info['helpers'].add('lerp32')
+            stab_vars[name] = vars_
+            stab_slots[name] = required
+            stab_points[name] = points
+            # EdgeRef Phase 3 Shift stores the displacement once
+            # in s_tmp (spec 5.3(3)): reserve one scratch slot in
+            # the glyph ephemeral layout when such a shift exists.
+            if contours and info['scratch'] < 1:
+                binding_objs = self._binding_objs(gi, contours)
+                for node in self._ast_walk(glyph_stmts_list[gi]):
+                    if node and node[0] == 'shift':
+                        obj = self._shift_obj(gi, contours,
+                                              binding_objs, node)
+                        if obj is not None and len(obj['pts']) > 1:
+                            info['scratch'] = 1
+                            break
+        fn_info = {n: self._context_info(fn_stmts[n]) for n in reachable}
+        # referenced helpers, dependency closure
+        helpers = set()
+        for info in [top_info, prep_info, *glyph_info,
+                     *fn_info.values()]:
+            helpers |= info['helpers']
+        closure = set()
+        def close(h):
+            if h not in closure:
+                closure.add(h)
+                for d in self._HELPER_DEPS.get(h, ()):
+                    close(d)
+        for h in sorted(helpers):
+            close(h)
+        helpers = sorted(closure)
+        # frame sizes and interference offsets (longest caller chain)
+        frame_size_of = {}
+        fn_locals = {}
+        for n in reachable:
+            fn = self.fns[n]
+            locals_ = [x for x in fn_info[n]['names']
+                       if x not in fn.params and x not in prep_globals]
+            fn_locals[n] = list(fn.params) + locals_
+            frame_size_of[('fn', n)] = (len(fn_locals[n])
+                                        + fn_info[n]['scratch']
+                                        + sum(l for _t, l
+                                              in fn_info[n]['tapes']))
+        for h in helpers:
+            frame_size_of[('helper', h)] = _H.fns[h][0].nslots
+        callers = {k: set() for k in frame_size_of}
+        def add_edges(caller, info):
+            for c in info['calls']:
+                if ('fn', c) in callers and caller is not None:
+                    callers[('fn', c)].add(caller)
+            for h in info['helpers']:
+                if ('helper', h) in callers and caller is not None:
+                    callers[('helper', h)].add(caller)
+        for n in reachable:
+            add_edges(('fn', n), fn_info[n])
+        for h in helpers:
+            for d in self._HELPER_DEPS.get(h, ()):
+                if ('helper', d) in callers:
+                    callers[('helper', d)].add(('helper', h))
+        offsets, visiting = {}, set()
+        def offset(k):
+            if k in offsets:
+                return offsets[k]
+            if k in visiting:      # recursion: already TH019
+                return 0
+            visiting.add(k)
+            offsets[k] = max([offset(c) + frame_size_of[c]
+                              for c in callers[k]] + [0])
+            visiting.discard(k)
+            return offsets[k]
+        for k in frame_size_of:
+            offset(k)
+        frame_size = max([offsets[k] + frame_size_of[k]
+                          for k in frame_size_of] + [0])
+        global_tapes = list(self.top_tapes) + \
+            [t for t in prep_info['tapes']
+             if t[0] not in [x[0] for x in self.top_tapes]]
+        # glyph ephemeral layouts (offsets from the glyph base;
+        # stab vars/dummies and scratch are compiler scratch, user
+        # locals and glyph tapes are glyph-owned)
+        glyph_layouts = []
+        glyph_eph = 0
+        for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
+            info = glyph_info[gi]
+            locals_ = [x for x in info['names'] if x not in prep_globals]
+            locals_ += [v for v in stab_vars[name] if v not in locals_]
+            scratch_off = len(locals_)
+            tape_off = scratch_off + info['scratch']
+            tapes, at = [], tape_off
+            for tname, n in info['tapes']:
+                tapes.append((tname, at, n)); at += n
+            glyph_layouts.append(dict(
+                locals=locals_, scratch=info['scratch'],
+                scratch_off=scratch_off, tapes=tapes, size=at,
+                stab_names=list(stab_vars[name])))
+            glyph_eph = max(glyph_eph, at)
+        # own-frame offsets (params/locals/tapes; scratch excluded)
+        own_frame_offsets = {}
+        for n in reachable:
+            base_off = offsets[('fn', n)]
+            own = {base_off + i for i in range(len(fn_locals[n]))}
+            at = base_off + len(fn_locals[n]) + fn_info[n]['scratch']
+            for _tname, n_ in fn_info[n]['tapes']:
+                own |= set(range(at, at + n_)); at += n_
+            own_frame_offsets[n] = own
+        # ---- reachability / language access / mandatory shadow ----
+        glyph_effective = [self._glyph_effective(gi, name, body)
+                           for gi, (name, body, _t, _p)
+                           in enumerate(self.glyphs)]
+        glyph_reachable = []
+        for _name, body, _t, _p in self.glyphs:
+            starts = [c for c, _pos in self._resolve(body)[0]]
+            glyph_reachable.append(self._call_closure(starts))
+        glyph_context_fns = set()
+        for gi, fns in enumerate(glyph_reachable):
+            if glyph_effective[gi]:
+                glyph_context_fns |= fns
+        prep_starts = []
+        for label, body in self.entries:
+            if not label.startswith('glyph:'):
+                prep_starts += [c for c, _pos in self._resolve(body)[0]]
+        prep_reachable = self._call_closure(prep_starts)
+        prep_global_set = set(prep_globals)
+        glyph_lang = [self._language_access(stmts, prep_global_set,
+                                            global_tapes)
+                      for stmts in glyph_stmts_list]
+        fn_lang = {n: self._language_access(
+                       fn_stmts[n], prep_global_set, global_tapes,
+                       params=self.fns[n].params)
+                   for n in reachable}
+        global_identities = [('scalar', n) for n in prep_globals]
+        for tname, n in global_tapes:
+            global_identities += [('tape', tname, i) for i in range(n)]
+        language_writes = set()
+        for gi, (_rw, writes) in enumerate(glyph_lang):
+            if glyph_effective[gi]:
+                language_writes |= writes
+        for n in glyph_context_fns:
+            if n in fn_lang:
+                language_writes |= fn_lang[n][1]
+        unknown_ws = any(
+            slot is None and self._asm_glyph_context(
+                ctx, fn_name, gi, glyph_effective, glyph_context_fns)
+            for ctx, fn_name, _pos, gi, slot, _seq in self.asm_ws_writes)
+        mandatory = set(global_identities) if unknown_ws \
+            else set(language_writes)
+        # tz zero-init helpers (spec 3.3/5.2): referenced by every
+        # global tape and every effective (contour/composite)
+        # glyph tape longer than 16; a contourless glyph emits no
+        # program, so its tapes reference nothing (5.2 helper
+        # reference table).  funcStorage is 0, so tz stages take
+        # no frame slots, but they count for depth (k+1),
+        # function_count/TH110, fpgm length/TH111 and peak.
+        tz_lengths = [n for _t, n in global_tapes] + [
+            n for gi, layout in enumerate(glyph_layouts)
+            if glyph_effective[gi]
+            for _t, _off, n in layout['tapes']]
+        tz_k = max(((n // 16).bit_length() - 1
+                    for n in tz_lengths if n > 16), default=None)
+        tz_helpers = ([f'tz_{j}' for j in range(tz_k + 1)]
+                      if tz_k is not None else [])
+        base = dict(
+            tz_k=tz_k, tz_helpers=tz_helpers,
+            prep_stmts=prep_stmts, glyph_stmts=glyph_stmts,
+            glyph_stmts_list=glyph_stmts_list, fn_stmts=fn_stmts,
+            prep_globals=prep_globals, prep_scratch=prep_info['scratch'],
+            global_tapes=global_tapes, glyph_info=glyph_info,
+            fn_info=fn_info, fn_locals=fn_locals, helpers=helpers,
+            offsets=offsets, frame_size=frame_size,
+            glyph_layouts=glyph_layouts, glyph_eph=glyph_eph,
+            own_frame_offsets=own_frame_offsets,
+            stab_slots=stab_slots, stab_points=stab_points,
+            glyph_effective=glyph_effective,
+            glyph_reachable=glyph_reachable,
+            glyph_context_fns=glyph_context_fns,
+            prep_reachable=prep_reachable,
+            glyph_lang=glyph_lang, fn_lang=fn_lang,
+            global_identities=global_identities,
+            language_writes=language_writes, mandatory=mandatory,
+            reachable_set=set(reachable))
+        self._plan_base_cache[key] = base
+        return base
+
+    @staticmethod
+    def _asm_glyph_context(ctx, fn_name, gi, glyph_effective,
+                           glyph_context_fns):
+        """Glyph context for S expansion: direct asm in a contour/
+        composite glyph, or asm in a fn reachable from such a glyph
+        (prep-only and dead fns are not glyph context)."""
+        if ctx == 'glyph':
+            return gi is not None and gi < len(glyph_effective) \
+                and glyph_effective[gi]
+        if ctx == 'fn':
+            return fn_name in glyph_context_fns
+        return False
+
+    def _layout_for_s(self, base, s):
+        """Region boundaries for shadow size s (arithmetic only, so
+        the fixed-point search stays cheap for a huge global tape).
+        Offsets into glyph/frame regions are s-independent."""
+        n_scalar = len(base['prep_globals'])
+        prep_scratch_base = 1 + n_scalar
+        shadow_base = prep_scratch_base + base['prep_scratch']
+        tape_base = shadow_base + s
+        tape_total = sum(n for _t, n in base['global_tapes'])
+        glyph_base = tape_base + tape_total
+        frame_base = glyph_base + base['glyph_eph']
+        tape_ranges, at = [], 0
+        for tname, n in base['global_tapes']:
+            tape_ranges.append((tname, at, n)); at += n
+        glyph_scratch_offsets, glyph_owned_offsets = set(), set()
+        per_glyph_scratch = []
+        for layout in base['glyph_layouts']:
+            stab = set(layout['stab_names'])
+            scratch = {i for i, x in enumerate(layout['locals'])
+                       if x in stab}
+            scratch |= set(range(layout['scratch_off'],
+                                 layout['scratch_off']
+                                 + layout['scratch']))
+            owned = {i for i, x in enumerate(layout['locals'])
+                     if x not in stab}
+            for _tname, off, n in layout['tapes']:
+                owned |= set(range(off, off + n))
+            per_glyph_scratch.append(scratch)
+            glyph_scratch_offsets |= scratch
+            glyph_owned_offsets |= owned
+        return dict(
+            shadow=s, shadow_base=shadow_base,
+            prep_scratch_base=prep_scratch_base,
+            prep_scratch=base['prep_scratch'],
+            tape_base=tape_base, tape_total=tape_total,
+            tape_ranges=tape_ranges, glyph_base=glyph_base,
+            glyph_ephemeral=base['glyph_eph'], frame_base=frame_base,
+            frame_size=base['frame_size'],
+            total=frame_base + base['frame_size'],
+            scalar_slots={1 + i: ('scalar', name)
+                          for i, name in enumerate(base['prep_globals'])},
+            per_glyph_scratch=per_glyph_scratch,
+            glyph_scratch_offsets=glyph_scratch_offsets,
+            glyph_owned_offsets=glyph_owned_offsets,
+            own_frame_offsets=base['own_frame_offsets'])
+
+    def _classify_asm_access(self, layout, kind, ctx, fn_name, gi, slot):
+        """Classify one known asm WS[]/RS[] slot under a layout.
+
+        Returns (forbidden, identity|None, category).  RS[] is
+        forbidden only outside the allocation range [0, total);
+        any in-range read (reserved/shadow/scratch/frame included)
+        is allowed.  WS[] is forbidden for reserved slot 0, shadow,
+        compiler scratch (prep scratch, stab vars/dummies, glyph
+        scratch), a frame slot outside the containing fn's own
+        frame, a region the context does not own (prep asm into
+        glyph ephemeral/frame, glyph asm into frame, fn asm into
+        glyph ephemeral), and out-of-range slots.  WS[] into G or
+        into a context-owned non-scratch slot (glyph ephemeral for
+        glyph asm, own frame for fn asm) is allowed; the G identity
+        is returned for shadow accounting."""
+        total = layout['total']
+        if slot < 0 or slot >= total:
+            return True, None, 'out-of-range'
+        if slot == 0:
+            return kind == 'WS', None, 'reserved'
+        identity = layout['scalar_slots'].get(slot)
+        if identity is None and layout['tape_base'] <= slot \
+                < layout['tape_base'] + layout['tape_total']:
+            rel = slot - layout['tape_base']
+            for tname, start, n in layout['tape_ranges']:
+                if start <= rel < start + n:
+                    identity = ('tape', tname, rel - start)
+                    break
+        if identity is not None:
+            return False, identity, 'global'
+        if kind == 'RS':
+            return False, None, 'in-range'
+        if layout['shadow_base'] <= slot \
+                < layout['shadow_base'] + layout['shadow']:
+            return True, None, 'shadow'
+        if layout['prep_scratch_base'] <= slot \
+                < layout['prep_scratch_base'] + layout['prep_scratch']:
+            return True, None, 'scratch'
+        if layout['glyph_base'] <= slot \
+                < layout['glyph_base'] + layout['glyph_ephemeral']:
+            if ctx != 'glyph':
+                return True, None, 'context'
+            off = slot - layout['glyph_base']
+            if gi is not None and gi < len(layout['per_glyph_scratch']):
+                if off in layout['per_glyph_scratch'][gi]:
+                    return True, None, 'scratch'
+            elif off in layout['glyph_scratch_offsets'] \
+                    and off not in layout['glyph_owned_offsets']:
+                return True, None, 'scratch'
+            return False, None, 'glyph-ephemeral'
+        if layout['frame_base'] <= slot < total:
+            off = slot - layout['frame_base']
+            if ctx == 'fn' and off in layout['own_frame_offsets'].get(
+                    fn_name, ()):
+                return False, None, 'own-frame'
+            return True, None, 'frame'
+        return True, None, 'unowned'
+
+    def _allocation_plan(self, reachable, shadow_size=None,
+                         shadow_identities=None):
+        """Canonical Storage plan (spec draft 5.2 region order) for
+        a given shadow size s = shadow_size and identity set S =
+        shadow_identities (identity order = global slot order).
+
+        Regions: reserved slot 0, prep globals, prep scratch+shadow,
+        global tape, glyph-shared ephemeral (max over glyphs,
+        overlaid), unified frame space (user + referenced-helper
+        frames placed by call-graph interference).  Generation
+        consumes exactly this plan; TH101 is judged on its total.
+        With shadow_size=None the fixed-point search chooses s/S
+        (without emitting TH116; resource_stage owns the diag).
+        Raises ValueError when scalar translation is outside the
+        subset."""
+        if shadow_size is None:
+            plan, _th116 = self._shadow_fixed_point(reachable)
+            return plan
+        base = self._plan_base(reachable)
+        layout = self._layout_for_s(base, shadow_size)
+        slot_map, tape_map, scratch_pools = {}, {}, {}
+        for i, name in enumerate(base['prep_globals']):
+            slot_map[('main', name)] = 1 + i
+        scratch_pools['main'] = (layout['prep_scratch_base'],
+                                 base['prep_scratch'])
+        for tname, start, n in layout['tape_ranges']:
+            tape_map[('global', tname)] = (layout['tape_base'] + start, n)
+        for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
+            glyph_layout = base['glyph_layouts'][gi]
+            for i, x in enumerate(glyph_layout['locals']):
+                slot_map[(f'glyph:{name}', x)] = layout['glyph_base'] + i
+            scratch_pools[f'glyph:{name}'] = (
+                layout['glyph_base'] + glyph_layout['scratch_off'],
+                glyph_layout['scratch'])
+            for tname, off, n in glyph_layout['tapes']:
+                tape_map[(f'glyph:{name}', tname)] = \
+                    (layout['glyph_base'] + off, n)
+        helper_bases = {}
+        for n in reachable:
+            at = layout['frame_base'] + base['offsets'][('fn', n)]
+            for x in base['fn_locals'][n]:
+                slot_map[(n, x)] = at; at += 1
+            scratch_pools[n] = (at, base['fn_info'][n]['scratch'])
+            at += base['fn_info'][n]['scratch']
+            for tname, n_ in base['fn_info'][n]['tapes']:
+                tape_map[(n, tname)] = (at, n_); at += n_
+        for h in base['helpers']:
+            helper_bases[h] = layout['frame_base'] \
+                + base['offsets'][('helper', h)]
+        identities = list(shadow_identities or [])
+        global_slot = {}
+        for slot, identity in layout['scalar_slots'].items():
+            global_slot[identity] = slot
+        for tname, start, n in layout['tape_ranges']:
+            for i in range(n):
+                global_slot[('tape', tname, i)] = \
+                    layout['tape_base'] + start + i
+        shadow_targets = [(global_slot[identity],
+                           layout['shadow_base'] + i)
+                          for i, identity in enumerate(identities)]
+        plan = dict(layout)
+        # E03 guard allowed intervals per context: G plus
+        # context-owned non-scratch slots, as maximal contiguous
+        # runs (spec 5.5.1).  Exactly the slots _classify_asm_access
+        # allows for a known WS[] in that context.
+        g_intervals = []
+        if base['prep_globals']:
+            g_intervals.append((1, 1 + len(base['prep_globals'])))
+        if layout['tape_total']:
+            g_intervals.append((layout['tape_base'],
+                                layout['tape_base']
+                                + layout['tape_total']))
+        glyph_intervals = []
+        for gi in range(len(self.glyphs)):
+            owned = [layout['glyph_base'] + off
+                     for off in range(layout['glyph_ephemeral'])
+                     if off not in layout['per_glyph_scratch'][gi]]
+            glyph_intervals.append(ws_guard.merge_intervals(
+                g_intervals + ws_guard.merge_runs(owned)))
+        plan['ws_guard_intervals'] = dict(
+            prep=ws_guard.merge_intervals(g_intervals),
+            glyph=glyph_intervals,
+            fn={n: ws_guard.merge_intervals(
+                    g_intervals + ws_guard.merge_runs(
+                        layout['frame_base'] + off
+                        for off in base['own_frame_offsets'].get(n, ())))
+                for n in base['fn_stmts']})
+        plan.update(
+            slot_map=slot_map, tape_map=tape_map,
+            scratch_pools=scratch_pools, helpers=base['helpers'],
+            helper_bases=helper_bases,
+            prep_globals=base['prep_globals'],
+            global_tapes=base['global_tapes'],
+            prep_stmts=base['prep_stmts'],
+            glyph_stmts=base['glyph_stmts'],
+            glyph_stmts_list=base['glyph_stmts_list'],
+            fn_stmts=base['fn_stmts'],
+            shadow_identities=identities,
+            shadow_targets=shadow_targets,
+            global_identities=base['global_identities'],
+            language_writes=base['language_writes'],
+            mandatory_shadow=base['mandatory'],
+            restore_glyphs=[], restore_glyph_indices=[],
+            tz_k=base['tz_k'], tz_helpers=base['tz_helpers'],
+            glyph_effective=base['glyph_effective'],
+            stab_slots=base['stab_slots'],
+            stab_points=base['stab_points'],
+            regions=dict(reserved=1,
+                         prep_globals=len(base['prep_globals']),
+                         prep_scratch=base['prep_scratch'],
+                         shadow=shadow_size,
+                         global_tape=layout['tape_total'],
+                         glyph_ephemeral=base['glyph_eph'],
+                         frame=base['frame_size']))
+        return plan
+
+    def _shadow_fixed_point(self, reachable):
+        """Choose (s, S) and classify known asm WS[]/RS[].
+
+        s = |S| ranges over |L|..|G| ascending, where L is the
+        mandatory set (glyph-context language writes, or all of G
+        for a glyph-context unknown WS[]).  Under the s layout,
+        R(s) = L plus the G identities of known glyph-context
+        WS[] writes.  s is valid when |R(s)| <= s, no known WS[]
+        is forbidden, and every known RS[] is in range.  The
+        smallest valid s wins; S is then the lexicographically
+        smallest size-s identity list (identity order) containing
+        R(s).  If no s is valid, the plan uses the smallest s with
+        |R(s)| <= s and the first forbidden known WS[]/RS[] in
+        source order at that s is returned for a TH116 diag.
+        Dead-fn accesses are neither classified nor expanded;
+        prep-only accesses are classified but never expand S.
+        Returns (plan, th116_record|None)."""
+        base = self._plan_base(reachable)
+        accesses = []
+        for kind, records in (('WS', self.asm_ws_writes),
+                              ('RS', self.asm_rs_reads)):
+            for ctx, fn_name, pos, gi, slot, seq in records:
+                if ctx == 'fn' and fn_name not in base['reachable_set']:
+                    continue      # dead fn: not emitted/classified
+                accesses.append((pos, seq, kind, ctx, fn_name, gi, slot))
+        accesses.sort(key=lambda a: (a[0], a[1]))
+        mandatory = base['mandatory']
+        chosen = None
+        first_fitting = None
+        for s in range(len(mandatory),
+                       len(base['global_identities']) + 1):
+            layout = self._layout_for_s(base, s)
+            required = set(mandatory)
+            forbidden = []
+            for pos, seq, kind, ctx, fn_name, gi, slot in accesses:
+                if slot is None:
+                    continue
+                bad, identity, _cat = self._classify_asm_access(
+                    layout, kind, ctx, fn_name, gi, slot)
+                if kind == 'WS' and identity is not None and \
+                        self._asm_glyph_context(
+                            ctx, fn_name, gi, base['glyph_effective'],
+                            base['glyph_context_fns']):
+                    required.add(identity)
+                if bad:
+                    forbidden.append((pos, seq, kind, ctx, fn_name,
+                                      gi, slot))
+            if len(required) <= s:
+                if first_fitting is None:
+                    first_fitting = (s, required, forbidden)
+                if not forbidden:
+                    chosen = (s, required, None)
+                    break
+        if chosen is None:
+            s, required, forbidden = first_fitting
+            chosen = (s, required, forbidden[0])
+        s, required, th116 = chosen
+        extras = [identity for identity in base['global_identities']
+                  if identity not in required]
+        identity_order = {identity: i for i, identity
+                          in enumerate(base['global_identities'])}
+        identities = sorted(
+            set(required) | set(extras[:s - len(required)]),
+            key=identity_order.__getitem__)
+        plan = self._allocation_plan(reachable, s, identities)
+        plan['shadow_required'] = [identity for identity
+                                   in base['global_identities']
+                                   if identity in required]
+        plan['shadow_valid'] = th116 is None
+        # Restore set R: contour/composite glyphs that directly or
+        # via a reachable fn read/write G (language level, known
+        # WS[]/RS[] into G, or unknown WS[]/RS[]).  All of S is
+        # restored, in global slot order, at each R glyph head;
+        # non-R glyphs get no restore column.
+        restore_indices = []
+        for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
+            if not base['glyph_effective'][gi]:
+                continue
+            hit = base['glyph_lang'][gi][0] or any(
+                base['fn_lang'].get(n, (False, ()))[0]
+                for n in base['glyph_reachable'][gi])
+            if not hit:
+                for _pos, _seq, _kind, ctx, fn_name, agi, slot \
+                        in accesses:
+                    direct = ctx == 'glyph' and agi == gi
+                    via_fn = ctx == 'fn' and fn_name in \
+                        base['glyph_reachable'][gi]
+                    if not (direct or via_fn):
+                        continue
+                    if slot is None:
+                        hit = True
+                        break
+                    _bad, identity, _cat = self._classify_asm_access(
+                        plan, _kind, ctx, fn_name, agi, slot)
+                    if identity is not None:
+                        hit = True
+                        break
+            if hit:
+                restore_indices.append(gi)
+        plan['restore_glyph_indices'] = restore_indices
+        plan['restore_glyphs'] = [self.glyphs[gi][0]
+                                  for gi in restore_indices]
+        return plan, th116
+
+
+    def resource_stage(self, toks):
+        reach, memo = set(), {}
+        def fn_depth(n, stack=()):
+            reach.add(n)
+            if n in stack:
+                return 0  # recursion: TH019 already; do not crash
+            if n not in memo:
+                memo[n] = 1 + max(
+                    [fn_depth(c, stack + (n,))
+                     for c, _ in self.fns[n].calls] + [0])
+            return memo[n]
+        depth = 0
+        for label, (calls, _l, _tp) in self.entry_info.items():
+            for c, _ in calls:
+                depth = max(depth, fn_depth(c))
+        th112_emitted = depth > 32
+        if th112_emitted:
+            self.diag('TH112', 0)
+        frame_memo = {}
+        def frame_chain(n, stack=()):
+            if n in stack:
+                return 0
+            if n not in frame_memo:
+                fn = self.fns[n]
+                own = len(fn.params) + len(fn.locals) + \
+                    sum(l for _, l in fn.tapes)
+                frame_memo[n] = own + max(
+                    [frame_chain(c, stack + (n,))
+                     for c, _ in fn.calls] + [0])
+            return frame_memo[n]
+        frame = max([frame_chain(c) for calls, _l, _t in
+                     self.entry_info.values() for c, _ in calls] + [0])
+        prep_locals = self.entry_info.get('prep', ([], [], []))[1]
+        prep_tapes = self.entry_info.get('prep', ([], [], []))[2]
+        glyph_eph = 0
+        for label, (_c, locals_, tapes) in self.entry_info.items():
+            if label.startswith('glyph:'):
+                glyph_eph = max(glyph_eph, len(locals_) +
+                                sum(l for _, l in tapes))
+        shadow = len(prep_locals) if self.has_asm else 0
+        total = (1 + len(prep_locals) + shadow
+                 + sum(l for _, l in self.top_tapes)
+                 + sum(l for _, l in prep_tapes) + glyph_eph + frame)
+        # The canonical shadow fixed-point plan is authoritative
+        # whenever it can be built, including for programs that
+        # already carry a fatal diagnostic: the reported Storage
+        # total is then the plan value, not the formula above.
+        # Only a plan-construction exception (scalar translation
+        # outside the subset) falls back to the formula, and that
+        # fallback is reported explicitly in the resource dict.
+        self._plan = None
+        storage_fallback = False
+        try:
+            self._plan, th116 = self._shadow_fixed_point(sorted(reach))
+        except Exception:
+            self._plan, th116 = None, None
+            storage_fallback = True
+        if self._plan is not None:
+            total = self._plan['total']
+            frame = self._plan['frame_size']
+            glyph_eph = self._plan['glyph_ephemeral']
+            shadow = self._plan['shadow']
+            if th116 is not None:
+                _pos, _seq, _kind, _ctx, _fn, gi, _slot = th116
+                self.diag('TH116', _pos, glyph=gi)
+        if total > 65535:
+            self.diag('TH101', 0)
+        # tz call depth (spec 3.3: tz_k depth k+1 <= 12, root is
+        # the prep/glyph program): counted in depth/TH112 like
+        # any referenced helper, not silently dropped.
+        plan0 = self._plan or {}
+        if plan0.get('tz_k') is not None:
+            depth = max(depth, plan0['tz_k'] + 1)
+            if depth > 32 and not th112_emitted:
+                self.diag('TH112', 0)
+        # expression peak over decl/assign RHS in entries
+        peak = 0
+        for _label, body in self.entries:
+            i = 0
+            while i < len(body):
+                if body[i].text == '=':
+                    k, depth_ = i + 1, 0
+                    while k < len(body) and not (depth_ == 0 and body[k].text == ';'):
+                        if body[k].text in '([{':
+                            depth_ += 1
+                        elif body[k].text in ')]}':
+                            depth_ -= 1
+                        k += 1
+                    peak = max(peak, self._expr_peak(body[i + 1:k]))
+                    i = k
+                i += 1
+        peak = max(peak, self.asm_peak)
+        # Tape zero-init and tape-access column peaks (spec 3.3 /
+        # 5.5.1), as floors at entry depth 0: tz/inline init peaks
+        # at 3 (2 for a small inline tape below slot 32768); a
+        # Safe access peaks at max(2, 1+w(N-1), 1+w(base)) from
+        # the clamp column, an unsafe access (clamp omitted) at
+        # 1+w(base).  w(v) is the PushConst32 width.
+        if self._plan is not None:
+            def _w(v):
+                return 1 if v < 32768 else 2
+            eff = self._plan.get('glyph_effective', [])
+            glyph_scope_ok = {
+                f'glyph:{name}' for gi, (name, _b, _t, _p)
+                in enumerate(self.glyphs)
+                if gi < len(eff) and eff[gi]}
+            for (scope, _name), (base, n) in \
+                    self._plan['tape_map'].items():
+                if scope != 'global' and scope not in glyph_scope_ok:
+                    continue
+                if n > 16 or base + n - 1 >= 32768:
+                    peak = max(peak, 3)
+                elif n:
+                    peak = max(peak, 2)
+            contexts = [('main', self._plan['prep_stmts'])]
+            contexts += [(f'glyph:{name}', stmts) for (name, _b, _t, _p), stmts
+                         in zip(self.glyphs,
+                                self._plan['glyph_stmts_list'])]
+            contexts += [(n, stmts) for n, stmts
+                         in self._plan['fn_stmts'].items()]
+            for scope, stmts in contexts:
+                for node in self._ast_walk(stmts):
+                    if not node or node[0] not in (
+                            'tread', 'twrite', 'tcompound'):
+                        continue
+                    hit = self._plan['tape_map'].get((scope, node[1])) \
+                        or self._plan['tape_map'].get(
+                            ('global', node[1]))
+                    if hit is None:
+                        continue
+                    base, n = hit
+                    unsafe = (len(node) > 3 and node[3]) \
+                        if node[0] == 'tread' else \
+                        (len(node) > 4 and node[4]) \
+                        if node[0] == 'twrite' else \
+                        (len(node) > 5 and node[5])
+                    if unsafe:
+                        peak = max(peak, 1 + _w(base))
+                    else:
+                        peak = max(peak, 2, 1 + _w(max(n - 1, 0)),
+                                   1 + _w(base))
+        if peak > 256:
+            self.diag('TH102', 0)
+        # Twilight points (spec 3.2.2): statically determined
+        # Zone 0 references in prep/glyph asm and in reachable
+        # functions; a dead function's asm does not count.
+        twilight = max([n for ctx, fn_name, n in self._asm_zone0
+                        if ctx != 'fn' or fn_name in reach] + [0])
+        if twilight > 65535:
+            self.diag('TH109', 0)
+        plan = self._plan or {}
+        # Output function count (spec 5.7.7.2): reachable user
+        # functions plus referenced shared helpers, tz stages
+        # included.  Diagnosed in the resource phase so TH110
+        # precedes the generation phase's TH111 bytecode-length
+        # diagnostic (7.1.2).
+        function_count = len(reach) + len(plan.get('helpers', [])) \
+            + len(plan.get('tz_helpers', []))
+        if function_count > 65535:
+            self.diag('TH110', 0)
+        return {'depth': depth, 'storage': total, 'frame': frame,
+                'peak': peak, 'reachable': sorted(reach),
+                'glyph_ephemeral': glyph_eph, 'shadow': shadow,
+                'asm_peak': self.asm_peak,
+                'asm_ws_writes': [(c, f, s)
+                                  for c, f, _p, _g, s, _q
+                                  in self.asm_ws_writes],
+                'asm_ws_dynamic': sum(
+                    1 for _c, _f, _p, _g, s, _q in self.asm_ws_writes
+                    if s is None),
+                'asm_rs_reads': [(c, f, s)
+                                 for c, f, _p, _g, s, _q
+                                 in self.asm_rs_reads],
+                'asm_rs_dynamic': sum(
+                    1 for _c, _f, _p, _g, s, _q in self.asm_rs_reads
+                    if s is None),
+                'storage_regions': plan.get('regions'),
+                'storage_fallback': storage_fallback,
+                'storage_source': 'fallback' if storage_fallback
+                else 'plan',
+                'shadow_identities': plan.get('shadow_identities', []),
+                'shadow_targets': plan.get('shadow_targets', []),
+                'shadow_required': plan.get('shadow_required', []),
+                'restore_glyphs': plan.get('restore_glyphs', []),
+                'stab_slots': plan.get('stab_slots', {}),
+                'helpers': plan.get('helpers', [])
+                + plan.get('tz_helpers', []),
+                'tz_k': plan.get('tz_k'),
+                'tz_helpers': plan.get('tz_helpers', []),
+                'twilight': twilight,
+                'function_count': function_count,
+                'cvt_count': len(getattr(self, '_cvt_count', []) or [])}
+
+
+    # ---------- scalar source -> tsc AST -> bytecode ----------
+    def _scalar_expr(self, toks):
+        """Token slice -> tsc AST tuple. Raises ValueError outside subset."""
+        pos = [0]
+        def peek(): return toks[pos[0]] if pos[0] < len(toks) else None
+        def nxt():
+            t = peek(); pos[0] += 1; return t
+        def primary():
+            t = nxt()
+            if t is None:
+                raise ValueError('eof')
+            if t.text == '(':
+                v = or_expr()
+                if not peek() or nxt().text != ')':
+                    raise ValueError('paren')
+                return v
+            if t.kind == 'int' or t.kind in UNITS:
+                return ('lit', t.value)
+            if t.text in ('true', 'false'):
+                return ('lit', 1 if t.text == 'true' else 0)
+            if t.text == 'ppem':
+                return ('ppem',)
+            if t.text == 'Tokens':
+                if not peek() or nxt().text != '.':
+                    raise ValueError('Tokens')
+                name = nxt().text
+                d = self.token_defs.get(name)
+                if d is None:
+                    self.diag('TH005', t.pos); return ('lit', 0)
+                if d['kind'] == 'const':
+                    return ('lit', d['value'] or 0)
+                return ('rcvt', d['index'] or 0)
+            if t.text == 'cast':
+                if not peek() or nxt().text != '<':
+                    raise ValueError('cast')
+                target = nxt().text
+                if not peek() or nxt().text != '>':
+                    raise ValueError('cast')
+                if not peek() or nxt().text != '(':
+                    raise ValueError('cast')
+                start = pos[0]
+                depth = 1
+                j = start
+                while j < len(toks) and depth:
+                    depth += (toks[j].text == '(') - (toks[j].text == ')')
+                    j += 1
+                inner_toks = toks[start:j - 1] if depth == 0 else toks[start:]
+                ity = self._infer(
+                    inner_toks, emit=False,
+                    env=getattr(self, '_scalar_env', None))[0] \
+                    if inner_toks else None
+                inner = or_expr()
+                if not peek() or nxt().text != ')':
+                    raise ValueError('cast')
+                return ('cast2', target, inner, ity)
+            if t.kind in ('ident', 'keyword'):
+                name = t.text
+                # tape index / member
+                if peek() and peek().text == '[':
+                    nxt(); idx = or_expr()
+                    if not peek() or nxt().text != ']':
+                        raise ValueError('index')
+                    uniq, _n = self._tape_resolve(name)
+                    return ('tread', uniq, idx, self._in_unsafe())
+                if peek() and peek().text == '.':
+                    nxt(); member = nxt().text
+                    if member == 'length':
+                        _uniq, n = self._tape_resolve(name)
+                        return ('lit', n if n is not None
+                                else self._tape_len(name))
+                    raise ValueError('member')
+                if peek() and peek().text == '(':
+                    nxt(); args = []
+                    if peek() and peek().text != ')':
+                        while True:
+                            args.append(or_expr())
+                            if peek() and peek().text == ',':
+                                nxt(); continue
+                            break
+                    if not peek() or nxt().text != ')':
+                        raise ValueError('call')
+                    return ('call', name, args)
+                return ('var', name)
+            raise ValueError(t.text)
+        def unary():
+            t = peek()
+            if t and t.text in ('-', '+', '!', '~'):
+                nxt(); v = unary()
+                if t.text == '+':
+                    return v
+                if t.text == '~':
+                    return ('bin', '^', v, ('lit', -1))
+                return ('un', t.text, v)
+            return primary()
+        def level(sub, ops, node='bin'):
+            def parse():
+                v = sub()
+                while peek() and peek().text in ops:
+                    o = nxt().text; v2 = sub()
+                    if o == '&&':
+                        v = ('and', v, v2)
+                    elif o == '||':
+                        v = ('or', v, v2)
+                    else:
+                        v = ('bin', o, v, v2)
+                return v
+            return parse
+        mul = level(unary, ('*', '/', '%'))
+        add = level(mul, ('+', '-'))
+        shift = level(add, ('<<', '>>'))
+        rel = level(shift, ('<', '>', '<=', '>='))
+        eq = level(rel, ('==', '!='))
+        band = level(eq, ('&',))
+        bxor = level(band, ('^',))
+        bor = level(bxor, ('|',))
+        land = level(bor, ('&&',))
+        or_expr = level(land, ('||',))
+        v = or_expr()
+        if pos[0] != len(toks):
+            raise ValueError('trailing')
+        return v
+
+    def _tape_len(self, name):
+        for n, length in self.top_tapes:
+            if n == name:
+                return length
+        for fn in self.fns.values():
+            for n, length in fn.tapes:
+                if n == name:
+                    return length
+        for _label, (_c, _l, tapes) in getattr(self, 'entry_info', {}).items():
+            for n, length in tapes:
+                if n == name:
+                    return length
+        return 0
+
+    def _tape_resolve(self, name):
+        """Lexical tape identity: (unique_name, length|None).
+
+        Each non-global tape declaration occurrence is renamed
+        ``name#occ`` at translation (spec 3.3 non-shared
+        allocation: sibling compute blocks redeclaring the same
+        name get distinct slots, summed in tapeLen).  A reference
+        resolves to the innermost visible declaration; with none
+        visible it keeps the plain name, i.e. a global (prep/top)
+        tape, whose declaration keeps its plain name so glyph/fn
+        references match it."""
+        state = getattr(self, '_scalar_state', None)
+        if state is not None:
+            for scope in reversed(state['scopes']):
+                if name in scope:
+                    return scope[name]
+        return name, None
+
+    def _in_unsafe(self):
+        state = getattr(self, '_scalar_state', None)
+        return bool(state and state['unsafe'] > 0)
+
+    def _scalar_block(self, toks, unsafe_block=False):
+        """Translate a nested block with a fresh tape scope.
+
+        unsafe depth is lexical: it is entered only by an unsafe
+        block (or the glyph unsafe modifier, passed as the initial
+        depth) and never crosses a fn/compute/glyph boundary,
+        because each context translation starts a fresh state."""
+        state = self._scalar_state
+        state['scopes'].append({})
+        state['block_depth'] += 1
+        if unsafe_block:
+            state['unsafe'] += 1
+        try:
+            return self._scalar_stmts_inner(toks)
+        finally:
+            if unsafe_block:
+                state['unsafe'] -= 1
+            state['block_depth'] -= 1
+            state['scopes'].pop()
+
+    def _scalar_stmts(self, toks, env=None, context=None,
+                      unsafe=False):
+        """env: extra name->type map (fn params) for cast dispatch.
+        context: 'prep'/'top' (direct tape decls are global, plain
+        name), 'glyph'/'fn' (every tape decl is a distinct
+        occurrence).  unsafe: initial lexical unsafe depth (glyph
+        unsafe modifier)."""
+        if getattr(self, '_scalar_state', None) is not None:
+            return self._scalar_stmts_inner(toks)
+        self._scalar_state = dict(
+            context=context, scopes=[{}], unsafe=1 if unsafe else 0,
+            block_depth=0)
+        saved = getattr(self, '_scalar_env', None)
+        if env is not None:
+            self._scalar_env = env
+        try:
+            return self._scalar_stmts_inner(toks)
+        finally:
+            self._scalar_env = saved
+            self._scalar_state = None
+
+    def _scalar_stmts_inner(self, toks):
+        """Statement token slice -> tsc AST statement list (subset).
+        Geometric/when/stab/compose statements are skipped here (they
+        are generated by the geometry/phase path); asm becomes raw."""
+        out = []
+        i = 0
+        def stmt_end(i):
+            depth = 0
+            while i < len(toks):
+                if toks[i].text in '([{':
+                    depth += 1
+                elif toks[i].text in ')]}':
+                    depth -= 1
+                elif depth == 0 and toks[i].text == ';':
+                    return i
+                i += 1
+            return i
+        while i < len(toks):
+            t = toks[i]
+            if t.text == ';':
+                i += 1; continue
+            if t.text in ('var', 'val') and i + 1 < len(toks):
+                # selector / TokenRef binding: not scalar
+                end = stmt_end(i)
+                seg = toks[i:end]
+                if any(x.text in ('VerticalPair', 'HorizontalBar', 'Contour',
+                                  'Baseline', 'CapHeight', 'raw_pt',
+                                  'TokenRef') or x.text in GEO_TYPES or
+                       x.text in self.geo_env_all for x in seg):
+                    i = end + 1; continue
+                name = toks[i + 1].text
+                eq = next((q for q in range(i, end) if toks[q].text == '='),
+                          None)
+                if eq is None:
+                    out.append(('decl', name, ('lit', 0)))
+                else:
+                    out.append(('decl', name, self._scalar_expr(toks[eq + 1:end])))
+                i = end + 1; continue
+            if t.text == 'tape' and i + 1 < len(toks) and toks[i + 1].text == '<':
+                # tape < T , N > name ;
+                span = self._tape_span(toks, i)
+                if span is None:
+                    raise ValueError('tape')
+                v, _ty, c, _err = self._const_eval(span['length'])
+                name = span['name_tok'].text
+                length = v if c else 0
+                state = self._scalar_state
+                if state['context'] in ('prep', 'top') \
+                        and state['block_depth'] == 0:
+                    uniq = name     # global tape: plain identity
+                else:
+                    self._tape_occ += 1
+                    uniq = f'{name}#{self._tape_occ}'
+                state['scopes'][-1][name] = (uniq, length)
+                out.append(('tape', uniq, length))
+                i = span['end']; continue
+            if t.text == '{':
+                end = _brace_span(toks, i)
+                if end is None:
+                    raise ValueError('block')
+                out += self._scalar_block(toks[i + 1:end - 1])
+                i = end; continue
+            if t.text in ('compute', 'unsafe'):
+                j = i + 1; flags = set()
+                if t.text == 'unsafe' and j < len(toks) and toks[j].text == '(':
+                    depth = 0
+                    while j < len(toks):
+                        depth += (toks[j].text == '(') - (toks[j].text == ')')
+                        j += 1
+                        if depth == 0:
+                            break
+                if j < len(toks) and toks[j].text == '{':
+                    end = _brace_span(toks, j)
+                    out += self._scalar_block(
+                        toks[j + 1:end - 1],
+                        unsafe_block=(t.text == 'unsafe'))
+                    i = end; continue
+                i += 1; continue
+            if t.text == 'asm':
+                if i + 1 < len(toks) and toks[i + 1].text == '{':
+                    end = _brace_span(toks, i + 1)
+                    out.append(('raw', self._encode_asm(toks[i + 2:end - 1])))
+                    i = end; continue
+                i += 1; continue
+            if t.text in ('when', 'stab'):
+                j = i + 1
+                if t.text == 'when' and j < len(toks) and toks[j].text == '(':
+                    depth = 0
+                    while j < len(toks):
+                        depth += (toks[j].text == '(') - (toks[j].text == ')')
+                        j += 1
+                        if depth == 0:
+                            break
+                if j < len(toks) and toks[j].text == '{':
+                    i = _brace_span(toks, j); continue
+                i += 1; continue
+            if t.text == 'if':
+                j = i + 1
+                if j >= len(toks) or toks[j].text != '(':
+                    raise ValueError('if')
+                depth, k = 0, j
+                while k < len(toks):
+                    depth += (toks[k].text == '(') - (toks[k].text == ')')
+                    k += 1
+                    if depth == 0:
+                        break
+                cond = self._scalar_expr(toks[j + 1:k - 1])
+                if k >= len(toks) or toks[k].text != '{':
+                    raise ValueError('if block')
+                end = _brace_span(toks, k)
+                then = self._scalar_block(toks[k + 1:end - 1])
+                els = None; i = end
+                if i < len(toks) and toks[i].text == 'else':
+                    if i + 1 < len(toks) and toks[i + 1].text == 'if':
+                        # else-if: parse rest as nested if statement
+                        # in the else branch's own tape scope
+                        state = self._scalar_state
+                        state['scopes'].append({})
+                        state['block_depth'] += 1
+                        try:
+                            els = self._scalar_stmts_inner(toks[i + 1:])
+                        finally:
+                            state['block_depth'] -= 1
+                            state['scopes'].pop()
+                        i = len(toks)
+                    elif i + 1 < len(toks) and toks[i + 1].text == '{':
+                        eend = _brace_span(toks, i + 1)
+                        els = self._scalar_block(toks[i + 2:eend - 1])
+                        i = eend
+                out.append(('if', cond, then, els)); continue
+            if t.text == 'while':
+                j = i + 1
+                depth, k = 0, j
+                while k < len(toks):
+                    depth += (toks[k].text == '(') - (toks[k].text == ')')
+                    k += 1
+                    if depth == 0:
+                        break
+                cond = self._scalar_expr(toks[j + 1:k - 1])
+                end = _brace_span(toks, k)
+                body = self._scalar_block(toks[k + 1:end - 1])
+                out.append(('while', cond, body)); i = end; continue
+            if t.text == 'for':
+                j = i + 1
+                depth, k = 0, j
+                while k < len(toks):
+                    depth += (toks[k].text == '(') - (toks[k].text == ')')
+                    k += 1
+                    if depth == 0:
+                        break
+                header = toks[j + 1:k - 1]
+                parts, depth, start = [], 0, 0
+                for q, x in enumerate(header):
+                    depth += (x.text in '([{') - (x.text in ')]}')
+                    if depth == 0 and x.text == ';':
+                        parts.append(header[start:q]); start = q + 1
+                parts.append(header[start:])
+                if len(parts) != 3:
+                    raise ValueError('for header')
+                init = self._scalar_stmts(parts[0] + [type(t)('op', ';', t.pos)]) \
+                    if parts[0] else ('decl', '__for', ('lit', 0))
+                init = init[0] if isinstance(init, list) and init else init
+                cond = self._scalar_expr(parts[1]) if parts[1] else ('lit', 1)
+                upd = self._scalar_stmts(parts[2] + [type(t)('op', ';', t.pos)]) \
+                    if parts[2] else ('assign', '__for', ('lit', 0))
+                upd = upd[0] if isinstance(upd, list) and upd else upd
+                end = _brace_span(toks, k)
+                body = self._scalar_block(toks[k + 1:end - 1])
+                out.append(('for', init, cond, upd, body)); i = end; continue
+            if t.text in ('break', 'continue'):
+                out.append((t.text,)); i = stmt_end(i) + 1; continue
+            if t.text == 'return':
+                end = stmt_end(i)
+                if end == i + 1:
+                    out.append(('returnvoid',))
+                else:
+                    out.append(('return', self._scalar_expr(toks[i + 1:end])))
+                i = end + 1; continue
+            if t.text == 'compose':
+                i = stmt_end(i) + 1; continue
+            # assignment / compound / tape write / call / geo op
+            end = stmt_end(i)
+            seg = toks[i:end]
+            geo_m = [q for q, x in enumerate(seg)
+                     if x.text in ('AlignToGrid', 'ConstrainTo',
+                                   'InterpolateBetween', 'Shift',
+                                   'ShiftX', 'ShiftY', 'Touch')
+                     and q >= 2 and seg[q - 1].text == '.'
+                     and q + 1 < len(seg) and seg[q + 1].text == '(']
+            if geo_m:
+                q = geo_m[0]
+                if seg[q].text in ('Shift', 'ShiftX', 'ShiftY') \
+                        and seg[-1].text == ')':
+                    # Phase 3 dynamic displacement as a statement
+                    # in the scalar stream, so var/assign/call/asm/
+                    # compute/control interleaving keeps source
+                    # order and the displacement argument is a
+                    # general (dynamic) px expression evaluated
+                    # once at generation (spec 5.3(3)).
+                    recv = ''.join(x.text for x in seg[:q - 1])
+                    out.append(('shift', recv, seg[q].text,
+                                self._scalar_expr(seg[q + 2:-1]),
+                                seg[0].pos))
+                # static ops (Phase 2/5) and when/stab actions are
+                # generated by the phase path, not here
+                i = end + 1; continue
+            assign_ops = ('=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=',
+                          '<<=', '>>=')
+            ai = next((q for q, x in enumerate(seg)
+                       if x.text in assign_ops), None)
+            if ai is not None:
+                lhs, rhs = seg[:ai], self._scalar_expr(seg[ai + 1:])
+                o = seg[ai].text
+                if len(lhs) == 1 and lhs[0].kind in ('ident', 'keyword'):
+                    if o != '=':
+                        rhs = ('bin', o[:-1], ('var', lhs[0].text), rhs)
+                    out.append(('assign', lhs[0].text, rhs))
+                elif len(lhs) >= 4 and lhs[1].text == '[' and lhs[-1].text == ']':
+                    idx = self._scalar_expr(lhs[2:-1])
+                    uniq, _n = self._tape_resolve(lhs[0].text)
+                    if o != '=':
+                        out.append(('tcompound', uniq, idx,
+                                    o[:-1], rhs, self._in_unsafe()))
+                    else:
+                        out.append(('twrite', uniq, idx, rhs,
+                                    self._in_unsafe()))
+                else:
+                    raise ValueError('lvalue')
+            elif seg:
+                expr = self._scalar_expr(seg)
+                if expr[0] == 'call':
+                    out.append(('exprpop', expr))
+                # pure expression statements are diagnosed elsewhere
+            i = end + 1
+        return out
+
+    def _build_scalar(self, result):
+        """Compile reachable fns + prep + glyph phase-3 fragments.
+
+        All slots come from the canonical allocation plan, so the
+        generated Storage total equals the accounted total by
+        construction (unplanned allocations are recorded, not hidden).
+        Returns (comp, glyph_fragments) or raises ValueError."""
+        plan = self._plan
+        if plan is None:
+            raise ValueError('no allocation plan')
+        guard = plan['ws_guard_intervals']
+
+        def guarded(stmts, intervals):
+            try:
+                return ws_guard.guard_stmts(
+                    stmts, intervals, plan['total'])[0]
+            except ws_guard.GuardError as e:
+                if self.asm_call_unknown:
+                    # Modify validation mode: absolute CALL etc. is
+                    # stopped as TH073 by the profile phase and this
+                    # bytecode is discarded; do not mask that diag.
+                    return stmts
+                e.code = 'TH115'
+                raise
+
+        comp = _FullComp({n: dict(
+                              params=self.fns[n].params,
+                              body=guarded(
+                                  plan['fn_stmts'][n],
+                                  guard['fn'].get(n, guard['prep'])))
+                          for n in plan['fn_stmts']})
+        comp.token_index = {n: d['index'] for n, d in self.token_defs.items()
+                            if d['kind'] == 'val'}
+        comp.slot_map = dict(plan['slot_map'])
+        comp.tape_map = dict(plan['tape_map'])
+        comp.scratch_pools = dict(plan['scratch_pools'])
+        comp.unplanned = []
+        comp.next = plan['total']
+        comp.asm_fns = frozenset(
+            n for n, fn in self.fns.items()
+            if any(t.text == 'asm' for t in fn.body))
+        prep_items = [comp.tape_init_at(name, n,
+                                        plan['tape_map'][('global', name)][0])
+                      for name, n in plan['global_tapes']]
+        # fpgm: referenced helpers only, relocated to their planned
+        # frame slots (FID unchanged); tz only when a tape needs it.
+        mmd_slot = None
+        if 'mod_mul_div' in plan['helper_bases']:
+            fobj = _H.fns['mod_mul_div'][0]
+            mmd_slot = (plan['helper_bases']['mod_mul_div']
+                        + fobj.slot['s_mmd_rem'] - min(fobj.slot.values()))
+        def relocate(node):
+            if isinstance(node, tuple):
+                if node and node[0] == 'raw_rs' and mmd_slot is not None:
+                    return ('raw_rs', mmd_slot)
+                return tuple(relocate(x) for x in node)
+            if isinstance(node, list):
+                return [relocate(x) for x in node]
+            return node
+        helper_code = b''
+        with _H.RELOC_LOCK:
+            for name in plan['helpers']:
+                fobj, body, ret = _H.fns[name]
+                orig = dict(fobj.slot)
+                delta = plan['helper_bases'][name] - min(orig.values())
+                try:
+                    fobj.slot = {k: v + delta for k, v in orig.items()}
+                    helper_code += fobj.define(relocate(body), ret)[0]
+                finally:
+                    fobj.slot = orig
+        # tz stages only up to the largest referenced tape's k
+        # (spec 3.3; plan accounting and generation agree, and a
+        # contourless glyph's tapes reference nothing)
+        tz_k = plan.get('tz_k')
+        reachable = result.resource.get('reachable', [])
+        result.fpgm_bytecode = helper_code + \
+            (tz_fpgm(tz_k) if tz_k is not None else b'') \
+            + b''.join(comp.compile_fn(n) for n in reachable
+                       if n in comp.fns)
+        prep_stmts = guarded(plan['prep_stmts'], guard['prep'])
+        items = ([b''.join(prep_items)] if prep_items else []) + \
+            comp.B([st for st in prep_stmts if st[0] != 'tape'],
+                   'main', None)
+        # Shadow backup save (spec 5.5.1): every S identity (prep
+        # scalar or global tape element, global slot ascending) ->
+        # its shadow slot, at prep end after all user prep
+        # statements and before any RestoreDefaultGS column.
+        # Required with or without asm: language-level glyph global
+        # writes are shadowed too.
+        if plan['shadow']:
+            save = b''
+            for gslot, shadow_slot in plan['shadow_targets']:
+                save += PCS(shadow_slot) + PCS(gslot) \
+                    + op('RS') + op('WS')
+            items = items + [save]
+        prep_body = next((b for label, b in self.entries
+                          if label == 'prep'), [])
+        if any(t.text == 'asm' for t in prep_body):
+            items = items + [restore_default_gs()]
+        # INSTCTRL head (spec 4.1.1/5.5.4): synthesized prep when any
+        # effective hint/compute/when/stab/asm/preserve output exists,
+        # unless PreserveClearTypeV40 suppresses it.
+        effective = bool(items) or any(
+            # a contourless glyph emits no program at all, so its
+            # [PreserveNativeOutlines] alone is not an effective
+            # hint output for the INSTCTRL head (spec 5.3(1)/(7))
+            (p and self._contours_for(gi, _n))
+            or re.search(r'AlignToGrid|ConstrainTo|Touch|Shift|when|'
+                         r'stab|asm|compute|InterpolateBetween',
+                         strip_comments_preserve(text))
+            for gi, ((_n, _b, text, _p), p) in enumerate(zip(
+                self.glyphs,
+                self.glyph_preserve + [False] * len(self.glyphs))))
+        if effective and not self.render['PreserveClearTypeV40']:
+            items = [pushb([4, 3]) + op('INSTCTRL')] + items
+        result.prep_bytecode = comp.assemble(items) if items else b''
+        glyph_frags = {}
+        for gi, (name, body, text, _p) in enumerate(self.glyphs):
+            stmts = guarded(
+                plan['glyph_stmts_list'][gi]
+                if gi < len(plan.get('glyph_stmts_list', []))
+                else plan['glyph_stmts'].get(name, []),
+                guard['glyph'][gi])
+            contours = self._contours_for(gi, name)
+            binding_objs = self._binding_objs(gi, contours) \
+                if contours else []
+            direct_asm = any(t.text == 'asm' for t in body)
+            comp.shift_handler = (
+                lambda stmt, scope, gi=gi, name=name,
+                contours=contours, binding_objs=binding_objs,
+                direct_asm=direct_asm:
+                self._shift_code(comp, gi, name, contours,
+                                 binding_objs, direct_asm, stmt,
+                                 scope))
+            # Glyph tapes zero-init in bulk at glyph start through
+            # the canonical column (inline N<=16, tz hierarchy
+            # N>16; spec 3.3), each declaration occurrence at its
+            # own non-shared base, before the scalar stream.
+            frag_items = []
+            for st in stmts:
+                if st[0] == 'tape':
+                    base, n = plan['tape_map'][(f'glyph:{name}', st[1])]
+                    frag_items.append(comp.tape_init_at(st[1], n, base))
+            for st in stmts:
+                if st[0] != 'tape':
+                    frag_items += comp.S(st, f'glyph:{name}', None)
+            glyph_frags[name] = comp.assemble(frag_items) if frag_items else b''
+        comp.shift_handler = None
+        self._scalar = (comp, glyph_frags)
+        return comp, glyph_frags
+
+    # ---------- Phase generation ----------
+    _CHAIN = re.compile(
+        r'(VerticalPair|HorizontalBar)\.(\w+)(?:\.(\w+))?'
+        r'\.(AlignToGrid|ShiftX|ShiftY|Shift)\(([^)]*)\)')
+
+    def _resolve_pt(self, contours, head, which, member):
+        pair = sel_pair(contours, which, (1, 1)) if head == 'VerticalPair' \
+            else sel_bar(contours, which, (1, 1))
+        if member is None:
+            outer, _inner = (pair['left'], pair['right']) \
+                if pair['axis'] == 'X' else (pair['outer'], pair['inner'])
+            return min(outer['pts']), pair
+        return edge_of(pair, member)['rep'], pair
+
+    # Whitespace/newlines around chain punctuation are insignificant
+    # (comments/strings are blanked before generation scanning).
+    _GEO_RE = re.compile(
+        r'(?P<head>VerticalPair\s*\.\s*\w+|HorizontalBar\s*\.\s*\w+'
+        r'|Contour\s*\[[^\]]+\]\s*\.\s*Extremes\s*\.\s*\w+'
+        r'|Baseline|CapHeight'
+        r'|raw_pt\s*\([^)]*\)|[A-Za-z_]\w*)'
+        r'(?P<members>(?:\s*\.\s*(?:Outer|Inner|Left|Right|Top|Bottom|Width|Height))*)'
+        r'\s*\.\s*(?P<method>AlignToGrid|ConstrainTo|InterpolateBetween|Touch|'
+        r'ShiftX|ShiftY|Shift)\s*\((?P<arg>[^;]*?)\)\s*;')
+
+    def _geo_object(self, contours, head, members, aliases):
+        """Resolve chain head+members -> dict(kind,axis,pts,rep,pair,edge)."""
+        head = re.sub(r'\s+', '', head)
+        member_list = [m.strip() for m in members.split('.') if m.strip()]
+        width = 'Width' in member_list or 'Height' in member_list
+        member_list = [m for m in member_list if m not in ('Width', 'Height')]
+        if head.startswith(('VerticalPair.', 'HorizontalBar.')):
+            kind_head, which = head.split('.', 1)
+            pair = sel_pair(contours, which, (1, 1)) \
+                if kind_head == 'VerticalPair' else sel_bar(contours, which, (1, 1))
+            if not member_list:
+                outer = pair['left'] if pair['axis'] == 'X' else pair['outer']
+                inner = pair['right'] if pair['axis'] == 'X' else pair['inner']
+                return dict(kind='pair', axis=pair['axis'], pair=pair,
+                            outer=outer, inner=inner, width=width,
+                            pts=outer['pts'] + inner['pts'],
+                            rep=min(outer['pts']))
+            edge = edge_of(pair, member_list[0])
+            return dict(kind='edge', axis=pair['axis'], pair=pair, edge=edge,
+                        pts=edge['pts'], rep=edge['rep'], width=width)
+        if head.startswith('Contour['):
+            m = re.fullmatch(r'Contour\[(.+)\]\.Extremes\.(\w+)', head)
+            idx = self._const_index_value(m.group(1))
+            which = m.group(2)
+            if idx is None or not 0 <= idx < len(contours):
+                return None
+            c = contours[idx]
+            on = [(i, q) for i, q in enumerate(c) if q[2]]
+            pool = on or list(enumerate(c))
+            pick = {'Top': lambda z: (-z[1][1], z[0]),
+                    'Bottom': lambda z: (z[1][1], z[0]),
+                    'Left': lambda z: (z[1][0], z[0]),
+                    'Right': lambda z: (-z[1][0], z[0])}[which]
+            pt = min(pool, key=pick)[0] + sum(len(x) for x in contours[:idx])
+            return dict(kind='point', axis='Y' if which in ('Top', 'Bottom')
+                        else 'X', pts=[pt], rep=pt, width=width)
+        if head in ('Baseline', 'CapHeight'):
+            # Same extraction as the Checker (spec 3.6.1 item 9):
+            # horizontal-candidate-edge union around y0, never
+            # vertices near this glyph's own ymin/ymax.  Empty
+            # union was already diagnosed TH004; generation then
+            # has no object to emit for.
+            try:
+                pts = baseline_cap_pts(
+                    contours, head, cap_ref=self._cap_height_ref())
+            except Exception:
+                return None
+            return dict(kind='edge', axis='Y', pts=pts, rep=min(pts),
+                        width=width)
+        if head.startswith('raw_pt('):
+            pt = self._const_index_value(head[7:-1])
+            if pt is None:
+                return None
+            return dict(kind='point', axis=None, pts=[pt], rep=pt, width=width)
+        if head in aliases:
+            obj = dict(aliases[head])
+            if member_list and obj['kind'] == 'pair':
+                edge = edge_of(obj['pair'], member_list[0])
+                obj = dict(kind='edge', axis=obj['axis'], pair=obj['pair'],
+                           edge=edge, pts=edge['pts'], rep=edge['rep'])
+            obj['width'] = width or obj.get('width', False)
+            return obj
+        return None
+
+    @staticmethod
+    def _shp_batch(pts, sh):
+        out = b''
+        pts = list(pts)
+        for i in range(0, len(pts), 254):
+            ch = pts[i:i + 254]
+            out += P(len(ch)) + op('SLOOP') + b''.join(PC32(p) for p in ch) \
+                + bytes([0x32 + sh])
+        return out
+
+    @staticmethod
+    def _intervals_subtract(intervals, cut):
+        """intervals/cut: list of [lo, hi|None]; return intervals - cut."""
+        out = []
+        for lo, hi in intervals:
+            segs = [(lo, hi)]
+            for clo, chi in cut:
+                nxt = []
+                for a, b in segs:
+                    if (chi is not None and chi < a) or (b is not None and clo > b):
+                        nxt.append((a, b)); continue
+                    if clo > a:
+                        nxt.append((a, clo - 1))
+                    if chi is not None and (b is None or chi < b):
+                        nxt.append((chi + 1, b))
+                segs = nxt
+            out += [(a, b) for a, b in segs if b is None or a <= b]
+        return out
+
+    @staticmethod
+    def _intervals_overlap(a_list, b_list):
+        for a, b in a_list:
+            for c, d in b_list:
+                lo = max(a, c)
+                hi = min(x for x in (b, d) if x is not None) \
+                    if (b is not None or d is not None) else None
+                if hi is None or lo <= hi:
+                    return True
+        return False
+
+    def _when_fragment(self, pts, axis, intervals, disp, pos, gi):
+        """DELTAP in-band / SHPIX out-of-band for effective intervals."""
+        if disp == 0 or not intervals:
+            return b''
+        warnings = []
+        promoted = disp % 8 != 0 or abs(disp) > 64
+        if promoted:
+            warnings.append('TH237')
+        band = [(9, 56)]
+        in_band = [] if promoted else \
+            self._intervals_subtract(intervals, [(1, 8), (57, None)])
+        out_band = intervals if promoted else \
+            self._intervals_subtract(intervals, band)
+        if out_band and not promoted:
+            warnings.append('TH206')
+        elif out_band and any(a < 9 or (b is None or b > 56)
+                              for a, b in intervals):
+            warnings.append('TH206')
+        for w in sorted(set(warnings)):
+            self.diags.append(Diagnostic(w, pos, glyph=gi))
+        code = op('SVTCA1') if axis == 'X' else op('SVTCA0')
+        for lo, hi in in_band:
+            for ppem in range(lo, hi + 1):
+                b = 0 if ppem <= 24 else 1 if ppem <= 40 else 2
+                base = 9 + 16 * b
+                steps = disp // 8
+                mag = 7 + steps if steps > 0 else 8 + steps
+                arg = ((ppem - base) << 4) | mag
+                for pt in pts:
+                    code += P(arg) + P(pt) + P(1) + bytes([[0x5D, 0x71, 0x72][b]])
+        if out_band:
+            conds = []
+            for lo, hi in out_band:
+                if lo <= 1 and hi is None:
+                    conds = None; break
+                c = op('MPPEM') + PCS(lo) + bytes([0x53])  # GTEQ
+                if hi is not None:
+                    c += op('MPPEM') + PCS(hi) + bytes([0x51]) + op('AND')
+                conds.append(c)
+            body = b''.join(PCS(pt) + PCS(disp) + op('SHPIX')
+                            for pt in pts)
+            if conds is None:
+                code += body
+            else:
+                cond = conds[0]
+                for c in conds[1:]:
+                    cond += c + op('OR')
+                code += cond + op('IF') + body + op('EIF')
+        return code
+
+    def _stab_fragment(self, comp, name, gi, contours):
+        info = self.stab_info.get(name)
+        if not info or not contours:
+            return b''
+        pts_total = sum(len(c) for c in contours)
+        if pts_total == 0:
+            return b''
+        scope = f'glyph:{name}'
+        gid = gi + 1
+        k = info.get('interval', 1)
+        # per-point amplitude / axis mask from exceptions (first match)
+        amps = [(info.get('default', 0), None)] * pts_total
+        seen_exc = {}
+        for lhs, val in info.get('exceptions', []):
+            m = self._GEO_RE.match(lhs + '.Touch();') if False else None
+            # lhs is a chain without method; resolve via Touch dummy
+            mm = re.fullmatch(
+                r'(VerticalPair\.\w+|HorizontalBar\.\w+'
+                r'|Contour\[\d+\]\.Extremes\.\w+|Baseline|CapHeight'
+                r'|raw_pt\(\d+\))'
+                r'((?:\.(?:Outer|Inner|Left|Right|Top|Bottom))*)', lhs)
+            if not mm:
+                continue
+            try:
+                obj = self._geo_object(contours, mm.group(1), mm.group(2), {})
+            except Exception:
+                continue
+            for pt in obj['pts']:
+                if pt in seen_exc:
+                    self.diags.append(Diagnostic('TH203', 0, glyph=gi))
+                    continue
+                seen_exc[pt] = val
+                amps[pt] = (val, obj['axis'])
+        def V(n): return ('var', n)
+        def L(v): return ('lit', v)
+        def B(o, a, b): return ('bin', o, a, b)
+        continuous = info.get('stepping') == 'Continuous' and k >= 2
+        items = []
+        for var in ('__stab_t', '__stab_s', '__stab_x', '__stab_u',
+                    '__stab_r', '__stab_d0', '__stab_d1', '__stab_d',
+                    '__stab_pt0', '__stab_pt1', '__stab_ux0',
+                    '__stab_uy0', '__stab_ux1', '__stab_uy1',
+                    '__stab_x0', '__stab_x1', '__stab_pt',
+                    '__stab_ax', '__stab_ay', '__stab_aa'):
+            items += comp.S(('decl', var, L(0)), scope, None)
+        slot = comp.slot(scope, '__stab_t')
+        items.append(PCS(0) + op('RS') + PCS(slot) + op('SWAP') + op('WS'))
+        # s = euclidean floor(t/k); r = t - s*k in [0,k)
+        items += comp.S(('assign', '__stab_s', B('/', V('__stab_t'), L(k))),
+                        scope, None)
+        items += comp.S(('assign', '__stab_r', B('%', V('__stab_t'), L(k))),
+                        scope, None)
+        items += comp.S(('if', B('<', V('__stab_r'), L(0)),
+                         [('assign', '__stab_s',
+                           B('-', V('__stab_s'), L(1))),
+                          ('assign', '__stab_r',
+                           B('+', V('__stab_r'), L(k)))], None), scope, None)
+        def advance(var='__stab_x'):
+            # Schrage RNG step via shared helper (0 back-jumps);
+            # inlining the arithmetic 32x per unrolled loop body
+            # would blow up glyph bytecode past TH111.
+            return comp.S(('assign', var,
+                           ('hcall', 'schrage', [V(var)])), scope, None)
+        def disp_assign(off, uvar, ampvar):
+            out = []
+            out += comp.S(('assign', '__stab_aa', V(ampvar)), scope, None)
+            out += comp.S(('if', B('<', V('__stab_aa'), L(0)),
+                           [('assign', '__stab_aa',
+                             ('un', '-', V('__stab_aa')))], None),
+                          scope, None)
+            out += comp.S(('assign', f'__stab_d{off}',
+                           B('%', B('-', V(uvar), L(1)),
+                             B('+', V('__stab_aa'), L(1)))), scope, None)
+            out += comp.S(('if', B('==', B('%', V(uvar), L(2)), L(1)),
+                           [('assign', f'__stab_d{off}',
+                             ('un', '-', V(f'__stab_d{off}')))], None),
+                          scope, None)
+            out += comp.S(('if', B('<', V(ampvar), L(0)),
+                           [('assign', f'__stab_d{off}',
+                             ('un', '-', V(f'__stab_d{off}')))], None),
+                          scope, None)
+            return out
+        def disp_expr(uvar, d):
+            if d == 0:
+                return L(0)
+            mag_abs = abs(d)
+            if mag_abs < 2147483647:
+                mag = B('%', B('-', V(uvar), L(1)), L(mag_abs + 1))
+            else:
+                mag = B('-', V(uvar), L(1))
+            sign = B('-', L(1), B('*', L(2), B('%', V(uvar), L(2))))
+            return B('*', L(1 if d > 0 else -1), B('*', sign, mag))
+        def seed_items(offset, var='__stab_x'):
+            n = V('__stab_s') if offset == 0 else \
+                B('+', V('__stab_s'), L(1))
+            seed = B('%', B('&', B('^', n, L(gid * 32749)),
+                            L(2147483647)), L(2147483646))
+            out = comp.S(('assign', var, B('+', seed, L(1))),
+                         scope, None)
+            out += advance(var)  # warmup X1
+            return out
+        offsets = (0, 1) if continuous else (0,)
+        # Precompute RandomSinglePoint targets / U per field so the
+        # per-point loop below consumes no extra randoms.
+        if info.get('select') == 'RandomSinglePoint':
+            for off in offsets:
+                items += seed_items(off)
+                items += comp.S(('assign', f'__stab_pt{off}',
+                                 B('%', V('__stab_x'), L(pts_total))),
+                                scope, None)
+                items += advance()
+                items += comp.S(('assign', f'__stab_ux{off}',
+                                 V('__stab_x')), scope, None)
+                items += advance()
+                items += comp.S(('assign', f'__stab_uy{off}',
+                                 V('__stab_x')), scope, None)
+        else:
+            # All: fields are generated per point below; seed lazily
+            # via a marker list consumed in order.
+            pass
+        if info.get('select') != 'RandomSinglePoint':
+            # select=All: 16x-unrolled loop (spec 5.6.2(3)).  Two
+            # parallel RNG states reproduce D_s / D_{s+1} consumption
+            # order (X then Y per point) without storing the field,
+            # so code size and Storage are O(1) in P and backward
+            # jumps are ceil(P/16).  Exception amplitude/mask is
+            # selected per point by comparison (exceptions are few;
+            # default applies otherwise).
+            for off in offsets:
+                items += seed_items(off, f'__stab_x{off}')
+            if not continuous:
+                items += comp.S(('assign', '__stab_x1', V('__stab_x0')),
+                                scope, None)
+            default_amp = info.get('default', 0)
+            exc = [(pt, amps[pt][0], amps[pt][1])
+                   for pt in range(pts_total)
+                   if amps[pt] != (default_amp, None)]
+            def point_items():
+                out = []
+                out += comp.S(('assign', '__stab_ax', L(default_amp)),
+                              scope, None)
+                out += comp.S(('assign', '__stab_ay', L(default_amp)),
+                              scope, None)
+                for ept, eval_, emask in exc:
+                    body = []
+                    if emask in (None, 'X'):
+                        body.append(('assign', '__stab_ax', L(eval_)))
+                    else:
+                        body.append(('assign', '__stab_ax', L(0)))
+                    if emask in (None, 'Y'):
+                        body.append(('assign', '__stab_ay', L(eval_)))
+                    else:
+                        body.append(('assign', '__stab_ay', L(0)))
+                    out += comp.S(('if', B('==', V('__stab_pt'), L(ept)),
+                                   body, None), scope, None)
+                for axis, axis_op in (('X', 'SVTCA1'), ('Y', 'SVTCA0')):
+                    ampvar = '__stab_ax' if axis == 'X' else '__stab_ay'
+                    for off in offsets:
+                        out += advance(f'__stab_x{off}')
+                        out += disp_assign(off, f'__stab_x{off}', ampvar)
+                    if continuous:
+                        out.append(
+                            comp.E(B('==', V('__stab_r'), L(0)), scope)
+                            + op('IF')
+                            + b''.join(comp.S(
+                                ('assign', '__stab_d', V('__stab_d0')),
+                                scope, None))
+                            + op('ELSE')
+                            + b''.join(comp.S(
+                                ('assign', '__stab_d',
+                                 ('hcall', 'lerp32',
+                                  [V('__stab_d0'), V('__stab_d1'),
+                                   V('__stab_r'), L(k)])), scope, None))
+                            + op('EIF'))
+                    else:
+                        out += comp.S(('assign', '__stab_d',
+                                       V('__stab_d0')), scope, None)
+                    out.append(op(axis_op) + comp.E(V('__stab_pt'), scope)
+                               + comp.E(V('__stab_d'), scope)
+                               + op('SHPIX'))
+                out += comp.S(('assign', '__stab_pt',
+                               B('+', V('__stab_pt'), L(1))), scope, None)
+                return out
+            items += comp.S(('assign', '__stab_pt', L(0)), scope, None)
+            ls, le = comp.newlab('stabS'), comp.newlab('stabE')
+            items += [('label', ls),
+                      ('jrof', le, comp.E(
+                          B('<', V('__stab_pt'), L(pts_total)), scope))]
+            for _j in range(16):
+                # remainder guard: points past P consume no randoms
+                guard = comp.E(B('<', V('__stab_pt'), L(pts_total)),
+                               scope) + op('IF')
+                items.append(guard)
+                items += point_items()
+                items.append(op('EIF'))
+            items += [('jmp', ls), ('label', le)]
+        else:
+            for pt in range(pts_total):
+                d, mask = amps[pt]
+                for axis, axis_op in (('X', 'SVTCA1'), ('Y', 'SVTCA0')):
+                    if mask is not None and mask != axis:
+                        continue
+                    if d == 0 and not continuous:
+                        continue
+                    for off in offsets:
+                        uvar = f'__stab_u{axis.lower()}{off}'
+                        e = disp_expr(uvar, d)
+                        items += comp.S(
+                            ('if', B('==', V(f'__stab_pt{off}'), L(pt)),
+                             [('assign', f'__stab_d{off}', e)],
+                             [('assign', f'__stab_d{off}', L(0))]),
+                            scope, None)
+                    if continuous:
+                        items.append(
+                            comp.E(B('==', V('__stab_r'), L(0)), scope)
+                            + op('IF')
+                            + b''.join(comp.S(('assign', '__stab_d',
+                                               V('__stab_d0')), scope, None))
+                            + op('ELSE')
+                            + b''.join(comp.S(
+                                ('assign', '__stab_d',
+                                 ('hcall', 'lerp32',
+                                  [V('__stab_d0'), V('__stab_d1'),
+                                   V('__stab_r'), L(k)])), scope, None))
+                            + op('EIF'))
+                    else:
+                        items += comp.S(('assign', '__stab_d',
+                                         V('__stab_d0')), scope, None)
+                    items.append(op(axis_op) + P(pt)
+                                 + comp.E(V('__stab_d'), scope)
+                                 + op('SHPIX'))
+        code = comp.assemble(items)
+        if info.get('inject'):
+            pg = (gid * 32749) % pts_total
+            delta = ((gid % 7) + 1) * (1 if gid % 2 == 0 else -1)
+            code += op('SVTCA0' if gid % 2 == 0 else 'SVTCA1') + P(pg) \
+                + PCS(delta) + op('SHPIX')
+        return code
+
+    def _binding_objs(self, gi, contours):
+        """Geo alias bindings of glyph gi resolved to objects,
+        each with its declaration position and scope end, so a
+        call site resolves the binding in scope there (C05)."""
+        binding_objs = []
+        for b in (self.geo_bindings[gi]
+                  if gi < len(getattr(self, 'geo_bindings', []))
+                  else []):
+            h = b['handle']
+            obj = None
+            if h['kind'] != 'token' and h.get('head'):
+                try:
+                    obj = self._geo_object(
+                        contours, h['head'],
+                        ''.join('.' + x for x in h['members']), {})
+                except Exception:
+                    obj = None
+                if obj is not None:
+                    obj['axis'] = h['axis'] if h['axis'] else obj['axis']
+                    obj['origin'] = h['origin']
+                    obj['static'] = h['static']
+                    obj['concrete'] = h['concrete']
+            binding_objs.append((b['name'], b['decl_pos'],
+                                 b['scope_end'], obj, h))
+        return binding_objs
+
+    @staticmethod
+    def _aliases_at(binding_objs, pos_abs):
+        out, toks_out = {}, {}
+        for aname, dpos, send, obj, h in binding_objs:
+            if dpos <= pos_abs < send:
+                if h['kind'] == 'token':
+                    toks_out[aname] = h['token']
+                    out.pop(aname, None)
+                elif obj is not None:
+                    out[aname] = obj
+                    toks_out.pop(aname, None)
+        return out, toks_out
+
+    def _shift_obj(self, gi, contours, binding_objs, stmt):
+        _tag, recv, method, _arg, pos = stmt
+        m = self._GEO_RE.match(recv + '.' + method + '(0);')
+        if not m:
+            return None
+        aliases, _toks = self._aliases_at(binding_objs, pos)
+        try:
+            return self._geo_object(contours, m.group('head'),
+                                    m.group('members'), aliases)
+        except Exception:
+            return None
+
+    @classmethod
+    def _const_fold_ast(cls, node):
+        """Integer value of a literal-only AST, else None.
+
+        A constant Phase 3 displacement generates the same
+        PushConst32 form however it was written (1.px + 0.5.px
+        and 1.5.px are byte-identical); a dynamic argument is
+        evaluated at runtime in source order."""
+        if not isinstance(node, tuple) or not node:
+            return None
+        if node[0] == 'lit' and isinstance(node[1], int):
+            return node[1]
+        if node[0] == 'un' and node[1] in ('-', '+'):
+            v = cls._const_fold_ast(node[2])
+            return None if v is None else (-v if node[1] == '-' else v)
+        if node[0] == 'bin' and node[1] in (
+                '+', '-', '*', '/', '%', '<<', '>>', '&', '|', '^'):
+            a = cls._const_fold_ast(node[2])
+            b = cls._const_fold_ast(node[3])
+            if a is None or b is None:
+                return None
+            try:
+                return {'+': a + b, '-': a - b, '*': a * b,
+                        '/': int(a / b) if b else None,
+                        '%': (a - int(a / b) * b) if b else None,
+                        '<<': a << b if 0 <= b < 32 else None,
+                        '>>': a >> b if 0 <= b < 32 else None,
+                        '&': a & b, '|': a | b, '^': a ^ b}[node[1]]
+            except Exception:
+                return None
+        return None
+
+    def _shift_code(self, comp, gi, name, contours, binding_objs,
+                    direct_asm, stmt, scope):
+        """Canonical Phase 3 Shift generation (spec 5.3(3)).
+
+        PointRef: axis, (direct-asm SZPS/SLOOP reset), pt, dx,
+        SHPIX -- or dx first + SWAP when dx may leak asm stack.
+        EdgeRef: dx evaluated once into the planned scratch slot
+        s_tmp, then <=254-point SLOOP batches + RS + SHPIX.
+        An unresolvable receiver emits nothing here; the geometry
+        stages have already diagnosed it (TH004/TH014/...)."""
+        _tag, _recv, method, arg, _pos = stmt
+        obj = self._shift_obj(gi, contours, binding_objs, stmt)
+        if obj is None or not obj['pts']:
+            return b''
+        axis = {'ShiftX': 'X', 'ShiftY': 'Y'}.get(
+            method, obj['axis'] or 'X')
+        svtca = op('SVTCA1') if axis == 'X' else op('SVTCA0')
+        reset = (pushb([1]) + op('SZPS') + pushb([1]) + op('SLOOP')
+                 if direct_asm else b'')
+        leak = any(node and node[0] == 'call'
+                   and node[1] in comp.asm_fns
+                   for node in self._ast_walk(arg))
+        folded = self._const_fold_ast(arg)
+        dx = PCS(folded) if folded is not None else comp.E(arg, scope)
+        if obj['kind'] == 'point' or len(obj['pts']) == 1:
+            pt = obj['pts'][0]
+            if leak:
+                return dx + svtca + reset + PCS(pt) + op('SWAP') \
+                    + op('SHPIX')
+            return svtca + reset + PCS(pt) + dx + op('SHPIX')
+        base, size = comp.scratch_pools.get(scope, (0, 0)) \
+            if comp.scratch_pools else (0, 0)
+        if size < 1:
+            comp.unplanned.append((scope, 'shift-scratch'))
+            s_tmp = base
+        else:
+            s_tmp = base
+        if leak:
+            code = dx + PCS(s_tmp) + op('SWAP') + op('WS')
+        else:
+            code = PCS(s_tmp) + dx + op('WS')
+        code += svtca + reset
+        pts = obj['pts']
+        for i in range(0, len(pts), 254):
+            ch = pts[i:i + 254]
+            code += P(len(ch)) + op('SLOOP') \
+                + b''.join(PCS(pt) for pt in ch) \
+                + PCS(s_tmp) + op('RS') + op('SHPIX')
+        return code
+
+    def generate(self, result):
+        comp, glyph_frags = self._build_scalar(result)
+        for gi, (name, body, text, _pos) in enumerate(self.glyphs):
+            text = strip_comments_preserve(text)
+            contours = self._contours_for(gi, name)
+            if not contours:
+                result.bytecode[name] = b''
+                result.phase_trace[name] = []
+                continue
+            # alias bindings from geometry typing (see
+            # _binding_objs): generation resolves the binding in
+            # scope at each call site.
+            binding_objs = self._binding_objs(gi, contours)
+
+            def aliases_at(pos_abs):
+                return self._aliases_at(binding_objs, pos_abs)
+
+            aliases, token_aliases = aliases_at(1 << 62)
+            preserve = gi < len(self.glyph_preserve) \
+                and self.glyph_preserve[gi]
+            mdap_op = op('MDAP0') if preserve else op('MDAP1')
+            dist_flag = 0x00 if preserve else 0x1D
+            ops = []  # (phase, seq, fragment)
+            anchored = set()   # (pt, axis)
+            interp_ops = []    # dict(target, axis, refs, seq)
+            when_spans = []
+            when_seen = []     # (pt, axis, intervals, block_id)
+            # ---- when blocks (first-match) ----
+            for bi, m in enumerate(re.finditer(r'when\s*\(\s*ppem\s*\)\s*\{', text)):
+                depth, k = 1, m.end()
+                while k < len(text) and depth:
+                    depth += {'{': 1, '}': -1}.get(text[k], 0); k += 1
+                when_spans.append((m.start(), k))
+                inner = text[m.end():k - 1]
+                consumed = []
+                _int = r'(0[xX][0-9a-fA-F]+|\d+)'
+                arm_re = re.compile(
+                    r'(?:in\s+' + _int + r'\s*\.\.\s*' + _int +
+                    r'|(<|<=|>|>=|==)\s*' + _int + r')'
+                    r'\s*=>\s*(\{[^}]*\}|[^;,}]+)[;,]?')
+                arms = list(arm_re.finditer(inner))
+                # anything not covered by an arm (negative bound,
+                # non-literal bound, stray tokens) is TH001, never
+                # silently dropped
+                rest = inner
+                for arm in reversed(arms):
+                    rest = rest[:arm.start()] + ' ' + rest[arm.end():]
+                rest = re.sub(r'/\*.*?\*/|//[^\n]*', ' ', rest, flags=re.S)
+                if re.sub(r'[\s;,]', '', rest):
+                    self.diag('TH001', _pos + m.start(), glyph=gi)
+                for arm in arms:
+                    # effective ppem domain is 1..65535 (3.5.1)
+                    if arm.group(1) is not None:
+                        lo = max(int(arm.group(1), 0), 1)
+                        hi = min(int(arm.group(2), 0), 65535)
+                        raw = [(lo, hi)] if lo <= hi else []
+                    else:
+                        o, n = arm.group(3), int(arm.group(4), 0)
+                        raw = {'<': [(1, min(n - 1, 65535))]
+                               if n > 1 else [],
+                               '<=': [(1, min(n, 65535))]
+                               if n >= 1 else [],
+                               '>': [(n + 1, 65535)] if n < 65535 else [],
+                               '>=': [(max(n, 1), 65535)]
+                               if n <= 65535 else [],
+                               '==': [(n, n)] if 1 <= n <= 65535
+                               else []}[o]
+                    if not raw:
+                        self.diags.append(Diagnostic(
+                            'TH235', _pos + m.start() + arm.start(),
+                            glyph=gi))
+                    effective = self._intervals_subtract(raw, consumed)
+                    consumed += raw
+                    if not effective:
+                        if raw:
+                            # fully shadowed by earlier arms (5.4)
+                            self.diags.append(Diagnostic(
+                                'TH235', _pos + m.start() + arm.start(),
+                                glyph=gi))
+                        continue
+                    action = arm.group(5)
+                    for gm in self._GEO_RE.finditer(action + ';'):
+                        if gm.group('method') not in ('Shift', 'ShiftX', 'ShiftY'):
+                            continue
+                        obj = self._geo_object(
+                            contours, gm.group('head'),
+                            gm.group('members'),
+                            aliases_at(_pos + m.start()
+                                       + arm.start(5)
+                                       + gm.start())[0])
+                        if obj is None:
+                            continue
+                        axis = {'ShiftX': 'X', 'ShiftY': 'Y'}.get(
+                            gm.group('method'), obj['axis'] or 'X')
+                        disp = self._when_disp(
+                            gm.group('arg'),
+                            _pos + m.start() + arm.start(), gi)
+                        if disp is None:
+                            continue
+                        frag = self._when_fragment(
+                            obj['pts'], axis, effective, disp,
+                            _pos + m.start() + arm.start(), gi)
+                        if not frag:
+                            continue
+                        warned203 = False
+                        for pt in obj['pts']:
+                            for (p2, a2, iv2, b2) in when_seen:
+                                # same-block arms are disjoint after
+                                # first-match; overlap here means a
+                                # different block or same-arm actions
+                                if p2 == pt and a2 == axis and \
+                                        disp != 0 and \
+                                        self._intervals_overlap(effective, iv2):
+                                    if not warned203:
+                                        self.diags.append(Diagnostic(
+                                            'TH203', _pos + m.start(), glyph=gi))
+                                        warned203 = True
+                            when_seen.append((pt, axis, effective, bi))
+                        ops.append((4, m.start() + arm.start(), frag,
+                                    (obj['pts'], axis)))
+            # ---- static / dynamic geo ops ----
+            geo_matches = [m for m in self._GEO_RE.finditer(text)
+                           if not any(a <= m.start() < b for a, b in when_spans)]
+            # Static-op identity for idempotent emission (spec
+            # 3.6.1: an exact repetition is emitted once; the
+            # Leftmost/Rightmost single-stem alias likewise).
+            # Identity is the resolved physical target, so direct
+            # and alias forms, and Leftmost vs Rightmost on one
+            # stem, dedupe.  A Touch subsumed by an AlignToGrid
+            # (or by a ConstrainTo outer MDAP) on the same
+            # points/axis is not emitted separately, and an
+            # Outer.AlignToGrid merges only into a ConstrainTo
+            # of the *same* pair (merging into any ConstrainTo
+            # silently dropped the align, C11).
+            def _pts_key(pts):
+                return tuple(sorted(set(pts)))
+            aligned_edges = set()      # (axis, pts) EdgeRef align
+            pair_align_outers = set()  # (axis, outer pts)
+            constrain_outers = set()   # (axis, outer pts)
+            align_cover = set()        # (axis, pts) align targets
+            for m in geo_matches:
+                method0 = m.group('method')
+                if method0 not in ('AlignToGrid', 'ConstrainTo'):
+                    continue
+                obj0 = self._geo_object(
+                    contours, m.group('head'), m.group('members'),
+                    aliases_at(_pos + m.start())[0])
+                if not obj0:
+                    continue
+                axis0 = obj0['axis'] or 'X'
+                if method0 == 'ConstrainTo':
+                    if obj0['kind'] == 'pair':
+                        constrain_outers.add(
+                            (axis0, _pts_key(obj0['outer']['pts'])))
+                elif obj0['kind'] == 'pair':
+                    pair_align_outers.add(
+                        (axis0, _pts_key(obj0['outer']['pts'])))
+                    align_cover.add((axis0, _pts_key(obj0['pts'])))
+                    align_cover.add(
+                        (axis0, _pts_key(obj0['outer']['pts'])))
+                elif obj0['kind'] == 'edge':
+                    aligned_edges.add((axis0, _pts_key(obj0['pts'])))
+                    align_cover.add((axis0, _pts_key(obj0['pts'])))
+                else:
+                    for a0 in ([axis0] if obj0['axis']
+                               else ['Y', 'X']):
+                        align_cover.add((a0, (obj0['rep'],)))
+            seen_static = set()
+            for m in geo_matches:
+                method, arg = m.group('method'), m.group('arg').strip()
+                aliases, token_aliases = aliases_at(_pos + m.start())
+                obj = self._geo_object(contours, m.group('head'),
+                                       m.group('members'), aliases)
+                if obj is None:
+                    continue
+                axis = obj['axis'] or 'X'
+                svtca = op('SVTCA1') if axis == 'X' else op('SVTCA0')
+                if method == 'AlignToGrid':
+                    if obj['kind'] == 'pair':
+                        outer, inner = obj['outer'], obj['inner']
+                        frag = svtca + P(min(outer['pts'])) + mdap_op \
+                            + self._shp_batch(
+                                [p for p in outer['pts'] if p != min(outer['pts'])], 1) \
+                            + P(min(inner['pts'])) + bytes([0xC0 + dist_flag]) \
+                            + self._shp_batch(
+                                [p for p in inner['pts'] if p != min(inner['pts'])], 0)
+                        anchored |= {(p, axis) for p in obj['pts']}
+                        skey = ('align', axis, _pts_key(obj['pts']))
+                    elif obj['kind'] == 'edge':
+                        # Merged into the ConstrainTo of the same
+                        # pair (outer MDAP[1] there), or covered
+                        # by the pair AlignToGrid of the same
+                        # pair; an align of a different pair is
+                        # emitted normally.
+                        if (axis, _pts_key(obj['pts'])) in \
+                                constrain_outers or \
+                                (axis, _pts_key(obj['pts'])) in \
+                                pair_align_outers:
+                            continue
+                        frag = svtca + P(obj['rep']) + mdap_op \
+                            + self._shp_batch(
+                                [p for p in obj['pts'] if p != obj['rep']], 1)
+                        anchored |= {(p, axis) for p in obj['pts']}
+                        skey = ('align', axis, _pts_key(obj['pts']))
+                    else:
+                        axes = [axis] if obj['axis'] else ['Y', 'X']
+                        frag = b''.join(
+                            (op('SVTCA0') if a == 'Y' else op('SVTCA1'))
+                            + P(obj['rep']) + mdap_op for a in axes)
+                        anchored |= {(obj['rep'], a) for a in axes}
+                        skey = ('align', tuple(axes), (obj['rep'],))
+                    if skey in seen_static:
+                        continue
+                    seen_static.add(skey)
+                    ops.append((2, m.start(), frag, None))
+                elif method == 'Touch':
+                    # A Touch already covered by an AlignToGrid
+                    # on the same points/axis (MDAP[1] dominates
+                    # MDAP[0]), or by a ConstrainTo outer MDAP,
+                    # is not emitted separately.
+                    if obj['kind'] == 'pair':
+                        tkeys = [(axis, _pts_key(obj['pts']))]
+                    elif obj['kind'] == 'edge':
+                        tkeys = [(axis, _pts_key(obj['pts']))]
+                    else:
+                        tkeys = [(a, (obj['rep'],)) for a in
+                                 ([axis] if obj['axis']
+                                  else ['Y', 'X'])]
+                    if all(k in align_cover or k in constrain_outers
+                           or (len(k[1]) == 1 and any(
+                               a == k[0] and k[1][0] in pts
+                               for a, pts in align_cover))
+                           for k in tkeys):
+                        anchored |= {(p, axis) for p in obj['pts']}
+                        continue
+                    if obj['kind'] == 'pair':
+                        outer, inner = obj['outer'], obj['inner']
+                        frag = svtca + P(min(outer['pts'])) + op('MDAP0') \
+                            + self._shp_batch(
+                                [p for p in outer['pts'] if p != min(outer['pts'])], 1) \
+                            + P(min(inner['pts'])) + op('MDAP0') \
+                            + self._shp_batch(
+                                [p for p in inner['pts'] if p != min(inner['pts'])], 1)
+                        skey = ('touch', axis, _pts_key(obj['pts']))
+                    else:
+                        axes = [axis] if obj['axis'] else ['Y', 'X']
+                        frag = b''.join(
+                            (op('SVTCA0') if a == 'Y' else op('SVTCA1'))
+                            + P(obj['rep']) + op('MDAP0')
+                            + (self._shp_batch(
+                                [p for p in obj['pts'] if p != obj['rep']], 1)
+                               if obj['kind'] == 'edge' else b'')
+                            for a in axes)
+                        skey = ('touch', tuple(axes),
+                                _pts_key(obj['pts']))
+                    anchored |= {(p, axis) for p in obj['pts']}
+                    if skey in seen_static:
+                        continue
+                    seen_static.add(skey)
+                    ops.append((2, m.start(), frag, None))
+                elif method == 'ConstrainTo':
+                    tok_name = None
+                    arg_n = re.sub(r'\s+', '', arg)
+                    while arg_n.startswith('(') and arg_n.endswith(')'):
+                        arg_n = arg_n[1:-1]
+                    tm = re.fullmatch(r'Tokens\.(\w+)', arg_n)
+                    if tm:
+                        tok_name = tm.group(1)
+                    elif arg_n in token_aliases:
+                        tok_name = token_aliases[arg_n]
+                    d = self.token_defs.get(tok_name) if tok_name else None
+                    if d is None:
+                        self.diag('TH005', _pos + m.start(), glyph=gi)
+                        continue
+                    if d['kind'] == 'const':
+                        self.diag('TH036', _pos + m.start(), glyph=gi)
+                        continue
+                    if obj['kind'] != 'pair':
+                        self.diag('TH014', _pos + m.start(), glyph=gi)
+                        continue
+                    outer, inner = obj['outer'], obj['inner']
+                    mdap = mdap_op if (axis, _pts_key(outer['pts'])) \
+                        in aligned_edges else op('MDAP0')
+                    frag = svtca + P(min(outer['pts'])) + mdap \
+                        + self._shp_batch(
+                            [p for p in outer['pts'] if p != min(outer['pts'])], 1) \
+                        + P(min(inner['pts'])) + P(d['index'] or 0) \
+                        + bytes([0xE0 + dist_flag]) \
+                        + self._shp_batch(
+                            [p for p in inner['pts'] if p != min(inner['pts'])], 0)
+                    anchored |= {(p, axis) for p in obj['pts']}
+                    skey = ('constrain', axis, _pts_key(outer['pts']),
+                            _pts_key(inner['pts']), d['index'] or 0)
+                    if skey in seen_static:
+                        continue
+                    seen_static.add(skey)
+                    ops.append((2, m.start(), frag, None))
+                elif method == 'InterpolateBetween':
+                    refs = []
+                    for part in re.split(r',\s*(?![^()]*\))', arg):
+                        part = re.sub(r'\s+', '', part)
+                        while part.startswith('(') \
+                                and part.endswith(')'):
+                            part = part[1:-1]
+                        rm = re.fullmatch(
+                            r'(VerticalPair\.\w+|HorizontalBar\.\w+'
+                            r'|Contour\[[^\]]+\]\.Extremes\.\w+|Baseline'
+                            r'|CapHeight|raw_pt\([^)]*\)|[A-Za-z_]\w*)'
+                            r'((?:\.(?:Outer|Inner|Left|Right|Top|Bottom))*)',
+                            part)
+                        if not rm:
+                            refs = None; break
+                        robj = self._geo_object(contours, rm.group(1),
+                                                rm.group(2), aliases)
+                        refs.append(robj['rep'] if robj else None)
+                    if not refs or len(refs) != 2 or None in refs:
+                        self.diag('TH014', _pos + m.start(), glyph=gi)
+                        continue
+                    # Axes are the Checker's resolved axes
+                    # (3.6.1(3)): intrinsic axis, or for raw_pt
+                    # every common constrained axis of the
+                    # references.  Never default raw_pt to X.
+                    plan = getattr(self, '_interp_plan', {}) \
+                        .get(gi, [])
+                    axes, planned = (), False
+                    for pi, (ptarget, prefs, paxes) in enumerate(plan):
+                        if ptarget == obj['rep'] \
+                                and prefs == tuple(refs):
+                            axes, planned = paxes, True
+                            del plan[pi]
+                            break
+                    if not planned and obj['axis']:
+                        axes = (obj['axis'],)
+                    for ax in axes:
+                        interp_ops.append(dict(
+                            target=obj['rep'], axis=ax, refs=refs,
+                            seq=m.start(), planned=planned))
+                else:  # Shift / ShiftX / ShiftY (phase 3)
+                    # Generated inside the Phase 3 scalar fragment
+                    # in source order (dynamic argument, control
+                    # flow, asm/compute interleave); here only the
+                    # anchored set for Phase 5 dependency checks.
+                    ax = {'ShiftX': 'X', 'ShiftY': 'Y'}.get(method, axis)
+                    anchored |= {(p, ax) for p in obj['pts']}
+            # ---- interpolate: topo order per axis (Phase 5a Y,
+            # then 5b X; spec 5.3(5)).  TH055/TH064 are the
+            # Checker's verdicts; generation only re-checks an
+            # op the Checker did not plan.
+            interp_targets = {(o['target'], o['axis']) for o in interp_ops}
+            ordered = []
+            for ax in ('Y', 'X'):
+                done, pending = set(), [o for o in interp_ops
+                                         if o['axis'] == ax]
+                while pending:
+                    ready = [o for o in pending
+                             if all((r, ax) not in interp_targets
+                                    or (r, ax) in done
+                                    for r in o['refs'])]
+                    if not ready:
+                        self.diag('TH064', _pos, glyph=gi)
+                        break
+                    for o in ready:
+                        ordered.append(o)
+                        done.add((o['target'], ax))
+                        pending.remove(o)
+            for oi, o in enumerate(ordered):
+                if not o.get('planned'):
+                    for r in o['refs']:
+                        if (r, o['axis']) not in anchored and \
+                                (r, o['axis']) not in interp_targets:
+                            self.diag('TH055', _pos + o['seq'],
+                                      glyph=gi)
+                frag = (op('SVTCA1') if o['axis'] == 'X' else op('SVTCA0')) \
+                    + P(o['refs'][0]) + op('SRP1') + P(o['refs'][1]) \
+                    + op('SRP2') + P(1) + op('SLOOP') + P(o['target']) \
+                    + op('IP')
+                anchored.add((o['target'], o['axis']))
+                # seq is the topo index, not source position, so
+                # the final (phase, seq) sort cannot undo the
+                # dependency order for a reversed-source chain.
+                ops.append((5, oi, frag,
+                            ('interp', o['target'], o['axis'])))
+            # when on interp target -> post-IP (phase 5, after its IP)
+            fixed = []
+            for phase, seq, frag, meta in ops:
+                if phase == 4 and meta and any(
+                        (pt, meta[1]) in interp_targets for pt in meta[0]):
+                    fixed.append((5, seq + 10**7, frag, meta))
+                else:
+                    fixed.append((phase, seq, frag, meta))
+            ops = fixed
+            # ---- phase 3 scalar fragment ----
+            frag3 = glyph_frags.get(name, b'')
+            if frag3:
+                ops.append((3, -1, frag3, None))
+            # ---- phase 7 stab ----
+            frag7 = self._stab_fragment(comp, name, gi, contours)
+            if frag7:
+                ops.append((7, len(text), frag7, None))
+            direct_asm = bool(re.search(r'\basm\s*\{',
+                                        strip_comments_preserve(text)))
+            reachable_asm = any(
+                any(t.text == 'asm' for t in self.fns[n].body)
+                for n in result.resource.get('reachable', [])
+                if n in self.fns)
+            if preserve:
+                # Phase 1 setup + dropout control (spec 5.3.1(2));
+                # emitted even with no other ops.
+                ops.append((1, -2, op('SVTCA0') + preserve_scan_seq(),
+                            None))
+            if self._plan and self._plan['shadow'] \
+                    and gi in self._plan['restore_glyph_indices']:
+                # Restore all of S (global slot ascending) at the
+                # R glyph head, before Phase 1.  Non-R glyphs get
+                # no restore column.
+                restore = b''
+                for gslot, shadow_slot in \
+                        self._plan['shadow_targets']:
+                    restore += PCS(gslot) + PCS(shadow_slot) \
+                        + op('RS') + op('WS')
+                ops.append((0, -3, restore, None))
+            if direct_asm:
+                # Phase 3 exit: full GS restore, then re-issue
+                # preserve scan settings it would otherwise clear.
+                frag = restore_default_gs()
+                if preserve:
+                    frag += preserve_scan_seq()
+                ops.append((3, len(text) + 1, frag, None))
+            elif preserve and reachable_asm:
+                ops.append((3, len(text) + 1, preserve_scan_seq(), None))
+            if ops and any(p != 0 for p, _s, _f, _m in ops):
+                ops.append((6, len(text) - 1, op('IUP0') + op('IUP1'), None))
+            ops.sort(key=lambda z: (z[0], z[1]))
+            result.bytecode[name] = b''.join(f for _p, _i, f, _m in ops)
+            result.phase_trace[name] = [p for p, _i, _f, _m in ops]
+            if len(result.bytecode[name]) > 65535:
+                self.diag('TH111', _pos, glyph=gi)
+        self._generated_accounting(result, comp)
+        self._synthesize_tables(result, comp)
+
+    def _generated_accounting(self, result, comp):
+        """Generated Storage total vs canonical accounting.
+
+        Generation consumes the canonical allocation plan, so
+        generated_storage (slot count including reserved slot 0)
+        must equal resource['storage']; any unplanned allocation
+        pushes comp.next past the plan and is reported as a
+        mismatch instead of being double-counted or hidden."""
+        plan = self._plan or {}
+        helper_slots = sum(_H.fns[h][0].nslots
+                           for h in plan.get('helpers', []))
+        generated_storage = comp.next
+        result.resource.update(
+            helper_slots=helper_slots,
+            generated_storage=generated_storage,
+            storage_match=(generated_storage
+                           == result.resource.get('storage')
+                           and not comp.unplanned),
+            unplanned_slots=list(comp.unplanned or []),
+            cvt_count=len(result.cvt),
+            fpgm_len=len(result.fpgm_bytecode),
+            prep_len=len(result.prep_bytecode),
+            glyph_lens={n: len(b) for n, b in result.bytecode.items()},
+            asm_effects=list(self.asm_effects))
+        result.asm_effects = list(self.asm_effects)
+        # TH101 was already judged once on the canonical plan total
+        # in resource_stage; generated_storage equals it by
+        # construction, so no second (double-counting) judgment here.
+        if len(result.fpgm_bytecode) > 65535 or \
+                len(result.prep_bytecode) > 65535:
+            self.diag('TH111', 0)
+
+    def _synthesize_tables(self, result, comp):
+        """Standalone table synthesis via fullfont.make: glyf (with
+        quadratic off-curve points preserved)/hmtx/cmap/GPOS(kern)/
+        cvt/fpgm/prep/gasp/maxp into result.font_bytes, raw tables
+        into result.tables."""
+        try:
+            import fullfont
+        except Exception:
+            return
+        glyphs, advances, lsbs = [], [], []
+        for gi, (name, _body, _text, _pos) in enumerate(self.glyphs):
+            contours = self._contours_for(gi, name)
+            flat = [[tuple(q[:3]) if len(q) > 2 else tuple(q[:2])
+                     for q in c] for c in contours]
+            cp = ord(name) if len(name) == 1 else None
+            glyphs.append((name, cp, flat))
+            # Completed metrics from design_stage (spec 5.2.2
+            # whole-omission completion included); no synthesis-
+            # side default advance.
+            m = result.metrics.get(name, {})
+            advances.append(m.get('advance', 0))
+            lsbs.append(m.get('lsb'))
+        notdef_m = result.metrics.get('.notdef', {})
+        kern = {(a, b): v for a, b, v in result.kerning}
+        fd, path = tempfile.mkstemp(suffix='.ttf')
+        os.close(fd)
+        try:
+            fullfont.make(
+                path, glyphs, advances, lsbs=lsbs, kern=kern or None,
+                notdef_advance=notdef_m.get('advance', 1024),
+                notdef_lsb=notdef_m.get('lsb', 100),
+                hint_prog={n: b for n, b in result.bytecode.items() if b},
+                prep_code=result.prep_bytecode or None,
+                fpgm_code=result.fpgm_bytecode or None,
+                cvt_values=result.cvt or None,
+                max_storage=result.resource.get('generated_storage', 0),
+                max_stack=max(32, result.resource.get('peak', 0)),
+                max_fdefs=80,
+                gasp_value=self.gasp_value())
+            with open(path, 'rb') as fh:
+                result.font_bytes = fh.read()
+        except Exception:
+            result.font_bytes = b''
+            return
+        finally:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+        # raw table extraction from sfnt directory
+        data = result.font_bytes
+        if len(data) >= 12:
+            num = struct.unpack('>H', data[4:6])[0]
+            for i in range(num):
+                off = 12 + 16 * i
+                if off + 16 > len(data):
+                    break
+                tag = data[off:off + 4].decode('latin1')
+                _cs, toff, tlen = struct.unpack('>III', data[off + 4:off + 16])
+                result.tables[tag] = data[toff:toff + tlen]
+
+    def _px_disp(self, arg):
+        arg = arg.strip()
+        lexed = refparser.lex(arg.encode())
+        if not lexed.errors:
+            v, ty, c, err = self._const_eval(lexed.tokens)
+            if c and not err and ty == 'px':
+                return v
+            if c and not err and ty == 'int' and v == 0:
+                return 0
+        m = re.fullmatch(r'(-?\d+(?:\.\d+)?)\.px', arg)
+        if m:
+            return round(float(m.group(1)) * 64)
+        return 0
+
+    def _when_disp(self, arg, pos, gi):
+        """when displacement: ConstExpr px (TH044 dynamic, TH104 type,
+        TH049 overflow); returns raw 26.6 value or None on diagnostic."""
+        lexed = refparser.lex(arg.strip().encode())
+        if lexed.errors:
+            self.diag(lexed.errors[0].code, pos, glyph=gi)
+            return None
+        toks = [refparser.Token(t.kind, t.text, t.pos + pos, t.value)
+                for t in lexed.tokens]
+        v, ty, is_const, err = self._const_eval(toks)
+        if err:
+            self.diag(err, pos, glyph=gi)
+            return None
+        if is_const and ty == 'int' and v == 0 and \
+                refparser.is_zero_polymorphic(
+                    ''.join(t.text for t in toks)):
+            ty = 'px'  # zero-polymorphic form, as in _constexpr_check
+        code = refparser.check_constexpr(
+            'when.shift', is_const=is_const, expr_type=ty or 'int',
+            value=v)
+        if code:
+            self.diag(code, pos, glyph=gi)
+            return None
+        return v
+
+    # ---------- pipeline ----------
+    def compile(self) -> Result:
+        if sys.getrecursionlimit() < 20000:
+            sys.setrecursionlimit(20000)
+        result = Result(ok=False)
+        # 1 lexical: whole file first.  surrogatepass lets a lone
+        # surrogate in the str source reach the lexer as invalid
+        # UTF-8 (TH001, spec 2.1) instead of raising here.
+        lexed = refparser.lex(
+            self.src.encode('utf-8', 'surrogatepass'))
+        result.stages_run.append('lexical')
+        if lexed.errors:
+            self.diags += lexed.errors
+            return self._finish(result)
+        toks = lexed.tokens
+        # Literal range (spec 2.6.1) is a property of each numeric
+        # token, in every context; record it before later stages
+        # so contexts that never constant-fold the literal (call
+        # argument, condition, binary operand) still diagnose it.
+        # Phase ordering keeps syntax/name diagnostics ahead.
+        self.diags += refparser.literal_range_errors(toks)
+        self.has_asm = any(t.text == 'asm' for t in toks)
+        # 2 syntax
+        result.stages_run.append('syntax')
+        bad, self._grammar = validate_grammar(toks)
+        if bad is not None:
+            self.diag('TH001', bad)
+            return self._finish(result)
+        # The grammar stage applied the '>>' splitting rule
+        # (spec 4.3) to its token copy; later stages must see the
+        # split stream, not the original '>>' operator token.
+        toks = self._grammar.toks
+        if not self.parse(toks):
+            return self._finish(result)
+        result.stages_run.append('glyph-decl')
+        self._glyph_decl_stage(toks)
+        result.stages_run.append('context-geo')
+        self.context_geo_stage()
+        # design first: token values feed ConstExpr checks in the
+        # scope/geometry-type stages (Tokens.const length/index).
+        self._compute_globals()
+        result.stages_run.append('design'); self.design_stage(result)
+        # 3 name, 4 type, 5 geometry, 6 resource: collect, then order.
+        result.stages_run.append('scope'); self.scope_stage()
+        result.stages_run.append('name'); self.name_stage()
+        result.stages_run.append('th060'); self._th060_stage(toks)
+        result.stages_run.append('geometry-type')
+        self.geometry_type_stage(result)
+        result.stages_run.append('type'); self.type_stage(toks)
+        result.stages_run.append('cast'); self.cast_stage()
+        result.stages_run.append('stab-asm'); self.stab_asm_stage(result)
+        result.stages_run.append('raw-pt'); self.raw_pt_stage()
+        result.stages_run.append('geometry'); self.geometry_stage()
+        result.stages_run.append('resource')
+        result.resource = self.resource_stage(toks)
+        # 7 generation only if no fatal so far (warnings from when are
+        # produced during generation; a fatal suppresses them in order)
+        fatals = [d for d in self.diags if not d.is_warning]
+        if not fatals:
+            result.stages_run.append('phase-generation')
+            try:
+                self.generate(result)
+            except Exception as e:
+                code = getattr(e, 'code', 'TH004')
+                self.diag(code, 0)
+                result.bytecode, result.phase_trace = {}, {}
+        return self._finish(result)
+
+    def gasp_value(self):
+        return ((0x0001 if self.render['GridFit'] else 0)
+                | (0x0002 if self.render['Grayscale'] else 0)
+                | (0x0004 if self.render['SymmetricGridFit'] else 0)
+                | (0x0008 if self.render['ClearType'] else 0))
+
+    def _finish(self, result):
+        if self._ctx_spans:
+            # Local priority (7.1): drop competing fatals inside a
+            # context-prohibited construct; keep the context code.
+            def _dropped(d):
+                for span in self._ctx_spans:
+                    lo, hi, code = span[:3]
+                    phases = span[3] if len(span) > 3 else None
+                    if lo <= d.pos <= hi and d.code != code and (
+                            phases is None or d.phase in phases):
+                        return True
+                return False
+            self.diags = [
+                d for d in self.diags if d.is_warning
+                or d.code == 'TH051' or not _dropped(d)]
+        result.render = dict(self.render, gasp=self.gasp_value())
+        result.preserve_glyphs = [g[0] for g, p in
+                                  zip(self.glyphs, self.glyph_preserve)
+                                  if p]
+        result.asm_effects = list(self.asm_effects)
+        result.all_diagnostics = list(self.diags)
+        result.diagnostics = order_diagnostics(self.diags)
+        result.ok = not any(not d.is_warning for d in self.diags)
+        if not result.ok:
+            result.bytecode, result.phase_trace = {}, {}
+            result.fpgm_bytecode = result.prep_bytecode = b''
+        return result
+
+
+def compile_source(src: str, contours=None) -> Result:
+    return Compiler(src, contours).compile()
+
+
+if __name__ == '__main__':
+    demo = ('glyph("A") { VerticalPair.Leftmost.AlignToGrid(); '
+            'HorizontalBar.Middle.AlignToGrid(); }')
+    r = compile_source(demo)
+    print(r.ok, r.codes, r.phase_trace, len(r.bytecode.get('A', b'')))

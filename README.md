@@ -10,10 +10,11 @@ This repository is being prepared as a **private working repository**.
 
 - The language is not complete.
 - A generally usable compiler is not included yet.
-- The imported archive ends at TrueSharp 7.0.0-rc63.
-- Later work, including the limited-frozen 7.0.0-rc64 safe-core specification
-  and the unfrozen 7.1.0-rc1 draft, has not been imported into this repository
-  yet.
+- The historical archive ends at TrueSharp 7.0.0-rc63.
+- TrueSharp 7.0.0-rc64, limited-frozen on 2026-12-18 as a safe-core
+  specification (not GA), is imported under `versions/7.0.0-rc64/`.
+- TrueSharp 7.1.0-rc1 is an unfrozen draft snapshot (round5) under
+  `versions/7.1.0-rc1/`, with residual FAIL items explicitly marked.
 - No GA or completion claim is made here.
 
 Public release is intended only after a usable compiler and its basic usage
@@ -27,6 +28,10 @@ documentation are available.
 - [`archive/reports/`](archive/reports/) — historical verification reports
 - [`archive/IMPORT-MAP.tsv`](archive/IMPORT-MAP.tsv) — original filenames,
   repository paths, sizes, and SHA-256 hashes
+- [`versions/7.0.0-rc64/`](versions/7.0.0-rc64/) — limited-frozen rc64
+  safe-core specification and verification assets (see its `IMPORT.md`)
+- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — unfrozen 7.1.0-rc1 draft,
+  round5 snapshot (see its `IMPORT.md`)
 - [`STATUS.md`](STATUS.md) — import scope and current limitations
 
 ## Archive provenance

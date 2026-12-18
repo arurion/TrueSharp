@@ -1,0 +1,3 @@
+b5f2f03be27de075a6ba2476d7d8b14ce1c79fcef1b05d903e7941ebdb1cd34e  /home/hatch/workspace/projects/truesharp/rc64-pre6/truesharp-spec-7.0.0-rc64.md
+f95b0ec62453d7aedcbb9432c5727c0847ed771b7aa71c96687e5ccad3ea5ca7  /home/hatch/workspace/projects/truesharp/rc64-pre6/GA-readiness-report-rc64.md
+a9f56e46c8b1605a832aaa71c86039a5dfa63f0e88c1a091ed4802cd0a52e3bf  /home/hatch/workspace/projects/truesharp/rc64-pre6/truesharp-rc64-lean4-all.lean

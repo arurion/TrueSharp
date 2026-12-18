@@ -1,0 +1,24 @@
+#!/bin/sh
+# ftruncnt32 runner: the real 32-bit instrumented FreeType binary is
+# ftruncnt32.elf next to this script (see kit/tools/ftruncnt/).
+# Run it natively when i386 execution works; on hosts where it does
+# not (this VM: seccomp kills i386 syscalls, SIGSYS "Bad system
+# call"), fall back to qemu-i386 user emulation.  QEMU_I386 overrides
+# the emulator path.
+dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+elf="$dir/ftruncnt32.elf"
+# Probe: ftrun.c with no args prints usage and exits 2 natively;
+# a blocked i386 exec dies with SIGSYS (128+31=159) instead.
+"$elf" >/dev/null 2>&1
+if [ $? -eq 2 ]; then
+  exec "$elf" "$@"
+fi
+for q in "$QEMU_I386" qemu-i386-static qemu-i386 \
+         "$dir/../tools/ftruncnt/qemu-i386-static"; do
+  [ -n "$q" ] || continue
+  if command -v "$q" >/dev/null 2>&1; then
+    exec "$q" "$elf" "$@"
+  fi
+done
+echo "FAIL: ftruncnt32.elf cannot run natively here and no qemu-i386 found (set QEMU_I386)" >&2
+exit 159

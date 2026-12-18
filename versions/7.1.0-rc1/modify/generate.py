@@ -1,0 +1,3450 @@
+#!/usr/bin/env python3
+"""True# 生成器 -> Modify Profile 連携経路。
+
+従来 modify_proto.Payload は「オフセット適用済みバイト列の手渡し」だった。
+本モジュールはその前段を担う:
+
+1. 実フォントから対象グリフ輪郭を抽出する (複合=TH032、輪郭なし=TH069。
+   曲線輪郭は on/off-curve フラグ付きで抽出し、曲線極値セレクタ
+   ('curve_align', 輪郭番号, 'Top'|'Bottom'|'Left'|'Right') を受ける)。
+2. modify_proto.plan_bases で BaseFDEF/BaseCVT/BaseStorage を確定する。
+3. storage_plan.build_plan で BaseStorage オフセット付き正規 Storage
+   単一割当計画 (予約/prep大域/scratch+shadow/大域tape/グリフ共有
+   エフェメラル/統一フレーム) を作り、TH101 (プログラム自体の超過) と
+   TH113 (オフセット総量の超過) を境界判定する。
+4. 生成器 (geo.py + tsc.py + vthelpers.py) は計画だけを消費して
+   FDEF番号・CVT索引・Storageスロットへオフセットを生成時に織り込む。
+   計画外スロット要求・計画範囲外の実使用・申告 (計画) と実生成
+   (new_storage / 使用スロット集合) の食い違いは TH073 で止める。
+   共有ヘルパは使用式から到達可能なものだけを再配置して生成する。
+5. modify_proto.modify_file で原子的に書き出す。
+
+対応モード: Keep+Append、全コンポーネント Replace、コンポーネント
+混在 (ベースはコンポーネントごと。孤立参照が証明できない場合は
+make_plan が TH073 で止める)。
+
+MIRP cut-in (仕様ドラフト 5.7.7.5): Keep+Append の生成 ConstrainTo は
+MIRP[0x00] (round=0, minimum_distance=0) を使う。既存ヒント実行後の
+座標に対して生成 CVT 距離が cvt_cut_in フォールバックで黙って
+無視されるのを防ぐためである。AlignToGrid (MDAP/MDRP) は通常フラグ。
+Replace では既存ヒントが無いため通常フラグ MIRP[0x1D] を使う。
+
+第3段で対応: True# ソース連携 (source.py、fullpath 検証付き対応構文
+サブセット)、stab 本体 (Discrete/Continuous × All/RandomSinglePoint、
+例外の振幅・軸マスク・glitch)、非2048 UPEM 一般化 cast、when EdgeRef・
+複数区間、混在モード、CFG 抽象解釈による max_stack 推定
+(stackpeak.py)。
+ソース連携第2段: compute/prep 本体/asm (再配置不能命令を除く)/
+Touch/InterpolateBetween/metrics/kerning/compose 一致無操作を接続。
+shadow 保存・復元: 大域集合 G (prep スカラー + 大域 tape 全要素) の
+うち計画が同一性・不動点規則で決めた S を prep 末で保存し、
+復元対象グリフ (G を読む/書く・未知 WS[]/RS[] を含むグリフ) の
+生成列先頭 (Keep+Append では GS 初期化列の直後、Phase 1 相当の前)
+で S 全要素を復元する。asm が無くてもグリフ文脈の言語レベル
+大域書込みは対象になる。直接 Program API の asm 生バイト列
+WS[]/RS[] 定数スロットは計画段で分類し、予約0・stab ホスト・
+shadow・他フレーム・scratch・文脈非所有・既存スロット・範囲外は
+TH116 とする。未知 WS[] は G 全体をバックアップする。
+未対応 (FAIL として明記): 直接 Program API はソース型検査を通らない
+(reports/k05-4.md。ただし Program 全体の型・値域・整合は
+_validate_program で検証し TH073 等で止める。スカラーの単位型は
+任意の型注釈 (decl/lit/tape/top_tapes の末尾要素、関数の
+param_types/return_type) と型が確定するノードからの推論の範囲で
+検査する (round3 K05)。ソース経路 (source.py) は型注釈付き AST
+を出すため、その Program は下流でも単位整合を再検査される
+(round4 K05)。ただし直接 API で注釈も確定アンカーも無い単位
+不一致は依然として素通りするため、ソース型検査の代替ではない)、
+曲線ステム抽出の全面規範化、compose 構造変更、asm リーク
+厳密解析。動的 WS[]/RS[] は生成時ガードで安全側に定義済み
+(仕様 5.5.1: 許可区間外 WS[] は no-op、範囲外 RS[] は 0)。
+"""
+from __future__ import annotations
+
+import struct
+import sys
+from dataclasses import dataclass, field, replace as _dc_replace
+from fractions import Fraction
+from pathlib import Path
+
+_HERE = Path(__file__).resolve().parent
+_KIT = _HERE.parent / "kit" / "patched"
+for _p in (str(_HERE), str(_KIT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import modify_proto as mp  # noqa: E402
+import storage_plan as _splan  # noqa: E402
+import stackpeak as _stackpeak  # noqa: E402
+import geo  # noqa: E402
+import extraction as _ex  # noqa: E402  (K04 single extraction API)
+import tsc  # noqa: E402
+import ws_guard  # noqa: E402
+import vthelpers as H  # noqa: E402
+from vtlib import P, PC32, op  # noqa: E402
+
+TH002 = "TH002"  # UnresolvedDoF
+TH004 = "TH004"  # UndefinedSelector (参照チェッカ側の割当)
+TH032 = "TH032"  # CompositeGlyphGeometry
+TH067 = "TH067"  # AmbiguousSelectorExtraction
+TH069 = "TH069"  # EmptyGlyphSideEffectDisallowed
+TH101 = "TH101"  # StorageOverflow
+
+# 共有ヘルパ依存 (vthelpers.fns の ('call', ...) 参照から確定)。
+HELPER_DEPS = {
+    "tdiv_pos": (),
+    "signed_tdiv": ("tdiv_pos",),
+    "signed_mod": ("tdiv_pos",),
+    "mod_mul_div": ("tdiv_pos",),
+    "lerp32": ("signed_tdiv", "mod_mul_div"),
+    "schrage": ("tdiv_pos",),
+    "bitop": (),
+    "shl5": (),
+    "ashr_spec": (),
+    "cast_px": ("signed_tdiv", "mod_mul_div"),
+    "cast_funits": ("signed_tdiv", "mod_mul_div"),
+}
+# 呼出側から見た内部ピーク上限 (仕様ドラフト 5.2 表 / helper-size-audit 実測の安全側)。
+HELPER_PEAK = {
+    "tdiv_pos": 6, "signed_tdiv": 6, "signed_mod": 7, "mod_mul_div": 7,
+    "lerp32": 8, "schrage": 6, "bitop": 5, "shl5": 4, "ashr_spec": 64,
+    "cast_px": 7, "cast_funits": 6,
+}
+# tz_0..tz_11 ゼロ初期化階層 (仕様3.3): funcStorage 0、
+# カーソル上追加ピーク +2 (入口 d=0 で総深度3)、深度 k+1。
+for _j in range(12):
+    HELPER_DEPS[f"tz_{_j}"] = (f"tz_{_j - 1}",) if _j else ()
+    HELPER_PEAK[f"tz_{_j}"] = 2
+
+
+class GenerateError(mp.ModifyError):
+    """生成段の診断。ModifyError と同じ形で code を持つ。"""
+
+
+@dataclass
+class GlyphProgram:
+    """1グリフ分の幾何操作。ops は geo.compile_geo の形式だが、
+    constrain / constrain_pts の cvt 索引は Program.cvt への
+    相対索引で書く。ソース経路 (source.py) は検証済み構成頂点を
+    解決済み形式 ('align_pair'/'constrain_pts'/'align_pts'/
+    'touch_pts'/'when' 点展開) で渡し、生成段で名前再抽出しない
+    (K04-2)。名前形式は直接API互換として残し、生成段で単一
+    抽出API (extraction.py) により1回だけ解決する。
+    追加形式:
+      ('shift', ('edge',name)|('pt',ci,which), axis, dx26.6)
+      ('shift_pts', pts, axis, dx26.6)  # 解決済み点集合 (別名等)
+      ('align_pts', pts, axis)           # geo 側 MDAP[1] アンカー
+      ('curve_align', contour_index, 'Top'|'Bottom'|'Left'|'Right')
+      ('when', point_index, axis, ppem_lo, ppem_hi, disp26.6)
+      ('when', point_index, axis, [(lo,hi),...], disp26.6)
+      ('when_edge', edge_name, [(lo,hi),...], disp26.6)
+        # 同一操作内の重複区間は合併 (TH203)、空区間は TH235 で
+        # DoF 非算入。axis は 0=X / 1=Y 以外 TH073。連続する
+        # 同条件・相異なる点の when 列は EdgeRef 点展開として
+        # 1操作へ束ね、多頂点は正規形 (DELTAP 127ペアバッチ /
+        # s_tmp 事前格納+254頂点 SHPIX バッチ、仕様5.4(5)) で
+        # 生成する。警告は操作ごとに多重度を保持する。
+    """
+    unicode_cp: int
+    ops: list = field(default_factory=list)
+    ignore_dof: bool = False
+    # stab 本体: dict(interval, select, stepping, default, exceptions,
+    # inject)。exceptions は [(pts, disp26.6, axis_mask|None)] 先勝ちで、
+    # axis_mask は None/0/1。interval は必須の正整数 ({} は TH053)。
+    stab: dict | None = None
+    # compute/asm tsc AST。Phase 3 動的変位は scalar 文
+    # ('dyn_shift', pts_tuple, axis, arg_ast[, direct_asm]) として
+    # 文ストリーム内の位置 (条件付き含む) で生成する (C10)
+    scalar_stmts: list = field(default_factory=list)
+
+
+@dataclass
+class Program:
+    """直接 Program API (出力指定)。スカラー AST の単位型注釈は任意で、
+    付けた範囲と推論可能な範囲だけ _validate_program が検査する
+    (round3 K05。注釈なし従来形式はそのまま受理し、生成バイト列も
+    不変)。注釈形式:
+      ('decl', 名前, 式[, 型]) / ('lit', 値[, 型]) /
+      ('tape', 名前, 長さ[, 要素型])、top_tapes の (名前, 長さ[, 要素型])、
+      functions の dict(params, body[, param_types][, return_type])
+    型は 'int'/'bool'/'funits'/'px'/'frames' (return_type のみ
+    'void' 可、param_types の要素と return_type は None=不明 可)。
+    ソース経路 (source.program_from_source) はこれらの注釈を
+    fullpath の型環境から伝播して付ける (round4 K05。素の int
+    リテラル 0 はゼロ多相のため注釈しない)。
+    注釈は検証後に除去したコピーで生成するため、下流の計画・生成段は
+    従来形式だけを見る。呼出側 Program は変更しない。"""
+    glyphs: list[GlyphProgram] = field(default_factory=list)
+    cvt: list[int] = field(default_factory=list)      # 追加 CVT 値 (funits)
+    functions: dict = field(default_factory=dict)     # tsc 形式 name->dict(params, body[, param_types, return_type])
+    # prep 生成: (関数名, 引数リスト, 結果を書く相対CVT索引 or None)
+    prep_call: tuple[str, list[int], int | None] | None = None
+    max_stack: int = 256         # 申告上限 (仕様上限)。静的推定が超えたら TH073
+    uses_stab: bool = False
+    # stab 最小形: (point_index, axis, disp26.6)。ホストスロットが
+    # 非0のとき IUP 後に変位する。本体 (RNG/lerp) は未実装。
+    stab_shift: tuple[int, int, int] | None = None
+    prep_stmts: list = field(default_factory=list)   # prep 本体 tsc AST
+    top_tapes: list = field(default_factory=list)    # [(名前, 長さ[, 要素型])]
+    metrics: dict = field(default_factory=dict)      # gid -> (advance, lsb)
+    kerning: list = field(default_factory=list)      # [(左gid, 右gid, 値)]
+    warnings: list = field(default_factory=list)     # ソース検証段の警告
+
+
+@dataclass
+class Generated:
+    payload: mp.Payload
+    plan: mp.Plan
+    glyph_gids: dict[int, int]     # unicode -> gid
+    warnings: list[str] = field(default_factory=list)
+    helpers: list[str] = field(default_factory=list)
+    static_stack_peak: int = 0
+    # 生成が消費した正規 Storage 単一割当計画 (申告)。実生成の
+    # new_storage / 使用スロット集合と照合済み。
+    storage_plan: _splan.StoragePlan | None = None
+    used_slots: frozenset = frozenset()  # 実生成が参照したスロット集合
+
+
+# --- 輪郭抽出 (曲線対応) -----------------------------------------------------
+
+def extract_outline(font, gid: int):
+    """(contours, flags) を返す。contours は座標列、flags は輪郭別 on-curve。"""
+    name = font.getGlyphOrder()[gid]
+    glyph = font["glyf"][name]
+    if glyph.isComposite():
+        raise GenerateError(
+            TH032, f"複合グリフ {name!r} への幾何操作は非対応 "
+                   "(構成グリフ側へヒントを付けること)")
+    coords, end_pts, flags = glyph.getCoordinates(font["glyf"])
+    if len(coords) == 0:
+        raise GenerateError(TH069, f"輪郭数0のグリフ {name!r} へは生成できない")
+    contours: list[list[tuple[int, int]]] = []
+    contour_flags: list[list[int]] = []
+    start = 0
+    for end in end_pts:
+        contours.append([tuple(coords[i]) for i in range(start, end + 1)])
+        contour_flags.append([int(flags[i]) & 1 for i in range(start, end + 1)])
+        start = end + 1
+    return contours, contour_flags
+
+
+def extract_contours(font, gid: int) -> list[list[tuple[int, int]]]:
+    return extract_outline(font, gid)[0]
+
+
+def cap_height_ref(font):
+    """CapHeight reference y0 (spec 6.1, K04): expanded ymax of the
+    'H' (U+0048) glyph when it has contours (composite expanded),
+    else head.yMax.  Shared by generation here and, via
+    source.py, by fullpath verification, so both use one band
+    centre."""
+    cmap = font.getBestCmap()
+    name = cmap.get(0x48)
+    if name is not None:
+        g = font["glyf"][name]
+        coords, _end, _flags = g.getCoordinates(font["glyf"])
+        if len(coords):
+            return max(int(y) for _x, y in coords)
+    return int(font["head"].yMax)
+
+
+# --- 曲線極値 ----------------------------------------------------------------
+# 単一API化 (K04 round2 統合, 仕様3.6.1節12項): 正規実装は
+# kit/patched/extraction.curve_extreme のみ。本関数は Modify 直接APIの
+# (座標列, flags列, starts) 形式を抽出APIの (x, y, on) 形式へ写して
+# 委譲するだけであり、極値意味論をここで再実装しない。旧コピーとの
+# 意図的差異 (平坦極値辺の全体union、implied結合点の構成頂点化、
+# 全off-curve真輪郭、空輪郭TH004、未知方向TH014) は正規API側の
+# 仕様どおりであり、生成 (curve_align) も同じ結果を使う。
+
+def curve_extreme(contours, contour_flags, starts, ci, which):
+    """曲線極値の (構成頂点リスト, 極値 Fraction) を返す。
+
+    extraction.curve_extreme への委譲。同値タイで構成頂点が
+    分かれる場合は TH067、空輪郭 TH004、範囲外 TH108、
+    未知方向 TH014。形の不正 (ci非整数・flags/starts不整合) は
+    直接API検証として TH073。"""
+    if not _is_int(ci):
+        raise GenerateError(
+            mp.TH073, f"曲線極値 輪郭 {ci!r} は整数でなければならない")
+    if len(contour_flags) != len(contours) or len(starts) != len(contours):
+        raise GenerateError(mp.TH073, "曲線極値 contours/flags/starts 長不一致")
+    converted = []
+    base = 0
+    for contour, flags, start in zip(contours, contour_flags, starts):
+        if len(flags) != len(contour) or start != base:
+            raise GenerateError(
+                mp.TH073, "曲線極値 flags/starts が輪郭列と不整合")
+        converted.append([(xy[0], xy[1], 1 if f else 0)
+                          for xy, f in zip(contour, flags)])
+        base += len(contour)
+    try:
+        return _ex.curve_extreme(converted, ci, which)
+    except _ex.ExtractionError as e:
+        raise GenerateError(e.code, e.msg) from e
+
+
+# --- 直接 Program API の形検証 -------------------------------------------------
+#
+# ソース経路は fullpath/source 側で検証済みの形だけを渡すが、直接
+# Program API は型検査を通らない (reports/k05-4.md)。ここでは
+# when 区間・軸と stab 辞書について、黙って誤生成したり
+# KeyError/TypeError で落ちたりする形を TH073 等の診断へ倒す。
+
+def _is_int(v) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _check_axis(axis, what: str) -> int:
+    if not _is_int(axis) or axis not in (0, 1):
+        raise GenerateError(
+            mp.TH073, f"{what} の軸 {axis!r} は 0 (X) または 1 (Y) "
+                      "でなければならない")
+    return axis
+
+
+def _check_int32(v, what: str) -> int:
+    if not _is_int(v) or not (-2147483648 <= v <= 2147483647):
+        raise GenerateError(
+            mp.TH073, f"{what} {v!r} は 32 ビット整数でなければならない")
+    return v
+
+
+_STAB_KEYS = frozenset(
+    ('interval', 'select', 'stepping', 'default', 'exceptions', 'inject'))
+
+
+def _validate_stab(info) -> dict:
+    """stab 辞書の形を検証してそのまま返す (呼出側は変更しない)。
+
+    stab={} のような空辞書は「stab なし」として黙って落とさず、
+    interval 必須 (仕様5.6.2-1) として TH053 で止める。interval
+    非整数・mask 不正等の形の誤りは TH073、interval<=0 は
+    TH052 とする。"""
+    if not isinstance(info, dict):
+        raise GenerateError(
+            mp.TH073, f"stab {info!r} は辞書でなければならない")
+    unknown = sorted(set(info) - _STAB_KEYS, key=repr)
+    if unknown:
+        raise GenerateError(
+            mp.TH073, f"stab の未知プロパティ {unknown!r}")
+    if 'interval' not in info:
+        raise GenerateError(
+            'TH053', "stab interval は必須である (仕様5.6.2-1)")
+    k = info['interval']
+    if not _is_int(k):
+        raise GenerateError(
+            mp.TH073, f"stab interval {k!r} は整数でなければならない")
+    if k < 1 or k > 2147483647:
+        raise GenerateError(
+            'TH052', f"stab interval {k} は 1..2147483647 でなければならない")
+    select = info.get('select', 'All')
+    stepping = info.get('stepping', 'Discrete')
+    if select not in ('All', 'RandomSinglePoint') \
+            or stepping not in ('Discrete', 'Continuous'):
+        raise GenerateError(
+            mp.TH073, f"stab select/stepping が不正: {select!r}/{stepping!r}")
+    _check_int32(info.get('default', 0), "stab default")
+    if 'inject' in info and not isinstance(info['inject'], bool):
+        raise GenerateError(
+            mp.TH073, f"stab inject {info['inject']!r} は bool でなければならない")
+    exceptions = info.get('exceptions', [])
+    if not isinstance(exceptions, (list, tuple)):
+        raise GenerateError(
+            mp.TH073, f"stab exceptions {exceptions!r} はリストでなければならない")
+    for exc in exceptions:
+        if not isinstance(exc, (list, tuple)) or len(exc) != 3:
+            raise GenerateError(
+                mp.TH073, f"stab 例外 {exc!r} は (pts, disp, mask) でなければならない")
+        pts, disp, mask = exc
+        if not isinstance(pts, (list, tuple)) or not pts \
+                or not all(_is_int(pt) for pt in pts):
+            raise GenerateError(
+                mp.TH073, f"stab 例外点 {pts!r} は空でない整数リストでなければならない")
+        if len(set(pts)) != len(pts):
+            raise GenerateError(
+                mp.TH073, f"stab 例外点 {pts!r} に重複がある")
+        _check_int32(disp, "stab 例外変位")
+        if mask is not None and (not _is_int(mask) or mask not in (0, 1)):
+            raise GenerateError(
+                mp.TH073, f"stab 例外 mask {mask!r} は None/0/1 でなければならない")
+    return info
+
+
+def _validate_stab_shift(stab_shift) -> None:
+    if stab_shift is None:
+        return
+    if not isinstance(stab_shift, (list, tuple)) or len(stab_shift) != 3:
+        raise GenerateError(
+            mp.TH073, f"stab_shift {stab_shift!r} は (pt, axis, disp) でなければならない")
+    pt, axis, disp = stab_shift
+    if not _is_int(pt) or pt < 0:
+        raise GenerateError(mp.TH073, f"stab_shift 点 {pt!r} は非負整数でなければならない")
+    _check_axis(axis, "stab_shift")
+    _check_int32(disp, "stab_shift 変位")
+
+
+def _merge_when_intervals(intervals, what: str = "when"):
+    """when 区間列を有効 ppem 域 1..65535 へ切り取り、重複・隣接を
+    合併した互いに素な区間列と、空区間があったか・重複があったかを
+    返す。同一操作内の重複区間は二重変位にせず合併する (診断は
+    呼出側で TH203/TH235 として出す)。"""
+    if not isinstance(intervals, (list, tuple)):
+        raise GenerateError(
+            mp.TH073, f"{what} 区間 {intervals!r} は区間リストでなければならない")
+    clipped = []
+    had_empty = not intervals
+    for iv in intervals:
+        if not isinstance(iv, (list, tuple)) or len(iv) != 2 \
+                or not _is_int(iv[0]) or not _is_int(iv[1]):
+            raise GenerateError(
+                mp.TH073, f"{what} 区間 {iv!r} は整数対でなければならない")
+        lo, hi = max(iv[0], 1), min(iv[1], 65535)
+        if lo > hi:
+            had_empty = True
+            continue
+        clipped.append((lo, hi))
+    clipped.sort()
+    merged: list[tuple[int, int]] = []
+    had_overlap = False
+    for lo, hi in clipped:
+        if merged and lo <= merged[-1][1]:
+            had_overlap = True
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        elif merged and lo == merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], hi)
+        else:
+            merged.append((lo, hi))
+    return merged, had_empty, had_overlap
+
+
+
+# --- 直接 Program API の型・整合検証 (K05 残) ---------------------------------
+#
+# ソース経路 (source.py) は fullpath の型検査を通した形だけを渡すが、
+# 直接 Program API はその検査を通らない。従来は when 区間・軸と stab
+# 辞書・stab_host_time の形だけを検証していたため、それ以外の不正な
+# 入力は (a) 黙って誤生成する、(b) TypeError/KeyError/IndexError 等の
+# 生例外で落ちる、(c) 誤った診断コードになる、のいずれかだった。
+# ここでは Program 全体 (グリフ/ops/CVT/関数/prep_call/tape/metrics/
+# kerning/warnings/max_stack とスカラー AST) の型・値域・整合
+# (呼出引数数、戻り値の有無と使用文脈、宣言前参照、tape 宣言位置、
+# rcvt 索引、重複グリフ等) を計画段の前に検証し、GenerateError の
+# 診断 (原則 TH073、仕様に固有コードがあるものはそのコード) へ倒す。
+#
+# スカラーの単位型 (round3 K05): AST 拡張は後方互換に可能と判定した。
+# 束縛位置への任意注釈 (decl/lit/tape/top_tapes の末尾要素、関数の
+# param_types/return_type。Program の docstring 参照) を受け付け、
+# 注釈と「型が確定するノード」(cast2 の対象型、rcvt=px、ppem=int、
+# 比較・論理=bool、旧 cast 形式の結果型) から仕様3.4の演算表で
+# 推論できる範囲を検査する (原則 TH104、比較 TH023/TH038、
+# 単項 TH024、条件 TH107、return TH017、未知型名 TH051)。
+# 型不明 (None) はワイルドカードとして素通りさせる: 注釈なし lit は
+# int と決め付けない (従来形式の直接 API 入力では単位リテラル等も
+# 素の lit であり得るため、int 決め付けは正当な Program を誤って
+# 弾く)。ソース経路は round4 で型注釈付き AST を出すようになった
+# (fullpath _scalar_stmts(typed=True) が decl/lit/tape 注釈を、
+# source.py が関数シグネチャと top_tapes 要素型を伝播する。素の
+# int リテラル 0 はゼロ多相のため注釈しない) ため、ソース由来
+# Program の単位不一致はこの検証でも捕まる。ただし直接 API で
+# 注釈も確定アンカーも無い単位不一致は依然として素通りする
+# (残FAIL)。必須注釈化は従来形式の直接 API 入力を壊すため採らない。
+# 注釈は検証後に除去したコピーで生成するので、計画・生成段と
+# 生成バイト列は従来と同一である。
+
+_SCALAR_TYPES = frozenset(('int', 'bool', 'funits', 'px', 'frames'))
+# 仕様3.5 cast 表 (恒等変換は別途許容)。ity=None は従来形式
+# (px/funits への変換として生成段が振り分ける) のみ許容する。
+_CAST2_ALLOWED = frozenset((
+    ('px', 'funits'), ('funits', 'px'), ('px', 'int'), ('int', 'px'),
+    ('int', 'funits'), ('int', 'frames'), ('funits', 'int'),
+    ('frames', 'int'), ('int', 'bool'), ('bool', 'int')))
+_BIN_OPS = frozenset(('+', '-', '*', '/', '%', '<', '<=', '>', '>=',
+                      '==', '!=', '&', '|', '^', '<<', '>>'))
+_COMPOUND_OPS = frozenset(('+', '-', '*', '/', '%', '&', '|', '^',
+                           '<<', '>>'))
+# hcall 共有ヘルパの引数数 (vthelpers.fns の args、tz_* はカーソル1引数)
+_HCALL_ARITY = {n: len(H.fns[n][0].args) for n in HELPER_DEPS
+                if not n.startswith('tz_')}
+_HCALL_ARITY.update({f'tz_{j}': 1 for j in range(12)})
+
+
+def _bad(msg, code=None):
+    raise GenerateError(code or mp.TH073, msg)
+
+
+_UNIT_TYPES = frozenset(('funits', 'px', 'frames'))
+_NUMERIC_TYPES = frozenset(('int', 'funits', 'px', 'frames'))
+_COMPARE_OPS = frozenset(('<', '<=', '>', '>=', '==', '!='))
+# 旧 cast 形式 (tsc) の (入力型, 結果型)。仕様3.5 の対応組合せ。
+_CAST_LEGACY_TYPES = {'cpx': ('funits', 'px'), 'cfu': ('px', 'funits'),
+                      'cpxi': ('int', 'px'), 'cinp': ('px', 'int')}
+
+
+def _check_type_ann(v, what, allow_void=False):
+    """型注釈を検証して型名または None (不明) を返す。
+
+    未知の型名は TH051 (仕様3.5)、型名でない値は形式不正 TH073。"""
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        _bad(f"{what} 型注釈 {v!r} は型名文字列でなければならない")
+    if v in _SCALAR_TYPES or (allow_void and v == 'void'):
+        return v
+    _bad(f"{what} 型注釈 {v!r} が未知の型である", code='TH051')
+
+
+def _expect_type(actual, expected, what, code='TH104'):
+    """確定した型同士の不一致だけを診断する (不明は素通り)。"""
+    if actual is not None and expected is not None and actual != expected:
+        _bad(f"{what} の型 {actual} が期待型 {expected} と一致しない",
+             code=code)
+
+
+def _bin_type(op, lt, rt, what):
+    """仕様3.4 演算表による結果型。不明オペランドは、正当な補完で
+    結果型が一意に定まる場合だけその型を返し、そうでなければ None。
+    確定した型同士で表にない組合せは診断する (比較 TH023/TH038、
+    それ以外 TH104)。"""
+    if op in _COMPARE_OPS:
+        if lt is not None and rt is not None and lt != rt:
+            if (lt in _UNIT_TYPES and rt == 'int') or \
+                    (rt in _UNIT_TYPES and lt == 'int'):
+                # ゼロ多相形でない int 式と単位型の比較 (仕様3.4)。
+                # 注釈なし lit 0 は型不明なのでここへ来ない。
+                _bad(f"{what} 単位型と int 式の比較は認可されていない "
+                     f"({lt} {op} {rt})", code='TH038')
+            _bad(f"{what} 比較の型が一致しない ({lt} {op} {rt})",
+                 code='TH023')
+        if lt == 'bool' and rt == 'bool' and op not in ('==', '!='):
+            _bad(f"{what} bool の順序比較は認可されていない ({op})",
+                 code='TH023')
+        return 'bool'
+    if op in ('&', '|', '^', '<<', '>>'):
+        for t in (lt, rt):
+            if t is not None and t != 'int':
+                _bad(f"{what} ビット演算・シフトは int のみ "
+                     f"({lt} {op} {rt})", code='TH104')
+        return 'int'
+    # 算術 + - * / %: bool への適用は相手が不明でも確定違反。
+    if lt == 'bool' or rt == 'bool':
+        _bad(f"{what} bool への算術演算は認可されていない "
+             f"({lt} {op} {rt})", code='TH104')
+    if op in ('+', '-'):
+        if lt is not None and rt is not None and lt != rt:
+            _bad(f"{what} 加減算の型が一致しない ({lt} {op} {rt})",
+                 code='TH104')
+        return lt if lt is not None else rt
+    if op == '*':
+        if lt in _UNIT_TYPES and rt in _UNIT_TYPES:
+            _bad(f"{what} 単位型同士の乗算は認可されていない "
+                 f"({lt} * {rt})", code='TH104')
+        if lt in _UNIT_TYPES or rt in _UNIT_TYPES:
+            return lt if lt in _UNIT_TYPES else rt
+        if lt == 'int' and rt == 'int':
+            return 'int'
+        return None
+    if op == '/':
+        if lt is not None and rt is not None:
+            if lt in _UNIT_TYPES and rt == lt:
+                return 'int'
+            if lt in _UNIT_TYPES and rt == 'int':
+                return lt
+            if lt == 'int' and rt == 'int':
+                return 'int'
+            _bad(f"{what} 除算の型組合せが認可されていない "
+                 f"({lt} / {rt})", code='TH104')
+        if rt in _UNIT_TYPES or lt == 'int':
+            return 'int'    # 正当な補完は同単位同士/int同士のみ
+        return None
+    # op == '%'
+    if lt is not None and rt is not None:
+        if lt in _UNIT_TYPES and rt in (lt, 'int'):
+            return lt
+        if lt == 'int' and rt == 'int':
+            return 'int'
+        _bad(f"{what} 剰余の型組合せが認可されていない "
+             f"({lt} % {rt})", code='TH104')
+    if lt in _UNIT_TYPES:
+        return lt
+    if rt in _UNIT_TYPES:
+        return rt
+    if lt == 'int':
+        return 'int'
+    return None
+
+
+def _is_seq(v) -> bool:
+    return isinstance(v, (list, tuple))
+
+
+def _check_seq(v, what):
+    if not _is_seq(v):
+        _bad(f"{what} {v!r} はリストでなければならない")
+    return v
+
+
+def _check_name(v, what):
+    if not isinstance(v, str) or not v:
+        _bad(f"{what} {v!r} は空でない文字列でなければならない")
+    return v
+
+
+def _check_pts(v, what):
+    _check_seq(v, what)
+    if not v:
+        _bad(f"{what} は空でない点リストでなければならない")
+    for pt in v:
+        if not _is_int(pt) or pt < 0:
+            _bad(f"{what} の点 {pt!r} は非負整数でなければならない")
+    if len(set(v)) != len(v):
+        _bad(f"{what} {list(v)!r} に重複点がある")
+    return list(v)
+
+
+def _check_rel_cvt(v, cvt_len, what):
+    if not _is_int(v) or not (0 <= v < cvt_len):
+        _bad(f"{what} の相対CVT索引 {v!r} が範囲外 "
+             f"(cvt {cvt_len} 件)")
+
+
+def _check_no_extra_attrs(obj, fields, what):
+    try:
+        attrs = vars(obj)
+    except TypeError:
+        _bad(f"{what} {obj!r} の形式が不正")
+    extra = sorted(set(attrs) - set(fields), key=repr)
+    if extra:
+        _bad(f"{what} の未知フィールド {extra!r}")
+    missing = [f for f in fields if f not in attrs]
+    if missing:
+        _bad(f"{what} のフィールド {missing!r} が欠落している")
+
+
+def _validate_op(o, cvt_len, what):
+    if not _is_seq(o) or not o or not isinstance(o[0], str):
+        _bad(f"{what} 操作 {o!r} の形式が不正")
+    kind = o[0]
+    if kind in ('when', 'when_edge'):
+        _parse_when_op(o)          # 区間・軸・変位の形 (既存検証)
+        if kind == 'when':
+            if not _is_int(o[1]) or o[1] < 0:
+                _bad(f"{what} when 点 {o[1]!r} は非負整数でなければならない")
+        else:
+            _check_name(o[1], f"{what} when_edge エッジ名")
+        return
+    if kind == 'constrain':
+        if len(o) != 4:
+            _bad(f"{what} constrain 操作 {o!r} の形式が不正")
+        _check_name(o[1], f"{what} constrain セレクタ名")
+        want_dim = {'Leftmost': 'Width', 'Rightmost': 'Width',
+                    'Middle': 'Height'}.get(o[1])
+        if want_dim is not None and o[2] != want_dim:
+            _bad(f"{what} constrain {o[1]!r} の次元 {o[2]!r} は "
+                 f"{want_dim!r} でなければならない")
+        if want_dim is None and o[2] not in ('Width', 'Height'):
+            _bad(f"{what} constrain 次元 {o[2]!r} が不正")
+        _check_rel_cvt(o[3], cvt_len, f"{what} constrain")
+        return
+    if kind == 'constrain_pts':
+        if len(o) != 5:
+            _bad(f"{what} constrain_pts 操作 {o!r} の形式が不正")
+        outer = _check_pts(o[1], f"{what} constrain_pts outer")
+        inner = _check_pts(o[2], f"{what} constrain_pts inner")
+        if set(outer) & set(inner):
+            _bad(f"{what} constrain_pts の outer/inner が重なる: {o!r}")
+        _check_axis(o[3], f"{what} constrain_pts")
+        _check_rel_cvt(o[4], cvt_len, f"{what} constrain_pts")
+        return
+    if kind == 'align_pair':
+        if len(o) != 4:
+            _bad(f"{what} align_pair 操作 {o!r} の形式が不正")
+        outer = _check_pts(o[1], f"{what} align_pair outer")
+        inner = _check_pts(o[2], f"{what} align_pair inner")
+        if set(outer) & set(inner):
+            _bad(f"{what} align_pair の outer/inner が重なる: {o!r}")
+        _check_axis(o[3], f"{what} align_pair")
+        return
+    if kind in ('align_pts', 'touch_pts', 'shift_pts'):
+        if len(o) != (4 if kind == 'shift_pts' else 3):
+            _bad(f"{what} {kind} 操作 {o!r} の形式が不正")
+        _check_pts(o[1], f"{what} {kind}")
+        _check_axis(o[2], f"{what} {kind}")
+        if kind == 'shift_pts':
+            _check_int32(o[3], f"{what} shift_pts 変位")
+        return
+    if kind == 'interp':
+        if len(o) != 5:
+            _bad(f"{what} interp 操作 {o!r} の形式が不正")
+        for pt in o[1:4]:
+            if not _is_int(pt) or pt < 0:
+                _bad(f"{what} interp 点 {pt!r} は非負整数でなければならない")
+        if len({o[1], o[2], o[3]}) != 3:
+            _bad(f"{what} interp の対象点と参照点が重なる: {o!r}")
+        _check_axis(o[4], f"{what} interp")
+        return
+    if kind == 'curve_align':
+        if len(o) != 3:
+            _bad(f"{what} curve_align 操作 {o!r} の形式が不正")
+        if not _is_int(o[1]) or o[1] < 0:
+            _bad(f"{what} curve_align 輪郭 {o[1]!r} は非負整数でなければならない")
+        if o[2] not in ('Top', 'Bottom', 'Left', 'Right'):
+            _bad(f"{what} curve_align 方向 {o[2]!r} が不正")
+        return
+    if kind in ('align', 'shift'):
+        if len(o) != (2 if kind == 'align' else 4):
+            _bad(f"{what} {kind} 操作 {o!r} の形式が不正")
+        tgt = o[1]
+        if not _is_seq(tgt) or not tgt or not isinstance(tgt[0], str):
+            _bad(f"{what} {kind} 対象 {tgt!r} の形式が不正")
+        allowed = ('stem', 'stem_outer', 'edge', 'pt', 'raw') \
+            if kind == 'align' else ('edge', 'pt')
+        if tgt[0] not in allowed:
+            _bad(f"{what} {kind} 対象 {tgt!r} が不正")
+        if tgt[0] in ('stem', 'stem_outer', 'edge'):
+            if len(tgt) != 2:
+                _bad(f"{what} {kind} 対象 {tgt!r} の形式が不正")
+            _check_name(tgt[1], f"{what} {kind} セレクタ名")
+        elif tgt[0] == 'pt':
+            if len(tgt) != 3:
+                _bad(f"{what} {kind} 対象 {tgt!r} の形式が不正")
+            if not _is_int(tgt[1]) or tgt[1] < 0:
+                _bad(f"{what} {kind} 輪郭 {tgt[1]!r} は非負整数でなければならない")
+            if tgt[2] not in ('Top', 'Bottom', 'Left', 'Right'):
+                _bad(f"{what} {kind} 方向 {tgt[2]!r} が不正")
+        else:                                   # raw
+            if len(tgt) != 2 or not _is_int(tgt[1]) or tgt[1] < 0:
+                _bad(f"{what} align raw 点 {tgt!r} は非負整数でなければならない")
+        if kind == 'shift':
+            _check_axis(o[2], f"{what} shift")
+            _check_int32(o[3], f"{what} shift 変位")
+        return
+    _bad(f"{what} 未知の操作 {kind!r}")
+
+
+def _collect_decl_names(stmts, out):
+    """文リスト中の decl 名を (入れ子含め) 集める。形の検証は別途。"""
+    if not _is_seq(stmts):
+        return
+    for st in stmts:
+        if not _is_seq(st) or not st:
+            continue
+        if st[0] == 'decl' and len(st) >= 2 and isinstance(st[1], str):
+            out.add(st[1])
+        elif st[0] == 'if' and len(st) >= 4:
+            _collect_decl_names(st[2], out)
+            _collect_decl_names(st[3], out)
+        elif st[0] == 'while' and len(st) >= 3:
+            _collect_decl_names(st[2], out)
+        elif st[0] == 'for' and len(st) >= 5:
+            _collect_decl_names([st[1]], out)
+            _collect_decl_names(st[4], out)
+
+
+def _collect_decl_type_anns(stmts, var_out, tape_out):
+    """prep 文中の decl/tape 型注釈を (入れ子含め) 先読みする。
+
+    大域は宣言順によらず関数・グリフから可視であり、prep 内の
+    前方参照も従来受理されてきたため、注釈だけは先に型環境へ入れる
+    (推論で確定する型は prep 検証の走査順で入る)。形・注釈値の
+    検証は別途 _validate_stmts が行うため、ここでは正しい型名の
+    注釈だけを拾う。同一名の競合は検証走査側で診断する。"""
+    if not _is_seq(stmts):
+        return
+    for st in stmts:
+        if not _is_seq(st) or not st:
+            continue
+        if st[0] == 'decl' and len(st) == 4 \
+                and isinstance(st[1], str) and isinstance(st[3], str) \
+                and st[3] in _SCALAR_TYPES:
+            var_out.setdefault(st[1], st[3])
+        elif st[0] == 'tape' and len(st) == 4 \
+                and isinstance(st[1], str) and isinstance(st[3], str) \
+                and st[3] in _SCALAR_TYPES:
+            tape_out.setdefault(st[1], st[3])
+        elif st[0] == 'if' and len(st) >= 4:
+            _collect_decl_type_anns(st[2], var_out, tape_out)
+            _collect_decl_type_anns(st[3], var_out, tape_out)
+        elif st[0] == 'while' and len(st) >= 3:
+            _collect_decl_type_anns(st[2], var_out, tape_out)
+        elif st[0] == 'for' and len(st) >= 5:
+            _collect_decl_type_anns([st[1]], var_out, tape_out)
+            _collect_decl_type_anns(st[4], var_out, tape_out)
+
+
+def _scan_return_kinds(stmts, kinds):
+    if not _is_seq(stmts):
+        return
+    for st in stmts:
+        if not _is_seq(st) or not st:
+            continue
+        if st[0] == 'return':
+            kinds.add('value')
+        elif st[0] == 'returnvoid':
+            kinds.add('void')
+        elif st[0] == 'if' and len(st) >= 4:
+            _scan_return_kinds(st[2], kinds)
+            _scan_return_kinds(st[3], kinds)
+        elif st[0] == 'while' and len(st) >= 3:
+            _scan_return_kinds(st[2], kinds)
+        elif st[0] == 'for' and len(st) >= 5:
+            _scan_return_kinds(st[4], kinds)
+
+
+def _definitely_returns_value(stmts) -> bool:
+    """文リストが全経路で値 return するか (形は検証済み前提)。"""
+    for st in stmts:
+        if st[0] == 'return':
+            return True
+        if st[0] == 'if' and st[3] is not None \
+                and _definitely_returns_value(st[2]) \
+                and _definitely_returns_value(st[3]):
+            return True
+    return False
+
+
+class _AstCtx:
+    """スカラー AST 検証の文脈。declared/tapes は走査順に増える。
+
+    型環境 (round3 K05): types は当該文脈の局所束縛 (仮引数・decl)
+    の型、tape_types は局所 tape の要素型で、値 None は型不明。
+    global_types/global_tape_types は大域スロットの型で、文脈間で
+    共有する (大域 decl と同名のグリフ/関数内 decl・代入は計画意味論
+    どおり大域スロットへの書込みであり、その型で検査する)。
+    分岐 (branch) では型環境を複写し、分岐内で新たに確定した型を
+    外へ漏らさない (健全側。分岐外で確定済みの型は複写経由で効く)。"""
+
+    def __init__(self, *, kind, what, functions, fn_returns, cvt_len,
+                 globals_declared, global_tapes, declared=(), tapes=(),
+                 types=None, tape_types=None, global_types=None,
+                 global_tape_types=None, fn_param_types=None,
+                 fn_return_types=None, return_type=None):
+        self.kind = kind                # 'prep' | 'glyph' | 'fn'
+        self.what = what
+        self.functions = functions      # name -> params list
+        self.fn_returns = fn_returns    # name -> 'value' | 'void' | 'mixed'
+        self.cvt_len = cvt_len
+        self.globals = globals_declared
+        self.global_tapes = global_tapes
+        self.declared = set(declared)
+        self.tapes = set(tapes)
+        self.types = dict(types) if types else {}
+        self.tape_types = dict(tape_types) if tape_types else {}
+        self.global_types = global_types if global_types is not None \
+            else {}
+        self.global_tape_types = global_tape_types \
+            if global_tape_types is not None else {}
+        # 注釈された関数シグネチャのみ (未注釈は不明として扱う。
+        # 呼出・return からシグネチャを推論して固定はしない: 直接
+        # API の関数は生整数ルーチンとして単位を跨いで使われ得る)。
+        self.fn_param_types = fn_param_types or {}
+        self.fn_return_types = fn_return_types or {}
+        self.return_type = return_type  # 検証中関数の注釈戻り型
+
+    def branch(self):
+        other = _AstCtx(kind=self.kind, what=self.what,
+                        functions=self.functions,
+                        fn_returns=self.fn_returns, cvt_len=self.cvt_len,
+                        globals_declared=self.globals,
+                        global_tapes=self.global_tapes,
+                        declared=self.declared, tapes=self.tapes,
+                        types=self.types, tape_types=self.tape_types,
+                        global_types=dict(self.global_types),
+                        global_tape_types=dict(self.global_tape_types),
+                        fn_param_types=self.fn_param_types,
+                        fn_return_types=self.fn_return_types,
+                        return_type=self.return_type)
+        return other
+
+    def var_type(self, name):
+        if name in self.types:
+            return self.types[name]
+        return self.global_types.get(name)
+
+    def tape_type(self, name):
+        if name in self.tape_types:
+            return self.tape_types[name]
+        return self.global_tape_types.get(name)
+
+    def check_var_name(self, name, what):
+        _check_name(name, what)
+        if name in self.functions:
+            _bad(f"{what} {name!r} は関数名であり変数として使えない")
+        if name in self.tapes or name in self.global_tapes:
+            _bad(f"{what} {name!r} は tape 名であり変数として使えない")
+
+    def check_declared(self, name, what):
+        self.check_var_name(name, what)
+        if name not in self.declared and name not in self.globals:
+            _bad(f"{what} {name!r} は未宣言である "
+                 "(decl が先に必要)")
+
+
+def _validate_call_args(name, args, ctx: _AstCtx, what):
+    """呼出引数の形・個数と、注釈仮引数型との整合を検証する。"""
+    if not isinstance(args, list):
+        _bad(f"{what} call 引数 {args!r} はリストでなければならない")
+    if len(args) != len(ctx.functions[name]):
+        _bad(f"{what} 関数 {name!r} の引数数が合わない "
+             f"({len(args)} != {len(ctx.functions[name])})")
+    param_types = ctx.fn_param_types.get(name) or ()
+    for i, arg in enumerate(args):
+        arg_ty = _validate_expr(arg, ctx, what)
+        if i < len(param_types):
+            _expect_type(arg_ty, param_types[i],
+                         f"{what} 関数 {name!r} 第{i + 1}引数")
+
+
+def _validate_expr(e, ctx: _AstCtx, what):
+    """式の形を検証し、確定する型 (不明なら None) を返す。"""
+    if not isinstance(e, tuple) or not e or not isinstance(e[0], str):
+        _bad(f"{what} 式 {e!r} の形式が不正")
+    kind = e[0]
+    if kind == 'lit':
+        if len(e) not in (2, 3):
+            _bad(f"{what} lit 式 {e!r} の形式が不正")
+        _check_int32(e[1], f"{what} lit")
+        if len(e) == 3:
+            ty = _check_type_ann(e[2], f"{what} lit")
+            if ty == 'bool' and e[1] not in (0, 1):
+                _bad(f"{what} bool リテラル値 {e[1]} は 0/1 でなければ"
+                     "ならない", code='TH104')
+            return ty
+        return None     # 注釈なし lit は型不明 (int と決め付けない)
+    elif kind == 'var':
+        if len(e) != 2:
+            _bad(f"{what} var 式 {e!r} の形式が不正")
+        ctx.check_declared(e[1], f"{what} var")
+        return ctx.var_type(e[1])
+    elif kind == 'un':
+        if len(e) != 3 or e[1] not in ('-', '!'):
+            _bad(f"{what} un 式 {e!r} の形式が不正 "
+                 "(演算子は '-' または '!')")
+        operand_ty = _validate_expr(e[2], ctx, what)
+        if e[1] == '!':
+            if operand_ty is not None and operand_ty != 'bool':
+                _bad(f"{what} '!' は bool のみに適用できる "
+                     f"({operand_ty})", code='TH024')
+            return 'bool'
+        if operand_ty == 'bool':
+            _bad(f"{what} 単項 '-' は bool に適用できない",
+                 code='TH024')
+        return operand_ty
+    elif kind == 'bin':
+        if len(e) != 4 or e[1] not in _BIN_OPS:
+            _bad(f"{what} bin 式 {e!r} の形式が不正")
+        lt = _validate_expr(e[2], ctx, what)
+        rt = _validate_expr(e[3], ctx, what)
+        return _bin_type(e[1], lt, rt, f"{what} bin {e[1]!r}")
+    elif kind in ('and', 'or'):
+        if len(e) != 3:
+            _bad(f"{what} {kind} 式 {e!r} の形式が不正")
+        for side in (e[1], e[2]):
+            side_ty = _validate_expr(side, ctx, what)
+            if side_ty is not None and side_ty != 'bool':
+                _bad(f"{what} '{kind}' のオペランドは bool でなければ"
+                     f"ならない ({side_ty})", code='TH104')
+        return 'bool'
+    elif kind == 'call':
+        if len(e) != 3:
+            _bad(f"{what} call 式 {e!r} の形式が不正")
+        _check_name(e[1], f"{what} call 関数名")
+        if e[1] not in ctx.functions:
+            _bad(f"{what} 呼出先関数 {e[1]!r} が未定義")
+        if ctx.fn_returns.get(e[1]) == 'void':
+            _bad(f"{what} 戻り値のない関数 {e[1]!r} を値として使っている")
+        _validate_call_args(e[1], e[2], ctx, what)
+        return ctx.fn_return_types.get(e[1])
+    elif kind == 'hcall':
+        if len(e) != 3:
+            _bad(f"{what} hcall 式 {e!r} の形式が不正")
+        if e[1] not in _HCALL_ARITY:
+            _bad(f"{what} hcall ヘルパ {e[1]!r} が未知")
+        if not isinstance(e[2], list):
+            _bad(f"{what} hcall 引数 {e[2]!r} はリストでなければならない")
+        if len(e[2]) != _HCALL_ARITY[e[1]]:
+            _bad(f"{what} hcall {e[1]!r} の引数数が合わない "
+                 f"({len(e[2])} != {_HCALL_ARITY[e[1]]})")
+        for arg in e[2]:
+            _validate_expr(arg, ctx, what)
+        return None     # 共有ヘルパは生整数ルーチン (型は固定しない)
+    elif kind == 'tread':
+        if len(e) not in (3, 4):
+            _bad(f"{what} tread 式 {e!r} の形式が不正")
+        _check_name(e[1], f"{what} tread tape名")
+        if e[1] not in ctx.tapes and e[1] not in ctx.global_tapes:
+            _bad(f"{what} tape {e[1]!r} は未宣言である")
+        if len(e) == 4 and not isinstance(e[3], bool):
+            _bad(f"{what} tread unsafe フラグ {e[3]!r} は bool でなければならない")
+        _expect_type(_validate_expr(e[2], ctx, what), 'int',
+                     f"{what} tread {e[1]!r} 添字")
+        return ctx.tape_type(e[1])
+    elif kind == 'cast':
+        if len(e) != 3 or e[1] not in _CAST_LEGACY_TYPES:
+            _bad(f"{what} cast 式 {e!r} の形式が不正")
+        in_ty, out_ty = _CAST_LEGACY_TYPES[e[1]]
+        _expect_type(_validate_expr(e[2], ctx, what), in_ty,
+                     f"{what} cast {e[1]!r} 入力")
+        return out_ty
+    elif kind == 'cast2':
+        if len(e) not in (3, 4):
+            _bad(f"{what} cast2 式 {e!r} の形式が不正")
+        target, ity = e[1], (e[3] if len(e) == 4 else None)
+        if not isinstance(target, str) or target not in _SCALAR_TYPES:
+            _bad(f"{what} cast 対象型 {target!r} が未知", code='TH051')
+        if ity is not None:
+            if not isinstance(ity, str) or ity not in _SCALAR_TYPES:
+                _bad(f"{what} cast 入力型 {ity!r} が未知", code='TH051')
+            if ity != target and (target, ity) not in _CAST2_ALLOWED:
+                _bad(f"{what} cast<{target}>({ity}) は認可されていない",
+                     code='TH104')
+        elif target not in ('px', 'funits'):
+            _bad(f"{what} cast2 {e!r} は入力型 (第4要素) が必要")
+        inner_ty = _validate_expr(e[2], ctx, what)
+        # ity 明示時はその型、従来形式 (ity 省略) は生成段の振分け
+        # どおり px 変換=funits 入力 / funits 変換=px 入力として見る。
+        _expect_type(inner_ty,
+                     ity if ity is not None else
+                     ('funits' if target == 'px' else 'px'),
+                     f"{what} cast<{target}> 入力")
+        return target
+    elif kind == 'ppem':
+        if len(e) != 1:
+            _bad(f"{what} ppem 式 {e!r} の形式が不正")
+        return 'int'
+    elif kind == 'rcvt':
+        if len(e) != 2:
+            _bad(f"{what} rcvt 式 {e!r} の形式が不正")
+        _check_rel_cvt(e[1], ctx.cvt_len, f"{what} rcvt")
+        return 'px'     # Tokens.val の実行時評価 (仕様3.2.1-3)
+    else:
+        _bad(f"{what} 未知の式 {kind!r}")
+
+
+def _check_condition(ty, what):
+    if ty is not None and ty != 'bool':
+        _bad(f"{what} 条件式は bool でなければならない ({ty})",
+             code='TH107')
+
+
+def _bind_decl_type(ctx: _AstCtx, name, ty, what):
+    """decl の型を束縛する。大域と同名のグリフ/関数内 decl
+    (計画意味論では大域スロットへの書込み) は大域型と整合を取り、
+    それ以外の decl は新しい束縛として型を置き換える (兄弟
+    ブロックの同名再宣言が平坦化された AST でも誤って競合しない
+    ため。prep 内の兄弟ブロック decl も平坦化されて順に現れる
+    ため、prep decl の再宣言も置き換えとする (K05 round4:
+    型注釈付きソース AST の prep 兄弟再宣言を誤って弾かない)。
+    型不明 (ty=None) の prep 再宣言は既存の大域型を消さない。"""
+    if ctx.kind != 'prep' and name in ctx.globals \
+            and name not in ctx.types:
+        _expect_type(ty, ctx.global_types.get(name),
+                     f"{what} 大域変数 {name!r} の宣言")
+        if ty is not None:
+            ctx.global_types[name] = ty
+    elif ctx.kind == 'prep':
+        if ty is not None:
+            ctx.global_types[name] = ty
+    else:
+        ctx.types[name] = ty
+
+
+def _assign_var_type(ctx: _AstCtx, name, ty, what):
+    """assign の型整合。型不明のスロットは確定した右辺型で型付けし、
+    以後の不一致を診断する (分岐内での確定は branch 複写により
+    外へ漏れない)。"""
+    if name in ctx.types:
+        _expect_type(ty, ctx.types[name], f"{what} 変数 {name!r} への代入")
+        if ctx.types[name] is None and ty is not None:
+            ctx.types[name] = ty
+    elif name in ctx.globals or ctx.kind == 'prep':
+        _expect_type(ty, ctx.global_types.get(name),
+                     f"{what} 大域変数 {name!r} への代入")
+        if ty is not None:
+            ctx.global_types[name] = ty
+    else:
+        ctx.types[name] = ty
+
+
+def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
+    if not isinstance(stmts, list):
+        _bad(f"{what} {stmts!r} は文リストでなければならない")
+    for st in stmts:
+        if not isinstance(st, tuple) or not st \
+                or not isinstance(st[0], str):
+            _bad(f"{what} 文 {st!r} の形式が不正")
+        kind = st[0]
+        if kind in ('decl', 'assign'):
+            if kind == 'decl':
+                if len(st) not in (3, 4):
+                    _bad(f"{what} decl 文 {st!r} の形式が不正")
+                ctx.check_var_name(st[1], f"{what} decl")
+                ann = _check_type_ann(st[3], f"{what} decl {st[1]!r}") \
+                    if len(st) == 4 else None
+                init_ty = _validate_expr(st[2], ctx, what)
+                _expect_type(init_ty, ann,
+                             f"{what} 変数 {st[1]!r} の初期化")
+                _bind_decl_type(ctx, st[1],
+                                ann if ann is not None else init_ty, what)
+                ctx.declared.add(st[1])
+            else:
+                if len(st) != 3:
+                    _bad(f"{what} assign 文 {st!r} の形式が不正")
+                ctx.check_declared(st[1], f"{what} assign")
+                rhs_ty = _validate_expr(st[2], ctx, what)
+                _assign_var_type(ctx, st[1], rhs_ty, what)
+        elif kind in ('twrite', 'tcompound'):
+            want = (4, 5) if kind == 'twrite' else (5, 6)
+            if len(st) not in want:
+                _bad(f"{what} {kind} 文 {st!r} の形式が不正")
+            _check_name(st[1], f"{what} {kind} tape名")
+            if st[1] not in ctx.tapes and st[1] not in ctx.global_tapes:
+                _bad(f"{what} tape {st[1]!r} は未宣言である")
+            if kind == 'tcompound' and st[3] not in _COMPOUND_OPS:
+                _bad(f"{what} tcompound 演算子 {st[3]!r} が不正")
+            unsafe_at = 4 if kind == 'twrite' else 5
+            if len(st) > unsafe_at and not isinstance(st[unsafe_at], bool):
+                _bad(f"{what} {kind} unsafe フラグ {st[unsafe_at]!r} は "
+                     "bool でなければならない")
+            _expect_type(_validate_expr(st[2], ctx, what), 'int',
+                         f"{what} {kind} {st[1]!r} 添字")
+            val_ty = _validate_expr(
+                st[3] if kind == 'twrite' else st[4], ctx, what)
+            elem_ty = ctx.tape_type(st[1])
+            if kind == 'twrite':
+                _expect_type(val_ty, elem_ty,
+                             f"{what} tape {st[1]!r} 要素への代入")
+                if elem_ty is None and val_ty is not None:
+                    # 型不明 tape は確定した書込み型で要素型付けする
+                    if st[1] in ctx.tape_types:
+                        ctx.tape_types[st[1]] = val_ty
+                    else:
+                        ctx.global_tape_types[st[1]] = val_ty
+            else:
+                # 複合代入: 結果型が要素型と一致しなければならない
+                # (仕様3.8)。要素型不明時は確定違反だけを見る。
+                result_ty = _bin_type(st[3], elem_ty, val_ty,
+                                      f"{what} tcompound {st[3]!r}")
+                _expect_type(result_ty, elem_ty,
+                             f"{what} tape {st[1]!r} 複合代入の結果")
+        elif kind == 'tape':
+            if len(st) not in (3, 4):
+                _bad(f"{what} tape 文 {st!r} の形式が不正")
+            _check_name(st[1], f"{what} tape名")
+            if ctx.kind == 'fn' or not top:
+                _bad(f"{what} tape {st[1]!r} の宣言位置が不正 "
+                     "(prep/グリフ直下のみ)", code='TH045')
+            if not _is_int(st[2]) or not (1 <= st[2] <= 65534):
+                _bad(f"{what} tape {st[1]!r} の長さ {st[2]!r} が範囲外")
+            if ctx.kind == 'glyph' and st[1] in ctx.global_tapes:
+                _bad(f"{what} tape {st[1]!r} が大域 tape と同名で再宣言されている")
+            if st[1] in ctx.functions:
+                _bad(f"{what} tape名 {st[1]!r} が関数名と重なる")
+            ann = _check_type_ann(st[3], f"{what} tape {st[1]!r} 要素型") \
+                if len(st) == 4 else None
+            if ctx.kind == 'prep':
+                # 大域 tape: top_tapes 側注釈・再宣言注釈と競合させない
+                _expect_type(ann, ctx.global_tape_types.get(st[1]),
+                             f"{what} 大域 tape {st[1]!r} の宣言")
+                if ann is not None:
+                    ctx.global_tape_types[st[1]] = ann
+            else:
+                # グリフ tape は宣言出現ごとに別割当 (仕様3.3)。
+                # 同名再宣言は新しい要素型束縛として置き換える。
+                ctx.tape_types[st[1]] = ann
+            ctx.tapes.add(st[1])
+        elif kind == 'if':
+            if len(st) != 4:
+                _bad(f"{what} if 文 {st!r} の形式が不正")
+            _check_condition(_validate_expr(st[1], ctx, what),
+                             f"{what} if")
+            _validate_stmts(st[2], ctx.branch(), what,
+                            loop_depth=loop_depth, top=False)
+            if st[3] is not None:
+                _validate_stmts(st[3], ctx.branch(), what,
+                                loop_depth=loop_depth, top=False)
+        elif kind == 'while':
+            if len(st) != 3:
+                _bad(f"{what} while 文 {st!r} の形式が不正")
+            _check_condition(_validate_expr(st[1], ctx, what),
+                             f"{what} while")
+            _validate_stmts(st[2], ctx.branch(), what,
+                            loop_depth=loop_depth + 1, top=False)
+        elif kind == 'for':
+            if len(st) != 5:
+                _bad(f"{what} for 文 {st!r} の形式が不正")
+            _validate_stmts([st[1]], ctx, what, loop_depth=0, top=False)
+            _check_condition(_validate_expr(st[2], ctx, what),
+                             f"{what} for")
+            _validate_stmts(st[4], ctx.branch(), what,
+                            loop_depth=loop_depth + 1, top=False)
+            _validate_stmts([st[3]], ctx.branch(), what,
+                            loop_depth=0, top=False)
+        elif kind in ('break', 'continue'):
+            if len(st) != 1:
+                _bad(f"{what} {kind} 文 {st!r} の形式が不正")
+            if loop_depth == 0:
+                _bad(f"{what} {kind} がループの外にある")
+        elif kind == 'return':
+            if len(st) != 2:
+                _bad(f"{what} return 文 {st!r} の形式が不正")
+            if ctx.kind != 'fn':
+                _bad(f"{what} return は関数内でのみ使える")
+            _expect_type(_validate_expr(st[1], ctx, what),
+                         ctx.return_type, f"{what} return", code='TH017')
+        elif kind == 'returnvoid':
+            if len(st) != 1:
+                _bad(f"{what} returnvoid 文 {st!r} の形式が不正")
+            if ctx.kind != 'fn':
+                _bad(f"{what} returnvoid は関数内でのみ使える")
+        elif kind == 'raw':
+            if len(st) != 2 or not isinstance(st[1], (bytes, bytearray)):
+                _bad(f"{what} raw 文 {st!r} は bytes でなければならない")
+        elif kind == 'exprpop':
+            if len(st) != 2:
+                _bad(f"{what} exprpop 文 {st!r} の形式が不正")
+            expr = st[1]
+            if isinstance(expr, tuple) and len(expr) == 3 \
+                    and expr[0] == 'call' \
+                    and isinstance(expr[1], str) \
+                    and expr[1] in ctx.functions:
+                # 戻り値の破棄が目的の呼出: void 関数も許容する
+                _validate_call_args(expr[1], expr[2], ctx, what)
+            else:
+                _validate_expr(expr, ctx, what)
+        elif kind == 'dyn_shift':
+            if len(st) not in (4, 5):
+                _bad(f"{what} dyn_shift 文 {st!r} の形式が不正")
+            if ctx.kind != 'glyph':
+                _bad(f"{what} dyn_shift はグリフ内でのみ使える")
+            _check_pts(st[1], f"{what} dyn_shift")
+            _check_axis(st[2], f"{what} dyn_shift")
+            if len(st) == 5 and not isinstance(st[4], bool):
+                _bad(f"{what} dyn_shift direct_asm フラグ {st[4]!r} は "
+                     "bool でなければならない")
+            _expect_type(_validate_expr(st[3], ctx, what), 'px',
+                         f"{what} dyn_shift 変位")
+        else:
+            _bad(f"{what} 未知の文 {kind!r}")
+
+
+def _validate_config(config):
+    if not isinstance(config, mp.ModifyConfig):
+        _bad(f"config {config!r} は ModifyConfig でなければならない")
+    _check_no_extra_attrs(
+        config,
+        ('mode', 'components', 'stab_host_time',
+         'allow_checksum_mismatch', 'selector_band'),
+        "config")
+    if not isinstance(config.components, dict):
+        _bad(f"config.components {config.components!r} は辞書でなければならない")
+    unknown = sorted(set(config.components)
+                     - {'fpgm', 'prep', 'cvt', 'glyph_instr', 'gasp'},
+                     key=repr)
+    if unknown:
+        _bad(f"config.components の未知キー {unknown!r}")
+    if not isinstance(config.allow_checksum_mismatch, bool):
+        _bad("config.allow_checksum_mismatch は bool でなければならない")
+    if config.selector_band is not None and (
+            not _is_int(config.selector_band) or config.selector_band < 0):
+        _bad(f"selector_band {config.selector_band!r} は非負整数でなければならない")
+    if config.stab_host_time not in ("forbid", "relocate"):
+        _bad(f"stab_host_time {config.stab_host_time!r} は "
+             "'forbid' または 'relocate' でなければならない")
+
+
+def _validate_program(program, num_glyphs):
+    """直接 Program API 入力の型・整合検証。計画段より前に呼ぶ。"""
+    if not isinstance(program, Program):
+        _bad(f"program {program!r} は generate.Program でなければならない")
+    _check_no_extra_attrs(
+        program,
+        ('glyphs', 'cvt', 'functions', 'prep_call', 'max_stack',
+         'uses_stab', 'stab_shift', 'prep_stmts', 'top_tapes',
+         'metrics', 'kerning', 'warnings'),
+        "program")
+    if not _is_int(program.max_stack) \
+            or not (1 <= program.max_stack <= 256):
+        _bad(f"max_stack {program.max_stack!r} は 1..256 の整数でなければならない")
+    if not isinstance(program.uses_stab, bool):
+        _bad(f"uses_stab {program.uses_stab!r} は bool でなければならない")
+    _check_seq(program.cvt, "cvt")
+    for v in program.cvt:
+        if not _is_int(v):
+            _bad(f"cvt 値 {v!r} は整数でなければならない")
+        if not (-32768 <= v <= 32767):
+            _bad(f"cvt 値 {v} は int16 範囲外である", code='TH063')
+    cvt_len = len(program.cvt)
+    _check_seq(program.warnings, "warnings")
+    for w in program.warnings:
+        if not isinstance(w, str) or len(w) != 5 \
+                or not w.startswith('TH2') or not w[3:].isdigit():
+            _bad(f"warnings 要素 {w!r} は TH2xx 警告コードでなければならない")
+    # metrics / kerning (適用段 modify_proto と同じコード・値域)
+    if not isinstance(program.metrics, dict):
+        _bad(f"metrics {program.metrics!r} は辞書でなければならない")
+    for gid, val in program.metrics.items():
+        if not _is_int(gid):
+            _bad(f"metrics gid {gid!r} は整数でなければならない")
+        if not (0 <= gid < num_glyphs):
+            _bad(f"metrics の gid={gid} が範囲外", code=mp.TH071)
+        if not _is_seq(val) or len(val) != 2 \
+                or not all(_is_int(x) for x in val):
+            _bad(f"metrics[{gid}] {val!r} は (advance, lsb) 整数対でなければならない")
+        if not (0 <= val[0] <= 65535 and -32768 <= val[1] <= 32767):
+            _bad(f"metrics 値が範囲外: advance={val[0]} lsb={val[1]}")
+    _check_seq(program.kerning, "kerning")
+    seen_pairs = set()
+    for pair in program.kerning:
+        if not _is_seq(pair) or len(pair) != 3 \
+                or not all(_is_int(x) for x in pair):
+            _bad(f"kerning 要素 {pair!r} は (左gid, 右gid, 値) 整数三つ組でなければならない")
+        lgid, rgid, value = pair
+        if not (0 <= lgid < num_glyphs and 0 <= rgid < num_glyphs):
+            _bad(f"kerning の gid が範囲外: {lgid},{rgid}", code=mp.TH071)
+        if not (-32768 <= value <= 32767):
+            _bad(f"kerning 値が範囲外: {value}")
+        if (lgid, rgid) in seen_pairs:
+            _bad(f"kerning ペア ({lgid}, {rgid}) が重複している")
+        seen_pairs.add((lgid, rgid))
+    # top_tapes: (名前, 長さ[, 要素型])
+    _check_seq(program.top_tapes, "top_tapes")
+    top_tape_names = set()
+    global_tape_types: dict = {}
+    for entry in program.top_tapes:
+        if not _is_seq(entry) or len(entry) not in (2, 3):
+            _bad(f"top_tapes 要素 {entry!r} は (名前, 長さ[, 要素型]) "
+                 "でなければならない")
+        _check_name(entry[0], "top_tapes 名前")
+        if not _is_int(entry[1]) or not (1 <= entry[1] <= 65534):
+            _bad(f"tape {entry[0]!r} の長さ {entry[1]!r} が範囲外")
+        if len(entry) == 3:
+            ann = _check_type_ann(entry[2],
+                                  f"top_tapes {entry[0]!r} 要素型")
+            _expect_type(ann, global_tape_types.get(entry[0]),
+                         f"大域 tape {entry[0]!r} の宣言")
+            if ann is not None:
+                global_tape_types[entry[0]] = ann
+        top_tape_names.add(entry[0])
+    # functions の形
+    if not isinstance(program.functions, dict):
+        _bad(f"functions {program.functions!r} は辞書でなければならない")
+    fn_params = {}
+    fn_param_types: dict = {}
+    fn_return_types: dict = {}      # 注釈戻り型 (スカラーのみ)
+    fn_return_ann: dict = {}        # 注釈戻り型 ('void' 含む)
+    for name, fn in program.functions.items():
+        _check_name(name, "関数名")
+        if name in HELPER_DEPS:
+            _bad(f"関数名 {name!r} は共有ヘルパ名と重なる")
+        if name in ('main', 'global') or (
+                name.startswith('glyph:')
+                and name[len('glyph:'):].isdigit()):
+            _bad(f"関数名 {name!r} は内部スコープ名と重なる")
+        if not isinstance(fn, dict):
+            _bad(f"関数 {name!r} の定義 {fn!r} は辞書でなければならない")
+        unknown = sorted(set(fn) - {'params', 'body', 'param_types',
+                                    'return_type'}, key=repr)
+        if unknown:
+            _bad(f"関数 {name!r} の未知キー {unknown!r}")
+        if 'params' not in fn or 'body' not in fn:
+            _bad(f"関数 {name!r} には params と body が必要である")
+        _check_seq(fn['params'], f"関数 {name!r} params")
+        _check_seq(fn['body'], f"関数 {name!r} body")
+        params = list(fn['params'])
+        for p in params:
+            _check_name(p, f"関数 {name!r} 引数名")
+        if len(set(params)) != len(params):
+            _bad(f"関数 {name!r} の引数名が重複している: {params!r}")
+        fn_params[name] = params
+        if 'param_types' in fn:
+            _check_seq(fn['param_types'], f"関数 {name!r} param_types")
+            if len(fn['param_types']) != len(params):
+                _bad(f"関数 {name!r} param_types の長さが params と"
+                     f"合わない ({len(fn['param_types'])} != "
+                     f"{len(params)})")
+            fn_param_types[name] = [
+                _check_type_ann(t, f"関数 {name!r} 引数 {p!r}")
+                for p, t in zip(params, fn['param_types'])]
+        if 'return_type' in fn:
+            ret_ty = _check_type_ann(fn['return_type'],
+                                     f"関数 {name!r} 戻り型",
+                                     allow_void=True)
+            if ret_ty is not None:
+                fn_return_ann[name] = ret_ty
+                if ret_ty != 'void':
+                    fn_return_types[name] = ret_ty
+    # 大域宣言 (prep decl) と大域 tape
+    _check_seq(program.prep_stmts, "prep_stmts")
+    globals_declared: set = set()
+    _collect_decl_names(program.prep_stmts, globals_declared)
+    global_tapes = set(top_tape_names)
+    for st in program.prep_stmts:
+        if _is_seq(st) and len(st) in (3, 4) and st[0] == 'tape' \
+                and isinstance(st[1], str):
+            global_tapes.add(st[1])
+    # 大域型環境: prep decl/tape の注釈を先読みし、推論で確定する
+    # 型は検証走査順に加わる。関数・グリフ文脈と共有する。
+    global_types: dict = {}
+    _collect_decl_type_anns(program.prep_stmts, global_types,
+                            global_tape_types)
+    for name in global_tapes:
+        if name in fn_params:
+            _bad(f"tape名 {name!r} が関数名と重なる")
+    fn_returns = {}
+    for name, fn in program.functions.items():
+        kinds: set = set()
+        _scan_return_kinds(fn['body'], kinds)
+        fn_returns[name] = ('mixed' if kinds == {'value', 'void'}
+                            else 'value' if kinds == {'value'} else 'void')
+    # 注釈戻り型と本体の return 形の整合 (仕様3.7 TH021)
+    for name, ann in fn_return_ann.items():
+        if (ann == 'void') != (fn_returns[name] == 'void'):
+            _bad(f"関数 {name!r} の注釈戻り型 {ann} が本体の return 形"
+                 f" ({fn_returns[name]}) と一致しない", code='TH021')
+    # prep / 関数 AST
+    prep_ctx = _AstCtx(kind='prep', what='prep_stmts',
+                       functions=fn_params, fn_returns=fn_returns,
+                       cvt_len=cvt_len,
+                       globals_declared=globals_declared,
+                       global_tapes=global_tapes,
+                       tapes=top_tape_names,
+                       global_types=global_types,
+                       global_tape_types=global_tape_types,
+                       fn_param_types=fn_param_types,
+                       fn_return_types=fn_return_types)
+    _validate_stmts(program.prep_stmts, prep_ctx, "prep_stmts")
+    for name, fn in program.functions.items():
+        what = f"関数 {name!r}"
+        if fn_returns[name] == 'mixed':
+            _bad(f"{what} に値 return と returnvoid が混在している")
+        param_types = fn_param_types.get(name) or \
+            [None] * len(fn_params[name])
+        ctx = _AstCtx(kind='fn', what=what, functions=fn_params,
+                      fn_returns=fn_returns, cvt_len=cvt_len,
+                      globals_declared=globals_declared,
+                      global_tapes=global_tapes,
+                      declared=fn_params[name],
+                      types=dict(zip(fn_params[name], param_types)),
+                      global_types=global_types,
+                      global_tape_types=global_tape_types,
+                      fn_param_types=fn_param_types,
+                      fn_return_types=fn_return_types,
+                      return_type=fn_return_types.get(name))
+        for p in fn_params[name]:
+            ctx.check_var_name(p, f"{what} 引数名")
+        _validate_stmts(fn['body'], ctx, what)
+        if fn_returns[name] == 'value' \
+                and not _definitely_returns_value(fn['body']):
+            _bad(f"{what} は値 return する経路と落下する経路が混在している")
+    # prep_call
+    if program.prep_call is not None:
+        pc = program.prep_call
+        if not _is_seq(pc) or len(pc) != 3:
+            _bad(f"prep_call {pc!r} は (関数名, 引数リスト, 相対CVT索引|None) "
+                 "でなければならない")
+        _check_name(pc[0], "prep_call 関数名")
+        if pc[0] not in fn_params:
+            _bad(f"prep_call の関数 {pc[0]!r} が未定義")
+        _check_seq(pc[1], "prep_call 引数")
+        if len(pc[1]) != len(fn_params[pc[0]]):
+            _bad(f"prep_call 関数 {pc[0]!r} の引数数が合わない "
+                 f"({len(pc[1])} != {len(fn_params[pc[0]])})")
+        for arg in pc[1]:
+            _check_int32(arg, "prep_call 引数")
+        # 引数は生値渡しのため、注釈型に対して値域で判定できるのは
+        # bool (0/1) のみ。それ以外の型は任意の int32 生値が正当。
+        for i, (arg, pty) in enumerate(
+                zip(pc[1], fn_param_types.get(pc[0]) or ())):
+            if pty == 'bool' and arg not in (0, 1):
+                _bad(f"prep_call 関数 {pc[0]!r} 第{i + 1}引数 {arg} は "
+                     "bool 生値 0/1 でなければならない", code='TH104')
+        if pc[2] is not None:
+            _check_rel_cvt(pc[2], cvt_len, "prep_call")
+            if fn_returns[pc[0]] == 'void':
+                _bad(f"prep_call 関数 {pc[0]!r} は戻り値がないため "
+                     "CVT へ書けない")
+            # CVT 格納値は funits (Program.cvt の単位)
+            _expect_type(fn_return_types.get(pc[0]), 'funits',
+                         f"prep_call 関数 {pc[0]!r} の戻り値")
+    # glyphs
+    _check_seq(program.glyphs, "glyphs")
+    seen_cps = set()
+    for gi, gp in enumerate(program.glyphs):
+        what = f"glyphs[{gi}]"
+        if not isinstance(gp, GlyphProgram):
+            _bad(f"{what} {gp!r} は GlyphProgram でなければならない")
+        _check_no_extra_attrs(
+            gp, ('unicode_cp', 'ops', 'ignore_dof', 'stab',
+                 'scalar_stmts'), what)
+        if not _is_int(gp.unicode_cp):
+            _bad(f"{what} unicode_cp {gp.unicode_cp!r} は整数でなければならない")
+        if not (0 <= gp.unicode_cp <= 0x10FFFF) \
+                or 0xD800 <= gp.unicode_cp <= 0xDFFF:
+            _bad(f"{what} unicode_cp {gp.unicode_cp} が範囲外",
+                 code=mp.TH071)
+        if gp.unicode_cp in seen_cps:
+            _bad(f"{what} unicode_cp U+{gp.unicode_cp:04X} が重複している "
+                 "(後のグリフが前の生成を上書きする)")
+        seen_cps.add(gp.unicode_cp)
+        if not isinstance(gp.ignore_dof, bool):
+            _bad(f"{what} ignore_dof {gp.ignore_dof!r} は bool でなければならない")
+        _check_seq(gp.ops, f"{what} ops")
+        for oi, o in enumerate(gp.ops):
+            _validate_op(o, cvt_len, f"{what} ops[{oi}]")
+        if gp.stab is not None:
+            _validate_stab(gp.stab)
+        _check_seq(gp.scalar_stmts, f"{what} scalar_stmts")
+        ctx = _AstCtx(kind='glyph', what=f"{what} scalar_stmts",
+                      functions=fn_params, fn_returns=fn_returns,
+                      cvt_len=cvt_len,
+                      globals_declared=globals_declared,
+                      global_tapes=global_tapes,
+                      global_types=global_types,
+                      global_tape_types=global_tape_types,
+                      fn_param_types=fn_param_types,
+                      fn_return_types=fn_return_types)
+        _validate_stmts(gp.scalar_stmts, ctx, f"{what} scalar_stmts")
+    _validate_stab_shift(program.stab_shift)
+    if program.stab_shift is not None and not program.glyphs:
+        _bad("stab_shift の適用先グリフがない")
+
+
+def _strip_type_annotations(node):
+    """検証済み AST から型注釈末尾要素を取り除いた複写を返す。
+
+    decl/lit/tape の第4/第3要素注釈だけを落とし、それ以外は形を
+    保って再帰複写する。計画・生成段は従来形式だけを見るため、
+    注釈の有無で生成バイト列は変わらない。"""
+    if isinstance(node, tuple):
+        if len(node) == 4 and node[0] == 'decl':
+            return ('decl', node[1], _strip_type_annotations(node[2]))
+        if len(node) == 3 and node[0] == 'lit':
+            return ('lit', node[1])
+        if len(node) == 4 and node[0] == 'tape':
+            return ('tape', node[1], node[2])
+        return tuple(_strip_type_annotations(x) for x in node)
+    if isinstance(node, list):
+        return [_strip_type_annotations(x) for x in node]
+    return node
+
+
+def _normalized_program(program: Program) -> Program:
+    """型注釈を除去した Program 複写 (呼出側は変更しない)。"""
+    return _dc_replace(
+        program,
+        glyphs=[_dc_replace(
+            gp, scalar_stmts=_strip_type_annotations(gp.scalar_stmts))
+            for gp in program.glyphs],
+        functions={name: {'params': list(fn['params']),
+                          'body': _strip_type_annotations(fn['body'])}
+                   for name, fn in program.functions.items()},
+        prep_stmts=_strip_type_annotations(program.prep_stmts),
+        top_tapes=[(entry[0], entry[1]) for entry in program.top_tapes])
+
+
+# --- when 生成 ---------------------------------------------------------------
+
+def when_code(pt: int, axis: int, lo: int, hi: int, disp: int):
+    """帯域内 9..56 は DELTAP、帯域外は MPPEM+SHPIX へ昇格 (C08)。
+    区間は有効 ppem 域 1..65535 へ切り取り、空区間は TH235、
+    ゼロ変位は命令も TH206/TH237 も出さない (仕様 5.4)。
+    警告をコード順で返す。"""
+    if not _is_int(pt) or pt < 0:
+        raise GenerateError(mp.TH073, f"when 点 {pt!r} は非負整数でなければならない")
+    _check_axis(axis, "when")
+    if not _is_int(lo) or not _is_int(hi):
+        raise GenerateError(
+            mp.TH073, f"when 区間 ({lo!r}, {hi!r}) は整数対でなければならない")
+    _check_int32(disp, "when 変位")
+    lo, hi = max(lo, 1), min(hi, 65535)
+    if lo > hi:
+        return b'', ['TH235']
+    if disp == 0:
+        return b'', []
+    warnings = []
+    in_band = [p for p in range(lo, hi + 1) if 9 <= p <= 56]
+    out_band = [p for p in range(lo, hi + 1) if p < 9 or p > 56]
+    if out_band:
+        warnings.append('TH206')
+    if disp % 8 != 0 or abs(disp) > 64:
+        warnings.append('TH237')
+        in_band, out_band = [], list(range(lo, hi + 1))
+    code = op('SVTCA0') if axis == 1 else op('SVTCA1')
+    for p in in_band:
+        band = 0 if p <= 24 else 1 if p <= 40 else 2
+        base = 9 + 16 * band
+        steps = disp // 8
+        mag = 7 + steps if steps > 0 else 8 + steps
+        arg = ((p - base) << 4) | mag
+        code += P(arg) + PC32(pt) + P(1) + bytes([[0x5D, 0x71, 0x72][band]])
+    if out_band:
+        olo, ohi = min(out_band), max(out_band)
+        cond = (op('MPPEM') + PC32(olo) + bytes([0x53])
+                + op('MPPEM') + PC32(ohi)
+                + bytes([0x51]) + op('AND'))
+        if in_band:
+            cond += (op('MPPEM') + P(9) + bytes([0x50]) + op('MPPEM')
+                     + P(56) + bytes([0x52]) + op('OR') + op('AND'))
+        code += cond + op('IF') + PC32(pt) + PC32(disp) + op('SHPIX') \
+            + op('EIF')
+    return code, sorted(warnings)
+
+
+def _when_bands(merged, disp):
+    """実効区間列を (昇格か, 帯域内区間列, 帯域外/昇格区間列) へ
+    分ける (仕様5.4(5)。fullpath _when_bands と同一分割)。"""
+    promoted = disp % 8 != 0 or abs(disp) > 64
+    if promoted:
+        return True, [], list(merged)
+    in_band = [(max(lo, 9), min(hi, 56)) for lo, hi in merged
+               if max(lo, 9) <= min(hi, 56)]
+    out_band = []
+    for lo, hi in merged:
+        if lo < 9:
+            out_band.append((lo, min(hi, 8)))
+        if hi > 56:
+            out_band.append((max(lo, 57), hi))
+    return False, in_band, out_band
+
+
+def _when_shpix_needed(npts: int, merged, disp) -> bool:
+    """多頂点 when の昇格/帯域外 SHPIX が s_tmp を要するか。"""
+    if disp == 0 or not merged or npts <= 1:
+        return False
+    return bool(_when_bands(merged, disp)[2])
+
+
+def when_code_pts(pts, axis: int, intervals, disp: int, s_tmp=None):
+    """1操作分の when 正規形 (仕様5.4(5)、K06 Modify)。
+
+    intervals は実効区間列 (合併済みでなくてもよい。空区間成分の
+    TH235 は呼出側が操作ごとに1回出すため、ここでは実効集合が
+    空の場合のみ TH235 を返す)。単頂点は従来形 (when_code の
+    区間ごとの列、警告は操作ごとに1回へ集約)。多頂点は帯域内を
+    DELTAP 最大127 (arg, pt) ペアバッチ (帯域ごと、件数末尾)、
+    昇格/帯域外を計画スロット s_tmp への事前格納 + 最大254頂点
+    SLOOP バッチ (RS 読み出し) とする。s_tmp が計画に無い
+    (None) 多頂点 SHPIX は逐次割当へ逃がさず TH073。
+    戻り値: (bytecode, 警告コード順, s_tmp 使用有無)。"""
+    pts = list(pts)
+    for pt in pts:
+        if not _is_int(pt) or pt < 0:
+            raise GenerateError(
+                mp.TH073, f"when 点 {pt!r} は非負整数でなければならない")
+    _check_axis(axis, "when")
+    _check_int32(disp, "when 変位")
+    merged, _had_empty, _had_overlap = _merge_when_intervals(intervals)
+    if not merged:
+        return b'', ['TH235'], False
+    if disp == 0 or not pts:
+        return b'', [], False
+    if len(pts) == 1:
+        code, warnings = b'', []
+        for lo, hi in merged:
+            chunk, warn = when_code(pts[0], axis, lo, hi, disp)
+            code += chunk
+            warnings.extend(warn)
+        return code, sorted(set(warnings)), False
+    promoted, in_band, out_band = _when_bands(merged, disp)
+    warnings = []
+    if any(lo < 9 or hi > 56 for lo, hi in merged):
+        warnings.append('TH206')
+    if promoted:
+        warnings.append('TH237')
+    code = op('SVTCA0') if axis == 1 else op('SVTCA1')
+    pairs_by_band: list[list[tuple[int, int]]] = [[], [], []]
+    steps = disp // 8
+    mag = 7 + steps if steps > 0 else 8 + steps
+    for lo, hi in in_band:
+        for ppem in range(lo, hi + 1):
+            band = 0 if ppem <= 24 else 1 if ppem <= 40 else 2
+            arg = ((ppem - (9 + 16 * band)) << 4) | mag
+            pairs_by_band[band] += [(arg, pt) for pt in pts]
+    for band, pairs in enumerate(pairs_by_band):
+        for i in range(0, len(pairs), 127):
+            chunk = pairs[i:i + 127]
+            code += b''.join(P(arg) + PC32(pt) for arg, pt in chunk) \
+                + P(len(chunk)) + bytes([[0x5D, 0x71, 0x72][band]])
+    used_s_tmp = False
+    if out_band:
+        if not _is_int(s_tmp) or s_tmp < 0:
+            raise GenerateError(
+                mp.TH073,
+                "多頂点 when SHPIX の s_tmp が計画に無い "
+                f"(s_tmp={s_tmp!r})")
+        used_s_tmp = True
+        body = PC32(s_tmp) + PC32(disp) + op('WS') \
+            + _batch_shpix(pts, s_tmp)
+        if out_band == [(1, 65535)]:
+            code += body
+        else:
+            conds = []
+            for lo, hi in out_band:
+                cond = op('MPPEM') + PC32(lo) + bytes([0x53])  # GTEQ
+                if hi < 65535:
+                    cond += op('MPPEM') + PC32(hi) + bytes([0x51]) \
+                        + op('AND')                              # LTEQ
+                conds.append(cond)
+            cond = conds[0]
+            for c in conds[1:]:
+                cond += c + op('OR')
+            code += cond + op('IF') + body + op('EIF')
+    return code, sorted(warnings), used_s_tmp
+
+
+def _parse_when_op(o):
+    """when / when_edge 操作を正規化する。when 以外は None。
+
+    戻り値: (種別, 点またはエッジ名, 軸または None, 生区間タプル,
+    合併区間列, 空区間有無, 重複区間有無, 変位)。形式不正は
+    TH073 (軸・変位の形もここで検証する)。"""
+    if not isinstance(o, (list, tuple)) or not o \
+            or o[0] not in ("when", "when_edge"):
+        return None
+    if o[0] == "when" and len(o) == 5:
+        _, pt, ax, intervals, disp = o
+    elif o[0] == "when" and len(o) == 6:
+        _, pt, ax, lo, hi, disp = o
+        intervals = [(lo, hi)]
+    elif o[0] == "when_edge" and len(o) == 4:
+        _, pt, intervals, disp = o
+        ax = None
+    else:
+        raise GenerateError(mp.TH073, f"when 操作 {o!r} の形式が不正")
+    if ax is not None:
+        _check_axis(ax, "when")
+    _check_int32(disp, "when 変位")
+    if isinstance(intervals, tuple) and len(intervals) == 2 \
+            and all(_is_int(v) for v in intervals):
+        intervals = [intervals]
+    merged, had_empty, had_overlap = _merge_when_intervals(intervals)
+    raw = tuple((iv[0], iv[1]) for iv in intervals)
+    return o[0], pt, ax, raw, merged, had_empty, had_overlap, disp
+
+
+def _group_when_ops(ops, i):
+    """ops[i] から始まる when 点展開を1操作へ束ねる。
+
+    ソース経路 (source.py) は EdgeRef when を同一軸・同一区間・
+    同一変位の点ごとの ('when', pt, ...) 列へ展開するため、
+    連続する同条件・相異なる点の列を1操作 (多頂点) として
+    生成する。点が重複した時点で次の操作として切り分ける
+    (同一 EdgeRef の繰り返しは別操作として TH203/警告多重度を
+    保つ)。戻り値: (点リスト, _parse_when_op の結果, 次索引)。"""
+    first = _parse_when_op(ops[i])
+    pts = [first[1]]
+    j = i + 1
+    while j < len(ops):
+        try:
+            nxt = _parse_when_op(ops[j])
+        except GenerateError:
+            break       # 形式不正はその操作の番で診断する
+        if nxt is None or nxt[0] != "when" \
+                or nxt[2:] != first[2:] or nxt[1] in pts:
+            break
+        pts.append(nxt[1])
+        j += 1
+    return pts, first, j
+
+
+def _walk_ast(node):
+    if isinstance(node, tuple):
+        yield node
+        for x in node[1:]:
+            yield from _walk_ast(x)
+    elif isinstance(node, list):
+        for x in node:
+            yield from _walk_ast(x)
+
+
+class _GenComp(tsc.Comp):
+    """fullpath のスカラー AST 形式 (cast2/rcvt/ppem/hcall/raw 等) を
+    Modify の基底 (FID/Storage/CVT オフセット) で生成するコンパイラ。
+
+    Storage スロットは storage_plan の単一割当計画だけから取る。
+    計画外の名前・tape・scratch 要求は逐次割当へ逃がさず TH073 で
+    止める (申告と実生成の一致を構造的に保つ)。実使用スロットは
+    used_slots へ記録し、生成後に計画範囲と照合する。
+    """
+
+    cvt_base = 0
+    plan = None            # _splan.StoragePlan
+    used_slots = None      # set[int]
+    asm_fns = frozenset()  # 直接 asm を含むユーザー関数名
+    shift_slots = {}       # scope 'glyph:<i>' -> s_tmp スロット
+
+    def slot(self, scope, name):
+        if self.plan is not None:
+            for key in ((scope, name), ('main', name)):
+                if key in self.plan.slot_map:
+                    slot = self.plan.slot_map[key]
+                    self.used_slots.add(slot)
+                    return slot
+            raise GenerateError(
+                mp.TH073, f"計画外スロット要求: scope={scope!r} name={name!r}")
+        return super().slot(scope, name)
+
+    def _tape(self, scope, name):
+        if self.plan is not None:
+            # 直接 API の同名重複宣言は出現順に解決する: 現在の
+            # 出現番号 (tape 文マーカーで進む) の割当を返す。
+            alloc_scope = 'global' if scope == 'main' else scope
+            allocs = [a for a in self.plan.tape_allocs.get(
+                alloc_scope, []) if a[0] == name]
+            if allocs:
+                occ = getattr(self, '_tape_occ', {}).get(
+                    (scope, name), 0)
+                _name, base, n = allocs[min(occ, len(allocs) - 1)]
+                self.used_slots.update(range(base, base + n))
+                return base, n
+            for key in ((scope, name), ('global', name)):
+                if key in self.plan.tape_map:
+                    base, n = self.plan.tape_map[key]
+                    self.used_slots.update(range(base, base + n))
+                    return base, n
+            raise GenerateError(
+                mp.TH073, f"計画外 tape 要求: scope={scope!r} name={name!r}")
+        return self.tapes[name]
+
+    @staticmethod
+    def _clamp(n, unsafe):
+        # Safe 正規クランプ列 (仕様3.3)。字句的 unsafe 内では
+        # 省略する (clamped_idx = idx、範囲外は7.2(6)未定義)。
+        if unsafe:
+            return b''
+        from vtlib import pushb
+        return pushb([0]) + op('MAX') + tsc.PCS(n - 1) + op('MIN')
+
+    def E(self, e, scope):
+        k = e[0]
+        if k == 'tread':
+            base, n = self._tape(scope, e[1])
+            return self.E(e[2], scope) + self._clamp(
+                n, len(e) > 3 and e[3]) + tsc.PCS(base) + op('ADD') \
+                + op('RS')
+        if k == 'call' and self.plan is not None:
+            # 左->右評価 + 引数 spill は文脈の計画 scratch プールから
+            # スタック規律で取る (fullpath _FullComp と同一方式)。
+            name, args = e[1], e[2]
+            if len(args) <= 1:
+                return b''.join(self.E(a, scope) for a in args) \
+                    + tsc.PCS(self.fid[name]) + op('CALL')
+            base, size = self.plan.scratch_pools.get(scope, (0, 0))
+            depth = getattr(self, '_scratch_depth', None)
+            if depth is None:
+                depth = self._scratch_depth = {}
+            d0 = depth.get(scope, 0)
+            if d0 + len(args) - 1 > size:
+                raise GenerateError(
+                    mp.TH073, f"計画 scratch プール不足: scope={scope!r}")
+            scratch, code = [], b''
+            for a in args[:-1]:
+                depth[scope] = d0 + len(scratch)
+                slot = base + d0 + len(scratch)
+                scratch.append(slot)
+                self.used_slots.add(slot)
+                code += self.E(a, scope) + tsc.PCS(slot) \
+                    + op('SWAP') + op('WS')
+            depth[scope] = d0 + len(scratch)
+            code += self.E(args[-1], scope)
+            depth[scope] = d0
+            for slot in reversed(scratch):
+                code += tsc.PCS(slot) + op('RS')
+            return code + tsc.PCS(self.fid[name]) + op('CALL')
+        if k == 'hcall':
+            return b''.join(self.E(a, scope) for a in e[2]) \
+                + tsc.PCS(H.FID[e[1]]) + op('CALL')
+        if k == 'ppem':
+            return op('MPPEM')
+        if k == 'rcvt':
+            return tsc.PCS(self.cvt_base + e[1]) + op('RCVT')
+        if k == 'cast2':
+            # ('cast2', target, inner, inner_type): 仕様3.5表で振り分ける
+            target, inner = e[1], e[2]
+            ity = e[3] if len(e) > 3 else None
+            if (target, ity) == ('px', 'funits') or \
+                    (ity is None and target == 'px'):
+                return super().E(('cast', 'cpx', inner), scope)
+            if (target, ity) == ('funits', 'px') or \
+                    (ity is None and target == 'funits'):
+                return super().E(('cast', 'cfu', inner), scope)
+            if (target, ity) == ('px', 'int'):
+                return super().E(('cast', 'cpxi', inner), scope)
+            if (target, ity) == ('int', 'px'):
+                return super().E(('cast', 'cinp', inner), scope)
+            if (target, ity) == ('bool', 'int'):
+                from vtlib import pushb
+                return self.E(inner, scope) + op('DUP') + op('IF') \
+                    + op('POP') + pushb([1]) + op('ELSE') \
+                    + pushb([0]) + op('EIF')
+            return self.E(inner, scope)   # identity / reinterpretation
+        return super().E(e, scope)
+
+    def S(self, st, scope, retvar):
+        k = st[0]
+        if k == 'twrite':
+            base, n = self._tape(scope, st[1])
+            addr = self.E(st[2], scope) + self._clamp(
+                n, len(st) > 4 and st[4]) + tsc.PCS(base) + op('ADD')
+            return [addr + self.E(st[3], scope) + op('WS')]
+        if k == 'tcompound':
+            # E07: index once -> old read -> rhs -> combine -> store.
+            base, n = self._tape(scope, st[1])
+            addr = self.E(st[2], scope) + self._clamp(
+                n, len(st) > 5 and st[5]) + tsc.PCS(base) + op('ADD')
+            o = st[3]
+            if o in ('+', '-'):
+                tail = op('ADD' if o == '+' else 'SUB')
+            elif o == '*':
+                tail = self.mul_stack()
+            elif o in ('/', '%'):
+                # zero-divisor guard inside the helper only (5.5.7)
+                fn = 'signed_tdiv' if o == '/' else 'signed_mod'
+                tail = tsc.PCS(H.FID[fn]) + op('CALL')
+            elif o in ('&', '|', '^'):
+                tail = tsc.PCS({'&': 0, '|': 1, '^': 2}[o]) \
+                    + tsc.PCS(H.FID['bitop']) + op('CALL')
+            elif o == '<<':
+                tail = op('DUP') + pushb([0]) + op('LTEQ') + op('IF') \
+                    + op('POP') + op('ELSE') + op('DUP') + pushb([32]) \
+                    + op('GTEQ') + op('IF') + op('POP') + op('POP') \
+                    + pushb([0]) + op('ELSE') + tsc.PCS(H.FID['shl5']) \
+                    + op('CALL') + op('EIF') + op('EIF')
+            elif o == '>>':
+                tail = op('DUP') + pushb([0]) + op('LTEQ') + op('IF') \
+                    + op('POP') + op('ELSE') + op('DUP') + pushb([32]) \
+                    + op('GTEQ') + op('IF') + op('POP') + pushb([0]) \
+                    + op('LT') + op('NEG') + op('ELSE') \
+                    + tsc.PCS(H.FID['ashr_spec']) + op('CALL') \
+                    + op('EIF') + op('EIF')
+            else:
+                raise ValueError(o)
+            return [addr + op('DUP') + op('RS') + self.E(st[4], scope)
+                    + tail + op('WS')]
+        if k == 'dyn_shift':
+            # Phase 3 動的変位 (仕様5.3(3)、C10): 解決済み点集合
+            # へ変位式を単回評価して SHPIX。定数・動的・直接・
+            # 別名を同一形で扱い、文脈 (条件付き含む) は scalar
+            # 文ストリームの位置がそのまま決める。単点は
+            # SVTCA; pt; dx; SHPIX、多点は dx を計画 s_tmp へ
+            # 退避してから最大254点 SLOOP バッチ。dx が直接 asm
+            # 関数呼出を含む (MayLeakAsm) 場合は dx を先に評価
+            # して SWAP で守る。グリフ直接 asm あり時は SZPS/
+            # SLOOP リセットを変位直前へ入れる。
+            _tag, pts, ax, arg = st[:4]
+            direct_asm = len(st) > 4 and bool(st[4])
+            pts = list(pts)
+            if not pts:
+                return [self.E(arg, scope) + op('POP')]
+            svtca = op('SVTCA0') if ax == 1 else op('SVTCA1')
+            reset = (P(1) + op('SZPS') + P(1)
+                     + op('SLOOP')) if direct_asm else b''
+            leak = any(isinstance(node, tuple) and node
+                       and node[0] == 'call'
+                       and node[1] in self.asm_fns
+                       for node in _walk_ast(arg))
+            if len(pts) == 1:
+                if leak:
+                    return [self.E(arg, scope) + svtca + reset
+                            + PC32(pts[0]) + op('SWAP')
+                            + op('SHPIX')]
+                return [svtca + reset + PC32(pts[0])
+                        + self.E(arg, scope) + op('SHPIX')]
+            slot = self.shift_slots.get(scope)
+            if slot is None:
+                raise GenerateError(
+                    mp.TH073,
+                    f"dyn_shift の s_tmp が計画に無い: scope={scope!r}")
+            self.used_slots.add(slot)
+            if leak:
+                code = self.E(arg, scope) + P(slot) + op('SWAP') \
+                    + op('WS')
+            else:
+                code = P(slot) + self.E(arg, scope) + op('WS')
+            code += svtca + reset + _batch_shpix(pts, slot)
+            return [code]
+        if k == 'raw':
+            return [st[1]]
+        if k == 'exprpop':
+            return [self.E(st[1], scope) + op('POP')]
+        if k == 'returnvoid':
+            return [('jmp', '__ret__')]
+        if k == 'tape':
+            # 出現マーカー: 同名重複宣言の解決先を次の出現へ進める
+            # (割当・初期化自体は _generate 側で一括生成済み)。
+            seen = getattr(self, '_tape_seen', None)
+            if seen is None:
+                seen = self._tape_seen = {}
+                self._tape_occ = {}
+            key = (scope, st[1])
+            self._tape_occ[key] = seen.get(key, 0)
+            seen[key] = seen.get(key, 0) + 1
+            return []
+        return super().S(st, scope, retvar)
+
+    tz_fid = None          # {段 j: FID}、_generate が計画から設定
+
+    def tape_init_items(self, scope, name, alloc=None):
+        """tape 領域を正規列で 0 初期化する (仕様3.3)。
+
+        N<=16 はインライン直線展開、N>16 は tz_0..tz_k 階層
+        (0 バックジャンプ。後方ジャンプ・ループは使わないため
+        大 N でもラスタライザ後方ジャンプ上限に当たらない)。
+        alloc=(base, n) を渡すと同名重複宣言の各出現を個別に
+        初期化する。tz FID は BaseFDEF オフセット込みの計画値。"""
+        from vtlib import pushb
+        if alloc is not None:
+            base, n = alloc
+            self.used_slots.update(range(base, base + n))
+        else:
+            base, n = self._tape(scope, name)
+        if n <= 16:
+            return [b''.join(tsc.PCS(base + i) + pushb([0]) + op('WS')
+                             for i in range(n))]
+        if not self.tz_fid:
+            raise GenerateError(
+                mp.TH073, "tz ヘルパが計画に無いのに大 tape 初期化が要求された")
+        code = tsc.PCS(base)
+        q = n // 16
+        for j in range(12):
+            if (q >> j) & 1:
+                if j not in self.tz_fid:
+                    raise GenerateError(
+                        mp.TH073, f"tz_{j} が計画に無い")
+                code += tsc.PCS(self.tz_fid[j]) + op('CALL')
+        code += (op('DUP') + pushb([0]) + op('WS') + pushb([1])
+                 + op('ADD')) * (n % 16) + op('POP')
+        return [code]
+
+
+def _collect_tapes(stmts, out):
+    for st in stmts or []:
+        if isinstance(st, tuple):
+            if st and st[0] == 'tape' and len(st) >= 3:
+                out.append((st[1], st[2]))
+            for x in st[1:]:
+                if isinstance(x, list):
+                    _collect_tapes(x, out)
+
+
+# --- 共有ヘルパ再配置 --------------------------------------------------------
+
+def _scan_helpers(node, found: set):
+    if isinstance(node, tuple):
+        if len(node) >= 4 and node[0] == 'tcompound':
+            o = node[3]
+            if o in ('/', '%'):
+                found.add('signed_tdiv' if o == '/' else 'signed_mod')
+            elif o in ('&', '|', '^'):
+                found.add('bitop')
+            elif o == '<<':
+                found.add('shl5')
+            elif o == '>>':
+                found.add('ashr_spec')
+        elif len(node) >= 2 and node[0] == 'bin':
+            o = node[1]
+            if o in ('/', '%'):
+                found.add('signed_tdiv' if o == '/' else 'signed_mod')
+            elif o in ('&', '|', '^'):
+                found.add('bitop')
+            elif o == '<<':
+                found.add('shl5')
+            elif o == '>>':
+                found.add('ashr_spec')
+        elif len(node) >= 2 and node[0] == 'hcall' \
+                and node[1] in HELPER_DEPS:
+            found.add(node[1])
+        elif len(node) >= 2 and node[0] == 'cast':
+            if node[1] == 'cinp':
+                found.add('signed_tdiv')
+            elif node[1] == 'cpx':
+                found.add('cast_px')
+            elif node[1] == 'cfu':
+                found.add('cast_funits')
+        elif len(node) >= 2 and node[0] == 'cast2':
+            ity = node[3] if len(node) > 3 else None
+            if (node[1], ity) == ('px', 'funits') or \
+                    (ity is None and node[1] == 'px'):
+                found.add('cast_px')
+            elif (node[1], ity) == ('funits', 'px') or \
+                    (ity is None and node[1] == 'funits'):
+                found.add('cast_funits')
+            elif (node[1], ity) == ('int', 'px'):
+                found.add('signed_tdiv')
+        for x in node:
+            _scan_helpers(x, found)
+    elif isinstance(node, list):
+        for x in node:
+            _scan_helpers(x, found)
+    elif isinstance(node, dict):
+        for x in node.values():
+            _scan_helpers(x, found)
+
+
+def needed_helpers(functions: dict) -> list[str]:
+    found: set = set()
+    _scan_helpers(functions, found)
+    # 依存閉包を依存順 (葉から) に並べる
+    order: list[str] = []
+
+    def visit(name):
+        for dep in HELPER_DEPS[name]:
+            visit(dep)
+        if name not in order:
+            order.append(name)
+
+    for name in sorted(found):
+        visit(name)
+    return order
+
+
+def _relocate_body(node, mmd_rem_slot):
+    if isinstance(node, tuple):
+        if len(node) == 2 and node[0] == 'raw_rs':
+            return ('raw_rs', mmd_rem_slot)
+        return tuple(_relocate_body(x, mmd_rem_slot) for x in node)
+    if isinstance(node, list):
+        return [_relocate_body(x, mmd_rem_slot) for x in node]
+    return node
+
+
+def _cast_bodies(upem):
+    # 非2048一般化: round(f*ppem*64/upem) / round(px*upem/(64*ppem))。
+    # 商・剰余分解 + mod_mul_div で中間積を避け、出力は飽和させる
+    # (仕様3.5.1: 動的溢れは対象型の最小/最大へ飽和)。
+    # px: 結果 = q*ppem*64 + t (|t|<=ppem*64)。Bpos=floor(HI/(64*ppem)),
+    #     Bneg=floor(2^31/(64*ppem)) とし、q がその外なら飽和、境界では
+    #     M=q*ppem*64 (|M|<=2^31) と t の和だけを検査する。
+    # fu: 結果 = q*upem + t (|t|<=upem)。境界は upem 既知の定数。
+    HI, LO = 2147483647, -2147483648
+    px_body = [
+        ('if', ('le', 'ppem', 0), [('set', 'res', 0)], [
+            ('set', 'q', ('call', 'signed_tdiv', 'f', upem)),
+            ('set', 'r', ('sub', 'f', ('mulE', 'q', upem))),
+            ('set', 'sgn', 1),
+            ('if', ('lt', 'r', 0), [('set', 'sgn', -1), ('set', 'r', ('neg', 'r'))]),
+            ('set', 't', ('call', 'mod_mul_div', 'r', ('mulE', 'ppem', 64), upem)),
+            ('set', 'rem', ('raw_rs', None)),
+            ('if', ('ge', ('add', 'rem', 'rem'), upem), [('set', 't', ('add', 't', 1))]),
+            ('if', ('lt', 'sgn', 0), [('set', 't', ('neg', 't'))]),
+            # rem/sgn/r はここから作業用に再利用
+            ('set', 'rem', ('call', 'signed_tdiv',
+                            ('call', 'signed_tdiv', HI, 'ppem'), 64)),
+            ('set', 'sgn', ('call', 'signed_tdiv', 33554432, 'ppem')),
+            ('if', ('gt', 'q', 'rem'), [('set', 'res', HI)],
+             [('if', ('lt', 'q', ('neg', 'sgn')), [('set', 'res', LO)],
+               [('set', 'r', ('mulE', ('mulE', 'q', 'ppem'), 64)),
+                ('if', ('and', ('gt', 't', 0),
+                        ('gt', 'r', ('sub', HI, 't'))),
+                 [('set', 'res', HI)],
+                 [('if', ('and', ('lt', 't', 0),
+                         ('lt', 'r', ('sub', LO, 't'))),
+                   [('set', 'res', LO)],
+                   [('set', 'res', ('add', 'r', 't'))])])])]),
+        ])]
+    bpos, bneg = HI // upem, 2147483648 // upem
+    fu_body = [
+        ('if', ('le', 'ppem', 0), [('set', 'res', 0)], [
+            ('set', 'den', ('mulE', 'ppem', 64)),
+            ('set', 'q', ('call', 'signed_tdiv', 'px', 'den')),
+            ('set', 'r', ('sub', 'px', ('mulE', 'q', 'den'))),
+            ('set', 'sgn', 1),
+            ('if', ('lt', 'r', 0), [('set', 'sgn', -1), ('set', 'r', ('neg', 'r'))]),
+            ('set', 't', ('call', 'mod_mul_div', 'r', upem, 'den')),
+            ('set', 'rem', ('raw_rs', None)),
+            ('if', ('ge', ('add', 'rem', 'rem'), 'den'), [('set', 't', ('add', 't', 1))]),
+            ('if', ('lt', 'sgn', 0), [('set', 't', ('neg', 't'))]),
+            ('if', ('gt', 'q', bpos), [('set', 'res', HI)],
+             [('if', ('lt', 'q', -bneg), [('set', 'res', LO)],
+               [('set', 'r', ('mulE', 'q', upem)),
+                ('if', ('and', ('gt', 't', 0),
+                        ('gt', 'r', ('sub', HI, 't'))),
+                 [('set', 'res', HI)],
+                 [('if', ('and', ('lt', 't', 0),
+                         ('lt', 'r', ('sub', LO, 't'))),
+                   [('set', 'res', LO)],
+                   [('set', 'res', ('add', 'r', 't'))])])])]),
+        ])]
+    return {
+        'cast_px': (['f', 'ppem'], ['res', 'q', 'r', 'sgn', 't', 'rem'], px_body),
+        'cast_funits': (['px', 'ppem'], ['res', 'q', 'r', 'sgn', 't', 'rem', 'den'], fu_body),
+    }
+
+
+def helper_frame_size(name, upem=2048):
+    """ヘルパのフレームサイズ (計画の frame_size_of 用)。"""
+    if name.startswith('tz_'):
+        return 0        # funcStorage 0 (仕様3.3)
+    if upem != 2048 and name in ('cast_px', 'cast_funits'):
+        args, locals_, _body = _cast_bodies(upem)[name]
+        return len(args) + len(locals_)
+    return H.fns[name][0].nslots
+
+
+def build_helpers(names, base_fdef, helper_bases, upem=2048):
+    """ヘルパ FDEF 群を計画フレーム位置へ再配置して生成する。
+    helper_bases は storage_plan が干渉割当で決めた絶対スロット。
+    戻り値: (bytecode, fid_map)"""
+    fid_map = {n: base_fdef + i for i, n in enumerate(names)}
+    cast_defs = _cast_bodies(upem) if upem != 2048 else {}
+    slot_base = dict(helper_bases)
+    mmd_rem = None
+    if 'mod_mul_div' in names:
+        orig = H.fns['mod_mul_div'][0]
+        mmd_rem = slot_base['mod_mul_div'] + (
+            orig.slot['s_mmd_rem'] - min(orig.slot.values()))
+    # H.FID is process-global; serialize relocation (D03/E01 race).
+    H.RELOC_LOCK.acquire()
+    old_fid = dict(H.FID)
+    try:
+        H.FID.update(fid_map)
+        code = b''
+        for n in names:
+            if n.startswith('tz_'):
+                # tz_j: カーソルを引数・戻り値とする階層ヘルパ。
+                # FID は BaseFDEF オフセット込み計画値で、段間
+                # 呼出もその FID を使う (連続とは限らない)。
+                j = int(n[3:])
+                if j == 0:
+                    from vtlib import pushb
+                    body = (op('DUP') + pushb([0]) + op('WS')
+                            + pushb([1]) + op('ADD')) * 16
+                else:
+                    prev = fid_map[f'tz_{j - 1}']
+                    body = (tsc.PCS(prev) + op('CALL')) * 2
+                code += tsc.PCS(fid_map[n]) + op('FDEF') + body \
+                    + op('ENDF')
+                continue
+            if n in cast_defs:
+                args, locals_, body = cast_defs[n]
+                fn = object.__new__(H.Fn)
+                fn.name = n; fn.fid = fid_map[n]; fn.args = list(args)
+                fn.slot = {k: slot_base[n] + i
+                           for i, k in enumerate(args + locals_)}
+                fn.nslots = len(args) + len(locals_)
+                body2 = _relocate_body(body, mmd_rem)
+                chunk, _sz = fn.define(body2, 'res')
+                code += chunk
+                continue
+            orig, body, ret = H.fns[n]
+            fn = object.__new__(H.Fn)
+            fn.name = n
+            fn.fid = fid_map[n]
+            fn.args = list(orig.args)
+            offset = slot_base[n] - min(orig.slot.values())
+            fn.slot = {k: v + offset for k, v in orig.slot.items()}
+            fn.nslots = orig.nslots
+            body2 = _relocate_body(body, mmd_rem)
+            chunk, _sz = fn.define(body2, ret)
+            code += chunk
+    finally:
+        H.FID.clear()
+        H.FID.update(old_fid)
+        H.RELOC_LOCK.release()
+    return code, fid_map
+
+
+# --- 静的スタックピーク推定 --------------------------------------------------
+
+# opcode -> (pops, pushes)。生成列に現れるもの中心。未知は保守的に (0,1)。
+_STACK_EFFECT = {}
+for _op in ('ADD', 'SUB', 'MUL', 'DIV', 'EQ', 'NEQ', 'LT', 'LTEQ', 'GT',
+            'GTEQ', 'AND', 'OR', 'MIN', 'MAX'):
+    _STACK_EFFECT[_op] = (2, 1)
+for _op in ('NEG', 'ABS', 'NOT', 'FLOOR', 'CEILING', 'ROUND0', 'NROUND0'):
+    _STACK_EFFECT[_op] = (1, 1)
+for _op in ('POP', 'SRP0', 'SRP1', 'SRP2', 'SZPS', 'SLOOP', 'SMD', 'SCVTCI',
+            'SSWCI', 'SSW', 'SDB', 'SDS', 'SCANCTRL', 'SCANTYPE', 'INSTCTRL',
+            'MDAP0', 'MDAP1', 'UTP'):
+    _STACK_EFFECT[_op] = (1, 0)
+_STACK_EFFECT.update({
+    'DUP': (1, 2), 'SWAP': (2, 2), 'CINDEX': (1, 1), 'MINDEX': (1, 1),
+    'RS': (1, 1), 'WS': (2, 0), 'WCVTF': (2, 0), 'WCVTP': (2, 0),
+    'RCVT': (1, 1), 'MPPEM': (0, 1), 'MPS': (0, 1), 'DEPTH': (0, 1),
+    'GC0': (1, 1), 'GC1': (1, 1), 'SCFS': (2, 0), 'MD0': (2, 1), 'MD1': (2, 1),
+    'ALIGNRP': (1, 0), 'SHPIX': (2, 0), 'IP': (1, 0), 'SHP0': (1, 0),
+    'SHP1': (1, 0), 'IF': (1, 0), 'JROT': (2, 0), 'JROF': (2, 0),
+    'JMPR': (1, 0), 'LOOPCALL': (2, 0), 'CLEAR': (0, 0),
+})
+_OPNAME = {}
+try:
+    from vtlib import OP as _OP
+    _OPNAME = {v: k for k, v in _OP.items()}
+except Exception:  # noqa: BLE001
+    pass
+
+
+def static_stack_peak(code: bytes, fid_peak: dict | None = None) -> int:
+    """CFG 抽象解釈による静的スタックピーク上限推定 (stackpeak.py)。
+    CALL は fid_peak 表値で加算し、IF/ELSE 合流・ジャンプ・SLOOP を
+    扱う。unbounded の場合は大きなセンチネルを返し、申告上限超過
+    として TH073 で止まる。"""
+    return _stackpeak.static_stack_peak(code, fid_peak or {})
+
+# --- stab 本体 (Discrete/Continuous × All/RandomSinglePoint) ----------------
+
+# FreeType TT_RunIns 総命令数上限 (仕様5.6.2(3) TH238)。
+STAB_ALL_INS_CAP = 1_000_000
+
+def stab_all_estimate(points, stepping, interval, default_amp,
+                      exc_intervals=()):
+    """select=All stab断片単独の推定実行命令数 (TH238判定用)。
+
+    係数は仕様5.6.2(3)で固定された Standalone 正規生成の値と
+    同一であり、Modify 生成も K06 round3 で同じ16倍アンロール
+    ループ＋共有ヘルパ (schrage/signed_mod/lerp32) 形へ揃えた
+    ため、両プロファイルで同じ推定式を使う。Modify 実コストは
+    reports/round3-k06.md の INSCNT 実測で係数を検証した
+    (fullpath.stab_all_estimate と同値であることは
+    test_k06_round3.py で照合する)。ホスト時刻最悪ケース
+    (Continuous k>=2 では r_t~k/2)。exc_intervals は
+    (lo, hi, amp, mask) の列で mask は None/0(X)/1(Y)。
+    推定は stab 断片単独で、既存ヒント・整列・when・compute・
+    IUP は含まない。無警告は完走保証ではない。"""
+    def axis_cost(amp):
+        return 2450 if amp == 0 or abs(amp) >= 2147483647 else 3650
+    continuous = stepping == 'Continuous' and interval >= 2
+    fields = 2 if continuous else 1
+    lerp = 0
+    if continuous:
+        bl = max(1, int(interval).bit_length())
+        lerp = 700 + 300 * bl + 1600 * max(0, bl - 25)
+    def point_cost(ax, ay):
+        return fields * (axis_cost(ax) + axis_cost(ay)) \
+            + (2 * lerp if continuous else 0)
+    base_pt = point_cost(default_amp, default_amp)
+    total = 5600 * fields + points * (base_pt
+                                      + 20 * len(exc_intervals))
+    for lo, hi, amp, mask in exc_intervals:
+        ax = amp if mask in (None, 0) else 0
+        ay = amp if mask in (None, 1) else 0
+        total += (hi - lo + 1) * (point_cost(ax, ay) - base_pt)
+    return total
+
+
+def _stab_code(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
+    # tsc 式生成は H.FID を参照するため、生成全体で再配置値を有効にする
+    # H.FID is process-global; serialize relocation (D03/E01 race).
+    H.RELOC_LOCK.acquire()
+    old_fid = dict(H.FID)
+    try:
+        H.FID.update(fid_map)
+        return _stab_code_inner(gp, gid, npts, stab_slot, slot_base,
+                                slot_alloc, fid_map)
+    finally:
+        H.FID.clear(); H.FID.update(old_fid)
+
+
+def _stab_code_inner(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
+    """Phase7 stab 生成。戻り値 (bytecode, warnings)。
+
+    仕様5.6.2: RandomSinglePoint でも選択点について exceptions の
+    振幅・軸マスクを適用する (default は例外に合致しない場合のみ)。
+    Continuous は変位場 D_s と D_{s+1} の補間で、選択点がステップ
+    間で移動した場合は旧選択点 (D_s->0) と新選択点 (0->D_{s+1})
+    の両点を補間する。k=1 では r_t=0 で D=D_s のため次ステップを
+    計算しない (t=2^31-1 でも s+1 を作らない)。"""
+    info = _validate_stab(gp.stab)
+    k = info['interval']
+    select = info.get('select', 'All')
+    stepping = info.get('stepping', 'Discrete')
+    default = info.get('default', 0)
+    amps = [(default, None)] * npts
+    seen = set(); warnings = []; exc_pts = []
+    for pts, disp, mask in info.get('exceptions', []):
+        for pt in pts:
+            if not (0 <= pt < npts):
+                raise GenerateError(mp.TH073, f"stab 例外点 {pt} が範囲外")
+            if pt in seen:
+                warnings.append('TH203'); continue
+            seen.add(pt); exc_pts.append(pt); amps[pt] = (disp, mask)
+    if npts == 0:
+        return b'', warnings
+    required = ['signed_tdiv', 'signed_mod', 'bitop', 'schrage']
+    if stepping == 'Continuous' and k >= 2:
+        required.append('lerp32')
+    missing = [n for n in required if n not in fid_map]
+    if missing:
+        raise GenerateError(
+            mp.TH073, f"stab 生成に必要なヘルパが計画に無い: {missing}")
+    def V(n): return ('var', n)
+    def L(v): return ('lit', v)
+    def B(o, a, b): return ('bin', o, a, b)
+    comp = tsc.Comp({})
+    comp.next = slot_base
+    comp.fid = dict(fid_map)
+    scope = 'stab'
+    items = []
+    # 例外区間 (defaultと異なる (振幅,マスク) の連続run)。select=All
+    # のループ内選択と TH238 推定の双方で使う。例外宣言数にのみ
+    # 依存し、頂点数には依存しない。
+    exc = []
+    for pt in range(npts):
+        if amps[pt] == (default, None):
+            continue
+        if exc and exc[-1][1] == pt - 1 and exc[-1][2:] == list(amps[pt]):
+            exc[-1][1] = pt
+        else:
+            exc.append([pt, pt, amps[pt][0], amps[pt][1]])
+    # TH238 (仕様5.6.2(3)): select=All の実行命令数は意味論上
+    # O(P) で、推定が FreeType 上限を超える場合は警告する
+    # (致命ではない。直接 Program API でも送出する。致命診断が
+    # ある場合は例外で生成自体が止まるため警告は残らない)。
+    if select == 'All' and stab_all_estimate(
+            npts, stepping, k, default,
+            [tuple(e) for e in exc]) > STAB_ALL_INS_CAP:
+        warnings.append('TH238')
+    # 固定部16スロット内: 基本12 + select=All の軸振幅選択3
+    # (__ax/__ay/__aa)。Continuous select=All は並行RNGの
+    # 次ステップ状態 __x1 を追加してちょうど16
+    # (K06 round2 統合: フィールドテープ4P廃止、確保一律20。
+    # round3: select=All を16倍アンロールループ化)。
+    _vars = ['__t', '__s', '__r', '__x', '__u', '__dx', '__dy', '__pt',
+             '__d0', '__pt0', '__dx0', '__dy0', '__ax', '__ay', '__aa']
+    if stepping == 'Continuous' and k >= 2 and select == 'All':
+        _vars.append('__x1')
+    for var in _vars:
+        items += comp.S(('decl', var, L(0)), scope, None)
+    # ホスト時間読み出し (relocate 時は専用スロット)
+    tslot = comp.slot(scope, '__t')
+    items.append(PC32(stab_slot) + op('RS') + PC32(tslot) + op('SWAP') + op('WS'))
+    items += comp.S(('assign', '__s', B('/', V('__t'), L(k))), scope, None)
+    items += comp.S(('assign', '__r', B('%', V('__t'), L(k))), scope, None)
+    items += comp.S(('if', B('<', V('__r'), L(0)),
+                     [('assign', '__s', B('-', V('__s'), L(1))),
+                      ('assign', '__r', B('+', V('__r'), L(k)))], None), scope, None)
+    def advance(var='__x'):
+        # Schrage RNG 進行は共有ヘルパ呼出 (仕様5.6.2(3))。
+        # 旧 Modify 生成は算術を頂点ごとにインライン展開しており、
+        # 約1,068B/点・約9,650命令/点 (Discrete) で P>=31 から
+        # glyph命令長32,767B超の未捕捉例外、P>=62 で TH111 と
+        # なり、総命令数上限より先にコード量で死んでいた
+        # (reports/round3-k06.md 実測)。
+        # tsc.Comp は hcall 式を持たないため生バイトで呼ぶ
+        # (fullpath 側の hcall 展開と同形: 引数→FID→CALL)。
+        return [PC32(comp.slot(scope, var)) + comp.E(V(var), scope)
+                + PC32(fid_map['schrage']) + op('CALL') + op('WS')]
+    def seed(step_expr, var='__x'):
+        e = B('+', B('%', B('&', B('^', step_expr, L(gid * 32749)),
+                            L(2147483647)), L(2147483646)), L(1))
+        return comp.S(('assign', var, e), scope, None)
+    def disp_expr(d):
+        if d == 0:
+            return L(0)
+        if abs(d) < 2147483647:
+            mag = B('%', B('-', V('__u'), L(1)), L(abs(d) + 1))
+        else:
+            mag = B('-', V('__u'), L(1))
+        sign = B('-', L(1), B('*', L(2), B('%', V('__u'), L(2))))
+        return B('*', L(1 if d > 0 else -1), B('*', sign, mag))
+    tape_base = slot_base + _splan.STAB_FIXED_SLOTS
+    # 軸ごとに非ゼロ変位があり得るか (SHPIX 省略判定。乱数消費は
+    # 振幅・省略の有無によらず仕様どおり常に行う)。
+    possible = [default != 0 or any(
+        amps[pt][0] != 0 and amps[pt][1] in (None, axis)
+        for pt in exc_pts) for axis in (0, 1)]
+
+    def rsp_field(step_expr):
+        """RandomSinglePoint の1ステップ分: __pt/__dx/__dy を確定する。
+
+        X1 で選択点、X2/X3 を両軸の乱数として必ず消費する
+        (仕様5.6.2-3)。振幅は選択点が例外に合致すればその値と
+        軸マスク、しなければ default (マスクなし) を使う
+        (仕様5.6.2-4、先勝ちは amps 構築時に解決済み)。"""
+        out = seed(step_expr) + advance()  # X1 warmup = 選択用
+        out += comp.S(('assign', '__pt', B('%', V('__x'), L(npts))),
+                      scope, None)
+        for axis in (0, 1):
+            out += advance()
+            out += comp.S(('assign', '__u', V('__x')), scope, None)
+            var = '__dx' if axis == 0 else '__dy'
+            out += comp.S(('assign', var, disp_expr(default)), scope, None)
+            for pt in exc_pts:
+                d, mask = amps[pt]
+                e = disp_expr(d) if mask in (None, axis) else L(0)
+                out += comp.S(
+                    ('if', B('==', V('__pt'), L(pt)),
+                     [('assign', var, e)], None), scope, None)
+        return out
+
+    def rsp_shpix():
+        out = []
+        for axis, axis_op in ((0, 'SVTCA1'), (1, 'SVTCA0')):
+            if possible[axis]:
+                var = '__dx' if axis == 0 else '__dy'
+                out.append(op(axis_op) + comp.E(V('__pt'), scope)
+                           + comp.E(V(var), scope) + op('SHPIX'))
+        return out
+
+    def lerp_shpix(axis_op, pt_expr, d0_expr, d1_expr):
+        # lerp32(D0, D1, r_t, k): 引数を順に積み、頂上=最後の引数 (k)
+        return (op(axis_op) + comp.E(pt_expr, scope)
+                + comp.E(d0_expr, scope) + comp.E(d1_expr, scope)
+                + comp.E(V('__r'), scope) + PC32(k)
+                + PC32(fid_map['lerp32']) + op('CALL') + op('SHPIX'))
+
+    def disp_assign(dst, uvar, ampvar):
+        # 動的振幅形 (fullpath._stab_fragment と同形): 巨大振幅
+        # (|amp|>=2^31-1、-2^31 の否定が負へ回る場合含む) では
+        # 剰余を省略し u-1、通常は (u-1) mod (|amp|+1)。符号は
+        # u 偶奇と amp 符号で反転する。論理 or を使い、bitop
+        # ヘルパを頂点ごとに呼ばない (K06 round2)。
+        out = []
+        out += comp.S(('assign', '__aa', V(ampvar)), scope, None)
+        out += comp.S(('if', B('<', V('__aa'), L(0)),
+                       [('assign', '__aa', ('un', '-', V('__aa')))],
+                       None), scope, None)
+        out += comp.S(
+            ('if', ('or', B('<', V('__aa'), L(0)),
+                    B('>=', V('__aa'), L(2147483647))),
+             [('assign', dst, B('-', V(uvar), L(1)))],
+             [('assign', dst,
+               B('%', B('-', V(uvar), L(1)),
+                 B('+', V('__aa'), L(1))))]),
+            scope, None)
+        out += comp.S(('if', B('==', B('%', V(uvar), L(2)), L(1)),
+                       [('assign', dst, ('un', '-', V(dst)))], None),
+                      scope, None)
+        out += comp.S(('if', B('<', V(ampvar), L(0)),
+                       [('assign', dst, ('un', '-', V(dst)))], None),
+                      scope, None)
+        return out
+
+    def all_loop():
+        """select=All: 16倍アンロールループ (仕様5.6.2(3))。
+
+        コード量・Storage は P によらず O(1) (例外区間数には
+        依存する)。実行命令数は意味論上 O(P) のままで、上限
+        超過は TH238 警告で示す。Continuous k>=2 は並行RNG
+        (__x=D_s、__x1=D_{s+1}) で乱数消費順 (頂点順に X,Y)
+        を両フィールドで保つ。k=1 / Discrete は1フィールドで
+        次ステップを作らない (t=2^31-1 でも溢れない)。"""
+        continuous = stepping == 'Continuous' and k >= 2
+        out = seed(V('__s')) + advance()          # X1 warmup
+        if continuous:
+            out += seed(B('+', V('__s'), L(1)), '__x1') \
+                + advance('__x1')
+        def point_items():
+            o = []
+            o += comp.S(('assign', '__ax', L(default)), scope, None)
+            o += comp.S(('assign', '__ay', L(default)), scope, None)
+            for elo, ehi, eval_, emask in exc:
+                cond = B('==', V('__pt'), L(elo)) if elo == ehi else \
+                    ('and', B('>=', V('__pt'), L(elo)),
+                     B('<=', V('__pt'), L(ehi)))
+                body = [('assign', '__ax',
+                         L(eval_ if emask in (None, 0) else 0)),
+                        ('assign', '__ay',
+                         L(eval_ if emask in (None, 1) else 0))]
+                o += comp.S(('if', cond, body, None), scope, None)
+            for axis, axis_op in ((0, 'SVTCA1'), (1, 'SVTCA0')):
+                ampvar = '__ax' if axis == 0 else '__ay'
+                o += advance()
+                o += disp_assign('__d0', '__x', ampvar)
+                if continuous:
+                    o += advance('__x1')
+                    # __dx を D_{s+1} 変位の一時置きに再利用する
+                    o += disp_assign('__dx', '__x1', ampvar)
+                    o.append(
+                        comp.E(B('==', V('__r'), L(0)), scope)
+                        + op('IF')
+                        + b''.join(comp.S(
+                            ('assign', '__dy', V('__d0')),
+                            scope, None))
+                        + op('ELSE')
+                        + (PC32(comp.slot(scope, '__dy'))
+                           + comp.E(V('__d0'), scope)
+                           + comp.E(V('__dx'), scope)
+                           + comp.E(V('__r'), scope) + PC32(k)
+                           + PC32(fid_map['lerp32']) + op('CALL')
+                           + op('WS'))
+                        + op('EIF'))
+                else:
+                    o += comp.S(('assign', '__dy', V('__d0')),
+                                scope, None)
+                o.append(op(axis_op) + comp.E(V('__pt'), scope)
+                         + comp.E(V('__dy'), scope) + op('SHPIX'))
+            o += comp.S(('assign', '__pt',
+                         B('+', V('__pt'), L(1))), scope, None)
+            return o
+        out += comp.S(('assign', '__pt', L(0)), scope, None)
+        ls, le = comp.newlab('stabS'), comp.newlab('stabE')
+        out += [('label', ls),
+                ('jrof', le, comp.E(B('<', V('__pt'), L(npts)),
+                                    scope))]
+        for _j in range(16):
+            # 端数ガード: P を超えた頂点は乱数を消費しない
+            out.append(comp.E(B('<', V('__pt'), L(npts)), scope)
+                       + op('IF'))
+            out += point_items()
+            out.append(op('EIF'))
+        out += [('jmp', ls), ('label', le)]
+        return out
+
+    if select == 'All':
+        items += all_loop()
+        if comp.next > tape_base:
+            raise GenerateError(mp.TH073, "stab 変数確保が固定部を超える")
+    elif stepping == 'Discrete' or k == 1:
+        # Continuous でも k=1 は r_t=0 で D=D_s。次ステップ s+1 は
+        # 計算しない (仕様5.6.2-3: t=2^31-1 でも溢れない)。
+        items += rsp_field(V('__s')) + rsp_shpix()
+    elif select == 'RandomSinglePoint':
+        # D_s は旧選択点のみ、D_{s+1} は新選択点のみ非ゼロ。
+        # 同一点ならその点を、移動していれば両点を 0 との間で
+        # 補間する (仕様5.6.2-5 の全頂点統一式の等価形)。
+        items += rsp_field(V('__s'))
+        for dst, src in (('__pt0', '__pt'), ('__dx0', '__dx'),
+                         ('__dy0', '__dy')):
+            items += comp.S(('assign', dst, V(src)), scope, None)
+        items += rsp_field(B('+', V('__s'), L(1)))
+        if comp.next > tape_base:
+            raise GenerateError(mp.TH073, "stab 変数確保が固定部を超える")
+        items.append(comp.E(B('==', V('__pt0'), V('__pt')), scope)
+                     + op('IF'))
+        for axis, axis_op in ((0, 'SVTCA1'), (1, 'SVTCA0')):
+            if possible[axis]:
+                var = '__dx' if axis == 0 else '__dy'
+                items.append(lerp_shpix(axis_op, V('__pt'),
+                                        V(var + '0'), V(var)))
+        items.append(op('ELSE'))
+        for axis, axis_op in ((0, 'SVTCA1'), (1, 'SVTCA0')):
+            if possible[axis]:
+                var = '__dx' if axis == 0 else '__dy'
+                items.append(lerp_shpix(axis_op, V('__pt0'),
+                                        V(var + '0'), L(0)))
+                items.append(lerp_shpix(axis_op, V('__pt'),
+                                        L(0), V(var)))
+        items.append(op('EIF'))
+    if info.get('inject'):
+        pg = (gid * 32749) % npts
+        delta = ((gid % 7) + 1) * (1 if gid % 2 == 0 else -1)
+        items.append(op('SVTCA0' if gid % 2 == 0 else 'SVTCA1')
+                     + PC32(pg) + PC32(delta) + op('SHPIX'))
+    # 生成実使用 (comp.next まで) が計画確保量以下であることを照合する。
+    # 確保量は stepping/P によらず一律20 (storage_plan.stab_alloc)。
+    if comp.next > slot_base + slot_alloc:
+        raise GenerateError(mp.TH073, "stab スロット確保が不足")
+    # H.FID is process-global; serialize relocation (D03/E01 race).
+    H.RELOC_LOCK.acquire()
+    old_fid = dict(H.FID)
+    try:
+        H.FID.update(fid_map)
+        code = comp.assemble(items)
+    finally:
+        H.FID.clear(); H.FID.update(old_fid)
+    return code, warnings
+
+
+# --- 生成本体 ----------------------------------------------------------------
+
+def _batch_shpix(pts, slot):
+    code = b''
+    for i in range(0, len(pts), 254):
+        ch = pts[i:i + 254]
+        code += (P(len(ch)) + op('SLOOP')
+                 + b''.join(PC32(p) for p in ch)
+                 + PC32(slot) + op('RS') + op('SHPIX'))
+    return code
+
+
+def _program_helpers(program: Program) -> list[str]:
+    """使用式から到達可能な共有ヘルパ (依存閉包・依存順)。"""
+    scan_src = dict(program.functions)
+    if program.prep_stmts:
+        scan_src['__prep__'] = {'params': [], 'body': program.prep_stmts}
+    for i, gp in enumerate(program.glyphs):
+        if gp.scalar_stmts:
+            scan_src[f'__glyph{i}__'] = {'params': [],
+                                         'body': gp.scalar_stmts}
+    helpers = needed_helpers(scan_src)
+    # stab 本体が使うヘルパも依存閉包へ入れる
+    stab_extra = set()
+    for gp in program.glyphs:
+        if gp.stab is not None:
+            stab_extra.update(('signed_tdiv', 'signed_mod', 'bitop',
+                               'schrage'))
+            if gp.stab.get('stepping') == 'Continuous':
+                stab_extra.add('lerp32')
+    if stab_extra:
+        helpers = needed_helpers({**scan_src, '__stab__': {
+            'params': [], 'body': [('return', ('bin', '/', ('lit', 1),
+            ('bin', '%', ('bin', '&', ('bin', '^', ('lit', 1), ('lit', 2)),
+             ('lit', 3)), ('lit', 4))))]}})
+        if stab_extra - set(helpers):
+            order = []
+
+            def _visit(n):
+                for d in HELPER_DEPS[n]:
+                    _visit(d)
+                if n not in order:
+                    order.append(n)
+
+            for n in helpers + sorted(stab_extra):
+                _visit(n)
+            helpers = order
+    # tz ゼロ初期化階層 (仕様3.3): 大域 tape (top/prep) とグリフ
+    # tape のうち最長 N>16 の必要段 tz_0..tz_k のみを参照する。
+    # fn 内 tape は初期化列を持たない (宣言自体が TH045) ため数えない。
+    tape_lengths = [entry[1] for entry in program.top_tapes]
+    for stmts in [program.prep_stmts] + [gp.scalar_stmts
+                                         for gp in program.glyphs]:
+        decls: list = []
+        _collect_tapes(stmts, decls)
+        tape_lengths += [n for _name, n in decls]
+    tz_k = max(((n // 16).bit_length() - 1
+                for n in tape_lengths if n > 16), default=None)
+    if tz_k is not None:
+        helpers = helpers + [f'tz_{j}' for j in range(tz_k + 1)]
+    return helpers
+
+
+def _glyph_needs_shift(gp: GlyphProgram, font=None,
+                       selector_band=None) -> bool:
+    if any(isinstance(o, (list, tuple)) and o
+           and ((o[0] == 'shift' and len(o) > 1
+                 and isinstance(o[1], (list, tuple)) and o[1]
+                 and o[1][0] == 'edge')
+                or o[0] == 'shift_pts') for o in gp.ops):
+        return True
+    # 多点 dyn_shift は変位単回評価の s_tmp が要る
+    if any(isinstance(node, tuple) and len(node) >= 2
+           and node[0] == 'dyn_shift' and len(node[1]) > 1
+           for node in _walk_ast(gp.scalar_stmts)):
+        return True
+    # 多頂点 when の昇格/帯域外 SHPIX は計画 s_tmp (既存 shift
+    # スロットと共用) が要る (仕様5.4(5))。純帯域内 DELTAP・
+    # 単頂点・ゼロ変位・空区間は確保しない。形式不正の when は
+    # ここでは確保せず、生成段の診断へ委ねる。
+    i = 0
+    while i < len(gp.ops):
+        o = gp.ops[i]
+        if not isinstance(o, (list, tuple)) or not o \
+                or o[0] not in ("when", "when_edge"):
+            i += 1
+            continue
+        try:
+            if o[0] == "when":
+                pts, parsed, i = _group_when_ops(gp.ops, i)
+                npts = len(pts)
+            else:
+                parsed = _parse_when_op(o)
+                i += 1
+                npts = None     # エッジ頂点数は抽出して決める
+        except GenerateError:
+            i += 1
+            continue
+        _kind, target, _ax, _raw, merged, _empty, _overlap, disp = parsed
+        if not _when_shpix_needed(2, merged, disp):
+            continue            # 昇格/帯域外でなければ s_tmp 不要
+        if npts is not None:
+            if npts > 1:
+                return True
+            continue
+        # when_edge: 構成頂点が2つ以上なら確保。抽出できない
+        # 場合は安全側に確保し、本来の診断は生成段で出す。
+        if font is None:
+            return True
+        try:
+            gid = mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)
+            contours, contour_flags = extract_outline(font, gid)
+            flagged = [[(x, y, contour_flags[ci][k])
+                        for k, (x, y) in enumerate(c)]
+                       for ci, c in enumerate(contours)]
+            g = geo.Glyph(flagged, capH=cap_height_ref(font))
+            upem = font["head"].unitsPerEm
+            g.band = (mp.selector_band(upem) if selector_band is None
+                      else selector_band)
+            if len(g.sel_edge(target)['pts']) > 1:
+                return True
+        except Exception:  # noqa: BLE001 - 診断は生成段が本来の形で出す
+            return True
+    return False
+
+
+def scan_storage_slots(code: bytes) -> set[int]:
+    """生成バイトコード中の定数確定 WS[]/RS[] スロット即値を集める。
+
+    線形走査 + 定数畳み込み (PushConst32 の ADD 形式含む) の保守的
+    近似で、確定できないスロット (tape 動的アドレス等) は含めない。
+    既存スロット非踏みの実生成照合に使う。
+    """
+    slots: set[int] = set()
+    stack: list = []
+    i = 0
+    while i < len(code):
+        opc = code[i]
+        i += 1
+        if 0xB0 <= opc <= 0xB7:            # PUSHB[n]
+            n = opc - 0xAF
+            stack.extend(code[i:i + n])
+            i += n
+        elif 0xB8 <= opc <= 0xBF:          # PUSHW[n]
+            n = opc - 0xB7
+            for k in range(n):
+                stack.append(struct.unpack(
+                    ">h", code[i + 2 * k:i + 2 * k + 2])[0])
+            i += 2 * n
+        elif opc == 0x40:                  # NPUSHB
+            n = code[i]
+            i += 1
+            stack.extend(code[i:i + n])
+            i += n
+        elif opc == 0x41:                  # NPUSHW
+            n = code[i]
+            i += 1
+            for k in range(n):
+                stack.append(struct.unpack(
+                    ">h", code[i + 2 * k:i + 2 * k + 2])[0])
+            i += 2 * n
+        elif opc in (0x60, 0x61):          # ADD / SUB
+            b = stack.pop() if stack else None
+            a = stack.pop() if stack else None
+            if a is not None and b is not None:
+                stack.append(a + b if opc == 0x60 else a - b)
+            else:
+                stack.append(None)
+        elif opc == 0x20:                  # DUP
+            stack.append(stack[-1] if stack else None)
+        elif opc == 0x21:                  # POP
+            if stack:
+                stack.pop()
+        elif opc == 0x23:                  # SWAP
+            if len(stack) >= 2:
+                stack[-1], stack[-2] = stack[-2], stack[-1]
+            else:
+                stack.clear()
+        elif opc == 0x42:                  # WS: [..., slot, value]
+            if stack:
+                stack.pop()
+            slot = stack.pop() if stack else None
+            if slot is not None:
+                slots.add(slot)
+        elif opc == 0x43:                  # RS: [..., slot] -> value
+            slot = stack.pop() if stack else None
+            if slot is not None:
+                slots.add(slot)
+            stack.append(None)
+        elif opc == 0x45:                  # RCVT
+            if stack:
+                stack.pop()
+            stack.append(None)
+        elif opc == 0x4B:                  # MPPEM
+            stack.append(None)
+        else:
+            # 効果不明の命令・分岐・呼出では定数追跡を捨てる (誤検出回避)
+            stack.clear()
+    return slots
+
+
+def _shadow_save_code(splan: _splan.StoragePlan) -> bytes:
+    """prep 末保存列: shadow <- S の大域スロット昇順 (仕様 5.5.1)。"""
+    return b''.join(tsc.PCS(shadow) + tsc.PCS(gslot)
+                    + op('RS') + op('WS')
+                    for gslot, shadow in splan.shadow_targets)
+
+
+def _shadow_restore_code(splan: _splan.StoragePlan) -> bytes:
+    """復元対象グリフ先頭復元列: S の大域 <- shadow (仕様 5.5.1)。
+    Keep+Append では既存命令 -> GS 初期化列 -> 本列 -> 生成列の順に
+    なるため、既存命令による大域破壊からも生成列を守る。復元対象外
+    グリフ・生成指定なしグリフの破壊は、次に復元対象グリフが
+    描かれる時点で復元される。部分復元最適化はしない。"""
+    return b''.join(tsc.PCS(gslot) + tsc.PCS(shadow)
+                    + op('RS') + op('WS')
+                    for gslot, shadow in splan.shadow_targets)
+
+
+def _generate(font, program: Program, base_fdef: int, base_cvt: int,
+              *, keep_append: bool, stab_slot: int | None,
+              splan: _splan.StoragePlan, helpers: list[str],
+              selector_band: int | None = None):
+    """正規 Storage 単一割当計画 (splan) を消費して生成する。
+
+    戻り値: (payload, gids, warnings, helpers, peak, used_slots)。
+    used_slots は実生成が参照したスロット集合で、計画範囲
+    [BaseStorage, BaseStorage+new_storage) の外へ出れば止める
+    (既存スロット・予約0は TH116、それ以外は TH073。生成コード
+    自身の計画内スロットと stab ホストスロットは対象外)。
+    raw WS[]/RS[] の TH116 分類は計画段 (storage_plan.build_plan)
+    で済んでいる。
+    """
+    upem = font["head"].unitsPerEm
+    used_slots: set[int] = set()
+
+    # 1. 共有ヘルパ (計画フレーム位置へ再配置) + ユーザー関数 +
+    #    prep/compute スカラー生成 (計画スロットのみ消費)
+    helper_code = b''
+    fid_peak: dict[int, int] = {}
+    fid_map: dict[str, int] = {}
+    if helpers:
+        helper_code, fid_map = build_helpers(
+            helpers, base_fdef, splan.helper_bases, upem=upem)
+        # tz は引数1 (カーソル)・戻り値1 (カーソル+16*2^j)
+        fid_peak = {fid_map[n]: (HELPER_PEAK[n],
+                                 1 if n.startswith('tz_')
+                                 else len(H.fns[n][0].args), 1)
+                    for n in helpers}
+        for n in helpers:
+            base = splan.helper_bases[n]
+            used_slots.update(range(base, base + helper_frame_size(n, upem)))
+
+    fpgm = helper_code
+    user_fpgm = b''
+    prep = b''
+    glyph_scalar: dict[int, bytes] = {}
+    has_scalar = bool(program.functions or program.prep_stmts
+                      or program.top_tapes or program.prep_call
+                      or any(gp.scalar_stmts for gp in program.glyphs))
+    if has_scalar:
+        # E03 生成時ガード: 動的 WS[]/RS[] を文脈別許可区間で
+        # 包む。呼出側 Program は変更しない (コピーへ適用)。
+        guard = splan.ws_guard_intervals or {
+            'prep': [], 'glyph': [], 'fn': {}}
+        try:
+            guarded_functions = {
+                n: dict(f, body=ws_guard.guard_stmts(
+                    f.get('body'), guard['fn'].get(n, guard['prep']),
+                    splan.total_storage)[0])
+                for n, f in program.functions.items()}
+            guarded_prep = ws_guard.guard_stmts(
+                program.prep_stmts, guard['prep'],
+                splan.total_storage)[0]
+            guarded_glyph = [
+                ws_guard.guard_stmts(
+                    gp.scalar_stmts,
+                    guard['glyph'][i]
+                    if i < len(guard['glyph']) else guard['prep'],
+                    splan.total_storage)[0]
+                for i, gp in enumerate(program.glyphs)]
+        except ws_guard.GuardError as e:
+            raise GenerateError(mp.TH073, str(e)) from e
+        comp = _GenComp(guarded_functions)
+        comp.fid = {n: base_fdef + len(helpers) + i
+                    for i, n in enumerate(program.functions)}
+        comp.plan = splan
+        comp.used_slots = used_slots
+        comp.cvt_base = base_cvt
+        comp.shift_slots = {f'glyph:{i}': slot for i, slot
+                            in splan.shift_slots.items()}
+        comp.asm_fns = frozenset(
+            n for n, f in program.functions.items()
+            if any(isinstance(node, tuple) and node
+                   and node[0] == 'raw'
+                   for node in _walk_ast(f.get('body'))))
+        comp.tz_fid = {int(n[3:]): fid_map[n] for n in helpers
+                       if n.startswith('tz_')}
+        glyph_tapes: dict[int, list] = {}
+        for i, gp in enumerate(program.glyphs):
+            decls: list = []
+            _collect_tapes(gp.scalar_stmts, decls)
+            glyph_tapes[i] = decls
+        old_fid = dict(H.FID)
+        try:
+            H.FID.update({n: base_fdef + i for i, n in enumerate(helpers)})
+            if program.functions:
+                user_fpgm = b''.join(comp.compile_fn(n)
+                                     for n in program.functions)
+                fpgm += user_fpgm
+            # prep: 大域 tape 初期化 (出現ごと・tz階層) -> prep 本体
+            prep_items: list = []
+            for name, base, n in splan.tape_allocs.get('global', []):
+                prep_items += comp.tape_init_items(
+                    'global', name, alloc=(base, n))
+            if program.prep_stmts:
+                prep_items += comp.B(guarded_prep, 'main', None)
+                prep_items.append(('label', '__ret__'))
+            if program.prep_call is not None:
+                fname, args, rel_cvt = program.prep_call
+                if fname not in program.functions:
+                    raise GenerateError(
+                        mp.TH073, f"prep_call の関数 {fname!r} が未定義")
+                code = b''.join(PC32(a) for a in reversed(args))
+                code += P(comp.fid[fname]) + op("CALL")
+                if rel_cvt is not None:
+                    if not (0 <= rel_cvt < len(program.cvt)):
+                        raise GenerateError(
+                            mp.TH073,
+                            f"prep_call の相対CVT索引 {rel_cvt} が範囲外")
+                    code += P(base_cvt + rel_cvt) + op("SWAP") + op("WCVTF")
+                else:
+                    code += op("POP")
+                prep_items.append(code)
+            # shadow 保存: prep 本体・prep_call の後 (prep 末) で
+            # S の確定値を shadow へ退避する。
+            if splan.shadow_targets:
+                prep_items.append(_shadow_save_code(splan))
+                for gslot, shadow in splan.shadow_targets:
+                    used_slots.update((gslot, shadow))
+            prep = comp.assemble(prep_items) if prep_items else b''
+            # グリフ compute/asm: tape 初期化 + 本体 (IUP 前へ挿入)
+            for i, gp in enumerate(program.glyphs):
+                if not gp.scalar_stmts and not glyph_tapes[i]:
+                    continue
+                items: list = []
+                # 兄弟 compute 同名 tape も出現ごとに非共有 base を
+                # 個別にゼロ初期化する (仕様3.3)
+                for name, base, n in splan.tape_allocs.get(
+                        f'glyph:{i}', []):
+                    items += comp.tape_init_items(
+                        f'glyph:{i}', name, alloc=(base, n))
+                items += comp.B(guarded_glyph[i], f'glyph:{i}', None)
+                items.append(('label', '__ret__'))
+                glyph_scalar[i] = comp.assemble(items)
+        finally:
+            H.FID.clear()
+            H.FID.update(old_fid)
+
+    # 2. グリフ生成 (shift 一時・stab 領域は計画のエフェメラル内)
+    glyph_instr: dict[int, bytes] = {}
+    gids: dict[int, int] = {}
+    warnings: list[str] = list(program.warnings)
+    for gi, gp in enumerate(program.glyphs):
+        gid = mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)
+        if gid in glyph_instr:
+            raise GenerateError(
+                mp.TH073,
+                f"glyphs[{gi}] U+{gp.unicode_cp:04X} は gid={gid} へ"
+                "写り、前のグリフ生成を上書きする")
+        gids[gp.unicode_cp] = gid
+        contours, contour_flags = extract_outline(font, gid)
+        starts = []
+        acc = 0
+        for c in contours:
+            starts.append(acc)
+            acc += len(c)
+        # K04: extraction must see on/off-curve flags (dropping
+        # them made every vertex on-curve and material judgment
+        # ran on the control-point chord polygon, spec 3.6.1-5
+        # MUST NOT), the CapHeight reference, and the UPEM band.
+        flagged = [[(x, y, contour_flags[ci][k])
+                    for k, (x, y) in enumerate(c)]
+                   for ci, c in enumerate(contours)]
+        g = geo.Glyph(flagged, capH=cap_height_ref(font))
+        if selector_band is not None and (not isinstance(
+                selector_band, int) or isinstance(selector_band, bool)
+                or selector_band < 0):
+            raise GenerateError(
+                mp.TH073, f"selector_band {selector_band!r} は非負整数でなければならない")
+        g.band = (mp.selector_band(upem) if selector_band is None
+                  else selector_band)
+        geo_ops = []
+        extra = b''          # IUP 前へ挿入する生成列 (shift/curve/when)
+        touched = {0: set(), 1: set()}
+        # when の重複変位検出 (仕様5.4: 別ブロック/同一アーム内の
+        # 同一点・同軸・重複区間・非ゼロ変位は TH203 + 加算適用。
+        # 同一操作内の重複区間は合併して二重変位にしない)。
+        when_seen: list[tuple[int, int, list]] = []
+        shift_slot = splan.shift_slots.get(gi)
+        oi = 0
+        while oi < len(gp.ops):
+            o = gp.ops[oi]
+            oi += 1
+            if o[0] == "constrain":
+                _, sname, dim, rel_cvt = o
+                if not (0 <= rel_cvt < len(program.cvt)):
+                    raise GenerateError(
+                        mp.TH073, f"constrain の相対CVT索引 {rel_cvt} が範囲外")
+                geo_ops.append(("constrain", sname, dim, base_cvt + rel_cvt))
+            elif o[0] == "constrain_pts":
+                _, outer_pts, inner_pts, ax, rel_cvt = o
+                _check_axis(ax, "constrain_pts")
+                if not (0 <= rel_cvt < len(program.cvt)):
+                    raise GenerateError(
+                        mp.TH073, f"constrain の相対CVT索引 {rel_cvt} が範囲外")
+                for pt in list(outer_pts) + list(inner_pts):
+                    if not (0 <= pt < acc):
+                        raise GenerateError(
+                            mp.TH073, f"constrain 点 {pt} が範囲外")
+                geo_ops.append(("constrain_pts", list(outer_pts),
+                                list(inner_pts), ax,
+                                base_cvt + rel_cvt))
+            elif o[0] == "shift":
+                _, tgt, ax, dx = o
+                _check_axis(ax, "shift")
+                _check_int32(dx, "shift 変位")
+                extra += op('SVTCA0') if ax == 1 else op('SVTCA1')
+                if tgt[0] == 'edge':
+                    try:
+                        e = g.sel_edge(tgt[1])
+                    except geo.Undef as ex:
+                        raise GenerateError(getattr(ex,'code',TH004), f"セレクタ未定義: {ex}") from ex
+                    pts = e['pts']
+                    extra += P(shift_slot) + PC32(dx) + op('WS')
+                    extra += _batch_shpix(pts, shift_slot)
+                    used_slots.add(shift_slot)
+                    touched[ax].update(pts)
+                elif tgt[0] == 'pt':
+                    try:
+                        p = g.extreme(tgt[1], tgt[2])
+                    except geo.Undef as ex:
+                        raise GenerateError(
+                            getattr(ex, 'code', TH004),
+                            f"セレクタ未定義: {ex}") from ex
+                    extra += PC32(p) + PC32(dx) + op('SHPIX')
+                    touched[ax].add(p)
+                else:
+                    raise GenerateError(mp.TH073, f"shift 対象 {tgt!r} が不正")
+            elif o[0] == "shift_pts":
+                # 解決済み点集合への Shift (別名 EdgeRef/PointRef 等)。
+                # s_tmp は計画エフェメラル内の確保スロットで、既存
+                # Storage を踏まない。
+                _, pts, ax, dx = o
+                _check_axis(ax, "shift_pts")
+                _check_int32(dx, "shift 変位")
+                for pt in pts:
+                    if not _is_int(pt) or not (0 <= pt < acc):
+                        raise GenerateError(
+                            mp.TH073, f"shift 点 {pt} が範囲外")
+                extra += op('SVTCA0') if ax == 1 else op('SVTCA1')
+                extra += P(shift_slot) + PC32(dx) + op('WS')
+                extra += _batch_shpix(pts, shift_slot)
+                used_slots.add(shift_slot)
+                touched[ax].update(pts)
+            elif o[0] == "curve_align":
+                _, ci, which = o
+                constituents, _val = curve_extreme(
+                    contours, contour_flags, starts, ci, which)
+                ax = 1 if which in ('Top', 'Bottom') else 0
+                rep = min(constituents)
+                extra += op('SVTCA0') if ax == 1 else op('SVTCA1')
+                extra += P(rep) + op('MDAP1')
+                followers = [p for p in constituents if p != rep]
+                if followers:
+                    extra += (P(len(followers)) + op('SLOOP')
+                              + b''.join(P(p) for p in followers) + op('SHP1'))
+                touched[ax].update(constituents)
+            elif o[0] in ("when", "when_edge"):
+                # 1操作単位で生成する: when_edge は構成頂点集合、
+                # when 点展開 (ソース経路の EdgeRef) は連続する
+                # 同条件列を束ねる (_group_when_ops)。警告は
+                # 操作ごとに1回 (TH203/206/235/237 の多重度保持)。
+                if o[0] == "when":
+                    pts, parsed, oi = _group_when_ops(gp.ops, oi - 1)
+                    _kind, _target, ax, _raw, merged, had_empty, \
+                        had_overlap, disp = parsed
+                else:
+                    _kind, ename, _ax, _raw, merged, had_empty, \
+                        had_overlap, disp = _parse_when_op(o)
+                    try:
+                        e = g.sel_edge(ename)
+                    except geo.Undef as ex:
+                        raise GenerateError(getattr(ex,'code',TH004), f"セレクタ未定義: {ex}") from ex
+                    ax, pts = e['axis'], list(e['pts'])
+                _check_axis(ax, "when")
+                if had_empty:
+                    warnings.append('TH235')
+                if had_overlap and disp != 0:
+                    warnings.append('TH203')
+                for pt in pts:
+                    if not _is_int(pt) or not (0 <= pt < acc):
+                        raise GenerateError(mp.TH073, f"when 点 {pt} が範囲外")
+                if disp != 0 and merged and any(
+                        pt == spt and ax == sax and any(
+                            lo <= shi and slo <= hi
+                            for lo, hi in merged
+                            for slo, shi in smerged)
+                        for pt in pts
+                        for spt, sax, smerged in when_seen):
+                    warnings.append('TH203')
+                if merged:
+                    code, warn, used_s_tmp = when_code_pts(
+                        pts, ax, merged, disp, s_tmp=shift_slot)
+                    extra += code
+                    warnings.extend(warn)
+                    if used_s_tmp:
+                        # 計画スロットのみ使用。範囲照合は生成後の
+                        # check_slots (計画外は TH073/TH116)。
+                        used_slots.add(shift_slot)
+                    if disp != 0:
+                        when_seen.extend(
+                            (pt, ax, merged) for pt in pts)
+                    # 空区間 (実効 ppem 集合なし) は DoF に算入しない。
+                    touched[ax].update(pts)
+            else:
+                # 解決済み op の点範囲検証 (名前形式は compile_geo
+                # が単一抽出APIで解決するため対象外)
+                _pts = []
+                if o[0] == "align" and o[1][0] == "raw":
+                    _pts = [o[1][1]]
+                elif o[0] == "align_pair":
+                    _pts = list(o[1]) + list(o[2])
+                    _check_axis(o[3], "align_pair")
+                elif o[0] in ("align_pts", "touch_pts"):
+                    _pts = list(o[1])
+                    _check_axis(o[2], o[0])
+                elif o[0] == "interp":
+                    _pts = [o[1], o[2], o[3]]
+                    _check_axis(o[4], "interp")
+                for pt in _pts:
+                    if not _is_int(pt) or not (0 <= pt < acc):
+                        raise GenerateError(
+                            mp.TH073, f"{o[0]} 点 {pt} が範囲外")
+                geo_ops.append(o)
+        for node in _walk_ast(gp.scalar_stmts):
+            if isinstance(node, tuple) and len(node) >= 3 \
+                    and node[0] == 'dyn_shift':
+                _check_axis(node[2], "dyn_shift")
+                for pt in node[1]:
+                    if not _is_int(pt) or not (0 <= pt < acc):
+                        raise GenerateError(
+                            mp.TH073, f"dyn_shift 点 {pt} が範囲外")
+                touched[node[2]].update(node[1])
+        try:
+            # MIRP cut-in 仕様 (5.7.7.5): Keep+Append は MIRP[0x00]、
+            # Replace は通常フラグ。AlignToGrid は通常フラグのまま。
+            # scalar 文ストリームは Phase 3 として Phase 2 後・
+            # Phase 5 IP 前へ置く (仕様5.3(3)。when/curve の
+            # extra は従来どおり IUP 前)
+            code, geo_touched = geo.compile_geo(
+                g, geo_ops, preserve=False, ignore_dof=True,
+                constrain_flags=0x00 if keep_append else None,
+                phase3=glyph_scalar.get(gi, b''))
+        except geo.DoF as e:
+            raise GenerateError(TH002, f"DoF 未解決: {e}") from e
+        except geo.Undef as e:
+            raise GenerateError(getattr(e, 'code', TH004),
+                                f"セレクタ未定義: {e}") from e
+        except geo.Ambiguous as e:
+            raise GenerateError(
+                TH067, f"セレクタ抽出が曖昧: {e}") from e
+        for ax in (0, 1):
+            touched[ax].update(geo_touched[ax])
+        if not gp.ignore_dof:
+            for ci, c in enumerate(contours):
+                idx = set(range(starts[ci], starts[ci] + len(c)))
+                for ax in (0, 1):
+                    if not (idx & touched[ax]):
+                        raise GenerateError(
+                            TH002, f"DoF 未解決: 輪郭{ci} {'XY'[ax]}軸")
+        # geo 列末尾の IUP0/IUP1 の前へ extra (when/curve) を挿入
+        assert code.endswith(op('IUP0') + op('IUP1'))
+        code = code[:-2] + extra + op('IUP0') + op('IUP1')
+        # shadow 復元は復元対象グリフ R の生成列先頭 (Keep+Append
+        # では既存命令 + GS 初期化列の直後、Phase 1 相当の前) で
+        # S 全要素を prep 確定値へ戻す。R 外のグリフには出さない。
+        if splan.shadow_targets and gi in splan.restore_glyphs:
+            code = _shadow_restore_code(splan) + code
+            for gslot, shadow in splan.shadow_targets:
+                used_slots.update((gslot, shadow))
+        if gp.stab is not None:
+            fid_map = {n: base_fdef + i for i, n in enumerate(helpers)}
+            scode, swarn = _stab_code(
+                gp, gid, acc, stab_slot if stab_slot is not None else 0,
+                splan.stab_bases[gi], splan.stab_allocs[gi], fid_map)
+            code += scode
+            warnings.extend(swarn)
+            used_slots.update(range(splan.stab_bases[gi],
+                                    splan.stab_bases[gi]
+                                    + splan.stab_allocs[gi]))
+            if stab_slot is not None:
+                used_slots.add(stab_slot)
+        if program.stab_shift is not None:
+            pt, ax, disp = program.stab_shift
+            if not (0 <= pt < acc):
+                raise GenerateError(mp.TH073, f"stab 点 {pt} が範囲外")
+            slot = stab_slot if stab_slot is not None else 0
+            code += (op('SVTCA0') if ax == 1 else op('SVTCA1'))
+            code += P(slot) + op('RS') + op('IF')
+            code += P(pt) + PC32(disp) + op('SHPIX')
+            code += op('EIF')
+            used_slots.add(slot)
+        glyph_instr[gid] = code
+
+    # 申告 (計画) と実生成の照合: 実使用スロットが計画範囲の外へ
+    # 出ていないこと。既存スロット [0, BaseStorage) と予約0への
+    # 参照は TH116 (生成コード自身の計画内スロットと stab ホスト
+    # スロットは対象外)、総量以上の計画外参照は TH073 とする。
+    lo, hi = splan.base_storage, splan.total_storage
+
+    def check_slots(slots, what):
+        existing = sorted(
+            s for s in slots
+            if s != stab_slot and (0 <= s < lo or s == 0))
+        if existing:
+            raise GenerateError(
+                _splan.TH116,
+                f"{what}が既存/予約スロットを参照: {existing[:8]} "
+                f"(計画範囲 [{lo}, {hi}))")
+        outside = sorted(s for s in slots if not (lo <= s < hi))
+        if outside:
+            raise GenerateError(
+                mp.TH073, f"{what}が計画範囲外スロットを参照: "
+                          f"{outside[:8]} (計画範囲 [{lo}, {hi}))")
+
+    check_slots(used_slots, "実生成")
+    scanned: set[int] = set()
+    for chunk in [fpgm, prep, *glyph_instr.values()]:
+        scanned |= scan_storage_slots(chunk)
+    check_slots(scanned, "生成バイトコード")
+    used_slots |= scanned
+
+    # ヘルパ本体は走査せず HELPER_PEAK 表値で CALL 時に算入する
+    # (ashr_spec のスタック対方式は線形走査では過大推定になる)。
+    for i, (fname, fdef) in enumerate(program.functions.items()):
+        fid_peak[base_fdef + len(helpers) + i] = (
+            16, len(fdef.get('params', [])), 1)
+    peak = 0
+    for chunk in [prep, user_fpgm, *glyph_instr.values()]:
+        if chunk:
+            peak = max(peak, static_stack_peak(chunk, fid_peak))
+    if peak > program.max_stack:
+        raise GenerateError(
+            mp.TH073, f"静的スタックピーク推定 {peak} が申告上限 "
+                      f"{program.max_stack} を超える")
+    payload = mp.Payload(
+        fpgm=fpgm, prep=prep, cvt=list(program.cvt),
+        glyph_instr=glyph_instr,
+        new_functions=len(helpers) + len(program.functions),
+        new_storage=splan.new_storage,
+        uses_stab=program.uses_stab or program.stab_shift is not None
+        or any(gp.stab is not None for gp in program.glyphs),
+        max_stack=max(peak, 1),
+        metrics=dict(program.metrics),
+        kerning=list(program.kerning),
+    )
+    # 警告多重度は操作ごとに保持し、コード順で安定に並べる
+    # (仕様5.4: TH206/TH203 等は操作ごとに発行)。ただし
+    # program.warnings (ソース検証段 = fullpath 診断の伝播) と
+    # 生成段が同一警告を再導出する分は二重計上しない: コード
+    # ごとに検証段の件数を上限として生成段分を相殺する
+    # (多重集合の最大合流)。検証段に無い生成段警告・件数が
+    # 上回る分はそのまま残る。
+    from collections import Counter
+    pre_warnings = list(program.warnings)
+    remaining = Counter(pre_warnings)
+    excess = []
+    for w in warnings[len(pre_warnings):]:
+        if remaining[w] > 0:
+            remaining[w] -= 1
+        else:
+            excess.append(w)
+    return payload, gids, sorted(pre_warnings + excess), helpers, \
+        peak, used_slots
+
+
+def generate_payload(font, config: mp.ModifyConfig,
+                     program: Program) -> Generated:
+    """ベース確定 -> Storage 単一割当計画 -> TH101/TH113 境界判定 ->
+    計画消費生成 -> 申告と実生成の照合、までを行う。
+
+    直接 Program API の型・整合検証 (_validate_program) を計画段より
+    前に行い、不正入力を黙って誤生成したり生例外で落としたりせず
+    GenerateError の診断へ倒す。循環参照・過深い AST の
+    RecursionError も TH073 とする。"""
+    try:
+        return _generate_payload_inner(font, config, program)
+    except RecursionError:
+        raise GenerateError(
+            mp.TH073, "program の入れ子が深すぎるか循環参照がある") from None
+
+
+def _generate_payload_inner(font, config: mp.ModifyConfig,
+                            program: Program) -> Generated:
+    if not isinstance(font, mp.TTFont):
+        raise GenerateError(
+            mp.TH073, f"font {font!r} は TTFont でなければならない")
+    _validate_config(config)
+    _validate_program(program, len(font.getGlyphOrder()))
+    # 型注釈は検証専用。以後は注釈を除去した複写で計画・生成し、
+    # 下流と生成バイト列を従来形式と同一に保つ (呼出側は不変)。
+    program = _normalized_program(program)
+    modes = {c: config.component_mode(c)
+             for c in ("fpgm", "prep", "cvt", "glyph_instr")}
+    # 混在モード: MIRP cut-in 回避は既存グリフ命令が残る場合に必要。
+    keep_append = modes["glyph_instr"] == "keep-append"
+    uses_stab = (program.uses_stab or program.stab_shift is not None
+                 or any(gp.stab is not None for gp in program.glyphs))
+    bases = mp.plan_bases(font, config, uses_stab)
+    # stab ホストスロット確保: relocate 時は割当範囲先頭に1つ確保する。
+    # BaseStorage=0 では予約スロット0を使うため確保しない。
+    stab_reserve = 1 if (uses_stab and bases.base_storage > 0
+                         and bases.stab_slot == bases.base_storage) else 0
+    helpers = _program_helpers(program)
+    glyph_plan_inputs = []
+    for gp in program.glyphs:
+        npts = 0
+        if gp.stab is not None:
+            gid0 = mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)
+            c0, _f0 = extract_outline(font, gid0)
+            npts = sum(len(c) for c in c0)
+        glyph_plan_inputs.append({
+            'scalar_stmts': gp.scalar_stmts, 'stab': gp.stab,
+            'npts': npts,
+            'needs_shift': _glyph_needs_shift(
+                gp, font, selector_band=config.selector_band)})
+    try:
+        splan = _splan.build_plan(
+            base_storage=bases.base_storage,
+            prep_stmts=program.prep_stmts,
+            top_tapes=program.top_tapes,
+            glyphs=glyph_plan_inputs,
+            functions=program.functions,
+            helpers=helpers,
+            helper_sizes={n: helper_frame_size(n, bases.upem)
+                          for n in helpers},
+            helper_deps=HELPER_DEPS,
+            stab_reserve=stab_reserve,
+            prep_call_name=(program.prep_call[0]
+                            if program.prep_call else None))
+    except _splan.PlanError as e:
+        raise GenerateError(e.code, e.message) from e
+    if splan.shadow_targets and modes["prep"] == "keep":
+        # prep=keep では生成 prep (大域初期化 + shadow 保存) が
+        # 書出されず、復元列が未保存 shadow を大域へ書いてしまう。
+        raise GenerateError(
+            mp.TH073, "shadow 保存・復元には prep の生成 "
+                      "(keep-append/replace) が必要である")
+    # TH101 / TH113 境界: プログラム自体 (BaseStorage=0 相当) の超過は
+    # TH101、オフセット配置でのみ超過する場合は TH113 (仕様 §5.2(6) /
+    # §5.7.7.2)。どちらも総量 65535 ちょうどは受理する。
+    if splan.standalone_total > 65535:
+        raise GenerateError(
+            TH101, f"Storage 総量 {splan.standalone_total} が 65535 を超える "
+                   f"(BaseStorage={splan.base_storage} 込み総量 "
+                   f"{splan.total_storage})")
+    if splan.total_storage > 65535:
+        raise GenerateError(
+            mp.TH113, f"オフセット配置後 Storage 総量 "
+                      f"{splan.total_storage} が 65535 を超える "
+                      f"(BaseStorage={splan.base_storage}, "
+                      f"新規={splan.new_storage})")
+    payload, gids, warnings, helpers, peak, used_slots = _generate(
+        font, program, bases.base_fdef, bases.base_cvt,
+        keep_append=keep_append, stab_slot=bases.stab_slot,
+        splan=splan, helpers=helpers,
+        selector_band=config.selector_band)
+    # 申告 (計画) と実生成の一致。計画外実使用は _generate 内で照合済み。
+    if payload.new_storage != splan.new_storage:
+        raise GenerateError(
+            mp.TH073, "資源申告と実生成が食い違う "
+                      f"(申告 st={splan.new_storage}, "
+                      f"実 st={payload.new_storage})")
+    plan = mp.make_plan(font, config, payload)
+    if (plan.base_fdef, plan.base_cvt, plan.base_storage, plan.stab_slot) \
+            != (bases.base_fdef, bases.base_cvt, bases.base_storage,
+                bases.stab_slot):
+        raise GenerateError(mp.TH073, "生成時計画と書出時計画のベースが食い違う")
+    return Generated(payload=payload, plan=plan, glyph_gids=gids,
+                     warnings=warnings, helpers=helpers,
+                     static_stack_peak=peak, storage_plan=splan,
+                     used_slots=frozenset(used_slots))
+
+
+def modify_generated(input_path, output_path, config: mp.ModifyConfig,
+                     program: Program) -> Generated:
+    """生成から書き出しまでの一貫経路。Payload の手渡しは介在しない。"""
+    font = mp.open_input(
+        input_path,
+        allow_checksum_mismatch=config.allow_checksum_mismatch)
+    for tag in ("head", "maxp", "glyf", "cmap", "fpgm", "prep", "cvt "):
+        if tag in font:
+            _ = font[tag]
+    generated = generate_payload(font, config, program)
+    plan = mp.modify_file(input_path, output_path, config, generated.payload)
+    if (plan.base_fdef, plan.base_cvt, plan.base_storage) != (
+            generated.plan.base_fdef, generated.plan.base_cvt,
+            generated.plan.base_storage):
+        raise GenerateError(mp.TH073, "生成時計画と書出時計画のベースが食い違う")
+    generated.plan = plan
+    return generated

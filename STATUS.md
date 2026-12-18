@@ -1,6 +1,6 @@
 # Repository status
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 ## Imported
 
@@ -16,11 +16,18 @@ Last updated: 2026-12-18
 
 Total imported archive files: 106.
 
-## Not imported yet
+Also imported on 2026-12-19:
 
 - TrueSharp 7.0.0-rc64 limited-frozen safe-core specification and its
-  verification assets
-- TrueSharp 7.1.0-rc1 unfrozen draft and its current verification work
+  verification assets, under `versions/7.0.0-rc64/` (frozen contents
+  unmodified; ELF binaries and empty generated logs excluded, as recorded
+  in `versions/7.0.0-rc64/IMPORT.md`). Limited freeze is not GA.
+- TrueSharp 7.1.0-rc1 unfrozen draft (round5 snapshot) under
+  `versions/7.1.0-rc1/`. It is not frozen, not GA, and not complete;
+  residual FAIL and UNINTEGRATED items remain marked as FAIL there.
+
+## Not imported yet
+
 - A generally usable compiler, command-line interface, examples, and user guide
 - A selected license
 
