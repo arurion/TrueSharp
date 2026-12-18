@@ -5,7 +5,7 @@ package `TrueSharp-7.1.0-rc1-draft.zip` (superseding the round5
 snapshot imported earlier the same day):
 
 ```text
-SHA-256 de592c020adf4bedbcae09c5d18ce3d6f1a2d26dbea443ee6c0f29cd199f04c4
+SHA-256 3656d6421a15d1a0166b0772a714747ae4e71d8852bf74e03a08196ed1369497
 ```
 
 7.1.0-rc1 is an **unfrozen draft**. It is not GA, not frozen, and not
