@@ -8,8 +8,10 @@ Checks (reports/round5-lean-spec.md):
   (Replace empty admitted, Keep+Append empty is TH069 via the
   42-byte GS init, Keep is TH073, composites exempt, TH069
   before TH111/TH073/TH113), zero-contour exclusion from
-  maxSizeOfInstructions, and the prep-inclusion contradiction
-  (5.2 vs 5.7.8) recorded as undecided FAIL, not silently fixed;
+  maxSizeOfInstructions; round6 adjudicated the prep-inclusion
+  contradiction (5.2 vs 5.7.8) in favour of 5.2 (prep/fpgm
+  excluded) and made input zero-contour embedded instructions
+  preserved (malformed embedding is TH070);
 - changelog 7.4 / 7.1.0-rc1 item 5 records the change;
 - the generated NormativeLaw71 / NormativeSemantic71 tables are
   embedded verbatim in the main Lean file between GENERATED
@@ -92,21 +94,20 @@ check("7.1.1 TH069 row includes direct Payload condition",
       "実効追加長が正の命令列を指定" in spec
       and "Keep の対象指定は `TH073`、複合グリフは対象外" in spec)
 
-# --- spec 5.7.8: zero-contour exclusion + prep contradiction ----
-check("5.7.8 zero-contour instructions excluded from maxSize",
-      "輪郭数0グリフの命令列は `glyf` へ保存されないため"
-      "算入してはならない (MUST NOT)" in spec)
-check("5.7.8 prep inclusion contradiction recorded undecided FAIL",
-      "5.2節が `prep` および `fpgm` のバイトコード長を" in spec
-      and "仕様内で矛盾している" in spec
-      and "どちらを規範とするかは未決定であり、本ドラフトでは"
-          "この矛盾を解消していない（FAIL" in spec
-      and "現行 Modify 実装は本項に従って `prep` を算入する"
-      in spec)
-check("changelog 7.1.0-rc1 item 5 records TH069 + prep FAIL",
+# --- spec 5.7.8: maxSize adjudication (round6) ------------------
+check("5.7.8 generated zero-contour excluded, preserved embedded counted",
+      "True# 生成・直接 Payload 命令は"
+      "保存されず算入してはならない (MUST NOT)" in spec
+      and "入力に埋め込まれ保持される既存命令列は保存されるグリフ命令列"
+          "として算入する" in spec)
+check("5.7.8 prep/fpgm excluded per 5.2 (contradiction adjudicated)",
+      "全グリフ命令列の最大長"
+      "（5.2節の式と同一であり、`prep`・`fpgm` は算入しない）" in spec
+      and "仕様内で矛盾している" not in spec)
+check("changelog 7.1.0-rc1 item 5 records TH069 + prep adjudication",
       "  5. 輪郭数0グリフへの直接 Payload 命令の `TH069` 明記"
       in spec
-      and "未決定の FAIL として明記し解消していない" in spec)
+      and "5.2節を規範として裁定し" in spec)
 
 # --- generated tables current + embedded verbatim ---------------
 check("generated tables embed current spec SHA-256",
@@ -149,10 +150,13 @@ check("header: still not full re-extraction / not one-to-one",
 decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
         for kw in ("theorem", "def", "inductive", "structure",
                    "abbrev")}
-check("header declaration snapshot 277/475/54/42/1 = 849 matches",
-      decl == {"theorem": 277, "def": 475, "inductive": 54,
+# Snapshot 849 -> 862 in round 6 (theorem +4 / def +9:
+# subject/condition/code-less candidate layer in the generated
+# semantic table; reports/round6-k08.md).
+check("header declaration snapshot 281/484/54/42/1 = 862 matches",
+      decl == {"theorem": 281, "def": 484, "inductive": 54,
                "structure": 42, "abbrev": 1}
-      and "277/475/54/42/1 = 849" in head, str(decl))
+      and "281/484/54/42/1 = 862" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 
@@ -164,6 +168,6 @@ check("candidate set still adjudicated 10 codes, TH069 absent",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, {len(fails)} FAIL"
       " (TH069 spec reflection + generated-table integration only;"
-      " prep contradiction and absence-of-contradiction remain"
-      " FAIL/unproven; no GA/freeze declaration)")
+      " absence-of-contradiction remains"
+      " unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

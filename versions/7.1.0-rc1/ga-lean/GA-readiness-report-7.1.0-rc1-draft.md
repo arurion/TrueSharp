@@ -2,11 +2,11 @@
 
 - 対象版: TrueSharp 7.1.0-rc1（未凍結ドラフト。本報告はGA宣言ではないし、凍結宣言でもない）
 - 対象仕様: `spec/truesharp-spec-7.1.0-rc1-draft.md`
-- 対象仕様 SHA-256: `c3a2a486a824470f954c71535d0162529adca114669fecb9908bcd1c207c1e22`（2026-12-18 round5で5.7.6.4節の型注釈形式と、輪郭数0グリフ直接PayloadのTH069・maxSizeOfInstructions輪郭数0不算入を反映した時点で実測したドラフト実体。prep算入の5.2節／5.7.8節矛盾は未決定FAILとして明記し解消していない。並行作業で仕様が動いたら再実測すること。仕様を編集したら本ハッシュと本報告を更新すること。古いハッシュのまま新しい仕様を検証したことにはならない）
+- 対象仕様 SHA-256: `7d157fcd8ddd3edea9f8471c120042207708eb8af5b9c29a3524a4c7fafc59f0`（round6生成表再生成時点のドラフト実体。仕様は他系統が並行編集中のため、統合時に生成表の再生成・再裁定・再syncが前提であり、本ハッシュは凍結主張ではない。prep算入の5.2節／5.7.8節矛盾は未決定FAILとして明記し解消していない。並行作業で仕様が動いたら再実測すること。仕様を編集したら本ハッシュと本報告を更新すること。古いハッシュのまま新しい仕様を検証したことにはならない）
 - 対象Lean: `ga-lean/truesharp-7.1.0-rc1-lean4-all-draft.lean`
-- 対象Lean SHA-256: `257c775752257add0a7e27ceeefcb6c2d7b3dd8017ddefe743dfa13bc2a56a31`（K08第2弾で7.1再抽出済み、round2統合でTH238登録を追随: 保護識別子45件・診断登録92件・GS初期化42バイト列・`.Touch`認可/競合・TH112ヘルパ深度。round5で生成表2件（NormativeLaw71・NormativeSemantic71）を本体末尾のGENERATED区間へ逐語統合し、旧 `NormativeLaw` は歴史表として残置した。生成区間は手編集禁止で、仕様編集時は生成器再実行＋`ga-lean/sync_generated_into_main.py` で区間ごと差し替える。全面再抽出ではない。§5 round5追記参照）
-- NormativeLaw再抽出Lean: `ga-lean/truesharp-7.1.0-rc1-normative71-draft.lean`（SHA-256: `dcd04eeb78ed4efb66493a528e5b2f0365d750c2137d4cf9bf62d271726b3f2d`。K08第3弾で `ga-lean/extract_normative71.py` が生成し、round5仕様編集（型注釈・TH069）に追随して再生成し、本体Leanへ逐語統合した。節115・相互参照463・MUST出現413・優先順位56件の機械目録である。§5第3弾・round5追記参照）
-- 意味論条項Lean: `ga-lean/truesharp-7.1.0-rc1-semantic71-draft.lean`（SHA-256: `2ffe923cc5a678ef650587be2ed6fbbfcada7b9af8d19607270cfd887bc25741`。round4で `ga-lean/extract_semantic71.py` が生成し、round5仕様編集に追随して再生成し、本体Leanへ逐語統合した。492条項（must 323・mustNot 154・may 8・should 6・shouldNot 1）、義務矛盾候補は従来10コードのままで新規候補なし。候補生成＋人手裁定であり、矛盾の不在は証明していない）
+- 対象Lean SHA-256: `09a0dc659da19598c0de1d9ebc4093bdd00208a4bbb1995c4c4f0525e1437a77`（K08第2弾で7.1再抽出済み、round2統合でTH238登録を追随: 保護識別子45件・診断登録92件・GS初期化42バイト列・`.Touch`認可/競合・TH112ヘルパ深度。round5で生成表2件（NormativeLaw71・NormativeSemantic71）を本体末尾のGENERATED区間へ逐語統合し、旧 `NormativeLaw` は歴史表として残置した。生成区間は手編集禁止で、仕様編集時は生成器再実行＋`ga-lean/sync_generated_into_main.py` で区間ごと差し替える。全面再抽出ではない。§5 round5追記参照）
+- NormativeLaw再抽出Lean: `ga-lean/truesharp-7.1.0-rc1-normative71-draft.lean`（SHA-256: `fe4a5f27983eb1433cfb650f4a53908aa771f484b10599783bc776157d85e19c`。K08第3弾で `ga-lean/extract_normative71.py` が生成し、round5仕様編集（型注釈・TH069）に追随して再生成し、本体Leanへ逐語統合した。節115・相互参照463・MUST出現413・優先順位56件の機械目録である。§5第3弾・round5追記参照）
+- 意味論条項Lean: `ga-lean/truesharp-7.1.0-rc1-semantic71-draft.lean`（SHA-256: `ddba733cbe9be954b297bf37c5c6b2d70ad786b13629aacfd28647d8448c2e09`。round4で `ga-lean/extract_semantic71.py` が生成し、round5仕様編集に追随して再生成し、本体Leanへ逐語統合した。492条項（must 323・mustNot 154・may 8・should 6・shouldNot 1）、診断コード義務矛盾候補は従来10コード。round6でsubject/条件ファセット分類とコード無し義務候補65ペア（全件裁定済み・確定矛盾0件、汎用トークンのみ225ペアは未裁定残件）を追加した。候補生成＋人手裁定であり、矛盾の不在は証明していない。§5 round6追記参照）
 - 元報告: `rc64-revision/ga-lean/GA-readiness-report-rc64-draft.md`（SHA-256: `4f5e243ea215547711e11dffee0794fe0491a30ab04dfa9b5d9daeca6d672f18`。本報告はこれを基に7.1向けに起こしたもので、rc64凍結版の報告を変更するものではない）
 - 本報告自身の SHA-256: 本文へ自己埋め込みできないため、配布物を作る場合はそのMANIFEST等に記録する
 - 報告ドラフト更新日: 2026-12-18
@@ -266,3 +266,30 @@ GS初期化列42バイトを含むため空列でも `TH069`、Keepは
 （所要2分7.8秒）と4.15.0（所要5分42.9秒）の両方で
 警告なし・終了コード0。全面形式化・
 矛盾不在・GA・完了は主張しない。
+
+### round6 追記（2026-12-19、subject/条件分類とコード無し義務候補）
+
+詳細は `reports/round6-k08.md`。意味論条項生成器
+`ga-lean/extract_semantic71.py` へ、表層語彙による subject
+分類（分類済み415/492、複数ヒット300、未分類77）、条件スパン
+ファセット分類（89/492、明示条件157件中68件はファセット不明）、
+コード無し must/mustNot 条項（349件）の特異トークン共有候補
+（65ペア、全件裁定済みで確定矛盾0件）を追加した。汎用トークン
+のみを共有する225ペアは未裁定残件であり、既知の
+`maxSizeOfInstructions` prep算入矛盾も本検査では捕捉されなかった。
+**矛盾の不在は証明していない。**
+
+round6統合時に、仕様最終状態（SHA-256
+`332b9ba507cd04b1546609b8055ca5117a7448fd32088a4b7e6a0503728407ac`）
+で生成表2件を再生成し、候補65ペアが裁定済み集合と完全一致
+（新規なし）・診断コード候補は従来10コードのままであることを
+再確認して本体へ再syncした（条項492、本体12,165行・宣言
+スナップショット862。生成表SHA-256は NormativeLaw71
+`8ec45704216043d306bab597cb21ad123caf8be8b1d59b07a119868b66c88ccb`、
+NormativeSemantic71
+`6019e828cab2be08a3e07d0182398967f2801deaaa3d88fe1d71ecadae60c7dd`）。
+統合前スナップショット時点では本体はLean 4.22.0と4.15.0の
+両方で警告なし・終了コード0だった（並行負荷下で実時間
+10分46.9秒／12分39.1秒）。統合後本体のLean確認結果は
+`reports/round6.md` を正とする。
+全面形式化・矛盾不在・GA・完了は主張しない。

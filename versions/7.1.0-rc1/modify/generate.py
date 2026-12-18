@@ -445,8 +445,15 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # (fullpath _scalar_stmts(typed=True) が decl/lit/tape 注釈を、
 # source.py が関数シグネチャと top_tapes 要素型を伝播する。素の
 # int リテラル 0 はゼロ多相のため注釈しない) ため、ソース由来
-# Program の単位不一致はこの検証でも捕まる。ただし直接 API で
-# 注釈も確定アンカーも無い単位不一致は依然として素通りする
+# Program の単位不一致はこの検証でも捕まる。round6 で素通り範囲を
+# 縮小した: 確定文脈での使用によるスロット型の絞り込み、分岐・
+# ループ内で確定した型の分岐前スロットへの合流 (影束縛は除く)、
+# tcompound 要素型の絞り込み、hcall 共有ヘルパの型規則 (tz_* 除く)、
+# 未注釈シグネチャの本体確定分推論 (仮引数の確定文脈使用と確定
+# return 型。呼出側からは推論しないため単位多相関数は多相のまま)。
+# ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
+# 同士、別名代入経由、raw asm 内、tz_*、生値境界 prep_call の
+# 推論型) は依然として素通りする
 # (残FAIL)。必須注釈化は従来形式の直接 API 入力を壊すため採らない。
 # 注釈は検証後に除去したコピーで生成するので、計画・生成段と
 # 生成バイト列は従来と同一である。
@@ -515,7 +522,9 @@ def _bin_type(op, lt, rt, what):
                      f"({lt} {op} {rt})", code='TH038')
             _bad(f"{what} 比較の型が一致しない ({lt} {op} {rt})",
                  code='TH023')
-        if lt == 'bool' and rt == 'bool' and op not in ('==', '!='):
+        if op not in ('==', '!=') and (lt == 'bool' or rt == 'bool'):
+            # 相手が型不明でも、正当な補完は bool 同士しかなく
+            # bool の順序比較自体が認可されていない (round6)。
             _bad(f"{what} bool の順序比較は認可されていない ({op})",
                  code='TH023')
         return 'bool'
@@ -810,14 +819,21 @@ class _AstCtx:
     global_types/global_tape_types は大域スロットの型で、文脈間で
     共有する (大域 decl と同名のグリフ/関数内 decl・代入は計画意味論
     どおり大域スロットへの書込みであり、その型で検査する)。
-    分岐 (branch) では型環境を複写し、分岐内で新たに確定した型を
-    外へ漏らさない (健全側。分岐外で確定済みの型は複写経由で効く)。"""
+    分岐 (branch) では型環境を複写するが、round6 から分岐前に
+    存在したスロットについて分岐内で確定した型 (代入・書込み・
+    確定文脈での使用による絞り込み) は分岐外へ合流させる
+    (同一スロットへの異型の確定は分岐を跨いでも不一致)。
+    分岐内 decl の影束縛への確定は束縛トークンで区別し、
+    外側の同名スロットへは合流させない。"""
 
     def __init__(self, *, kind, what, functions, fn_returns, cvt_len,
                  globals_declared, global_tapes, declared=(), tapes=(),
                  types=None, tape_types=None, global_types=None,
                  global_tape_types=None, fn_param_types=None,
-                 fn_return_types=None, return_type=None):
+                 fn_return_types=None, return_type=None,
+                 binding=None, tape_binding=None, refined=None,
+                 param_tokens=None, param_use=None, param_tainted=None,
+                 collect_returns=None):
         self.kind = kind                # 'prep' | 'glyph' | 'fn'
         self.what = what
         self.functions = functions      # name -> params list
@@ -833,12 +849,28 @@ class _AstCtx:
             else {}
         self.global_tape_types = global_tape_types \
             if global_tape_types is not None else {}
-        # 注釈された関数シグネチャのみ (未注釈は不明として扱う。
-        # 呼出・return からシグネチャを推論して固定はしない: 直接
-        # API の関数は生整数ルーチンとして単位を跨いで使われ得る)。
+        # 関数シグネチャ: 注釈に加え、round6 から本体で確定する
+        # 未注釈シグネチャ (仮引数の確定文脈での使用・確定した
+        # return 型) も推論して固定する。呼出側の型からは推論
+        # しないため、恒等関数等の単位多相な関数は多相のまま。
         self.fn_param_types = fn_param_types or {}
         self.fn_return_types = fn_return_types or {}
-        self.return_type = return_type  # 検証中関数の注釈戻り型
+        self.return_type = return_type  # 検証中関数の注釈/推論戻り型
+        # 束縛トークン: 局所 decl の影束縛と外側スロットを区別する。
+        self.binding = dict(binding) if binding else {}
+        self.tape_binding = dict(tape_binding) if tape_binding else {}
+        # この文脈で新たに確定した型 {(env, 名前): (型, トークン)}。
+        # 分岐合流 (merge_branch) が分岐前スロット分だけ外へ運ぶ。
+        self.refined = dict(refined) if refined else {}
+        # 仮引数シグネチャ推論用: 仮引数束縛トークン、確定文脈で
+        # 使用された型、代入で汚染された仮引数 (以後の使用は
+        # 呼出側の値とは限らないため推論に使わない)。
+        self.param_tokens = param_tokens or {}
+        self.param_use = dict(param_use) if param_use else {}
+        self.param_tainted = set(param_tainted) if param_tainted \
+            else set()
+        # return 型の収集先 (関数文脈のみ。分岐と共有する)。
+        self.collect_returns = collect_returns
 
     def branch(self):
         other = _AstCtx(kind=self.kind, what=self.what,
@@ -852,8 +884,52 @@ class _AstCtx:
                         global_tape_types=dict(self.global_tape_types),
                         fn_param_types=self.fn_param_types,
                         fn_return_types=self.fn_return_types,
-                        return_type=self.return_type)
+                        return_type=self.return_type,
+                        binding=self.binding,
+                        tape_binding=self.tape_binding,
+                        param_tokens=self.param_tokens,
+                        param_use=self.param_use,
+                        param_tainted=self.param_tainted,
+                        collect_returns=self.collect_returns)
         return other
+
+    def merge_branch(self, other, what):
+        """分岐内で確定した型を分岐外へ合流させる (round6)。
+
+        分岐前に存在した同一束縛スロットへの確定だけを運ぶ。
+        分岐内 decl の影束縛 (トークン不一致) や分岐内で生まれた
+        スロットは運ばない。合流先で既に別の型が確定していれば
+        分岐を跨いだ不一致として TH104。仮引数の代入汚染も
+        合流させる (分岐後の使用は呼出側の値とは限らない)。"""
+        envs = {'local': (self.types, self.binding),
+                'global': (self.global_types, None),
+                'tape': (self.tape_types, self.tape_binding),
+                'gtape': (self.global_tape_types, None)}
+        for (env, name), (ty, token) in other.refined.items():
+            table, bindings = envs[env]
+            if bindings is not None:
+                if bindings.get(name) is not token:
+                    continue
+            elif env == 'global' and name not in self.globals \
+                    and self.kind != 'prep':
+                continue
+            elif env == 'gtape' and name not in self.global_tapes:
+                continue
+            cur = table.get(name)
+            if cur is not None and cur != ty:
+                _bad(f"{what} 分岐内で確定した型 {ty} が分岐外の"
+                     f"確定型 {cur} と一致しない ({name!r})",
+                     code='TH104')
+            if cur is None:
+                table[name] = ty
+                self.refined[(env, name)] = (ty, token)
+        for name, ty in other.param_use.items():
+            cur = self.param_use.get(name)
+            if cur is not None and cur != ty:
+                _bad(f"{what} 仮引数 {name!r} の使用型が分岐を跨いで"
+                     f"一致しない ({cur} と {ty})", code='TH104')
+            self.param_use[name] = ty
+        self.param_tainted |= other.param_tainted
 
     def var_type(self, name):
         if name in self.types:
@@ -879,6 +955,104 @@ class _AstCtx:
                  "(decl が先に必要)")
 
 
+def _refine_var(ctx: _AstCtx, name, ty, what, code='TH104',
+                by_use=True):
+    """確定文脈で使われた変数スロットの型を絞り込む (round6)。
+
+    型不明スロットは ty で型付けし、以後の不一致を診断する。
+    既に別の型が確定していれば code で診断する。仮引数束縛への
+    使用 (代入汚染前) は未注釈シグネチャ推論へ記録する。"""
+    if ty is None:
+        return
+    if name in ctx.types:
+        env, table = 'local', ctx.types
+        token = ctx.binding.get(name)
+    elif name in ctx.globals or ctx.kind == 'prep':
+        env, table, token = 'global', ctx.global_types, None
+    else:
+        env, table, token = 'local', ctx.types, ctx.binding.get(name)
+    cur = table.get(name)
+    if cur is not None and cur != ty:
+        _bad(f"{what} の型 {cur} が期待型 {ty} と一致しない",
+             code=code)
+    if cur is None:
+        table[name] = ty
+        ctx.refined[(env, name)] = (ty, token)
+    if by_use and ctx.param_tokens.get(name) is token \
+            and token is not None \
+            and name not in ctx.param_tainted:
+        prev = ctx.param_use.get(name)
+        if prev is not None and prev != ty:
+            _bad(f"{what} 仮引数 {name!r} の使用型が一致しない "
+                 f"({prev} と {ty})", code='TH104')
+        ctx.param_use[name] = ty
+
+
+def _refine_tape(ctx: _AstCtx, name, ty, what, code='TH104'):
+    """確定文脈で使われた tape 要素型を絞り込む (round6)。"""
+    if ty is None:
+        return
+    if name in ctx.tape_types:
+        env, table = 'tape', ctx.tape_types
+        token = ctx.tape_binding.get(name)
+    else:
+        env, table, token = 'gtape', ctx.global_tape_types, None
+    cur = table.get(name)
+    if cur is not None and cur != ty:
+        _bad(f"{what} の型 {cur} が期待型 {ty} と一致しない",
+             code=code)
+    if cur is None:
+        table[name] = ty
+        ctx.refined[(env, name)] = (ty, token)
+
+
+def _refine_expr(ctx: _AstCtx, node, ty, what, code='TH104'):
+    """期待型 ty の文脈にある式が変数/tape 読出し/その単項マイナス
+    なら、背後のスロット型を絞り込む。それ以外は何もしない。"""
+    if ty is None or not isinstance(node, tuple) or not node:
+        return
+    if node[0] == 'var' and len(node) == 2:
+        _refine_var(ctx, node[1], ty, what, code=code)
+    elif node[0] == 'tread' and len(node) in (3, 4):
+        _refine_tape(ctx, node[1], ty, what, code=code)
+    elif node[0] == 'un' and len(node) == 3 and node[1] == '-':
+        _refine_expr(ctx, node[2], ty, what, code=code)
+
+
+def _expect_expr(ctx: _AstCtx, node, actual, expected, what,
+                 code='TH104'):
+    """_expect_type に加え、期待型が確定していれば背後の
+    スロット型も絞り込む (round6)。"""
+    _expect_type(actual, expected, what, code=code)
+    _refine_expr(ctx, node, expected, what, code=code)
+
+
+def _bin_constraints(op, lt, rt):
+    """二項演算で相手の確定型から一意に定まるオペランド必須型。
+
+    (左必須型|None, 右必須型|None) を返す。必須型が定まらない
+    組合せ (単位×int の int 側など) は None のまま素通りさせる。
+    確定同士の違反は _bin_type が診断済みの前提。"""
+    if op in _COMPARE_OPS or op in ('+', '-'):
+        return rt, lt
+    if op in ('&', '|', '^', '<<', '>>'):
+        return 'int', 'int'
+    if op == '*':
+        return ('int' if rt in _UNIT_TYPES else None,
+                'int' if lt in _UNIT_TYPES else None)
+    # '/' '%': 単位÷単位=int、単位÷int=単位、int÷int=int 等。
+    # 右が単位なら左は同単位、左が int なら右は int に限る。
+    return (rt if rt in _UNIT_TYPES else None,
+            'int' if lt == 'int' else None)
+
+
+def _constrain_bin(ctx: _AstCtx, op, left, lt, right, rt, what):
+    """二項演算のオペランド背後スロットを必須型で絞り込む。"""
+    need_l, need_r = _bin_constraints(op, lt, rt)
+    _refine_expr(ctx, left, need_l, what)
+    _refine_expr(ctx, right, need_r, what)
+
+
 def _validate_call_args(name, args, ctx: _AstCtx, what):
     """呼出引数の形・個数と、注釈仮引数型との整合を検証する。"""
     if not isinstance(args, list):
@@ -890,8 +1064,65 @@ def _validate_call_args(name, args, ctx: _AstCtx, what):
     for i, arg in enumerate(args):
         arg_ty = _validate_expr(arg, ctx, what)
         if i < len(param_types):
-            _expect_type(arg_ty, param_types[i],
+            _expect_expr(ctx, arg, arg_ty, param_types[i],
                          f"{what} 関数 {name!r} 第{i + 1}引数")
+
+
+# hcall 共有ヘルパの型規則 (round6)。ヘルパは仕様7.3 の型付き
+# 演算の実装であり、名前から入出力型が確定するものはアンカーと
+# して検査する。tz_* は tape ゼロ初期化のカーソル操作でスカラー
+# 値の型を持たないため対象外 (型不明のまま)。
+_HCALL_FIXED = {
+    'cast_px': (('funits', 'int'), 'px'),
+    'cast_funits': (('px', 'int'), 'funits'),
+    'bitop': (('int', 'int', 'int'), 'int'),
+    'shl5': (('int', 'int'), 'int'),
+    'ashr_spec': (('int', 'int'), 'int'),
+    'schrage': (('int',), 'int'),
+}
+_HCALL_BIN = {'signed_tdiv': '/', 'tdiv_pos': '/',
+              'signed_mod': '%'}
+
+
+def _hcall_type(name, args, arg_tys, ctx: _AstCtx, what):
+    """hcall の引数型を検査し結果型を返す (不明なら None)。"""
+    if name in _HCALL_FIXED:
+        want, result_ty = _HCALL_FIXED[name]
+        for i, (arg, arg_ty, want_ty) in enumerate(
+                zip(args, arg_tys, want)):
+            _expect_expr(ctx, arg, arg_ty, want_ty,
+                         f"{what} hcall {name!r} 第{i + 1}引数")
+        return result_ty
+    if name in _HCALL_BIN:
+        op = _HCALL_BIN[name]
+        result_ty = _bin_type(op, arg_tys[0], arg_tys[1],
+                              f"{what} hcall {name!r}")
+        _constrain_bin(ctx, op, args[0], arg_tys[0],
+                       args[1], arg_tys[1], what)
+        return result_ty
+    if name == 'mod_mul_div':
+        # a*w/k の商。w/k は int、結果は a と同型 (bool は不可)。
+        if arg_tys[0] == 'bool':
+            _bad(f"{what} hcall 'mod_mul_div' 第1引数は bool で"
+                 "あってはならない", code='TH104')
+        for i in (1, 2):
+            _expect_expr(ctx, args[i], arg_tys[i], 'int',
+                         f"{what} hcall 'mod_mul_div' 第{i + 1}引数")
+        return arg_tys[0]
+    if name == 'lerp32':
+        # D0/D1 は同型、r/k は int、結果は D と同型 (bool は不可)。
+        if 'bool' in arg_tys[:2]:
+            _bad(f"{what} hcall 'lerp32' の D0/D1 は bool で"
+                 "あってはならない", code='TH104')
+        _expect_type(arg_tys[0], arg_tys[1],
+                     f"{what} hcall 'lerp32' D0/D1")
+        _refine_expr(ctx, args[0], arg_tys[1], what)
+        _refine_expr(ctx, args[1], arg_tys[0], what)
+        for i in (2, 3):
+            _expect_expr(ctx, args[i], arg_tys[i], 'int',
+                         f"{what} hcall 'lerp32' 第{i + 1}引数")
+        return arg_tys[0] if arg_tys[0] is not None else arg_tys[1]
+    return None         # tz_*: カーソル操作 (型は固定しない)
 
 
 def _validate_expr(e, ctx: _AstCtx, what):
@@ -924,6 +1155,7 @@ def _validate_expr(e, ctx: _AstCtx, what):
             if operand_ty is not None and operand_ty != 'bool':
                 _bad(f"{what} '!' は bool のみに適用できる "
                      f"({operand_ty})", code='TH024')
+            _refine_expr(ctx, e[2], 'bool', what, code='TH024')
             return 'bool'
         if operand_ty == 'bool':
             _bad(f"{what} 単項 '-' は bool に適用できない",
@@ -934,7 +1166,9 @@ def _validate_expr(e, ctx: _AstCtx, what):
             _bad(f"{what} bin 式 {e!r} の形式が不正")
         lt = _validate_expr(e[2], ctx, what)
         rt = _validate_expr(e[3], ctx, what)
-        return _bin_type(e[1], lt, rt, f"{what} bin {e[1]!r}")
+        result_ty = _bin_type(e[1], lt, rt, f"{what} bin {e[1]!r}")
+        _constrain_bin(ctx, e[1], e[2], lt, e[3], rt, what)
+        return result_ty
     elif kind in ('and', 'or'):
         if len(e) != 3:
             _bad(f"{what} {kind} 式 {e!r} の形式が不正")
@@ -943,6 +1177,7 @@ def _validate_expr(e, ctx: _AstCtx, what):
             if side_ty is not None and side_ty != 'bool':
                 _bad(f"{what} '{kind}' のオペランドは bool でなければ"
                      f"ならない ({side_ty})", code='TH104')
+            _refine_expr(ctx, side, 'bool', what)
         return 'bool'
     elif kind == 'call':
         if len(e) != 3:
@@ -964,9 +1199,8 @@ def _validate_expr(e, ctx: _AstCtx, what):
         if len(e[2]) != _HCALL_ARITY[e[1]]:
             _bad(f"{what} hcall {e[1]!r} の引数数が合わない "
                  f"({len(e[2])} != {_HCALL_ARITY[e[1]]})")
-        for arg in e[2]:
-            _validate_expr(arg, ctx, what)
-        return None     # 共有ヘルパは生整数ルーチン (型は固定しない)
+        arg_tys = [_validate_expr(arg, ctx, what) for arg in e[2]]
+        return _hcall_type(e[1], e[2], arg_tys, ctx, what)
     elif kind == 'tread':
         if len(e) not in (3, 4):
             _bad(f"{what} tread 式 {e!r} の形式が不正")
@@ -975,15 +1209,15 @@ def _validate_expr(e, ctx: _AstCtx, what):
             _bad(f"{what} tape {e[1]!r} は未宣言である")
         if len(e) == 4 and not isinstance(e[3], bool):
             _bad(f"{what} tread unsafe フラグ {e[3]!r} は bool でなければならない")
-        _expect_type(_validate_expr(e[2], ctx, what), 'int',
-                     f"{what} tread {e[1]!r} 添字")
+        _expect_expr(ctx, e[2], _validate_expr(e[2], ctx, what),
+                     'int', f"{what} tread {e[1]!r} 添字")
         return ctx.tape_type(e[1])
     elif kind == 'cast':
         if len(e) != 3 or e[1] not in _CAST_LEGACY_TYPES:
             _bad(f"{what} cast 式 {e!r} の形式が不正")
         in_ty, out_ty = _CAST_LEGACY_TYPES[e[1]]
-        _expect_type(_validate_expr(e[2], ctx, what), in_ty,
-                     f"{what} cast {e[1]!r} 入力")
+        _expect_expr(ctx, e[2], _validate_expr(e[2], ctx, what),
+                     in_ty, f"{what} cast {e[1]!r} 入力")
         return out_ty
     elif kind == 'cast2':
         if len(e) not in (3, 4):
@@ -1002,7 +1236,7 @@ def _validate_expr(e, ctx: _AstCtx, what):
         inner_ty = _validate_expr(e[2], ctx, what)
         # ity 明示時はその型、従来形式 (ity 省略) は生成段の振分け
         # どおり px 変換=funits 入力 / funits 変換=px 入力として見る。
-        _expect_type(inner_ty,
+        _expect_expr(ctx, e[2], inner_ty,
                      ity if ity is not None else
                      ('funits' if target == 'px' else 'px'),
                      f"{what} cast<{target}> 入力")
@@ -1020,10 +1254,11 @@ def _validate_expr(e, ctx: _AstCtx, what):
         _bad(f"{what} 未知の式 {kind!r}")
 
 
-def _check_condition(ty, what):
+def _check_condition(ctx, node, ty, what):
     if ty is not None and ty != 'bool':
         _bad(f"{what} 条件式は bool でなければならない ({ty})",
              code='TH107')
+    _refine_expr(ctx, node, 'bool', what, code='TH107')
 
 
 def _bind_decl_type(ctx: _AstCtx, name, ty, what):
@@ -1039,30 +1274,44 @@ def _bind_decl_type(ctx: _AstCtx, name, ty, what):
             and name not in ctx.types:
         _expect_type(ty, ctx.global_types.get(name),
                      f"{what} 大域変数 {name!r} の宣言")
-        if ty is not None:
+        if ty is not None and ctx.global_types.get(name) is None:
             ctx.global_types[name] = ty
+            ctx.refined[('global', name)] = (ty, None)
     elif ctx.kind == 'prep':
         if ty is not None:
+            if ctx.global_types.get(name) is None:
+                ctx.refined[('global', name)] = (ty, None)
             ctx.global_types[name] = ty
     else:
+        # 新しい局所束縛。束縛トークンを更新し、分岐内影束縛への
+        # 確定が外側スロットへ合流しないようにする (round6)。
         ctx.types[name] = ty
+        ctx.binding[name] = object()
 
 
 def _assign_var_type(ctx: _AstCtx, name, ty, what):
     """assign の型整合。型不明のスロットは確定した右辺型で型付けし、
-    以後の不一致を診断する (分岐内での確定は branch 複写により
-    外へ漏れない)。"""
+    以後の不一致を診断する (分岐内での確定は merge_branch で
+    分岐前スロットへ合流する。round6)。"""
     if name in ctx.types:
         _expect_type(ty, ctx.types[name], f"{what} 変数 {name!r} への代入")
         if ctx.types[name] is None and ty is not None:
             ctx.types[name] = ty
+            ctx.refined[('local', name)] = (ty, ctx.binding.get(name))
+        if ctx.param_tokens.get(name) is ctx.binding.get(name) \
+                and ctx.binding.get(name) is not None:
+            # 代入後の仮引数は呼出側の値とは限らない。
+            ctx.param_tainted.add(name)
     elif name in ctx.globals or ctx.kind == 'prep':
         _expect_type(ty, ctx.global_types.get(name),
                      f"{what} 大域変数 {name!r} への代入")
-        if ty is not None:
+        if ty is not None and ctx.global_types.get(name) is None:
             ctx.global_types[name] = ty
+            ctx.refined[('global', name)] = (ty, None)
     else:
         ctx.types[name] = ty
+        if ty is not None:
+            ctx.refined[('local', name)] = (ty, ctx.binding.get(name))
 
 
 def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
@@ -1081,7 +1330,7 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 ann = _check_type_ann(st[3], f"{what} decl {st[1]!r}") \
                     if len(st) == 4 else None
                 init_ty = _validate_expr(st[2], ctx, what)
-                _expect_type(init_ty, ann,
+                _expect_expr(ctx, st[2], init_ty, ann,
                              f"{what} 変数 {st[1]!r} の初期化")
                 _bind_decl_type(ctx, st[1],
                                 ann if ann is not None else init_ty, what)
@@ -1091,6 +1340,8 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                     _bad(f"{what} assign 文 {st!r} の形式が不正")
                 ctx.check_declared(st[1], f"{what} assign")
                 rhs_ty = _validate_expr(st[2], ctx, what)
+                # 既知スロット型は右辺背後スロットも絞り込む。
+                _refine_expr(ctx, st[2], ctx.var_type(st[1]), what)
                 _assign_var_type(ctx, st[1], rhs_ty, what)
         elif kind in ('twrite', 'tcompound'):
             want = (4, 5) if kind == 'twrite' else (5, 6)
@@ -1105,27 +1356,34 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
             if len(st) > unsafe_at and not isinstance(st[unsafe_at], bool):
                 _bad(f"{what} {kind} unsafe フラグ {st[unsafe_at]!r} は "
                      "bool でなければならない")
-            _expect_type(_validate_expr(st[2], ctx, what), 'int',
+            _expect_expr(ctx, st[2],
+                         _validate_expr(st[2], ctx, what), 'int',
                          f"{what} {kind} {st[1]!r} 添字")
-            val_ty = _validate_expr(
-                st[3] if kind == 'twrite' else st[4], ctx, what)
+            val_node = st[3] if kind == 'twrite' else st[4]
+            val_ty = _validate_expr(val_node, ctx, what)
             elem_ty = ctx.tape_type(st[1])
             if kind == 'twrite':
-                _expect_type(val_ty, elem_ty,
+                _expect_expr(ctx, val_node, val_ty, elem_ty,
                              f"{what} tape {st[1]!r} 要素への代入")
                 if elem_ty is None and val_ty is not None:
                     # 型不明 tape は確定した書込み型で要素型付けする
-                    if st[1] in ctx.tape_types:
-                        ctx.tape_types[st[1]] = val_ty
-                    else:
-                        ctx.global_tape_types[st[1]] = val_ty
+                    _refine_tape(ctx, st[1], val_ty, what)
             else:
                 # 複合代入: 結果型が要素型と一致しなければならない
-                # (仕様3.8)。要素型不明時は確定違反だけを見る。
+                # (仕様3.8)。要素型不明時も、演算の必須型から
+                # 要素型が一意に定まる場合は絞り込む (round6)。
                 result_ty = _bin_type(st[3], elem_ty, val_ty,
                                       f"{what} tcompound {st[3]!r}")
                 _expect_type(result_ty, elem_ty,
                              f"{what} tape {st[1]!r} 複合代入の結果")
+                _constrain_bin(ctx, st[3],
+                               ('tread', st[1], ('lit', 0)), elem_ty,
+                               val_node, val_ty, what)
+                if elem_ty is None and result_ty is not None:
+                    # 格納される結果型も要素型でなければならない。
+                    # *=単位・/=単位は、オペランド必須型と結果型が
+                    # 食い違うためここで TH104 になる (round6 復旧)。
+                    _refine_tape(ctx, st[1], result_ty, what)
         elif kind == 'tape':
             if len(st) not in (3, 4):
                 _bad(f"{what} tape 文 {st!r} の形式が不正")
@@ -1151,34 +1409,48 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 # グリフ tape は宣言出現ごとに別割当 (仕様3.3)。
                 # 同名再宣言は新しい要素型束縛として置き換える。
                 ctx.tape_types[st[1]] = ann
+                ctx.tape_binding[st[1]] = object()
             ctx.tapes.add(st[1])
         elif kind == 'if':
             if len(st) != 4:
                 _bad(f"{what} if 文 {st!r} の形式が不正")
-            _check_condition(_validate_expr(st[1], ctx, what),
+            _check_condition(ctx, st[1],
+                             _validate_expr(st[1], ctx, what),
                              f"{what} if")
-            _validate_stmts(st[2], ctx.branch(), what,
+            then_ctx = ctx.branch()
+            _validate_stmts(st[2], then_ctx, what,
                             loop_depth=loop_depth, top=False)
+            ctx.merge_branch(then_ctx, what)
             if st[3] is not None:
-                _validate_stmts(st[3], ctx.branch(), what,
+                else_ctx = ctx.branch()
+                _validate_stmts(st[3], else_ctx, what,
                                 loop_depth=loop_depth, top=False)
+                ctx.merge_branch(else_ctx, what)
         elif kind == 'while':
             if len(st) != 3:
                 _bad(f"{what} while 文 {st!r} の形式が不正")
-            _check_condition(_validate_expr(st[1], ctx, what),
+            _check_condition(ctx, st[1],
+                             _validate_expr(st[1], ctx, what),
                              f"{what} while")
-            _validate_stmts(st[2], ctx.branch(), what,
+            body_ctx = ctx.branch()
+            _validate_stmts(st[2], body_ctx, what,
                             loop_depth=loop_depth + 1, top=False)
+            ctx.merge_branch(body_ctx, what)
         elif kind == 'for':
             if len(st) != 5:
                 _bad(f"{what} for 文 {st!r} の形式が不正")
             _validate_stmts([st[1]], ctx, what, loop_depth=0, top=False)
-            _check_condition(_validate_expr(st[2], ctx, what),
+            _check_condition(ctx, st[2],
+                             _validate_expr(st[2], ctx, what),
                              f"{what} for")
-            _validate_stmts(st[4], ctx.branch(), what,
+            body_ctx = ctx.branch()
+            _validate_stmts(st[4], body_ctx, what,
                             loop_depth=loop_depth + 1, top=False)
-            _validate_stmts([st[3]], ctx.branch(), what,
+            ctx.merge_branch(body_ctx, what)
+            step_ctx = ctx.branch()
+            _validate_stmts([st[3]], step_ctx, what,
                             loop_depth=0, top=False)
+            ctx.merge_branch(step_ctx, what)
         elif kind in ('break', 'continue'):
             if len(st) != 1:
                 _bad(f"{what} {kind} 文 {st!r} の形式が不正")
@@ -1189,8 +1461,11 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 _bad(f"{what} return 文 {st!r} の形式が不正")
             if ctx.kind != 'fn':
                 _bad(f"{what} return は関数内でのみ使える")
-            _expect_type(_validate_expr(st[1], ctx, what),
-                         ctx.return_type, f"{what} return", code='TH017')
+            ret_ty = _validate_expr(st[1], ctx, what)
+            if ctx.collect_returns is not None:
+                ctx.collect_returns.append(ret_ty)
+            _expect_expr(ctx, st[1], ret_ty, ctx.return_type,
+                         f"{what} return", code='TH017')
         elif kind == 'returnvoid':
             if len(st) != 1:
                 _bad(f"{what} returnvoid 文 {st!r} の形式が不正")
@@ -1221,7 +1496,8 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
             if len(st) == 5 and not isinstance(st[4], bool):
                 _bad(f"{what} dyn_shift direct_asm フラグ {st[4]!r} は "
                      "bool でなければならない")
-            _expect_type(_validate_expr(st[3], ctx, what), 'px',
+            _expect_expr(ctx, st[3],
+                         _validate_expr(st[3], ctx, what), 'px',
                          f"{what} dyn_shift 変位")
         else:
             _bad(f"{what} 未知の文 {kind!r}")
@@ -1250,6 +1526,90 @@ def _validate_config(config):
     if config.stab_host_time not in ("forbid", "relocate"):
         _bad(f"stab_host_time {config.stab_host_time!r} は "
              "'forbid' または 'relocate' でなければならない")
+
+
+def _infer_fn_signatures(program, fn_params, fn_returns,
+                         ann_param_types, ann_return_types,
+                         fn_return_ann, cvt_len, globals_declared,
+                         global_tapes, global_types,
+                         global_tape_types):
+    """未注釈関数シグネチャの本体確定分を推論する (round6)。
+
+    仮引数は代入汚染前に確定文脈で使用された型、戻り型は確定した
+    return 型が単一の場合だけを固定する。呼出側の型からは推論
+    しない (恒等関数・単位多相な加算関数は多相のまま受理する)。
+    本体検証は大域型環境の複写で行い、エラーは捨てる: 本診断は
+    従来順序 (prep→関数→グリフ) の本検証で出すため、推論の
+    前倒しで診断順序を変えない。相互呼出の伝播のため安定する
+    まで反復する (上限は関数数+2 回)。"""
+    inferred_param = {name: [None] * len(params)
+                      for name, params in fn_params.items()}
+    inferred_return: dict = {}
+    return_conflict: set = set()
+
+    def effective():
+        eff_param = {}
+        for name, params in fn_params.items():
+            ann = ann_param_types.get(name) or [None] * len(params)
+            eff_param[name] = [a if a is not None else i
+                               for a, i in zip(ann,
+                                               inferred_param[name])]
+        eff_return = dict(inferred_return)
+        eff_return.update(ann_return_types)
+        return eff_param, eff_return
+
+    for _round in range(len(fn_params) + 2):
+        eff_param, eff_return = effective()
+        changed = False
+        for name, fn in program.functions.items():
+            if fn_returns[name] == 'mixed':
+                continue
+            params = fn_params[name]
+            tokens = {pname: object() for pname in params}
+            collect: list = []
+            ctx = _AstCtx(kind='fn', what=f"関数 {name!r}",
+                          functions=fn_params, fn_returns=fn_returns,
+                          cvt_len=cvt_len,
+                          globals_declared=globals_declared,
+                          global_tapes=global_tapes,
+                          declared=params,
+                          types=dict(zip(params, eff_param[name])),
+                          binding=tokens,
+                          global_types=dict(global_types),
+                          global_tape_types=dict(global_tape_types),
+                          fn_param_types=eff_param,
+                          fn_return_types=eff_return,
+                          return_type=None,
+                          param_tokens=tokens,
+                          collect_returns=collect)
+            try:
+                for pname in params:
+                    ctx.check_var_name(pname, f"関数 {name!r} 引数名")
+                _validate_stmts(fn['body'], ctx, f"関数 {name!r}")
+            except Exception:
+                continue    # 本診断は本検証で従来順序に出す
+            ann = ann_param_types.get(name) or [None] * len(params)
+            for i, pname in enumerate(params):
+                use_ty = ctx.param_use.get(pname)
+                if ann[i] is None and use_ty is not None \
+                        and inferred_param[name][i] is None:
+                    inferred_param[name][i] = use_ty
+                    changed = True
+            if name not in fn_return_ann \
+                    and name not in return_conflict:
+                determined = {t for t in collect if t is not None}
+                if len(determined) > 1:
+                    return_conflict.add(name)
+                    if inferred_return.pop(name, None) is not None:
+                        changed = True
+                elif len(determined) == 1:
+                    only = next(iter(determined))
+                    if inferred_return.get(name) != only:
+                        inferred_return[name] = only
+                        changed = True
+        if not changed:
+            break
+    return effective()
 
 
 def _validate_program(program, num_glyphs):
@@ -1401,6 +1761,15 @@ def _validate_program(program, num_glyphs):
         if (ann == 'void') != (fn_returns[name] == 'void'):
             _bad(f"関数 {name!r} の注釈戻り型 {ann} が本体の return 形"
                  f" ({fn_returns[name]}) と一致しない", code='TH021')
+    # 未注釈シグネチャの本体確定分を推論し、注釈と合わせて
+    # 全文脈の呼出・return 検査に使う (round6)。prep_call の
+    # 生値境界検査は注釈分だけに適用するため注釈を別に保持する。
+    ann_param_types = dict(fn_param_types)
+    ann_return_types = dict(fn_return_types)
+    fn_param_types, fn_return_types = _infer_fn_signatures(
+        program, fn_params, fn_returns, fn_param_types,
+        fn_return_types, fn_return_ann, cvt_len, globals_declared,
+        global_tapes, global_types, global_tape_types)
     # prep / 関数 AST
     prep_ctx = _AstCtx(kind='prep', what='prep_stmts',
                        functions=fn_params, fn_returns=fn_returns,
@@ -1419,20 +1788,29 @@ def _validate_program(program, num_glyphs):
             _bad(f"{what} に値 return と returnvoid が混在している")
         param_types = fn_param_types.get(name) or \
             [None] * len(fn_params[name])
+        tokens = {pname: object() for pname in fn_params[name]}
+        collect: list = []
         ctx = _AstCtx(kind='fn', what=what, functions=fn_params,
                       fn_returns=fn_returns, cvt_len=cvt_len,
                       globals_declared=globals_declared,
                       global_tapes=global_tapes,
                       declared=fn_params[name],
                       types=dict(zip(fn_params[name], param_types)),
+                      binding=tokens,
                       global_types=global_types,
                       global_tape_types=global_tape_types,
                       fn_param_types=fn_param_types,
                       fn_return_types=fn_return_types,
-                      return_type=fn_return_types.get(name))
+                      return_type=fn_return_types.get(name),
+                      param_tokens=tokens, collect_returns=collect)
         for p in fn_params[name]:
             ctx.check_var_name(p, f"{what} 引数名")
         _validate_stmts(fn['body'], ctx, what)
+        determined = {t for t in collect if t is not None}
+        if len(determined) > 1 and name not in fn_return_ann:
+            # 推論で単一化できなかった確定 return 型同士の競合。
+            _bad(f"{what} の return 型が一致しない "
+                 f"({sorted(determined)})", code='TH017')
         if fn_returns[name] == 'value' \
                 and not _definitely_returns_value(fn['body']):
             _bad(f"{what} は値 return する経路と落下する経路が混在している")
@@ -1451,10 +1829,16 @@ def _validate_program(program, num_glyphs):
                  f"({len(pc[1])} != {len(fn_params[pc[0]])})")
         for arg in pc[1]:
             _check_int32(arg, "prep_call 引数")
-        # 引数は生値渡しのため、注釈型に対して値域で判定できるのは
-        # bool (0/1) のみ。それ以外の型は任意の int32 生値が正当。
+        # prep_call は生値境界である: 引数は型なし int32 生値、
+        # 戻り値は CVT スロットへの数値格納であり、従来形式では
+        # int 計算結果や cast_px の px 数値をそのまま格納する
+        # 正当な Program が存在する (test_integration2/3)。
+        # 本体推論で確定した型をここへ適用すると後方互換を壊す
+        # ため、prep_call の入出力型検査は明示注釈分だけに限る
+        # (注釈 bool 仮引数の生値は 0/1、注釈戻り型は CVT 格納
+        # の funits と照合。round3 からの契約。推論分は残FAIL)。
         for i, (arg, pty) in enumerate(
-                zip(pc[1], fn_param_types.get(pc[0]) or ())):
+                zip(pc[1], ann_param_types.get(pc[0]) or ())):
             if pty == 'bool' and arg not in (0, 1):
                 _bad(f"prep_call 関数 {pc[0]!r} 第{i + 1}引数 {arg} は "
                      "bool 生値 0/1 でなければならない", code='TH104')
@@ -1463,8 +1847,7 @@ def _validate_program(program, num_glyphs):
             if fn_returns[pc[0]] == 'void':
                 _bad(f"prep_call 関数 {pc[0]!r} は戻り値がないため "
                      "CVT へ書けない")
-            # CVT 格納値は funits (Program.cvt の単位)
-            _expect_type(fn_return_types.get(pc[0]), 'funits',
+            _expect_type(ann_return_types.get(pc[0]), 'funits',
                          f"prep_call 関数 {pc[0]!r} の戻り値")
     # glyphs
     _check_seq(program.glyphs, "glyphs")

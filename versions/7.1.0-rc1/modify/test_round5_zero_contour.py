@@ -63,6 +63,12 @@ def main() -> int:
           font["glyf"][cmap[0x41]].numberOfContours > 0,
           f"(gid={a_gid})")
     prep_len = len(font["prep"].program.getBytecode())
+    # round6 裁定: maxSizeOfInstructions はグリフ命令列のみの最大長で
+    # prep を算入しない (仕様5.2節)。期待値は prep 長ではなく既存
+    # グリフ命令最大長とする。
+    glyph_max = max(
+        len(font["glyf"][name].program.getBytecode())
+        for name in order if hasattr(font["glyf"][name], "program"))
 
     tmp = Path(tempfile.mkdtemp(prefix="modify-zero-contour-test-"))
     seq = 0
@@ -112,10 +118,11 @@ def main() -> int:
         g2 = f2["glyf"][cmap[0x20]]
         check("Replace space 空列: 出力でも輪郭数0・命令なし",
               g2.numberOfContours == 0 and not hasattr(g2, "program"))
-        check("Replace space 空列: maxSize は prep/既存グリフ最大と一致",
-              f2["maxp"].maxSizeOfInstructions == prep_len,
+        check("Replace space 空列: maxSize は既存グリフ最大と一致 "
+              "(prep は算入しない)",
+              f2["maxp"].maxSizeOfInstructions == glyph_max,
               f"(maxSize={f2['maxp'].maxSizeOfInstructions} "
-              f"prep={prep_len})")
+              f"glyph_max={glyph_max} prep={prep_len})")
     out = run("replace", {space_gid: b"", a_gid: NOP * 5000}, None,
               "Replace space 空列 + A 5000B は受理")
     if out is not None:
@@ -177,8 +184,9 @@ def main() -> int:
     plan4 = mp.make_plan(f4, cfg4, mp.Payload())
     mp.apply_modify(f4, cfg4, mp.Payload(), plan4)
     check("maxSize は輪郭数0グリフの保存されない program 9000B を数えない",
-          f4["maxp"].maxSizeOfInstructions == prep_len,
-          f"(maxSize={f4['maxp'].maxSizeOfInstructions} prep={prep_len})")
+          f4["maxp"].maxSizeOfInstructions == glyph_max,
+          f"(maxSize={f4['maxp'].maxSizeOfInstructions} "
+          f"glyph_max={glyph_max} prep={prep_len})")
 
     # --- 複合グリフは対象外: 構成要素が空白のみでも保存できる ---
     f5 = TTFont(SRC)

@@ -68,9 +68,14 @@ UNINTEGRATED = [
     # types only where optional annotations (decl/lit/tape/
     # top_tapes trailing element, fn param_types/return_type)
     # or type-determining anchors fix them, so an unannotated,
-    # unanchored unit mismatch still passes, as do unannotated
-    # fn signatures, hcall and raw asm units, and types fixed
-    # only inside a branch.  Since round4 K05 the source route
+    # unanchored unit mismatch still passes.  Since round6 K05
+    # determined-context uses refine slot types, branch-fixed
+    # types merge back to pre-branch slots, typed hcall helpers
+    # (except tz_*) are checked, and body-determined parts of
+    # unannotated fn signatures are inferred (call sites do not
+    # fix signatures, so unit-polymorphic fns stay polymorphic);
+    # aliasing, tz_* and raw asm units remain unchecked.
+    # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
     # so source-derived Programs are re-checked downstream; the

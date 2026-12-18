@@ -135,10 +135,15 @@ for i, line in enumerate(spec_lines, 1):
 
 # --- parse Lean rows ------------------------------------------
 STR = r'"((?:[^"\\]|\\.)*)"'
+# Round 6 appended subjectMask/primarySubject/condMask/
+# condNums/specificObjTokens after the excerpt; this round-4
+# test still compares the original fields only (the new
+# fields are checked by test_k08_round6_k08.py).
 row_re = re.compile(
     r"⟨(\d+), (none|\(some (\d+)\)), (\d+), \.(\w+), (\d+), "
     r"(true|false), (true|false), (true|false), (\d+), "
-    r"\[([0-9, ]*)\], \[([0-9, ]*)\], " + STR + r"⟩")
+    r"\[([0-9, ]*)\], \[([0-9, ]*)\], " + STR +
+    r", \d+, \d+, \d+, \[[0-9, ]*\], \[[0-9, ]*\]⟩")
 
 
 def unesc(s):

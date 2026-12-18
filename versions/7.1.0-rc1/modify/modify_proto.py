@@ -194,6 +194,122 @@ def checksum_mismatches(data: bytes) -> list[str]:
     return mismatched
 
 
+def _parse_zero_contour_raw(gid: int, raw: bytes) -> bytes | None:
+    """輪郭数0単純グリフの生 glyf データから埋め込み命令列を取り出す。
+
+    生形式には置き場がある (10B ヘッダ + instructionLength uint16 +
+    命令列)。fontTools は展開時にこれを捨て、compile では空バイト列に
+    するため、Modify の保持 (§5.2) のためには生バイト列を別途捕捉する
+    必要がある (round6)。命令長が正なら、末尾のゼロパディングを除いた
+    正規化済み生データ (ヘッダ + 長さ + 命令列) を返す。命令長0・空・
+    全ゼロパディングは保持対象なしとして None。解釈できない埋め込み
+    (長さが範囲を超える、命令列の後に非ゼロの余分なバイトがある等) は
+    黙って捨てず TH070 で止める。
+    """
+    if not raw or not any(raw):
+        return None
+    if len(raw) < 10:
+        raise ModifyError(
+            TH070, f"gid={gid} の glyf データがヘッダ長未満 ({len(raw)}B)")
+    if struct.unpack(">h", raw[:2])[0] != 0:
+        return None
+    if len(raw) < 12:
+        raise ModifyError(
+            TH070,
+            f"gid={gid} の輪郭数0グリフに instructionLength がない "
+            f"({len(raw)}B)")
+    instr_len = struct.unpack(">H", raw[10:12])[0]
+    if instr_len > len(raw) - 12:
+        raise ModifyError(
+            TH070,
+            f"gid={gid} の輪郭数0グリフ埋め込み命令長 {instr_len} が "
+            f"glyf データ範囲 ({len(raw) - 12}B) を超える")
+    trailing = raw[12 + instr_len:]
+    if any(trailing):
+        raise ModifyError(
+            TH070,
+            f"gid={gid} の輪郭数0グリフ命令列の後に解釈できない"
+            f"非ゼロバイトが {len(trailing)}B ある")
+    if instr_len == 0:
+        return None
+    return raw[:12 + instr_len]
+
+
+def _scan_zero_contour_embedded(data: bytes) -> dict[int, bytes]:
+    """sfnt 生バイト列から輪郭数0グリフ埋め込み命令を gid 別に捕捉する。"""
+    num_tables = struct.unpack(">H", data[4:6])[0]
+    tables: dict[str, tuple[int, int]] = {}
+    for i in range(num_tables):
+        entry = 12 + 16 * i
+        tag = data[entry:entry + 4].decode("latin-1")
+        _checksum, offset, length = struct.unpack(
+            ">III", data[entry + 4:entry + 16])
+        tables[tag] = (offset, length)
+    if not all(tag in tables for tag in ("glyf", "loca", "head", "maxp")):
+        return {}
+    head_off, head_len = tables["head"]
+    maxp_off, maxp_len = tables["maxp"]
+    glyf_off, glyf_len = tables["glyf"]
+    loca_off, loca_len = tables["loca"]
+    if head_len < 52 or maxp_len < 6:
+        raise ModifyError(TH070, "head/maxp テーブルが短すぎる")
+    loc_format = struct.unpack(
+        ">h", data[head_off + 50:head_off + 52])[0]
+    if loc_format not in (0, 1):
+        raise ModifyError(
+            TH070, f"head.indexToLocFormat={loc_format} が不正")
+    num_glyphs = struct.unpack(">H", data[maxp_off + 4:maxp_off + 6])[0]
+    entry_size = 2 if loc_format == 0 else 4
+    if loca_len < entry_size * (num_glyphs + 1):
+        raise ModifyError(TH070, "loca テーブルが numGlyphs に対して短い")
+    loca = []
+    for i in range(num_glyphs + 1):
+        if loc_format == 0:
+            loca.append(struct.unpack(
+                ">H", data[loca_off + 2 * i:loca_off + 2 * i + 2])[0] * 2)
+        else:
+            loca.append(struct.unpack(
+                ">I", data[loca_off + 4 * i:loca_off + 4 * i + 4])[0])
+    embedded: dict[int, bytes] = {}
+    for gid in range(num_glyphs):
+        start, end = loca[gid], loca[gid + 1]
+        if end < start or end > glyf_len:
+            raise ModifyError(
+                TH070,
+                f"gid={gid} の loca 範囲 [{start}, {end}) が "
+                f"glyf テーブル長 {glyf_len} の範囲外")
+        parsed = _parse_zero_contour_raw(
+            gid, data[glyf_off + start:glyf_off + end])
+        if parsed is not None:
+            embedded[gid] = parsed
+    return embedded
+
+
+def _embedded_zero_contour(font: TTFont) -> dict[int, bytes]:
+    """捕捉済み輪郭数0埋め込み命令 (gid -> 正規化生データ)。
+
+    open_input 経由では生 sfnt 走査結果が font に付いている。直接
+    TTFont を渡された場合は、まだ展開されていない glyph.data が残って
+    いればそこから捕捉する。fontTools が既に展開して捨てた後は検出
+    できない (FAIL として報告に明記する)。
+    """
+    stashed = getattr(font, "_ts_zero_contour_instr", None)
+    if stashed is not None:
+        return stashed
+    embedded: dict[int, bytes] = {}
+    if "glyf" in font:
+        glyf = font["glyf"]
+        for gid, name in enumerate(font.getGlyphOrder()):
+            raw = glyf.glyphs[name].__dict__.get("data") \
+                if name in glyf.glyphs else None
+            if raw:
+                parsed = _parse_zero_contour_raw(gid, raw)
+                if parsed is not None:
+                    embedded[gid] = parsed
+    font._ts_zero_contour_instr = embedded
+    return embedded
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -231,6 +347,9 @@ def open_input(path: str | Path,
     upem = font["head"].unitsPerEm
     if not (16 <= upem <= 16384):
         raise ModifyError(TH070, f"unitsPerEm={upem} が範囲外 (16..16384)")
+    # 輪郭数0グリフ埋め込み命令は fontTools 展開で消えるため、生
+    # バイト列のうちに捕捉する。解釈できない埋め込みは TH070。
+    font._ts_zero_contour_instr = _scan_zero_contour_embedded(data)
     return font
 
 
@@ -321,6 +440,11 @@ def existing_max_fdef(font: TTFont) -> int:
 
 def has_existing_instructions(font: TTFont, exclude_gids: set[int]) -> bool:
     """対象外グリフまたは prep に既存命令が残るか (孤立参照の保守的判定)。"""
+    # 輪郭数0グリフ埋め込み命令も保持される既存命令であり、旧
+    # FDEF/CVT を参照し得るため孤立参照判定に含める (round6)。
+    if any(gid not in exclude_gids
+           for gid in _embedded_zero_contour(font)):
+        return True
     order = font.getGlyphOrder()
     glyf = font["glyf"]
     for gid, name in enumerate(order):
@@ -383,10 +507,12 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
                                     payload: Payload) -> None:
     """輪郭数0の単純グリフへの直接 Payload 命令を TH069 で止める。
 
-    glyf 形式には輪郭数0グリフの命令列の置き場がなく
-    (fontTools も numberOfContours == 0 のグリフを空バイト列で
-    compile する)、保存されない命令は黙って消える。これは仕様
-    5.3節の空白グリフ副作用禁止 (TH069) と同じ条件であり、
+    生 glyf 形式には輪郭数0グリフの命令列の置き場自体はあるが
+    (入力側の既存埋め込み命令は保持する。_parse_zero_contour_raw)、
+    True# 生成分は仕様5.3節の空白グリフ副作用禁止により出力せず
+    (BytecodeLen_g = 0)、fontTools も numberOfContours == 0 の
+    グリフを空バイト列で compile するため、追加分は黙って消える。
+    これは仕様5.3節の空白グリフ副作用禁止 (TH069) と同じ条件であり、
     生成経路 (generate.extract_outline) も同じコードで止まる。
     TH073 (ModifyProfileConflict) はモード競合・孤立参照等の
     プロファイル競合用であり、ここでは使わない。
@@ -423,8 +549,8 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
             raise ModifyError(
                 TH069,
                 f"輪郭数0のグリフ {order[gid]!r} (gid={gid}) へは"
-                f"命令列を保存できない (glyph_instr={mode}、"
-                f"実効追加長 {effective_len}B は黙って消える)。"
+                f"True# 命令列を追加できない (glyph_instr={mode}、"
+                f"実効追加長 {effective_len}B は出力されず黙って消える)。"
                 "有輪郭グリフか prep へ移すか、対象指定を取り除くこと")
 
 
@@ -493,6 +619,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
         glyph = glyf[order[gid]]
         existing_len = len(glyph.program.getBytecode()) \
             if hasattr(glyph, "program") else 0
+        embedded = _embedded_zero_contour(font).get(gid)
+        if embedded is not None:
+            # fontTools 展開で消えた輪郭数0埋め込み命令の既存長。
+            existing_len = max(existing_len, len(embedded) - 12)
         check_instr_len(f"glyph gid={gid}", modes["glyph_instr"],
                         existing_len, len(payload.glyph_instr[gid]),
                         gs_len=len(GS_INIT))
@@ -683,6 +813,33 @@ def _apply_kerning(font: TTFont, order, pairs) -> None:
         lookup.SubTableCount = len(lookup.SubTable)
 
 
+def _install_zero_contour_preservation(glyph, raw: bytes) -> None:
+    """輪郭数0埋め込み命令を出力 glyf へそのまま保存させる。
+
+    fontTools の Glyph.compile は numberOfContours == 0 で空バイト列を
+    返すため、捕捉した正規化生データ (ヘッダ + instructionLength +
+    命令列) を返す compile へ差し替える。program 属性も併せて付け、
+    既存命令としての可視性 (孤立参照・maxSize 算定) を保つ。
+    """
+    glyph._ts_zero_contour_raw = raw
+    prog = ttProgram.Program()
+    prog.fromBytecode(raw[12:])
+    glyph.program = prog
+
+    def compile_preserved(glyfTable=None, recalcBBoxes=True,
+                          boundsDone=None, raw=raw):
+        return raw
+
+    glyph.compile = compile_preserved
+
+
+def _remove_zero_contour_preservation(glyph) -> None:
+    if hasattr(glyph, "_ts_zero_contour_raw"):
+        del glyph._ts_zero_contour_raw
+    if "compile" in glyph.__dict__:
+        del glyph.__dict__["compile"]
+
+
 def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                  plan: Plan) -> None:
     """font を破壊的に変更する (入力ファイル自体は開き直しで保護される)。"""
@@ -794,6 +951,20 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
         if glyph.isComposite() and glyph.components:
             glyph.components[-1].flags |= 0x0100  # WE_HAVE_INSTRUCTIONS
 
+    # 入力側の輪郭数0埋め込み命令の保持 (round6): 対象指定がなければ
+    # 既存命令としてそのまま保存する。Replace で対象に明示された
+    # 場合 (空列のみ受理され、非空は TH069) は明示削除として保持
+    # しない。Keep+Append 対象は TH069、Keep 対象は TH073 で先に止まる。
+    for gid, raw in _embedded_zero_contour(font).items():
+        if not (0 <= gid < len(order)):
+            continue
+        glyph = glyf[order[gid]]
+        if modes["glyph_instr"] == "replace" \
+                and gid in payload.glyph_instr:
+            _remove_zero_contour_preservation(glyph)
+            continue
+        _install_zero_contour_preservation(glyph, raw)
+
     # metrics / kerning: ソース明示指定分のみ上書き (未指定は保持)
     if payload.metrics:
         if "hmtx" not in font:
@@ -844,17 +1015,19 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
         maxp.maxStorage = payload.new_storage
     maxp.maxStackElements = max(maxp.maxStackElements, payload.max_stack)
     maxp.maxTwilightPoints = max(maxp.maxTwilightPoints, payload.max_twilight)
-    # maxSizeOfInstructions: prep + 全グリフ命令の最大長。
-    # 輪郭数0グリフの program は glyf へ保存されないため数えない
-    # (数えると保存されない命令列で maxSize が膨らむ。直接 Payload
-    # 経路は TH069 で止まるが、入力由来・手作業で付いた program への
-    # 防御としてここでも除外する)。
+    # maxSizeOfInstructions: 全グリフ命令列の最大長 (仕様5.2節の式、
+    # OpenType の "Maximum byte count for glyph instructions")。
+    # prep / fpgm は算入しない (round6 裁定。maxStackElements が
+    # fpgm/prep/グリフを通算するのと対照的であり、実フォントでも
+    # グリフ最大と一致する)。輪郭数0グリフは、保持されて実際に
+    # 保存される入力埋め込み命令だけを数え、保存されない手作業の
+    # program は数えない (数えると maxSize が膨らむ)。
     max_instr = 0
-    if "prep" in font:
-        max_instr = max(max_instr, len(font["prep"].program.getBytecode()))
     for name in order:
         g = glyf[name]
-        if g.numberOfContours != 0 and hasattr(g, "program"):
+        if hasattr(g, "program") and (
+                g.numberOfContours != 0
+                or hasattr(g, "_ts_zero_contour_raw")):
             max_instr = max(max_instr, len(g.program.getBytecode()))
     maxp.maxSizeOfInstructions = max_instr
 

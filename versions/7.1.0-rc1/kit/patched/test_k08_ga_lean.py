@@ -176,23 +176,27 @@ check("partial/missing rows not counted as reproduced or acceptance",
 # for the unchanged rc64 copy; V71 section + TH238 follow-up) and
 # in round5 integration (816 -> 849: generated NormativeLaw71 +
 # NormativeSemantic71 tables embedded verbatim into the main file;
-# reports/round5-lean-spec.md).
+# reports/round5-lean-spec.md) and in round6 (849 -> 862:
+# subject/condition/code-less candidate layer, theorem +4/def +9;
+# reports/round6-k08.md).
 decl = {kw: len(re.findall(rf"^{kw}\b", lean, re.M))
         for kw in ("theorem", "def", "inductive", "structure", "abbrev")}
 total_decl = sum(decl.values())
 print(f"Lean anchored declarations (approx): {decl} total={total_decl} "
       f"lines={len(lean.splitlines())} bytes={len(lean.encode('utf-8'))}")
 check("Lean declaration snapshot (theorem/def/inductive/structure/abbrev)",
-      decl == {"theorem": 277, "def": 475, "inductive": 54,
+      decl == {"theorem": 281, "def": 484, "inductive": 54,
                "structure": 42, "abbrev": 1},
       str(decl))
-check("Lean declaration total approx 849", total_decl == 849, str(total_decl))
+check("Lean declaration total approx 862", total_decl == 862, str(total_decl))
 check("Lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", lean, re.M))
+# Header window widened in round6: the round-6 disclosure
+# paragraph pushed the scope note past 2000 chars.
 check("Lean header is 7.1 draft with honest scope note",
       "TrueSharp 7.1.0-rc1 Formal Verification Suite" in lean[:2000]
-      and "still NOT a full re-extraction" in lean[:2000]
-      and "not a one-to-one" in lean[:3000])
+      and "still NOT a full re-extraction" in lean[:4000]
+      and "not a one-to-one" in lean[:4000])
 
 print(f"RESULT: {count - len(fails)}/{count} checks PASS, {len(fails)} FAIL"
       " (traceability only; no GA/freeze declaration; "

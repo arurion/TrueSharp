@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""K08 round 4: semantic clause segmentation + deontic candidate check.
+"""K08 round 4/6: semantic clause segmentation + deontic candidates.
 
 Extends the round-3 occurrence inventory (extract_normative71.py:
 405 MUST/MUST NOT/MAY token occurrences) with a *semantic layer*:
@@ -47,9 +47,36 @@ A synthetic-pair theorem in the generated Lean shows the
 predicate actually fires on a planted must/mustNot pair
 (non-vacuity), which the old check never demonstrated.
 
-This file does not prove absence of contradictions, does not
-classify clause subjects beyond section/actor surface forms,
-and makes no GA/freeze/completion claim.
+Round 6 mechanizable extension (reports/round6-k08.md):
+- Subject classification: a stated keyword lexicon (SUBJECTS,
+  priority order) over the full segment gives subjectMask
+  (all hits) and primarySubject (first priority hit, 0 =
+  unclassified).  This is surface classification, not a
+  semantic subject proof; multi-hit and unclassified counts
+  are reported in the generated header.
+- Condition overlap: the condition span (text up to the
+  first explicit condition marker 場合/とき/ならば/限り/
+  においては; empty if none) is classified by a stated facet
+  lexicon (COND_FACETS) into condMask, and numeric literals
+  in the span into condNums.  Facet disjointness is NOT used
+  to prune candidates (disjoint facets do not prove disjoint
+  conditions); pairs are only classified by overlap class
+  for adjudication.  Conditions without an explicit marker
+  are missed (stated limit).
+- Code-less obligation candidates: must/mustNot clause pairs
+  with no diagnostic code at all (thEmit and thMention both
+  empty, mentions/historical excluded) sharing a *specific*
+  backtick object token (normalized identifier/number token
+  whose document frequency among code-less must/mustNot
+  clauses is 2..5).  Pairs sharing only generic tokens
+  (df > 5, e.g. tape/prep) are counted in the header as an
+  unadjudicated residual, not silently dropped.  Subject and
+  condition masks classify candidates; they do not prune
+  them, so lexicon misses cannot hide a specific-token pair.
+
+This file does not prove absence of contradictions.  Subject
+and condition classification are surface-lexicon lower
+bounds, and no GA/freeze/completion claim is made.
 
 Usage:
   extract_semantic71.py           regenerate the .lean file
@@ -90,6 +117,119 @@ ACTORS = [  # (code, pattern) first match wins
 ]
 EMIT_TAIL = re.compile(
     r"を送出|とする|を報告|として止め|へ化け|に化け|として処理|で止める")
+
+# Round 6 subject lexicon, priority order (specific first).
+# Bit i of subjectMask = SUBJECTS[i] hit; primarySubject is
+# (first hit index + 1), 0 = unclassified.  Surface keywords
+# over the full segment only; see module docstring for limits.
+SUBJECTS = [
+    ("modifyProfile", r"Modify|Replace|Keep|既存フォント|保持規則"),
+    ("stabUnsafe", r"stab|unsafe|Unsafe|破壊"),
+    ("fontTables", r"テーブル|cmap|GPOS|hmtx|hhea|loca|gasp|maxp|OS/2|post|name"),
+    ("geometrySelector",
+     r"セレクタ|幾何|輪郭|頂点|EdgeRef|PointRef|Outer|Inner|"
+     r"Baseline|CapHeight|Extremes|グリフ|StemPair|HorizontalBar|VerticalPair"),
+    ("tapeStorage", r"tape|Storage|CVT|tokens|メモリ|スタック|スロット"),
+    ("typeUnit", r"型|単位|funits|\bpx\b|bool|void|\bint\b|キャスト|cast"),
+    ("controlFunction", r"when|while|\bfor\b|\bif\b|else|ループ|分岐|関数|呼出|再帰|return"),
+    ("computeArith", r"compute|算術|除算|乗算|剰余|シフト|オーバーフロー|整数"),
+    ("syntaxLexical", r"字句|識別子|リテラル|予約語|コメント|構文|EBNF|演算子"),
+    ("metricsResolution", r"メトリクス|advance|Phantom|ppem|UPEM|解像度|unitsPerEm"),
+    ("codegenBytecode", r"バイトコード|命令|prep|fpgm|glyf|生成|合成|配置|ヒント"),
+    ("diagnostic", r"診断|TH\d{3}|エラー|警告"),
+    ("resourceLimit", r"上限|最大|最小|超過|資源|深度|容量|バイト数"),
+    ("determinismOrder", r"決定論|順序|安定|再現|原子性"),
+]
+SUBJECT_RES = [(name, re.compile(pat)) for name, pat in SUBJECTS]
+
+# Round 6 condition-facet lexicon, applied to the condition
+# span only (not the whole segment).  Bit i of condMask =
+# COND_FACETS[i] hit in the span.
+COND_FACETS = [
+    ("standalone", r"Standalone"),
+    ("modify", r"Modify"),
+    ("replace", r"Replace"),
+    ("keepAppend", r"Keep\s*[+＋]\s*Append"),
+    ("keep", r"Keep(?!\s*[+＋])"),
+    ("compositeGlyph", r"複合グリフ|compose"),
+    ("zeroContour", r"輪郭数\s*0|輪郭\s*0|空白グリフ|輪郭が無い|輪郭なし"),
+    ("ppemWhen", r"ppem|when"),
+    ("stab", r"stab"),
+    ("unsafe", r"unsafe|Unsafe"),
+    ("asm", r"asm"),
+    ("prep", r"prep"),
+    ("fpgm", r"fpgm"),
+    ("glyf", r"glyf"),
+    ("comparator", r"以上|以下|未満|を超|超え|上限|下限|等しい|等しく|最大|最小"),
+    ("negationException", r"でない|しない|がない|なし|以外|ただし|例外|除く|除き"),
+    ("overflowLimit", r"超過|オーバーフロー|上限|容量|深度"),
+    ("missingAbsent", r"欠落|不在|未定義|存在しない|無い|ない"),
+]
+COND_FACET_RES = [(name, re.compile(pat)) for name, pat in COND_FACETS]
+COND_MARKER = re.compile(r"場合|とき|ならば|限り|においては")
+
+# Specific-object-token convention (round 6): backtick tokens
+# normalized to a leading identifier/dotted name, a bracketed
+# attribute, a leading-dot name, or a number; stop tokens and
+# TH codes excluded.  A token is specific iff its document
+# frequency among code-less must/mustNot clauses is 2..5.
+TOKEN_STOP = {"0", "1", "S", "int", "bool", "px", "funits",
+              "if", "else", "for", "while", "var", "val",
+              "true", "false"}
+SPECIFIC_DF_MAX = 5
+
+
+def subject_of(seg):
+    mask, primary = 0, 0
+    for i, (_name, pat) in enumerate(SUBJECT_RES):
+        if pat.search(seg):
+            mask |= 1 << i
+            if primary == 0:
+                primary = i + 1
+    return mask, primary
+
+
+def condition_span(seg):
+    m = COND_MARKER.search(seg)
+    return seg[:m.end()] if m else ""
+
+
+def cond_of(seg):
+    span = condition_span(seg)
+    if not span:
+        return 0, []
+    mask = 0
+    for i, (_name, pat) in enumerate(COND_FACET_RES):
+        if pat.search(span):
+            mask |= 1 << i
+    nums = []
+    for tok in re.findall(r"0[xX][0-9A-Fa-f]+|\d[\d,]*", span):
+        try:
+            v = int(tok.replace(",", ""), 0)
+        except ValueError:
+            continue
+        if v not in nums:
+            nums.append(v)
+    return mask, sorted(nums)
+
+
+def object_tokens(seg):
+    out = set()
+    for raw in re.findall(r"`([^`]{1,80})`", seg):
+        t = raw.strip()
+        m = re.match(r"\[[A-Za-z_][A-Za-z0-9_]*\]"
+                     r"|\.[A-Za-z_][A-Za-z0-9_]*"
+                     r"|[A-Za-z_][A-Za-z0-9_]*"
+                     r"(?:\.[A-Za-z_][A-Za-z0-9_]*)*"
+                     r"|0[xX][0-9A-Fa-f]+|\d[\d,]*", t)
+        if not m:
+            continue
+        t = m.group(0).replace(",", "")
+        if t in TOKEN_STOP or re.fullmatch(r"TH\d{3}", t) \
+                or len(t) < 3:
+            continue
+        out.add(t)
+    return out
 
 
 def markers_in(text):
@@ -181,6 +321,9 @@ def extract(spec_text):
                     actor = code
                     break
             seg_stripped = seg.strip()
+            subj_mask, subj_primary = subject_of(seg)
+            cond_mask, cond_nums = cond_of(seg)
+            obj_tokens = object_tokens(seg)
             for mod, kind in merged:
                 clauses.append(dict(
                     sec_idx=cur_idx, line=i, modality=mod, kind=kind,
@@ -189,7 +332,11 @@ def extract(spec_text):
                                 and "だった" in seg),
                     has_cond=bool(COND.search(seg)),
                     actor=actor, th_emit=emit, th_mention=mention_th,
-                    excerpt=seg_stripped[:EXCERPT_CAP]))
+                    excerpt=seg_stripped[:EXCERPT_CAP],
+                    subject_mask=subj_mask,
+                    primary_subject=subj_primary,
+                    cond_mask=cond_mask, cond_nums=cond_nums,
+                    obj_tokens=obj_tokens))
     if changelog_line is None:
         raise SystemExit("7.4 changelog heading not found")
     return changelog_line, sections, clauses
@@ -205,6 +352,72 @@ def candidates(clauses):
         elif c["modality"] == "mustNot":
             prohib.update(c["th_emit"])
     return sorted(duty & prohib)
+
+
+def codeless_eligible(c):
+    return (c["modality"] in ("must", "mustNot")
+            and not c["mention"] and not c["historical"]
+            and not c["th_emit"] and not c["th_mention"])
+
+
+def cond_overlap_class(a, b):
+    """0 both unconditional, 1 one unconditional,
+    2 both conditional with shared facet or unknown facet,
+    3 both conditional with disjoint known facets.
+    Class 3 is a classification for adjudication only; it is
+    not a proof that the conditions are disjoint."""
+    if not a["has_cond"] and not b["has_cond"]:
+        return 0
+    if not a["has_cond"] or not b["has_cond"]:
+        return 1
+    if a["cond_mask"] == 0 or b["cond_mask"] == 0 \
+            or (a["cond_mask"] & b["cond_mask"]):
+        return 2
+    return 3
+
+
+def codeless_analysis(clauses):
+    """Annotate each clause with specific_obj_token_ids and
+    return candidate pairs plus residual statistics.
+
+    Candidate: code-less must clause x code-less mustNot
+    clause sharing a specific object token (df 2..5 among
+    code-less must/mustNot clauses).  Generic-only pairs
+    (shared token exists but none specific) are counted as
+    an unadjudicated residual."""
+    import collections
+    eligible = [i for i, c in enumerate(clauses)
+                if codeless_eligible(c)]
+    df = collections.Counter()
+    for i in eligible:
+        for t in clauses[i]["obj_tokens"]:
+            df[t] += 1
+    specific = sorted(t for t, n in df.items()
+                      if 2 <= n <= SPECIFIC_DF_MAX)
+    spec_id = {t: i for i, t in enumerate(specific)}
+    for c in clauses:
+        c["specific_obj_token_ids"] = sorted(
+            spec_id[t] for t in c["obj_tokens"] if t in spec_id)
+    pairs, generic_only = [], 0
+    musts = [i for i in eligible
+             if clauses[i]["modality"] == "must"]
+    mustnots = [i for i in eligible
+                if clauses[i]["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            shared = clauses[a]["obj_tokens"] \
+                & clauses[b]["obj_tokens"]
+            if not shared:
+                continue
+            shared_spec = sorted(t for t in shared
+                                 if t in spec_id)
+            if shared_spec:
+                pairs.append((a, b, shared_spec))
+            else:
+                generic_only += 1
+    return dict(eligible=eligible, df=df, specific=specific,
+                pairs=pairs, generic_only=generic_only,
+                n_must=len(musts), n_mustnot=len(mustnots))
 
 
 def lean_str(s):
@@ -237,6 +450,31 @@ def generate(spec_text):
     n_cond = sum(1 for c in clauses if c["has_cond"])
     n_actor = sum(1 for c in clauses if c["actor"] != 0)
     n_th = sum(1 for c in clauses if c["th_emit"] or c["th_mention"])
+    analysis = codeless_analysis(clauses)
+    n_subj = sum(1 for c in clauses if c["subject_mask"])
+    n_subj_multi = sum(1 for c in clauses
+                       if bin(c["subject_mask"]).count("1") > 1)
+    n_cond_facet = sum(1 for c in clauses if c["cond_mask"])
+    n_cond_nums = sum(1 for c in clauses if c["cond_nums"])
+    pair_classes = [0, 0, 0, 0]
+    pair_subj_overlap = 0
+    pair_same_line = 0
+    for a, b, _toks in analysis["pairs"]:
+        pair_classes[cond_overlap_class(clauses[a],
+                                        clauses[b])] += 1
+        if clauses[a]["subject_mask"] \
+                & clauses[b]["subject_mask"]:
+            pair_subj_overlap += 1
+        if clauses[a]["line"] == clauses[b]["line"]:
+            pair_same_line += 1
+    pairs_lean = "[" + ", ".join(
+        f"({a}, {b})" for a, b, _t in analysis["pairs"]) + "]"
+    specific_lean = "[" + ", ".join(
+        lean_str(t) for t in analysis["specific"]) + "]"
+    subject_names_lean = "[" + ", ".join(
+        lean_str(n) for n, _p in SUBJECTS) + "]"
+    cond_names_lean = "[" + ", ".join(
+        lean_str(n) for n, _p in COND_FACETS) + "]"
 
     rows = []
     for idx, c in enumerate(clauses):
@@ -248,7 +486,10 @@ def generate(spec_text):
             f"{str(c['historical']).lower()}, "
             f"{str(c['has_cond']).lower()}, {c['actor']}, "
             f"{c['th_emit']}, {c['th_mention']}, "
-            f"{lean_str(c['excerpt'])}⟩")
+            f"{lean_str(c['excerpt'])}, {c['subject_mask']}, "
+            f"{c['primary_subject']}, {c['cond_mask']}, "
+            f"{c['cond_nums']}, "
+            f"{c['specific_obj_token_ids']}⟩")
     chunk_src = []
     nchunks = (len(rows) + CHUNK - 1) // CHUNK
     for ci in range(nchunks):
@@ -276,7 +517,7 @@ def generate(spec_text):
     assert sorted(cand_ordered) == cand
     cand_lean = "[" + ", ".join(str(x) for x in cand_ordered) + "]"
 
-    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4, draft,
+    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6, draft,
    unfrozen).  GENERATED by ga-lean/extract_semantic71.py from
    spec/truesharp-spec-7.1.0-rc1-draft.md
    (SHA-256 {sha}).
@@ -292,6 +533,24 @@ def generate(spec_text):
    explicit-condition={n_cond}, explicit-actor={n_actor},
    with diagnostic code={n_th}.  Section indices match
    NormativeLaw71.sections71 ({len(sections)} sections).
+   Round 6 surface classification: subject-classified={n_subj}
+   (multi-hit={n_subj_multi}, unclassified={len(clauses) - n_subj}),
+   condition-facet-classified={n_cond_facet},
+   with condition-span numerals={n_cond_nums}.  Code-less
+   must/mustNot clauses={len(analysis['eligible'])}
+   (must={analysis['n_must']}, mustNot={analysis['n_mustnot']});
+   specific object tokens (df 2..{SPECIFIC_DF_MAX})=
+   {len(analysis['specific'])}; code-less candidate pairs
+   sharing a specific token={len(analysis['pairs'])}
+   (subject-mask overlap={pair_subj_overlap},
+   same-line={pair_same_line}, condition-overlap classes
+   both-unconditional/one-unconditional/shared-or-unknown/
+   disjoint-facets={pair_classes}).  Pairs sharing only a
+   generic token (df>{SPECIFIC_DF_MAX})=
+   {analysis['generic_only']} are an UNADJUDICATED residual.
+   Subject/condition lexicons and limits are stated in the
+   generator docstring; classification is a surface lower
+   bound, not a semantic proof.
 
    The deontic candidate predicate below is a candidate
    generator for human adjudication, NOT a contradiction
@@ -320,7 +579,13 @@ inductive SMod where
     `thEmit`: diagnostic codes the segment grammatically
     emits/reports/substitutes; `thMention`: other co-occurring
     codes.  `excerpt` is a verbatim substring of the cited
-    spec line (capped). -/
+    spec line (capped).  Round 6: `subjectMask`/`primarySubject`
+    are surface-lexicon subject classification (bit i =
+    subjectNames[i], primary = first priority hit + 1, 0 =
+    unclassified); `condMask`/`condNums` classify the explicit
+    condition span only (bit i = condFacetNames[i]);
+    `specificObjTokens` are indices into specificTokenNames
+    (code-less df 2..5 backtick object tokens). -/
 structure SClause where
   idx : Nat
   secIdx : Option Nat
@@ -334,7 +599,24 @@ structure SClause where
   thEmit : List Nat
   thMention : List Nat
   excerpt : String
+  subjectMask : Nat
+  primarySubject : Nat
+  condMask : Nat
+  condNums : List Nat
+  specificObjTokens : List Nat
   deriving DecidableEq, Repr
+
+/-- Round 6 subject lexicon names, priority order. -/
+def subjectNames : List String := {subject_names_lean}
+
+/-- Round 6 condition-facet lexicon names. -/
+def condFacetNames : List String := {cond_names_lean}
+
+/-- Round 6 specific object-token dictionary: normalized
+    backtick tokens with document frequency 2..{SPECIFIC_DF_MAX} among
+    code-less must/mustNot clauses.  Clause
+    `specificObjTokens` are indices into this list. -/
+def specificTokenNames : List String := {specific_lean}
 
 """ + "\n".join(chunk_src) + f"""
 def clausesS : List SClause :=
@@ -397,10 +679,12 @@ def conflictPair (a b : SClause) : Bool :=
     && a.thEmit.any (fun th => th ∈ b.thEmit)
 
 private def synthDuty : SClause :=
-  ⟨0, none, 0, .must, 0, false, false, false, 0, [999], [], ""⟩
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [999], [], "",
+   0, 0, 0, [], [0]⟩
 
 private def synthProhib : SClause :=
-  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [999], [], ""⟩
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [999], [], "",
+   0, 0, 0, [], [0]⟩
 
 /-- Non-vacuity: unlike the rc63 (subject, condKey) check
     (0 duplicate groups, never fired), this predicate fires
@@ -411,6 +695,96 @@ theorem conflictPair_nonvacuous :
     conflictPair synthDuty synthDuty = false := by
   decide
 
+set_option maxRecDepth 8192 in
+theorem subject_classified_count :
+    (clausesS.filter (fun c => c.subjectMask != 0)).length
+      = {n_subj} := by
+  decide
+
+set_option maxRecDepth 8192 in
+theorem cond_facet_classified_count :
+    (clausesS.filter (fun c => c.condMask != 0)).length
+      = {n_cond_facet} := by
+  decide
+
+/-- Code-less eligibility (round 6): must/mustNot clause with
+    no diagnostic code in either role, mentions and
+    historical statements excluded. -/
+def codelessEligible (c : SClause) : Bool :=
+  (c.modality == .must || c.modality == .mustNot)
+    && !c.mention && !c.historical
+    && c.thEmit.isEmpty && c.thMention.isEmpty
+
+/-- Ordered code-less candidate predicate: a must clause and
+    a mustNot clause, both code-less, sharing a specific
+    object token.  Subject/condition masks classify the pair
+    for adjudication; they do not prune it.  A candidate is
+    not a contradiction, and absence of candidates would not
+    prove absence of contradiction (generic-token pairs,
+    token-less clauses and marker-less duties are outside
+    this predicate). -/
+def codelessConflictPair (a b : SClause) : Bool :=
+  codelessEligible a && codelessEligible b
+    && a.modality == .must && b.modality == .mustNot
+    && a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+
+def codelessMusts : List SClause :=
+  clausesS.filter (fun c => codelessEligible c
+    && c.modality == .must)
+
+def codelessMustNots : List SClause :=
+  clausesS.filter (fun c => codelessEligible c
+    && c.modality == .mustNot)
+
+/-- Candidate pairs, computed from the pre-filtered lists so
+    the inner check is token sharing only; by construction
+    this is the list of pairs satisfying
+    `codelessConflictPair`.  (Filtering the whole table per
+    must clause does not decide within heartbeat limits.) -/
+def codelessCandidatePairs : List (Nat × Nat) :=
+  codelessMusts.flatMap (fun a =>
+    (codelessMustNots.filter (fun b =>
+      a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens))).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem codelessCandidatePairs_eq :
+    codelessCandidatePairs = {pairs_lean} := by
+  decide
+
+/-- Condition-overlap class for adjudication: 0 = both
+    unconditional, 1 = one unconditional, 2 = both conditional
+    with a shared facet or an unknown (zero) facet mask,
+    3 = both conditional with disjoint known facets.  Class 3
+    does NOT prove the conditions are disjoint. -/
+def condOverlapClass (a b : SClause) : Nat :=
+  if !a.hasCond && !b.hasCond then 0
+  else if !a.hasCond || !b.hasCond then 1
+  else if a.condMask == 0 || b.condMask == 0
+      || (a.condMask &&& b.condMask) != 0 then 2
+  else 3
+
+private def synthCodelessDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [0]⟩
+
+private def synthCodelessProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, true, 0, [], [], "",
+   0, 0, 1, [], [0]⟩
+
+/-- Non-vacuity of the code-less predicate, and of the
+    condition-overlap classifier on the same witness. -/
+theorem codelessConflictPair_nonvacuous :
+    codelessConflictPair synthCodelessDuty
+        synthCodelessProhib = true ∧
+    codelessConflictPair synthCodelessDuty
+        synthCodelessDuty = false ∧
+    condOverlapClass synthCodelessDuty
+        synthCodelessProhib = 1 := by
+  decide
+
 end NormativeSemantic71
 end TrueSharp
 """
@@ -418,7 +792,16 @@ end TrueSharp
                  cand=cand, mention=n_mention, hist=n_hist,
                  cond=n_cond, actor=n_actor, th=n_th,
                  sections=len(sections), sha=sha,
-                 changelog=changelog_line)
+                 changelog=changelog_line,
+                 subject=n_subj, subject_multi=n_subj_multi,
+                 cond_facet=n_cond_facet, cond_nums=n_cond_nums,
+                 codeless=len(analysis["eligible"]),
+                 specific=len(analysis["specific"]),
+                 codeless_pairs=len(analysis["pairs"]),
+                 generic_only=analysis["generic_only"],
+                 pair_classes=pair_classes,
+                 pair_subj_overlap=pair_subj_overlap,
+                 pair_same_line=pair_same_line)
     return src, stats
 
 
@@ -435,7 +818,10 @@ def main():
             return 1
         print(f"PASS semantic71 .lean matches spec "
               f"(clauses={st['n']} counts={st['counts']} "
-              f"kinds={st['kinds']} candidates={st['cand']})")
+              f"kinds={st['kinds']} candidates={st['cand']} "
+              f"subject={st['subject']} condFacet={st['cond_facet']} "
+              f"codelessPairs={st['codeless_pairs']} "
+              f"genericOnlyResidual={st['generic_only']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -443,7 +829,15 @@ def main():
           f"kinds={st['kinds']} mention={st['mention']} "
           f"historical={st['hist']} cond={st['cond']} "
           f"actor={st['actor']} th={st['th']} "
-          f"candidates={st['cand']} spec_sha256={st['sha']}")
+          f"candidates={st['cand']} subject={st['subject']} "
+          f"subjectMulti={st['subject_multi']} "
+          f"condFacet={st['cond_facet']} "
+          f"condNums={st['cond_nums']} "
+          f"codeless={st['codeless']} specific={st['specific']} "
+          f"codelessPairs={st['codeless_pairs']} "
+          f"genericOnlyResidual={st['generic_only']} "
+          f"pairClasses={st['pair_classes']} "
+          f"spec_sha256={st['sha']}")
     return 0
 
 
