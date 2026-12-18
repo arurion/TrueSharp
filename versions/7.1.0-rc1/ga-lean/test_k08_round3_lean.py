@@ -142,8 +142,12 @@ check("sections71 == spec headings (115, in order, line+title)",
       f"lean={len(lean_secs)} spec={len(sections)}")
 # 460 -> 463: round5 TH069 spec reflection added 5.7.7.3 / 5.3 /
 # 5.2 section references (reports/round5-lean-spec.md).
-check("crossRefs71 == spec dotted crossrefs (463, in order)",
-      lean_refs == crossrefs and len(crossrefs) == 463,
+# 463 -> 466: round7 spec edits (K05 5.7.6.4 / K06 5.6.2 etc.)
+# added 3 dotted cross-references; table == spec exactly, the
+# count snapshot follows the regenerated table at round7
+# integration (reports/round7.md). Not a relaxation.
+check("crossRefs71 == spec dotted crossrefs (466, in order)",
+      lean_refs == crossrefs and len(crossrefs) == 466,
       f"lean={len(lean_refs)} spec={len(crossrefs)}")
 # 401 -> 403 -> 405 -> 410 -> 413: round3 spec edits (K04/K06),
 # round5 5.7.6.4 type-annotation clauses (must+3/mustNot+2,

@@ -66,7 +66,9 @@ DEFAULT_FONTS = [
 ]
 
 CACHE_NAMES = ("_EXTRACT_CACHE", "_CAND_CACHE", "_CURVE_CTX_CACHE",
-               "_MAT_CACHE", "_SEGS_FLOAT_CACHE", "_CRIT_FLOAT_CACHE")
+               "_MAT_CACHE", "_SEGS_FLOAT_CACHE", "_CRIT_FLOAT_CACHE",
+               "_SECTIONS_CACHE", "_ISOLATE_TEMPLATE_CACHE",
+               "_RESULTANT_TEMPLATE_CACHE")
 
 # Material-check call counters (bench-side monkeypatch; counts only,
 # results unchanged).  _material_ok resolves these globals at call

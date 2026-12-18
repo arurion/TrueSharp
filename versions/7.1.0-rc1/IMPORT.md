@@ -1,11 +1,11 @@
-# Import note: 7.1.0-rc1 (unfrozen draft, round6)
+# Import note: 7.1.0-rc1 (unfrozen draft, round7)
 
-Updated in this repository on 2026-12-19 from the round6 snapshot
-package `TrueSharp-7.1.0-rc1-draft.zip` (superseding the round5
+Updated in this repository on 2026-12-19 from the round7 snapshot
+package `TrueSharp-7.1.0-rc1-draft.zip` (superseding the round6
 snapshot imported earlier the same day):
 
 ```text
-SHA-256 40a0f58ed36b4698a95be240728049ce02ac69313607ec602fdc94e6852e5e97
+SHA-256 f9c4d10f2d119e95148b7bf1869ce4a24670ec4b281b1cda23007809e3add712
 ```
 
 7.1.0-rc1 is an **unfrozen draft**. It is not GA, not frozen, and not

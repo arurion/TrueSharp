@@ -129,7 +129,8 @@ check("sync_generated_into_main.py --check PASS",
       if o.stdout.strip() else o.stderr.strip()[:160])
 
 # --- main header disclosures (integration premises a-d) ---------
-head = main[:4000]
+# Header window widened in round 7 (disclosure paragraph).
+head = main[:8000]
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -152,11 +153,13 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
                    "abbrev")}
 # Snapshot 849 -> 862 in round 6 (theorem +4 / def +9:
 # subject/condition/code-less candidate layer in the generated
-# semantic table; reports/round6-k08.md).
-check("header declaration snapshot 281/484/54/42/1 = 862 matches",
-      decl == {"theorem": 281, "def": 484, "inductive": 54,
+# semantic table; reports/round6-k08.md) and 862 -> 871 in
+# round 7 (theorem +3 / def +6: generic/surface candidate
+# layer; reports/round7-k08.md).
+check("header declaration snapshot 284/490/54/42/1 = 871 matches",
+      decl == {"theorem": 284, "def": 490, "inductive": 54,
                "structure": 42, "abbrev": 1}
-      and "281/484/54/42/1 = 862" in head, str(decl))
+      and "284/490/54/42/1 = 871" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

@@ -126,7 +126,7 @@ class GlyphProgram:
     constrain / constrain_pts の cvt 索引は Program.cvt への
     相対索引で書く。ソース経路 (source.py) は検証済み構成頂点を
     解決済み形式 ('align_pair'/'constrain_pts'/'align_pts'/
-    'touch_pts'/'when' 点展開) で渡し、生成段で名前再抽出しない
+    'touch_pts'/'when_pts' 点集合) で渡し、生成段で名前再抽出しない
     (K04-2)。名前形式は直接API互換として残し、生成段で単一
     抽出API (extraction.py) により1回だけ解決する。
     追加形式:
@@ -136,11 +136,16 @@ class GlyphProgram:
       ('curve_align', contour_index, 'Top'|'Bottom'|'Left'|'Right')
       ('when', point_index, axis, ppem_lo, ppem_hi, disp26.6)
       ('when', point_index, axis, [(lo,hi),...], disp26.6)
+      ('when_pts', pts, axis, [(lo,hi),...], disp26.6)
       ('when_edge', edge_name, [(lo,hi),...], disp26.6)
         # 同一操作内の重複区間は合併 (TH203)、空区間は TH235 で
-        # DoF 非算入。axis は 0=X / 1=Y 以外 TH073。連続する
-        # 同条件・相異なる点の when 列は EdgeRef 点展開として
-        # 1操作へ束ね、多頂点は正規形 (DELTAP 127ペアバッチ /
+        # DoF 非算入。axis は 0=X / 1=Y 以外 TH073。1操作は
+        # when (単頂点) / when_pts (解決済み点集合、ソース経路の
+        # EdgeRef/PointRef 1アクション) / when_edge のいずれかで
+        # 明示され、生成段は連続する同条件 when 列を束ねない
+        # (K06 round7: 束ね推定では別々の PointRef 操作と
+        # EdgeRef 点展開を区別できず警告多重度がずれ得た)。
+        # 多頂点は正規形 (DELTAP 127ペアバッチ /
         # s_tmp 事前格納+254頂点 SHPIX バッチ、仕様5.4(5)) で
         # 生成する。警告は操作ごとに多重度を保持する。
     """
@@ -448,12 +453,17 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # Program の単位不一致はこの検証でも捕まる。round6 で素通り範囲を
 # 縮小した: 確定文脈での使用によるスロット型の絞り込み、分岐・
 # ループ内で確定した型の分岐前スロットへの合流 (影束縛は除く)、
-# tcompound 要素型の絞り込み、hcall 共有ヘルパの型規則 (tz_* 除く)、
+# tcompound 要素型の絞り込み、hcall 共有ヘルパの型規則、
 # 未注釈シグネチャの本体確定分推論 (仮引数の確定文脈使用と確定
 # return 型。呼出側からは推論しないため単位多相関数は多相のまま)。
+# round7 でさらに縮小した: 値コピー (decl/assign/twrite の右辺が
+# var/tread/その単項マイナス) の等式追跡 (使用による絞り込みだけを
+# 伝播し、再代入・再宣言・raw・大域を書き得る呼出・tz_* の
+# Storage 書込みで epoch を切るため、逐次再利用は誤って弾かない)、
+# tz_* カーソルの int->int 型規則。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
-# 同士、別名代入経由、raw asm 内、tz_*、生値境界 prep_call の
-# 推論型) は依然として素通りする
+# 同士、コピーでない式経由、raw asm 内の単位そのもの、生値境界
+# prep_call の推論型) は依然として素通りする
 # (残FAIL)。必須注釈化は従来形式の直接 API 入力を壊すため採らない。
 # 注釈は検証後に除去したコピーで生成するので、計画・生成段と
 # 生成バイト列は従来と同一である。
@@ -633,11 +643,13 @@ def _validate_op(o, cvt_len, what):
     if not _is_seq(o) or not o or not isinstance(o[0], str):
         _bad(f"{what} 操作 {o!r} の形式が不正")
     kind = o[0]
-    if kind in ('when', 'when_edge'):
+    if kind in ('when', 'when_pts', 'when_edge'):
         _parse_when_op(o)          # 区間・軸・変位の形 (既存検証)
         if kind == 'when':
             if not _is_int(o[1]) or o[1] < 0:
                 _bad(f"{what} when 点 {o[1]!r} は非負整数でなければならない")
+        elif kind == 'when_pts':
+            _check_pts(o[1], f"{what} when_pts")
         else:
             _check_name(o[1], f"{what} when_edge エッジ名")
         return
@@ -811,6 +823,89 @@ def _definitely_returns_value(stmts) -> bool:
     return False
 
 
+def _var_key(ctx, name):
+    """変数スロットの同一性キー (env, 名前, 束縛トークン)。"""
+    if name in ctx.types:
+        return ('local', name, ctx.binding.get(name))
+    if name in ctx.globals or ctx.kind == 'prep':
+        return ('global', name, None)
+    return ('local', name, ctx.binding.get(name))
+
+
+def _tape_key(ctx, name):
+    if name in ctx.tape_types:
+        return ('tape', name, ctx.tape_binding.get(name))
+    return ('gtape', name, None)
+
+
+def _key_current(ctx, key) -> bool:
+    """キーが現在の束縛を指すか (影束縛・再宣言で stale になる)。"""
+    env, name, token = key
+    if env == 'local':
+        return name in ctx.types and ctx.binding.get(name) is token
+    if env == 'tape':
+        return name in ctx.tape_types \
+            and ctx.tape_binding.get(name) is token
+    if env == 'global':
+        return name in ctx.globals or ctx.kind == 'prep'
+    return name in ctx.global_tapes
+
+
+def _break_alias(ctx, key):
+    """スロットの再代入・再宣言でコピー等式の epoch を切る。"""
+    for nb in ctx.alias.pop(key, ()):
+        ctx.alias.get(nb, set()).discard(key)
+    ctx.param_origin.pop(key, None)
+
+
+def _break_global_alias(ctx):
+    """大域を書き得る呼出の後、大域端点の等式を切る (round7)。
+
+    呼出先は大域変数・大域 tape を書き換え得るため、呼出前の
+    コピー値と呼出後の大域値は同一とは限らない。局所同士の
+    等式と局所の仮引数由来は呼出の影響を受けない。"""
+    for key in [k for k in ctx.alias if k[0] in ('global', 'gtape')]:
+        _break_alias(ctx, key)
+    for key in [k for k in ctx.param_origin
+                if k[0] in ('global', 'gtape')]:
+        ctx.param_origin.pop(key, None)
+
+
+def _break_all_alias(ctx):
+    """raw asm・tz_* のように任意スロットを書き得る操作の後。"""
+    ctx.alias.clear()
+    ctx.param_origin.clear()
+
+
+def _link_alias(ctx, dest, src):
+    """値コピーの等式を張り、仮引数由来を dest へ引き継ぐ。"""
+    if dest == src:
+        return
+    ctx.alias.setdefault(dest, set()).add(src)
+    ctx.alias.setdefault(src, set()).add(dest)
+    origins = set(ctx.param_origin.get(src, ()))
+    if src[0] == 'local' and src[2] is not None \
+            and ctx.param_tokens.get(src[1]) is src[2]:
+        origins.add(src[1])
+    if origins:
+        ctx.param_origin[dest] = origins
+    else:
+        ctx.param_origin.pop(dest, None)
+
+
+def _copy_source_key(ctx, node):
+    """右辺が値コピー (var/tread/その単項マイナス) なら元キー。"""
+    if not isinstance(node, tuple) or not node:
+        return None
+    if node[0] == 'var' and len(node) == 2:
+        return _var_key(ctx, node[1])
+    if node[0] == 'tread' and len(node) in (3, 4):
+        return _tape_key(ctx, node[1])
+    if node[0] == 'un' and len(node) == 3 and node[1] == '-':
+        return _copy_source_key(ctx, node[2])
+    return None
+
+
 class _AstCtx:
     """スカラー AST 検証の文脈。declared/tapes は走査順に増える。
 
@@ -833,7 +928,7 @@ class _AstCtx:
                  fn_return_types=None, return_type=None,
                  binding=None, tape_binding=None, refined=None,
                  param_tokens=None, param_use=None, param_tainted=None,
-                 collect_returns=None):
+                 collect_returns=None, alias=None, param_origin=None):
         self.kind = kind                # 'prep' | 'glyph' | 'fn'
         self.what = what
         self.functions = functions      # name -> params list
@@ -871,6 +966,17 @@ class _AstCtx:
             else set()
         # return 型の収集先 (関数文脈のみ。分岐と共有する)。
         self.collect_returns = collect_returns
+        # 値コピー等式 (round7): スロットキー (env, 名前, 束縛
+        # トークン) 同士の対称リンク。コピー元・先のどちらかが
+        # 再代入・再宣言されれば epoch が切れてリンクは消える。
+        # param_origin はコピー値が仮引数由来であることの記録で、
+        # 仮引数自体が上書きされてもコピー先の使用型から
+        # シグネチャ推論できるようにする。
+        self.alias = {k: set(v) for k, v in alias.items()} \
+            if alias else {}
+        self.param_origin = {k: set(v)
+                             for k, v in param_origin.items()} \
+            if param_origin else {}
 
     def branch(self):
         other = _AstCtx(kind=self.kind, what=self.what,
@@ -890,7 +996,9 @@ class _AstCtx:
                         param_tokens=self.param_tokens,
                         param_use=self.param_use,
                         param_tainted=self.param_tainted,
-                        collect_returns=self.collect_returns)
+                        collect_returns=self.collect_returns,
+                        alias=self.alias,
+                        param_origin=self.param_origin)
         return other
 
     def merge_branch(self, other, what):
@@ -930,6 +1038,19 @@ class _AstCtx:
                      f"一致しない ({cur} と {ty})", code='TH104')
             self.param_use[name] = ty
         self.param_tainted |= other.param_tainted
+        # 分岐内で生まれたコピー等式・仮引数由来も、両端が分岐前
+        # から存在した同一束縛スロットの場合だけ外へ合流させる
+        # (分岐内影束縛はトークン不一致で合流しない。round7)。
+        for key, neighbors in other.alias.items():
+            if not _key_current(self, key):
+                continue
+            for nb in neighbors:
+                if _key_current(self, nb):
+                    self.alias.setdefault(key, set()).add(nb)
+                    self.alias.setdefault(nb, set()).add(key)
+        for key, params in other.param_origin.items():
+            if _key_current(self, key):
+                self.param_origin.setdefault(key, set()).update(params)
 
     def var_type(self, name):
         if name in self.types:
@@ -955,22 +1076,23 @@ class _AstCtx:
                  "(decl が先に必要)")
 
 
-def _refine_var(ctx: _AstCtx, name, ty, what, code='TH104',
-                by_use=True):
-    """確定文脈で使われた変数スロットの型を絞り込む (round6)。
+def _refine_slot(ctx: _AstCtx, key, ty, what, code='TH104',
+                 by_use=True, _visited=None):
+    """確定文脈で使われたスロットの型を絞り込む (round6/7)。
 
     型不明スロットは ty で型付けし、以後の不一致を診断する。
-    既に別の型が確定していれば code で診断する。仮引数束縛への
-    使用 (代入汚染前) は未注釈シグネチャ推論へ記録する。"""
+    既に別の型が確定していれば code で診断する。使用による
+    絞り込み (by_use) は値コピー等式の相手スロットへも伝播し
+    (コピー値の型が確定するため)、仮引数由来のコピー先の使用は
+    シグネチャ推論へ記録する。再代入による型付けは by_use=False
+    で呼ばれ伝播しない (新しい値の型はコピー元の型ではない)。
+    仮引数束縛自体への使用 (代入汚染前) も推論へ記録する。"""
     if ty is None:
         return
-    if name in ctx.types:
-        env, table = 'local', ctx.types
-        token = ctx.binding.get(name)
-    elif name in ctx.globals or ctx.kind == 'prep':
-        env, table, token = 'global', ctx.global_types, None
-    else:
-        env, table, token = 'local', ctx.types, ctx.binding.get(name)
+    env, name, token = key
+    table = {'local': ctx.types, 'global': ctx.global_types,
+             'tape': ctx.tape_types,
+             'gtape': ctx.global_tape_types}[env]
     cur = table.get(name)
     if cur is not None and cur != ty:
         _bad(f"{what} の型 {cur} が期待型 {ty} と一致しない",
@@ -978,32 +1100,41 @@ def _refine_var(ctx: _AstCtx, name, ty, what, code='TH104',
     if cur is None:
         table[name] = ty
         ctx.refined[(env, name)] = (ty, token)
-    if by_use and ctx.param_tokens.get(name) is token \
-            and token is not None \
+    if not by_use:
+        return
+    if env == 'local' and token is not None \
+            and ctx.param_tokens.get(name) is token \
             and name not in ctx.param_tainted:
         prev = ctx.param_use.get(name)
         if prev is not None and prev != ty:
             _bad(f"{what} 仮引数 {name!r} の使用型が一致しない "
                  f"({prev} と {ty})", code='TH104')
         ctx.param_use[name] = ty
+    for pname in ctx.param_origin.get(key, ()):
+        prev = ctx.param_use.get(pname)
+        if prev is not None and prev != ty:
+            _bad(f"{what} 仮引数 {pname!r} の使用型が一致しない "
+                 f"({prev} と {ty})", code='TH104')
+        ctx.param_use[pname] = ty
+    visited = set(_visited) if _visited else set()
+    visited.add(key)
+    for nb in list(ctx.alias.get(key, ())):
+        if nb not in visited and _key_current(ctx, nb):
+            _refine_slot(ctx, nb, ty, what, code=code,
+                         _visited=visited)
 
 
-def _refine_tape(ctx: _AstCtx, name, ty, what, code='TH104'):
+def _refine_var(ctx: _AstCtx, name, ty, what, code='TH104',
+                by_use=True):
+    _refine_slot(ctx, _var_key(ctx, name), ty, what, code=code,
+                 by_use=by_use)
+
+
+def _refine_tape(ctx: _AstCtx, name, ty, what, code='TH104',
+                 by_use=True):
     """確定文脈で使われた tape 要素型を絞り込む (round6)。"""
-    if ty is None:
-        return
-    if name in ctx.tape_types:
-        env, table = 'tape', ctx.tape_types
-        token = ctx.tape_binding.get(name)
-    else:
-        env, table, token = 'gtape', ctx.global_tape_types, None
-    cur = table.get(name)
-    if cur is not None and cur != ty:
-        _bad(f"{what} の型 {cur} が期待型 {ty} と一致しない",
-             code=code)
-    if cur is None:
-        table[name] = ty
-        ctx.refined[(env, name)] = (ty, token)
+    _refine_slot(ctx, _tape_key(ctx, name), ty, what, code=code,
+                 by_use=by_use)
 
 
 def _refine_expr(ctx: _AstCtx, node, ty, what, code='TH104'):
@@ -1070,8 +1201,10 @@ def _validate_call_args(name, args, ctx: _AstCtx, what):
 
 # hcall 共有ヘルパの型規則 (round6)。ヘルパは仕様7.3 の型付き
 # 演算の実装であり、名前から入出力型が確定するものはアンカーと
-# して検査する。tz_* は tape ゼロ初期化のカーソル操作でスカラー
-# 値の型を持たないため対象外 (型不明のまま)。
+# して検査する。tz_* は tape ゼロ初期化のカーソル (Storage
+# スロット索引) を受けて進めたカーソルを返すため int->int で
+# 確定する (round7。ソース経路は hcall tz_* を出さず、内部の
+# tape 初期化列だけが使うため、正当なカーソルは常に int)。
 _HCALL_FIXED = {
     'cast_px': (('funits', 'int'), 'px'),
     'cast_funits': (('px', 'int'), 'funits'),
@@ -1080,6 +1213,7 @@ _HCALL_FIXED = {
     'ashr_spec': (('int', 'int'), 'int'),
     'schrage': (('int',), 'int'),
 }
+_HCALL_FIXED.update({f'tz_{j}': (('int',), 'int') for j in range(12)})
 _HCALL_BIN = {'signed_tdiv': '/', 'tdiv_pos': '/',
               'signed_mod': '%'}
 
@@ -1122,7 +1256,7 @@ def _hcall_type(name, args, arg_tys, ctx: _AstCtx, what):
             _expect_expr(ctx, args[i], arg_tys[i], 'int',
                          f"{what} hcall 'lerp32' 第{i + 1}引数")
         return arg_tys[0] if arg_tys[0] is not None else arg_tys[1]
-    return None         # tz_*: カーソル操作 (型は固定しない)
+    return None         # 未知ヘルパは呼出側で診断済み (到達しない)
 
 
 def _validate_expr(e, ctx: _AstCtx, what):
@@ -1188,6 +1322,8 @@ def _validate_expr(e, ctx: _AstCtx, what):
         if ctx.fn_returns.get(e[1]) == 'void':
             _bad(f"{what} 戻り値のない関数 {e[1]!r} を値として使っている")
         _validate_call_args(e[1], e[2], ctx, what)
+        # 呼出先は大域を書き換え得る (round7 epoch 切断)。
+        _break_global_alias(ctx)
         return ctx.fn_return_types.get(e[1])
     elif kind == 'hcall':
         if len(e) != 3:
@@ -1200,7 +1336,12 @@ def _validate_expr(e, ctx: _AstCtx, what):
             _bad(f"{what} hcall {e[1]!r} の引数数が合わない "
                  f"({len(e[2])} != {_HCALL_ARITY[e[1]]})")
         arg_tys = [_validate_expr(arg, ctx, what) for arg in e[2]]
-        return _hcall_type(e[1], e[2], arg_tys, ctx, what)
+        result_ty = _hcall_type(e[1], e[2], arg_tys, ctx, what)
+        if e[1].startswith('tz_'):
+            # tz_* はカーソル先 Storage を 0 で書き換えるため、
+            # 既存コピー等式は epoch が切れる (round7)。
+            _break_all_alias(ctx)
+        return result_ty
     elif kind == 'tread':
         if len(e) not in (3, 4):
             _bad(f"{what} tread 式 {e!r} の形式が不正")
@@ -1332,9 +1473,15 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 init_ty = _validate_expr(st[2], ctx, what)
                 _expect_expr(ctx, st[2], init_ty, ann,
                              f"{what} 変数 {st[1]!r} の初期化")
+                src_key = _copy_source_key(ctx, st[2])
+                # 再宣言・大域書込みは旧 epoch の等式を切る
+                # (兄弟再宣言の逐次再利用を誤って弾かない。round7)。
+                _break_alias(ctx, _var_key(ctx, st[1]))
                 _bind_decl_type(ctx, st[1],
                                 ann if ann is not None else init_ty, what)
                 ctx.declared.add(st[1])
+                if src_key is not None and _key_current(ctx, src_key):
+                    _link_alias(ctx, _var_key(ctx, st[1]), src_key)
             else:
                 if len(st) != 3:
                     _bad(f"{what} assign 文 {st!r} の形式が不正")
@@ -1342,7 +1489,17 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                 rhs_ty = _validate_expr(st[2], ctx, what)
                 # 既知スロット型は右辺背後スロットも絞り込む。
                 _refine_expr(ctx, st[2], ctx.var_type(st[1]), what)
-                _assign_var_type(ctx, st[1], rhs_ty, what)
+                src_key = _copy_source_key(ctx, st[2])
+                dest_key = _var_key(ctx, st[1])
+                if src_key != dest_key:
+                    # 再代入で旧 epoch を切り、コピーなら新等式を張る。
+                    _break_alias(ctx, dest_key)
+                    _assign_var_type(ctx, st[1], rhs_ty, what)
+                    if src_key is not None \
+                            and _key_current(ctx, src_key):
+                        _link_alias(ctx, dest_key, src_key)
+                else:
+                    _assign_var_type(ctx, st[1], rhs_ty, what)
         elif kind in ('twrite', 'tcompound'):
             want = (4, 5) if kind == 'twrite' else (5, 6)
             if len(st) not in want:
@@ -1365,9 +1522,23 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
             if kind == 'twrite':
                 _expect_expr(ctx, val_node, val_ty, elem_ty,
                              f"{what} tape {st[1]!r} 要素への代入")
-                if elem_ty is None and val_ty is not None:
-                    # 型不明 tape は確定した書込み型で要素型付けする
-                    _refine_tape(ctx, st[1], val_ty, what)
+                src_key = _copy_source_key(ctx, val_node)
+                dest_key = _tape_key(ctx, st[1])
+                if src_key != dest_key:
+                    # 書込みは要素 epoch を切り替える: 書込み型付けは
+                    # 旧コピー先へ伝播させず (逐次再利用ガード)、
+                    # コピー書込みなら新等式を張る (round7)。
+                    _break_alias(ctx, dest_key)
+                    if elem_ty is None and val_ty is not None:
+                        # 型不明 tape は確定した書込み型で要素型付け
+                        _refine_tape(ctx, st[1], val_ty, what,
+                                     by_use=False)
+                    if src_key is not None \
+                            and _key_current(ctx, src_key):
+                        _link_alias(ctx, dest_key, src_key)
+                elif elem_ty is None and val_ty is not None:
+                    _refine_tape(ctx, st[1], val_ty, what,
+                                 by_use=False)
             else:
                 # 複合代入: 結果型が要素型と一致しなければならない
                 # (仕様3.8)。要素型不明時も、演算の必須型から
@@ -1400,14 +1571,16 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
             ann = _check_type_ann(st[3], f"{what} tape {st[1]!r} 要素型") \
                 if len(st) == 4 else None
             if ctx.kind == 'prep':
-                # 大域 tape: top_tapes 側注釈・再宣言注釈と競合させない
-                _expect_type(ann, ctx.global_tape_types.get(st[1]),
-                             f"{what} 大域 tape {st[1]!r} の宣言")
+                # 大域 tape: top_tapes 側注釈・再宣言注釈と競合させない。
+                # 注釈確定は既存コピー先へも伝播する (round7)。
                 if ann is not None:
-                    ctx.global_tape_types[st[1]] = ann
+                    _refine_tape(ctx, st[1], ann,
+                                 f"{what} 大域 tape {st[1]!r} の宣言")
             else:
                 # グリフ tape は宣言出現ごとに別割当 (仕様3.3)。
-                # 同名再宣言は新しい要素型束縛として置き換える。
+                # 同名再宣言は新しい要素型束縛として置き換え、
+                # 旧 epoch のコピー等式は切る (round7)。
+                _break_alias(ctx, _tape_key(ctx, st[1]))
                 ctx.tape_types[st[1]] = ann
                 ctx.tape_binding[st[1]] = object()
             ctx.tapes.add(st[1])
@@ -1474,6 +1647,11 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
         elif kind == 'raw':
             if len(st) != 2 or not isinstance(st[1], (bytes, bytearray)):
                 _bad(f"{what} raw 文 {st!r} は bytes でなければならない")
+            # raw 内の単位自体は検査対象外のまま (残FAIL) だが、
+            # 任意スロットを書き得るためコピー等式・仮引数由来は
+            # epoch を切る。これが無いと raw 後の使用絞込が
+            # コピー先へ誤って伝播し得る (round7 安全範囲)。
+            _break_all_alias(ctx)
         elif kind == 'exprpop':
             if len(st) != 2:
                 _bad(f"{what} exprpop 文 {st!r} の形式が不正")
@@ -1484,6 +1662,7 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
                     and expr[1] in ctx.functions:
                 # 戻り値の破棄が目的の呼出: void 関数も許容する
                 _validate_call_args(expr[1], expr[2], ctx, what)
+                _break_global_alias(ctx)
             else:
                 _validate_expr(expr, ctx, what)
         elif kind == 'dyn_shift':
@@ -2076,19 +2255,23 @@ def when_code_pts(pts, axis: int, intervals, disp: int, s_tmp=None):
 
 
 def _parse_when_op(o):
-    """when / when_edge 操作を正規化する。when 以外は None。
+    """when / when_pts / when_edge 操作を正規化する。when 系
+    以外は None。
 
-    戻り値: (種別, 点またはエッジ名, 軸または None, 生区間タプル,
-    合併区間列, 空区間有無, 重複区間有無, 変位)。形式不正は
-    TH073 (軸・変位の形もここで検証する)。"""
+    戻り値: (種別, 点・点リストまたはエッジ名, 軸または None,
+    生区間タプル, 合併区間列, 空区間有無, 重複区間有無, 変位)。
+    形式不正は TH073 (軸・変位の形もここで検証する)。"""
     if not isinstance(o, (list, tuple)) or not o \
-            or o[0] not in ("when", "when_edge"):
+            or o[0] not in ("when", "when_pts", "when_edge"):
         return None
     if o[0] == "when" and len(o) == 5:
         _, pt, ax, intervals, disp = o
     elif o[0] == "when" and len(o) == 6:
         _, pt, ax, lo, hi, disp = o
         intervals = [(lo, hi)]
+    elif o[0] == "when_pts" and len(o) == 5:
+        _, pt, ax, intervals, disp = o
+        pt = _check_pts(pt, "when_pts")
     elif o[0] == "when_edge" and len(o) == 4:
         _, pt, intervals, disp = o
         ax = None
@@ -2105,29 +2288,15 @@ def _parse_when_op(o):
     return o[0], pt, ax, raw, merged, had_empty, had_overlap, disp
 
 
-def _group_when_ops(ops, i):
-    """ops[i] から始まる when 点展開を1操作へ束ねる。
-
-    ソース経路 (source.py) は EdgeRef when を同一軸・同一区間・
-    同一変位の点ごとの ('when', pt, ...) 列へ展開するため、
-    連続する同条件・相異なる点の列を1操作 (多頂点) として
-    生成する。点が重複した時点で次の操作として切り分ける
-    (同一 EdgeRef の繰り返しは別操作として TH203/警告多重度を
-    保つ)。戻り値: (点リスト, _parse_when_op の結果, 次索引)。"""
-    first = _parse_when_op(ops[i])
-    pts = [first[1]]
-    j = i + 1
-    while j < len(ops):
-        try:
-            nxt = _parse_when_op(ops[j])
-        except GenerateError:
-            break       # 形式不正はその操作の番で診断する
-        if nxt is None or nxt[0] != "when" \
-                or nxt[2:] != first[2:] or nxt[1] in pts:
-            break
-        pts.append(nxt[1])
-        j += 1
-    return pts, first, j
+def _when_op_pts(parsed):
+    """_parse_when_op の結果から対象点リストを返す
+    (when は単点、when_pts は点集合そのもの)。操作境界は
+    op 自体が持ち、連続する同条件 when 列を束ねる推定は
+    しない (K06 round7: 別々の PointRef 操作と EdgeRef
+    1アクションを区別し、警告多重度・s_tmp 確保・生成形を
+    操作単位で厳密に保つ)。"""
+    return list(parsed[1]) if parsed[0] == "when_pts" \
+        else [parsed[1]]
 
 
 def _walk_ast(node):
@@ -2677,15 +2846,27 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     同一であり、Modify 生成も K06 round3 で同じ16倍アンロール
     ループ＋共有ヘルパ (schrage/signed_mod/lerp32) 形へ揃えた
     ため、両プロファイルで同じ推定式を使う。Modify 実コストは
-    reports/round3-k06.md の INSCNT 実測で係数を検証した
+    reports/round3-k06.md の INSCNT 実測で係数を検証し、
+    round7 で振幅依存 (軸コストは |amp|=32 の3650から
+    bitlenあたり約8、2^27超は加速して低下。旧一律3650は
+    |amp|=2^31-2 で断片を約42%過大推定していた) と例外選択
+    (単点区間6・範囲区間11/区間/点。旧一律20は多区間で
+    約10%過大) を再検証・是正した
     (fullpath.stab_all_estimate と同値であることは
-    test_k06_round3.py で照合する)。ホスト時刻最悪ケース
-    (Continuous k>=2 では r_t~k/2)。exc_intervals は
+    test_k06_round3.py で照合する)。lerp 項は k~1e9 基準で
+    2^25 直上の中域 k では最大約15%過大 (誤警告側) のまま
+    である。ホスト時刻最悪ケース
+    (Continuous k>=2 では r_t~k/2。r_t=0.4k は実測約1-2%上)。
+    exc_intervals は
     (lo, hi, amp, mask) の列で mask は None/0(X)/1(Y)。
     推定は stab 断片単独で、既存ヒント・整列・when・compute・
     IUP は含まない。無警告は完走保証ではない。"""
     def axis_cost(amp):
-        return 2450 if amp == 0 or abs(amp) >= 2147483647 else 3650
+        if amp == 0 or abs(amp) >= 2147483647:
+            return 2450
+        bl = abs(amp).bit_length()
+        return (3650 - 8 * (bl - 6)
+                - 52 * max(0, bl - 27) ** 2)
     continuous = stepping == 'Continuous' and interval >= 2
     fields = 2 if continuous else 1
     lerp = 0
@@ -2696,8 +2877,9 @@ def stab_all_estimate(points, stepping, interval, default_amp,
         return fields * (axis_cost(ax) + axis_cost(ay)) \
             + (2 * lerp if continuous else 0)
     base_pt = point_cost(default_amp, default_amp)
-    total = 5600 * fields + points * (base_pt
-                                      + 20 * len(exc_intervals))
+    exc_sel = sum(6 if lo == hi else 11
+                  for lo, hi, _amp, _mask in exc_intervals)
+    total = 5600 * fields + points * (base_pt + exc_sel)
     for lo, hi, amp, mask in exc_intervals:
         ax = amp if mask in (None, 0) else 0
         ay = amp if mask in (None, 1) else 0
@@ -2742,6 +2924,9 @@ def _stab_code_inner(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
                 warnings.append('TH203'); continue
             seen.add(pt); exc_pts.append(pt); amps[pt] = (disp, mask)
     if npts == 0:
+        # 防御のみ: 輪郭数0グリフへの生成は extract_outline が
+        # TH069 で止めるため到達しない。P=0 の stab 意味論は
+        # 存在しない (K06 round7 死に条項整理)。
         return b'', warnings
     required = ['signed_tdiv', 'signed_mod', 'bitop', 'schrage']
     if stepping == 'Continuous' and k >= 2:
@@ -3103,17 +3288,16 @@ def _glyph_needs_shift(gp: GlyphProgram, font=None,
     while i < len(gp.ops):
         o = gp.ops[i]
         if not isinstance(o, (list, tuple)) or not o \
-                or o[0] not in ("when", "when_edge"):
+                or o[0] not in ("when", "when_pts", "when_edge"):
             i += 1
             continue
         try:
-            if o[0] == "when":
-                pts, parsed, i = _group_when_ops(gp.ops, i)
-                npts = len(pts)
-            else:
-                parsed = _parse_when_op(o)
-                i += 1
-                npts = None     # エッジ頂点数は抽出して決める
+            parsed = _parse_when_op(o)
+            i += 1
+            # when/when_pts は点数が op 自体から決まる (束ね推定
+            # なし)。when_edge のみ抽出して決める。
+            npts = None if o[0] == "when_edge" \
+                else len(_when_op_pts(parsed))
         except GenerateError:
             i += 1
             continue
@@ -3497,13 +3681,16 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
                     extra += (P(len(followers)) + op('SLOOP')
                               + b''.join(P(p) for p in followers) + op('SHP1'))
                 touched[ax].update(constituents)
-            elif o[0] in ("when", "when_edge"):
+            elif o[0] in ("when", "when_pts", "when_edge"):
                 # 1操作単位で生成する: when_edge は構成頂点集合、
-                # when 点展開 (ソース経路の EdgeRef) は連続する
-                # 同条件列を束ねる (_group_when_ops)。警告は
-                # 操作ごとに1回 (TH203/206/235/237 の多重度保持)。
-                if o[0] == "when":
-                    pts, parsed, oi = _group_when_ops(gp.ops, oi - 1)
+                # when_pts は解決済み点集合 (ソース経路の
+                # EdgeRef/PointRef 1アクション)、when は単頂点。
+                # 連続する同条件 when 列は束ねない (K06 round7)。
+                # 警告は操作ごとに1回
+                # (TH203/206/235/237 の多重度保持)。
+                if o[0] in ("when", "when_pts"):
+                    parsed = _parse_when_op(o)
+                    pts = _when_op_pts(parsed)
                     _kind, _target, ax, _raw, merged, had_empty, \
                         had_overlap, disp = parsed
                 else:

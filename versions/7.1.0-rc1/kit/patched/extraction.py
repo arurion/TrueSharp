@@ -39,6 +39,21 @@ their exact algebraic forms reproducing the Sturm crit list, Sturm
 signs are evaluated in integers, and _form_sign compares in
 integers.  No semantic/threshold change, no cap, no timeout.
 
+Performance (round7, real glyphs): result-invariant sharing
+across the many material checks of one glyph (reports/
+round7-k04.md; equivalence in test_k04_round7.py).  Sample
+scanlines repeat across checks (86-97% of samples on profiled
+glyphs revisit a u already sampled on that axis), so the sorted
+crossing levels, winding numbers between levels and zero-winding
+prefix counts are cached per (curve context, u), boundary values
+per (edge pieces, secant, u), and the material predicate is
+evaluated from those in O(1) exact level comparisons instead of
+recomputing crossings and scanning every level per sample.
+_edge_crits scans pieces through a float superset prefilter
+(exact prune still decides), candidate-edge eligibility uses
+coord bisection, and sections are shared between axes.  No
+semantic/threshold change, no cap, no timeout.
+
 Performance (K04-2): exact-preserving caches (candidate edges,
 material context, extracted pairs), bbox pruning of segment/piece
 intersection enumeration, a scanline sweep instead of per-subinterval
@@ -144,10 +159,28 @@ def _dup_closure(pts, groups):
             out |= grp
     return sorted(out)
 
+_SECTIONS_CACHE = {}
+
+
 def _sections(contours):
     """[(dict)] sections with pieces [(P0,P1,P2) Fraction xy triples],
     pts (global original indices), start/end xy, chord_keys, contour,
-    off_count.  Straight sections have one piece, control = midpoint."""
+    off_count.  Straight sections have one piece, control = midpoint.
+    Cached by outline (round7): candidate edges and curve contexts
+    for both axes share one build.  Callers treat sections as
+    read-only."""
+    key = _norm(contours)
+    hit = _SECTIONS_CACHE.get(key)
+    if hit is not None:
+        return hit
+    out = _sections_uncached(contours)
+    if len(_SECTIONS_CACHE) >= 256:
+        _SECTIONS_CACHE.clear()
+    _SECTIONS_CACHE[key] = out
+    return out
+
+
+def _sections_uncached(contours):
     out = []
     base = 0
     for ci, c in enumerate(contours):
@@ -727,6 +760,15 @@ class _CritList(list):
     epolys_cache = None
     edge_consts_cache = None
     cross_consts = None
+    # Round7 per-context sharing (curve-context instance only):
+    # scanline_cache maps sample u to the sorted crossing-level
+    # structure, edge_value_cache maps (curve_pieces, alpha, beta,
+    # u) to the boundary-value form, float_ranges holds per-piece
+    # float (u, v) ranges for the _edge_crits superset prefilter
+    # (None when float ranges are not safely usable).
+    scanline_cache = None
+    edge_value_cache = None
+    float_ranges = None
 
 
 def _partition_crits(crits):
@@ -873,18 +915,58 @@ def _rational_roots_deg_le2(poly):
     return sorted(((-c1 - sq) / (2 * c2), (-c1 + sq) / (2 * c2)))
 
 
-def _isolate_rational_roots(roots, u_of_t):
-    """The Sturm _isolate_roots algorithm with root counts and
-    sign-at-midpoint tests evaluated from the exact root list.
-    Produces the identical crit list (order included)."""
+# Root-isolation templates (round7): isolation of a polynomial's
+# roots t in [0, 1] depends only on the polynomial, not on the
+# u_of_t mapping applied afterwards, and negating the polynomial
+# (which is what swapping the two resultant equations, or the
+# two axes in _curve_ctx, does) leaves every isolation decision
+# unchanged.  Templates are therefore cached by sign-normalised
+# polynomial and by resultant equation pair, so the second axis
+# reuses the first axis's piece-pair intersection isolation
+# instead of recomputing it; crit construction from a template
+# reproduces the identical crit list (order, intervals, refine
+# state evolution) for each u_of_t.  Template forms:
+#   ('point', t)                 exact root t
+#   ('roots', roots, tlo, thi)   _crit_from_t_roots
+#   ('forms', roots, tlo, thi)   _crit_from_t_forms
+#   ('sturm', seq_int, tlo, thi) _crit_from_t_int
+_ISOLATE_TEMPLATE_CACHE = {}
+_RESULTANT_TEMPLATE_CACHE = {}
+
+
+def _crits_from_templates(templates, u_of_t):
+    out = []
+    for tmpl in templates:
+        kind = tmpl[0]
+        if kind == 'point':
+            t = tmpl[1]
+            u = u_of_t[0] * t * t + u_of_t[1] * t + u_of_t[2]
+            out.append(_Crit(u, u))
+        elif kind == 'roots':
+            out.append(_crit_from_t_roots(tmpl[1], u_of_t,
+                                          tmpl[2], tmpl[3]))
+        elif kind == 'forms':
+            out.append(_crit_from_t_forms(tmpl[1], u_of_t,
+                                          tmpl[2], tmpl[3]))
+        else:
+            out.append(_crit_from_t_int(tmpl[1], u_of_t,
+                                        tmpl[2], tmpl[3]))
+    return out
+
+
+def _isolate_rational_templates(roots):
+    """The Sturm isolation algorithm with root counts and
+    sign-at-midpoint tests evaluated from the exact root list,
+    as templates.  Produces the identical crit list (order
+    included) once mapped through u_of_t."""
+    roots = tuple(roots)
     out = []
     for t0 in (Fraction(0), Fraction(1)):
         if t0 in roots:
-            u = u_of_t[0] * t0 * t0 + u_of_t[1] * t0 + u_of_t[2]
-            out.append(_Crit(u, u))
+            out.append(('point', t0))
     interior = sum(1 for r in roots if 0 < r < 1)
     if interior <= 0:
-        return out
+        return tuple(out)
     eps_t = Fraction(1, 2 ** 36)
     if interior == 1:
         # Direct dyadic interval (round6): single-root bisection
@@ -895,26 +977,23 @@ def _isolate_rational_roots(roots, u_of_t):
         r = next(r for r in roots if 0 < r < 1)
         if r.denominator & (r.denominator - 1) == 0 \
                 and r.denominator <= 2 ** 36:
-            u = u_of_t[0] * r * r + u_of_t[1] * r + u_of_t[2]
-            out.append(_Crit(u, u))
+            out.append(('point', r))
         else:
             lo = Fraction((r.numerator << 36) // r.denominator,
                           2 ** 36)
-            out.append(_crit_from_t_roots(roots, u_of_t, lo,
-                                          lo + eps_t))
-        return out
+            out.append(('roots', roots, lo, lo + eps_t))
+        return tuple(out)
     stack = [(Fraction(0), Fraction(1), interior)]
     while stack:
         lo, hi, cnt = stack.pop()
         if cnt == 0:
             continue
         if cnt == 1 and hi - lo <= eps_t:
-            out.append(_crit_from_t_roots(roots, u_of_t, lo, hi))
+            out.append(('roots', roots, lo, hi))
             continue
         mid = (lo + hi) / 2
         if mid in roots:
-            u = u_of_t[0] * mid * mid + u_of_t[1] * mid + u_of_t[2]
-            out.append(_Crit(u, u))
+            out.append(('point', mid))
             left = sum(1 for r in roots if lo < r < mid)
             stack.append((lo, mid, left))
             stack.append((mid, hi, cnt - 1 - left))
@@ -922,31 +1001,32 @@ def _isolate_rational_roots(roots, u_of_t):
         left = sum(1 for r in roots if lo < r <= mid)
         stack.append((lo, mid, left))
         stack.append((mid, hi, cnt - left))
-    return out
+    return tuple(out)
 
 
-def _isolate_quad_irrational(poly, u_of_t):
+def _isolate_quad_irrational_templates(poly):
     """Quadratic with positive non-square discriminant: the
-    Sturm _isolate_roots algorithm with root counts evaluated
-    from the exact algebraic root forms centre -/+ sqrt(disc)
-    / (2|c2|).  Roots are irrational, so endpoints/midpoints
-    are never roots and every bisection decision (roots in
-    (lo, mid]) matches the Sturm count; the crit list, order
-    and refine state evolution are identical (round6)."""
+    Sturm isolation algorithm with root counts evaluated from
+    the exact algebraic root forms centre -/+ sqrt(disc)
+    / (2|c2|), as templates.  Roots are irrational, so
+    endpoints/midpoints are never roots and every bisection
+    decision (roots in (lo, mid]) matches the Sturm count; the
+    crit list, order and refine state evolution are identical
+    (round6)."""
     c0, c1, c2 = poly
     disc = c1 * c1 - 4 * c2 * c0
     centre = -c1 / (2 * c2)
     q = Fraction(1, 1) / (2 * abs(c2))
-    roots = [(centre, -q, disc), (centre, q, disc)]
+    roots = ((centre, -q, disc), (centre, q, disc))
     zero = (Fraction(0), Fraction(0), Fraction(0))
     one = (Fraction(1), Fraction(0), Fraction(0))
     interior = [r for r in roots
                 if _form_cmp(r, zero) > 0 and _form_cmp(r, one) < 0]
     if not interior:
-        return []
+        return ()
     eps_t = Fraction(1, 2 ** 36)
     if len(interior) == 1:
-        # Direct dyadic interval, as in _isolate_rational_roots:
+        # Direct dyadic interval, as in the rational path:
         # bisection stops at [floor(r*2^36)/2^36, +2^-36).  A
         # float guess is only a starting point; the interval is
         # verified/adjusted exactly, with bisection fallback.
@@ -972,8 +1052,7 @@ def _isolate_quad_irrational(poly, u_of_t):
                     break
         if k is not None:
             lo = Fraction(k, 2 ** 36)
-            return [_crit_from_t_forms(roots, u_of_t, lo,
-                                       lo + eps_t)]
+            return (('forms', roots, lo, lo + eps_t),)
     stack = [(Fraction(0), Fraction(1), len(interior))]
     out = []
     while stack:
@@ -981,7 +1060,7 @@ def _isolate_quad_irrational(poly, u_of_t):
         if cnt == 0:
             continue
         if cnt == 1 and hi - lo <= eps_t:
-            out.append(_crit_from_t_forms(roots, u_of_t, lo, hi))
+            out.append(('forms', roots, lo, hi))
             continue
         mid = (lo + hi) / 2
         lo_form = (lo, Fraction(0), Fraction(0))
@@ -991,84 +1070,117 @@ def _isolate_quad_irrational(poly, u_of_t):
                    and _form_cmp(r, mid_form) <= 0)
         stack.append((lo, mid, left))
         stack.append((mid, hi, cnt - left))
-    return out
+    return tuple(out)
+
+
+def _isolate_templates(poly):
+    """Isolation templates for roots t in [0, 1] of poly, cached
+    by sign-normalised polynomial (round7).  Degree <= 2 with
+    all roots rational (or none) takes a fast path that
+    reproduces the Sturm crit list exactly, including dyadic
+    bisection intervals and refine state evolution (round5);
+    quadratic-irrational forms and integer Sturm evaluation
+    likewise (round6).  Sign normalisation is safe: negating
+    the polynomial changes no root, root count, endpoint or
+    midpoint sign test, or bisection decision in any path."""
+    poly = _poly_trim(poly)
+    if len(poly) <= 1:
+        return ()
+    if poly[-1] < 0:
+        poly = [-c for c in poly]
+    key = tuple(poly)
+    hit = _ISOLATE_TEMPLATE_CACHE.get(key)
+    if hit is not None:
+        return hit
+    if len(poly) <= 3:
+        roots = _rational_roots_deg_le2(poly)
+        if roots is not None:
+            templates = _isolate_rational_templates(roots)
+        else:
+            templates = _isolate_quad_irrational_templates(poly)
+    else:
+        poly_int = _int_poly_coeffs(poly)
+        seq_int = tuple(tuple(row)
+                        for row in _sturm_seq_int(poly_int))
+        out = []
+        for t0 in (Fraction(0), Fraction(1)):
+            if _int_poly_sign_at(poly_int, t0) == 0:
+                out.append(('point', t0))
+        total = _root_count_int(seq_int, Fraction(0), Fraction(1))
+        interior = total - (1 if _int_poly_sign_at(
+            poly_int, Fraction(1)) == 0 else 0)
+        if interior > 0:
+            eps_t = Fraction(1, 2 ** 36)
+            stack = [(Fraction(0), Fraction(1), interior)]
+            while stack:
+                lo, hi, cnt = stack.pop()
+                if cnt == 0:
+                    continue
+                if cnt == 1 and hi - lo <= eps_t:
+                    out.append(('sturm', seq_int, lo, hi))
+                    continue
+                mid = (lo + hi) / 2
+                if _int_poly_sign_at(poly_int, mid) == 0:
+                    out.append(('point', mid))
+                    left = _root_count_int(seq_int, lo, mid) - 1
+                    stack.append((lo, mid, left))
+                    stack.append((mid, hi, cnt - 1 - left))
+                    continue
+                left = _root_count_int(seq_int, lo, mid)
+                stack.append((lo, mid, left))
+                stack.append((mid, hi, cnt - left))
+        templates = tuple(out)
+    if len(_ISOLATE_TEMPLATE_CACHE) >= 8192:
+        _ISOLATE_TEMPLATE_CACHE.clear()
+    _ISOLATE_TEMPLATE_CACHE[key] = templates
+    return templates
 
 
 def _isolate_roots(poly, u_of_t):
     """Crit intervals for u_of_t(t) at roots t in [0,1] of poly.
     Spurious roots are harmless (they only split intervals);
     missing roots would not be, so isolation is exact Sturm
-    bisection, never float root finding.  Degree <= 2 with all
-    roots rational (or none) takes a fast path that reproduces
-    the Sturm implementation's crit list exactly, including the
-    dyadic bisection intervals and refine state evolution
-    (round5; equivalence in test_k04_round5.py).  Round6 adds
-    the quadratic-irrational form path and integer Sturm sign
-    evaluation, likewise reproducing the crit list exactly
-    (equivalence in test_k04_round6.py)."""
-    poly = _poly_trim(poly)
-    if len(poly) <= 1:
-        return []
-    if len(poly) <= 3:
-        roots = _rational_roots_deg_le2(poly)
-        if roots is not None:
-            return _isolate_rational_roots(roots, u_of_t)
-        return _isolate_quad_irrational(poly, u_of_t)
-    poly_int = _int_poly_coeffs(poly)
-    seq_int = _sturm_seq_int(poly_int)
-    out = []
-    for t0 in (Fraction(0), Fraction(1)):
-        if _int_poly_sign_at(poly_int, t0) == 0:
-            u = u_of_t[0] * t0 * t0 + u_of_t[1] * t0 + u_of_t[2]
-            out.append(_Crit(u, u))
-    total = _root_count_int(seq_int, Fraction(0), Fraction(1))
-    interior = total - (1 if _int_poly_sign_at(poly_int,
-                                               Fraction(1)) == 0
-                        else 0)
-    if interior <= 0:
-        return out
-    eps_t = Fraction(1, 2 ** 36)
-    stack = [(Fraction(0), Fraction(1), interior)]
-    while stack:
-        lo, hi, cnt = stack.pop()
-        if cnt == 0:
-            continue
-        if cnt == 1 and hi - lo <= eps_t:
-            out.append(_crit_from_t_int(seq_int, u_of_t, lo, hi))
-            continue
-        mid = (lo + hi) / 2
-        if _int_poly_sign_at(poly_int, mid) == 0:
-            u = u_of_t[0] * mid * mid + u_of_t[1] * mid + u_of_t[2]
-            out.append(_Crit(u, u))
-            left = _root_count_int(seq_int, lo, mid) - 1
-            stack.append((lo, mid, left))
-            stack.append((mid, hi, cnt - 1 - left))
-            continue
-        left = _root_count_int(seq_int, lo, mid)
-        stack.append((lo, mid, left))
-        stack.append((mid, hi, cnt - left))
-    return out
+    bisection, never float root finding."""
+    return _crits_from_templates(_isolate_templates(poly), u_of_t)
 
 
 def _resultant_crits(eq1, eq2, u_of_t):
     """Crit u for intersections of two quadratics in s whose
     constant terms are polynomials in t: eq = (A, B, Cpoly) for
-    A s^2+B s+C(t).  Resultant in s, roots t in [0,1]."""
-    A1, B1, C1 = eq1
-    A2, B2, C2 = eq2
-    if A1 == 0 and A2 == 0:
-        if B1 == 0 and B2 == 0:
-            return []
-        res = _poly_add(_poly_scale(C2, B1), _poly_scale(C1, B2), -1)
-    else:
-        d1 = _poly_add(_poly_scale(C2, A1), _poly_scale(C1, A2), -1)
-        d2 = _poly_add(_poly_scale(C2, B1), _poly_scale(C1, B2), -1)
-        res = _poly_add(_poly_mul(d1, d1),
-                        _poly_scale(d2, A1 * B2 - A2 * B1), -1)
-    if _poly_trim(res) == [Fraction(0)]:
-        return []   # shared component: endpoints/extrema are crit
-    return _isolate_roots(res, u_of_t)
-
+    A s^2+B s+C(t).  Resultant in s, roots t in [0,1].
+    Templates are cached by the unordered equation pair
+    (round7): swapping eq1/eq2 negates or preserves the
+    resultant, so isolation is identical; this is exactly the
+    axis swap in _curve_ctx piece-pair intersections."""
+    eq1t = (eq1[0], eq1[1], tuple(eq1[2]))
+    eq2t = (eq2[0], eq2[1], tuple(eq2[2]))
+    key = (eq1t, eq2t) if eq1t <= eq2t else (eq2t, eq1t)
+    templates = _RESULTANT_TEMPLATE_CACHE.get(key)
+    if templates is None:
+        A1, B1, C1 = eq1
+        A2, B2, C2 = eq2
+        if A1 == 0 and A2 == 0:
+            if B1 == 0 and B2 == 0:
+                templates = ()
+            else:
+                res = _poly_add(_poly_scale(C2, B1),
+                                _poly_scale(C1, B2), -1)
+                templates = () if _poly_trim(res) == [Fraction(0)] \
+                    else _isolate_templates(res)
+        else:
+            d1 = _poly_add(_poly_scale(C2, A1),
+                           _poly_scale(C1, A2), -1)
+            d2 = _poly_add(_poly_scale(C2, B1),
+                           _poly_scale(C1, B2), -1)
+            res = _poly_add(_poly_mul(d1, d1),
+                            _poly_scale(d2, A1 * B2 - A2 * B1), -1)
+            # Shared component: endpoints/extrema are crit.
+            templates = () if _poly_trim(res) == [Fraction(0)] \
+                else _isolate_templates(res)
+        if len(_RESULTANT_TEMPLATE_CACHE) >= 8192:
+            _RESULTANT_TEMPLATE_CACHE.clear()
+        _RESULTANT_TEMPLATE_CACHE[key] = templates
+    return _crits_from_templates(templates, u_of_t)
 
 # Exact algebraic ordinate forms P + Q*sqrt(D), Fractions.
 def _form_sign(p, q, d):
@@ -1192,6 +1304,29 @@ def _piece_cross_const(poly):
             m * inv2au)
 
 
+def _float_ranges(ranges):
+    """Per-piece float (ulo, uhi, vlo, vhi) for the _edge_crits
+    superset prefilter (round7), or None when any range end is
+    not finite in float or exceeds 1e15 in magnitude (the exact
+    scan is used then).  Float conversion of a range end errs by
+    at most half an ulp; _edge_crits expands its separation test
+    by a margin orders of magnitude above the total float error,
+    so every piece the exact prune would keep is kept."""
+    out = []
+    umax = vmax = 0.0
+    for (ulo, uhi), (vlo, vhi) in ranges:
+        try:
+            fr = (float(ulo), float(uhi), float(vlo), float(vhi))
+        except OverflowError:
+            return None
+        if not all(x == x and abs(x) <= 1e15 for x in fr):
+            return None
+        umax = max(umax, abs(fr[0]), abs(fr[1]))
+        vmax = max(vmax, abs(fr[2]), abs(fr[3]))
+        out.append(fr)
+    return out, umax, vmax
+
+
 def _curve_ctx(contours, axis_y):
     """Exact quadratic pieces in (u,v) + axis critical values
     (endpoints/extrema + piece-piece intersections), cached.
@@ -1258,6 +1393,9 @@ def _curve_ctx(contours, axis_y):
     crits.epolys_cache = {}
     crits.edge_consts_cache = {}
     crits.cross_consts = [_piece_cross_const(p) for p in polys]
+    crits.scanline_cache = {}
+    crits.edge_value_cache = {}
+    crits.float_ranges = _float_ranges(ranges)
     ctx = (pieces, polys, crits, {}, ranges)
     _CURVE_CTX_CACHE[key] = ctx
     return ctx
@@ -1320,8 +1458,45 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
     if hit is not None:
         return hit
     crits = []
-    for ((au, bu, cu), (av, bv, cv)), ((ulo, uhi), (vlo, vhi)) \
-            in zip(polys, ranges):
+    # Float superset prefilter (round7): scanning every piece in
+    # Fractions for every distinct edge was an edges x pieces
+    # term.  A piece is skipped here only when the float ranges
+    # are separated by more than `margin`, which bounds the total
+    # float error (range-end conversion, alpha/beta conversion,
+    # two products and sums: each step <= 2^-53 relative, so the
+    # absolute error is below 1e-15 * scale, and margin is
+    # 1e-12 * scale).  Separation beyond margin therefore implies
+    # exact separation, i.e. the exact prune below would skip the
+    # piece too; every other piece goes through the exact prune
+    # in original order, so the crit list is identical.  The
+    # prefilter is disabled (exact scan) unless float ranges are
+    # usable and alpha/beta are moderate.
+    idxs = None
+    if _crits.float_ranges is not None:
+        franges, umax, vmax = _crits.float_ranges
+        try:
+            alpha_f, beta_f = float(alpha), float(beta)
+        except OverflowError:
+            alpha_f = beta_f = float('nan')
+        if alpha_f == alpha_f and beta_f == beta_f \
+                and abs(alpha_f) <= 1e12 and abs(beta_f) <= 1e15:
+            scale = 1.0 + abs(alpha_f) * umax + abs(beta_f) + vmax
+            margin = scale * 1e-12
+            idxs = []
+            for i, (ulo_f, uhi_f, vlo_f, vhi_f) in \
+                    enumerate(franges):
+                s1 = alpha_f * ulo_f + beta_f
+                s2 = alpha_f * uhi_f + beta_f
+                if s1 > s2:
+                    s1, s2 = s2, s1
+                if vhi_f < s1 - margin or vlo_f > s2 + margin:
+                    continue
+                idxs.append(i)
+    if idxs is None:
+        idxs = range(len(polys))
+    for i in idxs:
+        (au, bu, cu), (av, bv, cv) = polys[i]
+        (ulo, uhi), (vlo, vhi) = ranges[i]
         # Exact prune (round5): if the piece v-range is disjoint
         # from the secant range over the piece u-range, the secant
         # poly has no root and _isolate_roots would return [].
@@ -1426,7 +1601,18 @@ def _crossings_exact(polys, u, ranges=None, _index=None,
 def _edge_value_exact(edge, axis_y, alpha, beta, u, _ctx=None):
     """True boundary value v(u) of the candidate edge as a form:
     branch nearest the secant, tie to the smaller v; the secant
-    value where no section piece reaches u (spec 3.6.1 item 5)."""
+    value where no section piece reaches u (spec 3.6.1 item 5).
+    With a curve context the value is cached by (curve_pieces,
+    alpha, beta, u) (round7): it depends on nothing else, and
+    the same edge is sampled at the same u by many checks."""
+    value_cache = _ctx[2].edge_value_cache if _ctx is not None \
+        else None
+    cache_key = None
+    if value_cache is not None:
+        cache_key = (edge.get('curve_pieces', ()), alpha, beta, u)
+        hit = value_cache.get(cache_key)
+        if hit is not None:
+            return hit
     secant = (alpha * u + beta, Fraction(0), Fraction(0))
     best = None
     zero = (Fraction(0), Fraction(0), Fraction(0))
@@ -1489,28 +1675,33 @@ def _edge_value_exact(edge, axis_y, alpha, beta, u, _ctx=None):
             c = _form_abs_cmp(d_new, d_best)
             if c < 0 or (c == 0 and _form_cmp(vform, best) < 0):
                 best = vform
-    return secant if best is None else best
+    result = secant if best is None else best
+    if value_cache is not None:
+        if len(value_cache) >= 16384:
+            value_cache.clear()
+        value_cache[cache_key] = result
+    return result
 
 
-def _covered_at_exact(contours, axis_y, a, b, la, lb, u,
-                      _ctx=None):
-    """Material predicate P(u) at rational u, exact: open segment
-    between the two boundary values lies in nonzero-winding
-    material, a a lower and b an upper winding-layer boundary.
-
-    Round6 ordering: crossings are sorted by float approximation
-    and the order is verified exactly on adjacent pairs (with
-    exact-sort fallback), counts start from a float bisection
-    and are adjusted exactly, and level winding numbers come
-    from group prefix sums instead of repeated binary searches.
-    Float values only choose starting points; every decision
-    is exact, so the predicate is identical."""
-    va = _edge_value_exact(a, axis_y, la[0], la[1], u, _ctx=_ctx)
-    vb = _edge_value_exact(b, axis_y, lb[0], lb[1], u, _ctx=_ctx)
-    if _form_cmp(vb, va) <= 0:
-        return False
-    ctx = _ctx if _ctx is not None else _curve_ctx(contours, axis_y)
+def _scanline_structure(ctx, u):
+    """Sorted crossing levels at scanline u, cached in the curve
+    context (round7): (levels, level_keys, bounds_wn, zero_pref)
+    where levels are the distinct crossing ordinates in exact
+    ascending order, bounds_wn[i] is the winding number in the
+    open interval above levels[i-1] (bounds_wn[0] below the first
+    level, bounds_wn[len(levels)] above the last), and
+    zero_pref[i] counts zero-winding intervals among
+    bounds_wn[:i].  The same u is sampled by many material checks
+    on one glyph, so crossings are computed and sorted once per
+    (context, u) instead of once per sample.  Sorting follows
+    round6: float order verified exactly on adjacent pairs, with
+    exact-sort fallback; float only chooses starting points."""
     _pieces, polys, crits, _cache, ranges = ctx
+    cache = crits.scanline_cache
+    if cache is not None:
+        hit = cache.get(u)
+        if hit is not None:
+            return hit
     crossings = _crossings_exact(polys, u, ranges,
                                  _index=crits.piece_index,
                                  _consts=crits.cross_consts)
@@ -1519,7 +1710,6 @@ def _covered_at_exact(contours, axis_y, a, b, la, lb, u,
     if all(k == k for k in keys):
         order = sorted(range(len(crossings)), key=keys.__getitem__)
         crossings = [crossings[i] for i in order]
-        keys = [keys[i] for i in order]
         eq_next = []
         for i in range(len(crossings) - 1):
             c = _form_cmp(crossings[i][0], crossings[i + 1][0])
@@ -1531,59 +1721,78 @@ def _covered_at_exact(contours, axis_y, a, b, la, lb, u,
         from functools import cmp_to_key
         crossings.sort(key=cmp_to_key(
             lambda x, y: _form_cmp(x[0], y[0])))
-        keys = [_form_float(v) for v, _s in crossings]
         eq_next = [_form_cmp(crossings[i][0],
                              crossings[i + 1][0]) == 0
                    for i in range(len(crossings) - 1)]
-    cvs = [v for v, _s in crossings]
-    pref = [0]
-    for _v, sgn in crossings:
-        pref.append(pref[-1] + sgn)
+    levels = []
+    bounds_wn = [0]
+    pref = 0
+    for i, (v, sgn) in enumerate(crossings):
+        pref += sgn
+        if i == len(crossings) - 1 or not eq_next[i]:
+            levels.append(v)
+            bounds_wn.append(pref)
+    zero_pref = [0]
+    for wn in bounds_wn:
+        zero_pref.append(zero_pref[-1] + (1 if wn == 0 else 0))
+    structure = (levels, [_form_float(v) for v in levels],
+                 bounds_wn, zero_pref)
+    if cache is not None:
+        if len(cache) >= 8192:
+            cache.clear()
+        cache[u] = structure
+    return structure
 
-    def count_below(x):
-        kx = _form_float(x)
-        pos = bisect_left(keys, kx) if kx == kx else 0
-        while pos > 0 and _form_cmp(cvs[pos - 1], x) >= 0:
-            pos -= 1
-        while pos < len(cvs) and _form_cmp(cvs[pos], x) < 0:
-            pos += 1
-        return pos
 
-    def count_atmost(x):
-        kx = _form_float(x)
-        pos = bisect_right(keys, kx) if kx == kx else 0
-        while pos > 0 and _form_cmp(cvs[pos - 1], x) > 0:
-            pos -= 1
-        while pos < len(cvs) and _form_cmp(cvs[pos], x) <= 0:
-            pos += 1
-        return pos
+def _level_position(levels, level_keys, x):
+    """(count of levels <= x, whether x equals a level), exact.
+    Float bisection chooses the starting point (round6); exact
+    comparisons adjust it, so the result is exact for any
+    starting point in range."""
+    kx = _form_float(x)
+    pos = bisect_right(level_keys, kx) if kx == kx else 0
+    while pos > 0 and _form_cmp(levels[pos - 1], x) > 0:
+        pos -= 1
+    while pos < len(levels) and _form_cmp(levels[pos], x) <= 0:
+        pos += 1
+    equal = pos > 0 and _form_cmp(levels[pos - 1], x) == 0
+    return pos, equal
 
-    if not (abs(pref[count_atmost(va)]) > abs(pref[count_below(va)])
-            and abs(pref[count_below(vb)])
-            > abs(pref[count_atmost(vb)])):
+
+def _covered_at_exact(contours, axis_y, a, b, la, lb, u,
+                      _ctx=None):
+    """Material predicate P(u) at rational u, exact: open segment
+    between the two boundary values lies in nonzero-winding
+    material, a a lower and b an upper winding-layer boundary.
+
+    Round7 form, identical predicate to round6: with the cached
+    scanline structure, pref[count_atmost(x)] is bounds_wn[g]
+    for g = #levels <= x, and pref[count_below(x)] is the same
+    unless x equals a level, when it is bounds_wn[g-1].  Hence
+    the layer-boundary conditions require va and vb to equal
+    crossing levels with winding magnitude increasing above va
+    and decreasing above vb.  The level intervals overlapping
+    (va, vb) with positive length are exactly bounds_wn indices
+    #levels<=va .. #levels<vb, so the no-zero-winding condition
+    is a zero_pref range query.  Equivalence with the round6
+    predicate is asserted in test_k04_round7.py."""
+    va = _edge_value_exact(a, axis_y, la[0], la[1], u, _ctx=_ctx)
+    vb = _edge_value_exact(b, axis_y, lb[0], lb[1], u, _ctx=_ctx)
+    if _form_cmp(vb, va) <= 0:
         return False
-    # Level groups (unique crossing values) with the winding
-    # number above each level: pref at the group end, which is
-    # pref[count_atmost(level)] without the binary search.
-    groups = []     # (level value, pref above level)
-    for i, v in enumerate(cvs):
-        if i == 0 or not eq_next[i - 1]:
-            groups.append([v, pref[i + 1]])
-        else:
-            groups[-1][1] = pref[i + 1]
-    bounds = [(None, groups[0][0] if groups else None, 0)]
-    for i, (lv, wn) in enumerate(groups):
-        hi_lv = groups[i + 1][0] if i + 1 < len(groups) else None
-        bounds.append((lv, hi_lv, wn))
-    for lo_lv, hi_lv, wn in bounds:
-        left = va if lo_lv is None or _form_cmp(va, lo_lv) > 0 \
-            else lo_lv
-        right = vb if hi_lv is None or _form_cmp(vb, hi_lv) < 0 \
-            else hi_lv
-        if _form_cmp(left, right) < 0 and wn == 0:
-            return False
-    return True
-
+    ctx = _ctx if _ctx is not None else _curve_ctx(contours, axis_y)
+    levels, level_keys, bounds_wn, zero_pref = \
+        _scanline_structure(ctx, u)
+    ga, eq_a = _level_position(levels, level_keys, va)
+    if not eq_a or not abs(bounds_wn[ga]) > abs(bounds_wn[ga - 1]):
+        return False
+    gb, eq_b = _level_position(levels, level_keys, vb)
+    if not eq_b or not abs(bounds_wn[gb - 1]) > abs(bounds_wn[gb]):
+        return False
+    # Intervals bounds_wn[ga .. gb-1] overlap (va, vb): ga is
+    # #levels <= va (interval above va) and gb-1 is #levels < vb
+    # (vb equals levels[gb-1], so the interval below vb).
+    return zero_pref[gb] - zero_pref[ga] == 0
 
 def _coverage_curve(contours, a, b, axis_y, decision=False,
                     _ctx=None):
@@ -1648,7 +1857,19 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
                 ivs.append((max(clo, lo), min(chi, hi)))
         if uc is not None and lo <= uc <= hi:
             ivs.append((uc, uc))
-        ivs.sort()
+        # Sort by float lo, verified exactly on adjacent pairs
+        # with exact-sort fallback (round7, as in scanline
+        # ordering): clusters are the union of the same interval
+        # set either way.  Float keys only choose the order;
+        # any exact inversion triggers the exact sort.
+        try:
+            ivs.sort(key=lambda iv: float(iv[0]))
+            for k in range(len(ivs) - 1):
+                if ivs[k + 1][0] < ivs[k][0]:
+                    ivs.sort()
+                    break
+        except OverflowError:
+            ivs.sort()
         clusters = []
         for clo, chi in ivs:
             if clusters and clo <= clusters[-1][1]:
@@ -1662,12 +1883,27 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
         for clo, chi in clusters:
             if clo > prev:
                 gaps.append((prev, clo))
-            prev = max(prev, chi)
+            prev = chi    # clusters are disjoint and ascending
         if prev < hi:
             gaps.append((prev, hi))
-        gaps.sort(key=lambda g: g[1] - g[0], reverse=True)
+        if decision is False:
+            # The float midpoint return can depend on sampling
+            # order, so keep the exact widest-first order.
+            gaps.sort(key=lambda g: g[1] - g[0], reverse=True)
+        else:
+            # Margin/boolean verdicts are certified bounds:
+            # sampling order cannot change the verdict (a
+            # decided bound stays decided under further
+            # sampling, and an undecided check samples every
+            # gap before refining), so float widths may order
+            # the gaps.  Overflow falls back to exact widths.
+            try:
+                gaps.sort(key=lambda g: float(g[1] - g[0]),
+                          reverse=True)
+            except OverflowError:
+                gaps.sort(key=lambda g: g[1] - g[0], reverse=True)
         lower = Fraction(0)
-        remaining = sum(g[1] - g[0] for g in gaps)
+        remaining = overlap - cluster_width
         verdict = None
         for glo, ghi in gaps:
             upper = lower + remaining + cluster_width
@@ -1681,9 +1917,10 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
                 ok = _covered_at_exact(contours, axis_y, a, b,
                                        la, lb, u, _ctx=ctx)
                 sample_cache[u] = ok
-            remaining -= ghi - glo
+            width = ghi - glo
+            remaining -= width
             if ok:
-                lower += ghi - glo
+                lower += width
         else:
             upper = lower + cluster_width
             verdict = _coverage_verdict(decision, lower, upper,
@@ -2580,22 +2817,30 @@ def _pair_edges(contours, edges, axis):
     # Precomputed constituent sets and a coord-sorted scan order
     # (stable, so eligible order is identical to sorting each
     # eligible list by coord) avoid rebuilding sets / re-sorting
-    # per low edge (round3 perf, result unchanged).
-    pts_of = {id(e): frozenset(e['pts']) for e in edges}
-    by_coord = sorted(edges, key=lambda e: e['coord'])
+    # per low edge (round3 perf, result unchanged).  Round7:
+    # scan rows are precomputed tuples and each low edge starts
+    # at the first coord above its own (bisect on the sorted
+    # coords), so the coord <= a half of the scan and per-pair
+    # dict lookups disappear; the eligible list is identical.
+    rows = [(e['coord'], e['lo'], e['hi'], e['hi'] - e['lo'],
+             e.get('section_id', frozenset()),
+             frozenset(e['pts']), e) for e in edges]
+    rows.sort(key=lambda r: r[0])
+    coords = [r[0] for r in rows]
     curve = _has_curve(contours)
     ctx_holder = [None]
     curve_ctx_holder = [None]
     for a in edges:
         eligible = []
-        a_pts = pts_of[id(a)]
+        a_pts = frozenset(a['pts'])
         a_sec = a.get('section_id', frozenset())
-        for b in by_coord:
-            if b['coord'] <= a['coord']:
-                continue
-            if a_sec & b.get('section_id', frozenset()):
+        a_lo, a_hi = a['lo'], a['hi']
+        a_len = a_hi - a_lo
+        for _coord, b_lo, b_hi, b_len, b_sec, b_pts, b in \
+                rows[bisect_right(coords, a['coord']):]:
+            if a_sec & b_sec:
                 continue    # one boundary section cannot oppose itself
-            if a_pts & pts_of[id(b)]:
+            if a_pts & b_pts:
                 # Shared-vertex pair (spec 3.6.1 item 5, round 2):
                 # the two boundaries meet at a constituent vertex,
                 # so outer/inner are not independent edges (the
@@ -2604,8 +2849,8 @@ def _pair_edges(contours, edges, axis):
                 # farther partner.  Candidate edges sharing a
                 # corner vertex remain normal.
                 continue
-            ov = min(a['hi'], b['hi']) - max(a['lo'], b['lo'])
-            if ov * 2 < min(a['hi'] - a['lo'], b['hi'] - b['lo']):
+            ov = min(a_hi, b_hi) - max(a_lo, b_lo)
+            if ov * 2 < min(a_len, b_len):
                 continue
             eligible.append(b)
         i = 0

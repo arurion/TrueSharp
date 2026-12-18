@@ -71,10 +71,14 @@ UNINTEGRATED = [
     # unanchored unit mismatch still passes.  Since round6 K05
     # determined-context uses refine slot types, branch-fixed
     # types merge back to pre-branch slots, typed hcall helpers
-    # (except tz_*) are checked, and body-determined parts of
+    # are checked, and body-determined parts of
     # unannotated fn signatures are inferred (call sites do not
-    # fix signatures, so unit-polymorphic fns stay polymorphic);
-    # aliasing, tz_* and raw asm units remain unchecked.
+    # fix signatures, so unit-polymorphic fns stay polymorphic).
+    # Since round7 K05 value-copy aliasing is tracked (use
+    # refinement propagates; reassignment/redeclaration/raw/
+    # calls/tz_* writes cut the epoch so sequential slot reuse
+    # is not falsely rejected) and tz_* cursors are int->int;
+    # non-copy expressions and raw asm units remain unchecked.
     # Since round4 K05 the source route
     # emits a typed AST (_scalar_stmts(typed=True) plus fn
     # signatures / top_tapes element types from modify/source.py),
@@ -99,7 +103,11 @@ UNINTEGRATED = [
     'route; shared coefficients, Modify-measured within ~1%) '
     'when the stab fragment alone is estimated over the cap '
     '-- fragment-only estimate (existing/other glyph code not '
-    'counted, ~1-2.5% error), so no warning is not a '
+    'counted; round7 re-measurement: ~1-2% error at the '
+    'anchored conditions, up to ~15% overestimate / false '
+    'warnings for Continuous mid-range k just above 2^25, '
+    'r_t=0.4k ~1-2% above the r_t~k/2 model), so no warning '
+    'is not a '
     'completion guarantee and the warning does not make '
     'completion happen)',
     # Modify table synthesis exists, but in modify/ (source.py
@@ -153,24 +161,42 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     moving to RandomSinglePoint (5.6.2(3)).
 
     Coefficients are fitted to ftruncnt INSCNT measurements of
-    this generation (2026-12-18, reports/round2-k06.md):
-    per axis/field advance+displacement ~3650 instructions
-    (schrage + signed_mod(u-1,|amp|+1) + signed_mod(u,2), all
-    0-back-jump unrolled helpers), ~2450 when the amplitude is
-    0 (modulus 1 fast path) or huge (modulus skipped);
-    lerp32 per axis ~700 + 300*bitlen(k), plus ~1600 per bit
-    above 25 (mod_mul_div halvings of a >2^25 weight leave the
-    tdiv_pos DIV fast path); ~5600 base per field (seed bitops,
-    s/r division, declarations); ~20 per exception interval
-    per point for the selection comparisons.  The estimate
-    covers the stab fragment only: align/when/compute/IUP code
-    in the same glyph adds on top, so no warning is not a
-    completion guarantee, and the fit is within a few percent
-    of measured slopes, not an exact count.  exc_intervals is
-    a sequence of (lo, hi, amp, mask) point runs as resolved
-    in _stab_fragment (mask None/'X'/'Y')."""
+    this generation (2026-12-18, reports/round2-k06.md;
+    re-verified round7, reports/round7-k06.md):
+    per axis/field advance+displacement ~3650 instructions at
+    |amp| = 32 (schrage + signed_mod(u-1,|amp|+1) +
+    signed_mod(u,2), all 0-back-jump unrolled helpers), falling
+    ~8 per bit of |amp| and faster above 2^27 (the modulus
+    approaches u, so the tdiv_pos long division cheapens;
+    round7 measured axis cost ~3670 at |amp| = 1 down to
+    ~2570 at |amp| = 2^31-2, where the old flat 3650
+    overestimated the fragment by ~42%), ~2450 when the
+    amplitude is 0 (modulus 1 fast path) or huge (modulus
+    skipped); lerp32 per axis ~700 + 300*bitlen(k), plus
+    ~1600 per bit above 25 (mod_mul_div halvings of a >2^25
+    weight leave the tdiv_pos DIV fast path) -- this term is
+    anchored at k ~ 1e9 and overestimates by up to ~15% of
+    the fragment for mid-range k just above 2^25 (false
+    warnings, the safe side; round7 dense-k sweep), while
+    r_t = 0.4k/0.6k measured ~1-2% above r_t = k/2;
+    ~5600 base per field (seed bitops, s/r division,
+    declarations); exception selection ~6 per singleton
+    interval and ~11 per range interval, per point (the old
+    flat 20 overestimated many-interval cases by ~10% of the
+    fragment; round7).  The estimate covers the stab
+    fragment only: align/when/compute/IUP code in the same
+    glyph adds on top, so no warning is not a completion
+    guarantee, and the fit is within a few percent of
+    measured slopes outside the lerp mid-k band, not an
+    exact count.  exc_intervals is a sequence of
+    (lo, hi, amp, mask) point runs as resolved in
+    _stab_fragment (mask None/'X'/'Y')."""
     def axis_cost(amp):
-        return 2450 if amp == 0 or abs(amp) >= 2147483647 else 3650
+        if amp == 0 or abs(amp) >= 2147483647:
+            return 2450
+        bl = abs(amp).bit_length()
+        return (3650 - 8 * (bl - 6)
+                - 52 * max(0, bl - 27) ** 2)
     continuous = stepping == 'Continuous' and interval >= 2
     fields = 2 if continuous else 1
     lerp = 0
@@ -181,8 +207,9 @@ def stab_all_estimate(points, stepping, interval, default_amp,
         return fields * (axis_cost(ax) + axis_cost(ay)) \
             + (2 * lerp if continuous else 0)
     base_pt = point_cost(default_amp, default_amp)
-    total = 5600 * fields + points * (base_pt
-                                      + 20 * len(exc_intervals))
+    exc_sel = sum(6 if lo == hi else 11
+                  for lo, hi, _amp, _mask in exc_intervals)
+    total = 5600 * fields + points * (base_pt + exc_sel)
     for lo, hi, amp, mask in exc_intervals:
         ax = amp if mask in (None, 'X') else 0
         ay = amp if mask in (None, 'Y') else 0
@@ -1224,6 +1251,14 @@ class Compiler:
         self.geo_bindings = []  # per glyph alias bindings w/ scope
         self.asm_effects = []
         self.asm_peak = 0
+        # (ctx, glyph_index, fn_name) -> residual stack depth
+        # after sequential composition of that context's asm
+        # blocks (K06 round7).  A balanced program has 0
+        # everywhere (a nonzero residual is TH115); the depth
+        # is still tracked so later fragments in the same
+        # glyph (Phase 4 when batches) are peak-accounted on
+        # top of d_cur instead of at entry depth 0.
+        self._asm_residual = {}
         # (context, fn_name, pos, glyph_index, slot|None, seq) per
         # asm WS[] write / RS[] read; slot None = statically unknown
         # (dynamic).  seq preserves analysis order within one asm
@@ -6333,8 +6368,18 @@ class Compiler:
                 accesses = []
                 unknown = []
                 zstate = {'zp': [1, 1, 1], 'zone0': []}
-                net, peak, known, under = self._asm_stack_effect(
-                    inner, accesses, unknown, zstate)
+                # Compose sequentially within the context: the
+                # entry depth is the residual left by preceding
+                # asm blocks (compute/geo statements between
+                # them are depth-neutral), so peak is absolute
+                # and net is relative to that entry (K06 round7).
+                rkey = (ctx, gi, fn_name)
+                entry_depth = self._asm_residual.get(rkey, 0)
+                net, peak, known, under, final_depth = \
+                    self._asm_stack_effect(
+                        inner, accesses, unknown, zstate,
+                        entry_depth=entry_depth)
+                self._asm_residual[rkey] = final_depth
                 if zstate['zone0']:
                     self._asm_zone0.append(
                         (ctx, fn_name, max(zstate['zone0'])))
@@ -6949,11 +6994,16 @@ class Compiler:
         return stack, loop_const, known, under, peak
 
     def _asm_stack_effect(self, toks, accesses=None, unknown=None,
-                          zstate=None):
-        """-> (net, peak, known, underflow). Abstract interpretation;
-        BYTE streams are decoded, dynamic opcodes resolved when
-        their operands are statically constant. WS[]/RS[] accesses
-        are appended to accesses when given as (kind, slot|None)."""
+                          zstate=None, entry_depth=0):
+        """-> (net, peak, known, underflow, final_depth), with
+        net relative to entry_depth and peak/final_depth
+        absolute (K06 round7 sequential composition; CLEAR[]
+        resets the composed depth, popping into the residual
+        is consumption, not underflow). Abstract
+        interpretation; BYTE streams are decoded, dynamic
+        opcodes resolved when their operands are statically
+        constant. WS[]/RS[] accesses are appended to accesses
+        when given as (kind, slot|None)."""
         instrs, i = [], 0
         while i < len(toks):
             name = toks[i].text; i += 1
@@ -6984,8 +7034,10 @@ class Compiler:
             else:
                 instrs.append((name, args))
         stack, _loop, known, under, peak = self._asm_analyze(
-            instrs, [], 1, accesses, unknown, zstate)
-        return len(stack), peak, known, under
+            instrs, [None] * entry_depth, 1, accesses, unknown,
+            zstate)
+        return (len(stack) - entry_depth, peak, known, under,
+                len(stack))
 
     def _encode_asm(self, toks):
         """Structured asm subset -> bytes. ValueError on TH001 forms."""
@@ -8541,6 +8593,12 @@ class Compiler:
         # MaxExprStackDepth / maxp instead of reporting peak 0
         # for a fragment that really pushes hundreds of values.
         # The s_tmp slot width comes from the allocation plan.
+        # Phase 4 when runs on the Phase 3 exit depth d_cur, so
+        # a residual asm depth in the same glyph is added
+        # (K06 round7; a nonzero residual is itself TH115, but
+        # the peak/TH102 accounting must not understate the
+        # composed depth -- spec 5.2 d_cur + (2k+1)).
+        peak_pos = 0
         for gi, (name, _b, _t, _p) in enumerate(self.glyphs):
             contours = self._contours_for(gi, name)
             if not contours:
@@ -8549,14 +8607,22 @@ class Compiler:
             if self._plan is not None:
                 s_tmp = self._plan.get('scratch_pools', {}).get(
                     f'glyph:{name}', (1, 0))[0] or 1
+            residual = self._asm_residual.get(
+                ('glyph', gi, None), 0)
             binding_objs = self._binding_objs(gi, contours)
             for o in self._when_ops_info(gi, contours,
                                          binding_objs):
-                peak = max(peak, self._when_peak(
+                cand = residual + self._when_peak(
                     o['pts'], o['intervals'], o['disp'],
-                    s_tmp=s_tmp))
+                    s_tmp=s_tmp)
+                if cand > peak:
+                    peak, peak_pos = cand, o.get('pos', 0)
         if peak > 256:
-            self.diag('TH102', 0)
+            # Position: the when fragment when it is the
+            # exceeding component (so an earlier asm TH115 in
+            # the same resource phase still wins by source
+            # order), else the historical pos=0.
+            self.diag('TH102', peak_pos)
         # Twilight points (spec 3.2.2): statically determined
         # Zone 0 references in prep/glyph asm and in reachable
         # functions; a dead function's asm does not count.
@@ -8578,6 +8644,9 @@ class Compiler:
                 'peak': peak, 'reachable': sorted(reach),
                 'glyph_ephemeral': glyph_eph, 'shadow': shadow,
                 'asm_peak': self.asm_peak,
+                'asm_residual_glyph': [
+                    self._asm_residual.get(('glyph', gi, None), 0)
+                    for gi in range(len(self.glyphs))],
                 'asm_ws_writes': [(c, f, s)
                                   for c, f, _p, _g, s, _q
                                   in self.asm_ws_writes],
@@ -9479,9 +9548,9 @@ class Compiler:
         depth 0 (spec 5.4(5)): DELTAP batches of <=127 (arg, pt)
         pairs peak at 2k+1; the promoted/out-of-band SHPIX form
         peaks at the s_tmp store or a <=254-point batch; the
-        MPPEM condition column is counted exactly.  A residual
-        stack depth left by preceding asm (d_cur) is not added
-        here, matching the existing geo peak accounting."""
+        MPPEM condition column is counted exactly.  This is
+        the relative peak; the caller adds the residual asm
+        depth d_cur of the same glyph (K06 round7)."""
         if disp == 0 or not intervals or not pts:
             return 0
         _promoted, in_band, out_band = cls._when_bands(intervals,
@@ -9598,6 +9667,10 @@ class Compiler:
             return b''
         pts_total = sum(len(c) for c in contours)
         if pts_total == 0:
+            # Defensive only: a stab block in a contour-count-0
+            # glyph is TH069 (spec 5.3) and generation does not
+            # run; there is no P=0 stab semantics (K06 round7
+            # removed the dead spec clauses).
             return b''
         scope = f'glyph:{name}'
         gid = gi + 1
@@ -10773,7 +10846,8 @@ class Compiler:
                         continue
                     ops.append(dict(pts=list(obj['pts']),
                                     intervals=effective,
-                                    disp=disp))
+                                    disp=disp,
+                                    pos=gpos + m.start()))
         return ops
 
     # ---------- pipeline ----------

@@ -7,9 +7,11 @@
 - s_tmp は storage_plan の計画 shift スロットを使い、計画が
   無ければ TH073 (逐次割当・既存スロット踏みをしない)。
   純帯域内 DELTAP / 単頂点 / ゼロ変位はスロットを確保しない。
-- ソース経路の when 点展開は生成段で1操作へ束ね、警告
+- ソース経路の when は1アクション=1 when_pts 点集合opで
+  渡り (K06 round7、束ね推定廃止)、警告
   (TH203/TH206/TH237) は操作ごとに多重度を保持してコード順に
-  並ぶ (検証段伝播分との二重計上なし)。
+  並ぶ (検証段伝播分との二重計上なし)。直接APIの単頂点
+  when 列は束ねられず各々1操作である。
 
 失敗は FAIL 明示・非0終了。GA/完了宣言はしない。
 """
@@ -227,10 +229,11 @@ def test_plan_and_warnings(tmp):
           f"range=[{g.storage_plan.base_storage},"
           f"{g.storage_plan.total_storage}) warn={g.warnings})")
 
-    # 点展開 (ソース経路形式) は when_edge と同一生成
+    # when_pts 点集合 (ソース経路形式、K06 round7) は
+    # when_edge と同一生成
     g2 = generate(tmp, "pts-out", BASE_OPS + [
-        ("when", pt, 1, [(8, 20)], 32) for pt in BASELINE_PTS])
-    check("点展開はEdgeRefと同一生成",
+        ("when_pts", BASELINE_PTS, 1, [(8, 20)], 32)])
+    check("when_ptsはEdgeRefと同一生成",
           g2.payload.glyph_instr == g.payload.glyph_instr
           and g2.warnings == g.warnings
           and g2.storage_plan.shift_slots == g.storage_plan.shift_slots,
@@ -280,11 +283,21 @@ def test_plan_and_warnings(tmp):
         ("when_edge", "Baseline", [(9, 20)], 32)] * 3)
     check("TH203多重度保持 (x2)",
           g.warnings == ["TH203", "TH203"], f"({g.warnings})")
+    # K06 round7: 点集合は when_pts 1操作で明示する。繰り返しは
+    # 2操作として警告多重度を保つ (旧: 点展開列の束ね推定)。
     g = generate(tmp, "warn-pts-x2", BASE_OPS + [
-        ("when", pt, 1, [(8, 20)], 32) for pt in BASELINE_PTS] * 2)
-    check("点展開繰り返しも操作ごと警告",
+        ("when_pts", BASELINE_PTS, 1, [(8, 20)], 32)] * 2)
+    check("when_pts繰り返しも操作ごと警告",
           g.warnings == ["TH203", "TH206", "TH206"],
           f"({g.warnings})")
+    # 別々の単頂点 when は同条件・連続でも束ねられない:
+    # 各操作が TH206 を出し、s_tmp も確保しない (単頂点形)。
+    g = generate(tmp, "warn-singles-not-bundled", BASE_OPS + [
+        ("when", pt, 1, [(8, 20)], 32) for pt in BASELINE_PTS])
+    check("単頂点列は束ねない (警告x4・s_tmpなし)",
+          g.warnings == ["TH206"] * 4
+          and g.storage_plan.shift_slots == {},
+          f"({g.warnings} shift={g.storage_plan.shift_slots})")
     g = generate(tmp, "warn-single-x2", BASE_OPS + [
         ("when", 0, 0, 8, 20, 32), ("when", 0, 0, 8, 20, 32)])
     check("単頂点も警告多重度保持",

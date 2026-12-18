@@ -6,12 +6,13 @@ round5 残FAIL のうち、後方互換を壊さず誤拒否を増やさない�
 - 確定文脈での使用によるスロット型の絞り込み (アンカー拡張)
 - 分岐・ループ内で確定した型の分岐外への合流 (影束縛は除く)
 - tcompound の要素型絞り込み
-- hcall 共有ヘルパの型規則 (tz_* は対象外)
+- hcall 共有ヘルパの型規則 (tz_* は round7 で int->int 化)
 - 未注釈シグネチャの本体確定分推論 (呼出側からは推論しない)
 
 あわせて後方互換ガード (単位多相な関数、影束縛、ゼロ多相、
-注釈なし lit のみの不一致・raw・tz_* の意図的受理=残FAIL) を
-固定する。失敗は FAIL 明示・非0終了。
+注釈なし lit のみの不一致・raw の意図的受理=残FAIL) を
+固定する。別名代入・tz_* の旧残FAIL は round7 で TH104 へ
+追随した。失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations
 
@@ -325,16 +326,19 @@ def main() -> int:
                                  ('lit', 10)))]))
     expect_ok("残FAIL: raw asm 内の単位は対象外",
               base(prep_stmts=[('raw', b'\x00')]))
-    expect_ok("残FAIL: hcall tz_* はカーソル操作で型対象外",
-              base(prep_stmts=[
-                  ('decl', 'y', ('hcall', 'tz_0', [PX]))]))
-    expect_ok("残FAIL: 別名代入経由の不一致は未追跡",
-              base(prep_stmts=[
-                  ('decl', 'y', ('lit', 0)),
-                  ('decl', 'x', ('var', 'y')),
-                  ('decl', 'z', ('bin', '+', ('var', 'y'),
-                                 ('rcvt', 0))),
-                  ('assign', 'x', FU)]))
+    # round7 で tz_* カーソル int->int と別名代入 (値コピー等式)
+    # を厳密化したため、旧残FAIL 2件は TH104 へ追随する
+    # (詳細は test_k05_round7_types.py)。
+    expect_error("round7: hcall tz_* へ px は TH104", "TH104",
+                 base(prep_stmts=[
+                     ('decl', 'y', ('hcall', 'tz_0', [PX]))]))
+    expect_error("round7: 別名代入経由の不一致は TH104", "TH104",
+                 base(prep_stmts=[
+                     ('decl', 'y', ('lit', 0)),
+                     ('decl', 'x', ('var', 'y')),
+                     ('decl', 'z', ('bin', '+', ('var', 'y'),
+                                    ('rcvt', 0))),
+                     ('assign', 'x', FU)]))
     # prep_call は生値境界: 推論戻り型が int/px でも CVT 格納を
     # 弾かない (従来形式 test_integration2/3 の互換ガード。
     # round6 復旧で前担当の funits 要求 TH104 を撤回)。

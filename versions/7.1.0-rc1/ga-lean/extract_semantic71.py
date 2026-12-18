@@ -69,10 +69,32 @@ Round 6 mechanizable extension (reports/round6-k08.md):
   backtick object token (normalized identifier/number token
   whose document frequency among code-less must/mustNot
   clauses is 2..5).  Pairs sharing only generic tokens
-  (df > 5, e.g. tape/prep) are counted in the header as an
-  unadjudicated residual, not silently dropped.  Subject and
-  condition masks classify candidates; they do not prune
-  them, so lexicon misses cannot hide a specific-token pair.
+  (df > 5, e.g. tape/prep) were counted in the header as an
+  unadjudicated residual in round 6, not silently dropped.
+  Subject and condition masks classify candidates; they do
+  not prune them, so lexicon misses cannot hide a
+  specific-token pair.
+
+Round 7 extension (reports/round7-k08.md):
+- Generic-token pairs are now enumerated explicitly
+  (genericCandidatePairs: code-less must/mustNot sharing a
+  generic backtick token, df > 5, and no specific token),
+  mechanically classified by mustNot group, shared token,
+  condition-overlap class, section and subject overlap for
+  adjudication.  Classification sorts/groups pairs; it does
+  not prune them and a class is not a verdict.
+- Token-less clauses (no backtick object token at all;
+  objTokenCount = 0) get a surface-token candidate channel:
+  outside backtick spans, ASCII identifiers (len >= 3),
+  numbers (hex or >= 2 digits), katakana runs (len >= 3)
+  and kanji runs (len >= 2) are surface tokens (kind-prefixed
+  A:/N:/K:/J:); a code-less must/mustNot pair with at least
+  one token-less side, no shared backtick token, and a
+  shared surface token of df 2..5 among code-less clauses
+  is a surface candidate.  Pairs sharing no such surface
+  token, pairs where both sides carry (unshared) backtick
+  tokens, marker-less duties and ambiguous forms remain
+  outside candidate generation (stated residual).
 
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
@@ -177,6 +199,11 @@ TOKEN_STOP = {"0", "1", "S", "int", "bool", "px", "funits",
               "if", "else", "for", "while", "var", "val",
               "true", "false"}
 SPECIFIC_DF_MAX = 5
+SURFACE_DF_MAX = 5
+# Round 7 surface-token stopwords: deontic markers themselves
+# and English function words; TH codes are excluded by pattern.
+SURFACE_STOP = {"MUST", "NOT", "MAY", "SHOULD", "the", "and",
+                "for", "with", "from", "this", "that"}
 
 
 def subject_of(seg):
@@ -229,6 +256,29 @@ def object_tokens(seg):
                 or len(t) < 3:
             continue
         out.add(t)
+    return out
+
+
+def surface_tokens(seg):
+    """Round 7 surface tokens outside backtick spans (backtick
+    content is already the object-token channel): ASCII
+    identifiers len>=3 (A:), hex / >=2-digit numbers (N:),
+    katakana runs len>=3 (K:), kanji runs len>=2 (J:).
+    Surface form only; no morphological analysis, so a run
+    may merge or split a compound differently from its
+    semantic term (stated limit)."""
+    text = re.sub(r"`[^`]*`", " ", seg)
+    out = set()
+    for t in re.findall(r"[A-Za-z][A-Za-z0-9_]{2,}", text):
+        if t not in SURFACE_STOP \
+                and not re.fullmatch(r"TH\d{3}", t):
+            out.add("A:" + t)
+    for t in re.findall(r"0[xX][0-9A-Fa-f]+|\d[\d,]+", text):
+        out.add("N:" + t.replace(",", ""))
+    for t in re.findall(r"[ァ-ヶ][ァ-ヶー]{2,}", text):
+        out.add("K:" + t)
+    for t in re.findall(r"[一-龥]{2,}", text):
+        out.add("J:" + t)
     return out
 
 
@@ -333,10 +383,12 @@ def extract(spec_text):
                     has_cond=bool(COND.search(seg)),
                     actor=actor, th_emit=emit, th_mention=mention_th,
                     excerpt=seg_stripped[:EXCERPT_CAP],
+                    segment=seg_stripped,
                     subject_mask=subj_mask,
                     primary_subject=subj_primary,
                     cond_mask=cond_mask, cond_nums=cond_nums,
-                    obj_tokens=obj_tokens))
+                    obj_tokens=obj_tokens,
+                    surface_tokens=surface_tokens(seg)))
     if changelog_line is None:
         raise SystemExit("7.4 changelog heading not found")
     return changelog_line, sections, clauses
@@ -377,28 +429,51 @@ def cond_overlap_class(a, b):
 
 
 def codeless_analysis(clauses):
-    """Annotate each clause with specific_obj_token_ids and
-    return candidate pairs plus residual statistics.
+    """Annotate each clause with specific/generic/surface
+    token ids and return candidate pairs plus statistics.
 
-    Candidate: code-less must clause x code-less mustNot
-    clause sharing a specific object token (df 2..5 among
-    code-less must/mustNot clauses).  Generic-only pairs
-    (shared token exists but none specific) are counted as
-    an unadjudicated residual."""
+    Specific candidate (round 6): code-less must x mustNot
+    sharing a specific backtick object token (df 2..5 among
+    code-less must/mustNot clauses).  Generic candidate
+    (round 7): sharing a generic backtick token (df > 5)
+    and no specific token; enumerated explicitly instead of
+    only counted.  Surface candidate (round 7): at least one
+    side token-less (no backtick object token), no shared
+    backtick token, sharing a surface token (df 2..5).
+    The three channels are disjoint by construction."""
     import collections
     eligible = [i for i, c in enumerate(clauses)
                 if codeless_eligible(c)]
     df = collections.Counter()
+    sdf = collections.Counter()
     for i in eligible:
         for t in clauses[i]["obj_tokens"]:
             df[t] += 1
+        for t in clauses[i]["surface_tokens"]:
+            sdf[t] += 1
     specific = sorted(t for t, n in df.items()
                       if 2 <= n <= SPECIFIC_DF_MAX)
+    generic = sorted(t for t, n in df.items()
+                     if n > SPECIFIC_DF_MAX)
+    surface = sorted(t for t, n in sdf.items()
+                     if 2 <= n <= SURFACE_DF_MAX)
     spec_id = {t: i for i, t in enumerate(specific)}
+    gen_id = {t: i for i, t in enumerate(generic)}
+    surf_id = {t: i for i, t in enumerate(surface)}
     for c in clauses:
         c["specific_obj_token_ids"] = sorted(
             spec_id[t] for t in c["obj_tokens"] if t in spec_id)
-    pairs, generic_only = [], 0
+        c["generic_obj_token_ids"] = sorted(
+            gen_id[t] for t in c["obj_tokens"] if t in gen_id)
+        c["surface_token_ids"] = sorted(
+            surf_id[t] for t in c["surface_tokens"]
+            if t in surf_id)
+        # Bitmask form for Lean: list any/in over ~20-50 ids
+        # per clause does not decide within heartbeat limits
+        # (224 x 125 pairs); a Nat mask AND does.
+        c["surface_token_mask"] = sum(
+            1 << i for i in c["surface_token_ids"])
+    pairs, generic_pairs, surface_pairs = [], [], []
     musts = [i for i in eligible
              if clauses[i]["modality"] == "must"]
     mustnots = [i for i in eligible
@@ -407,17 +482,73 @@ def codeless_analysis(clauses):
         for b in mustnots:
             shared = clauses[a]["obj_tokens"] \
                 & clauses[b]["obj_tokens"]
-            if not shared:
-                continue
             shared_spec = sorted(t for t in shared
                                  if t in spec_id)
             if shared_spec:
                 pairs.append((a, b, shared_spec))
-            else:
-                generic_only += 1
-    return dict(eligible=eligible, df=df, specific=specific,
-                pairs=pairs, generic_only=generic_only,
+                continue
+            shared_gen = sorted(t for t in shared
+                                if t in gen_id)
+            if shared_gen:
+                generic_pairs.append((a, b, shared_gen))
+                continue
+            if shared:
+                # Shared df=1 token is impossible for two
+                # eligible clauses; guard the invariant.
+                raise AssertionError((a, b, shared))
+            if clauses[a]["obj_tokens"] \
+                    and clauses[b]["obj_tokens"]:
+                continue
+            shared_surf = sorted(
+                t for t in clauses[a]["surface_tokens"]
+                & clauses[b]["surface_tokens"]
+                if t in surf_id)
+            if shared_surf:
+                surface_pairs.append((a, b, shared_surf))
+    tokenless = [i for i in eligible
+                 if not clauses[i]["obj_tokens"]]
+    return dict(eligible=eligible, df=df, sdf=sdf,
+                specific=specific, generic=generic,
+                surface=surface, pairs=pairs,
+                generic_pairs=generic_pairs,
+                generic_only=len(generic_pairs),
+                surface_pairs=surface_pairs,
+                tokenless=tokenless,
                 n_must=len(musts), n_mustnot=len(mustnots))
+
+
+def pair_classification(clauses, pairs):
+    """Mechanical classification of candidate pairs for
+    adjudication grouping (round 7): counts by condition-
+    overlap class, same section/line, subject-mask overlap,
+    same primary subject, and distinct must/mustNot clauses.
+    Classification only; it prunes nothing and decides
+    nothing."""
+    import collections
+    classes = [0, 0, 0, 0]
+    for a, b, _t in pairs:
+        classes[cond_overlap_class(clauses[a], clauses[b])] += 1
+    return dict(
+        n=len(pairs), cond_classes=classes,
+        same_section=sum(1 for a, b, _t in pairs
+                         if clauses[a]["sec_idx"]
+                         == clauses[b]["sec_idx"]),
+        same_line=sum(1 for a, b, _t in pairs
+                      if clauses[a]["line"]
+                      == clauses[b]["line"]),
+        subject_overlap=sum(
+            1 for a, b, _t in pairs
+            if clauses[a]["subject_mask"]
+            & clauses[b]["subject_mask"]),
+        primary_same=sum(
+            1 for a, b, _t in pairs
+            if clauses[a]["primary_subject"]
+            and clauses[a]["primary_subject"]
+            == clauses[b]["primary_subject"]),
+        distinct_must=len({a for a, _b, _t in pairs}),
+        distinct_mustnot=len({b for _a, b, _t in pairs}),
+        shared_token_counts=dict(collections.Counter(
+            t for _a, _b, toks in pairs for t in toks)))
 
 
 def lean_str(s):
@@ -467,10 +598,28 @@ def generate(spec_text):
             pair_subj_overlap += 1
         if clauses[a]["line"] == clauses[b]["line"]:
             pair_same_line += 1
+    gen_class = pair_classification(clauses,
+                                    analysis["generic_pairs"])
+    surf_class = pair_classification(clauses,
+                                     analysis["surface_pairs"])
+    n_tokenless = len(analysis["tokenless"])
+    n_tokenless_must = sum(
+        1 for i in analysis["tokenless"]
+        if clauses[i]["modality"] == "must")
     pairs_lean = "[" + ", ".join(
         f"({a}, {b})" for a, b, _t in analysis["pairs"]) + "]"
+    generic_pairs_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in analysis["generic_pairs"]) + "]"
+    surface_pairs_lean = "[" + ", ".join(
+        f"({a}, {b})"
+        for a, b, _t in analysis["surface_pairs"]) + "]"
     specific_lean = "[" + ", ".join(
         lean_str(t) for t in analysis["specific"]) + "]"
+    generic_lean = "[" + ", ".join(
+        lean_str(t) for t in analysis["generic"]) + "]"
+    surface_lean = "[" + ", ".join(
+        lean_str(t) for t in analysis["surface"]) + "]"
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -489,7 +638,10 @@ def generate(spec_text):
             f"{lean_str(c['excerpt'])}, {c['subject_mask']}, "
             f"{c['primary_subject']}, {c['cond_mask']}, "
             f"{c['cond_nums']}, "
-            f"{c['specific_obj_token_ids']}⟩")
+            f"{c['specific_obj_token_ids']}, "
+            f"{c['generic_obj_token_ids']}, "
+            f"{c['surface_token_mask']}, "
+            f"{len(c['obj_tokens'])}⟩")
     chunk_src = []
     nchunks = (len(rows) + CHUNK - 1) // CHUNK
     for ci in range(nchunks):
@@ -517,7 +669,7 @@ def generate(spec_text):
     assert sorted(cand_ordered) == cand
     cand_lean = "[" + ", ".join(str(x) for x in cand_ordered) + "]"
 
-    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6, draft,
+    src = f"""/- TrueSharp 7.1.0-rc1 semantic clause layer (K08 round 4/6/7, draft,
    unfrozen).  GENERATED by ga-lean/extract_semantic71.py from
    spec/truesharp-spec-7.1.0-rc1-draft.md
    (SHA-256 {sha}).
@@ -545,9 +697,34 @@ def generate(spec_text):
    (subject-mask overlap={pair_subj_overlap},
    same-line={pair_same_line}, condition-overlap classes
    both-unconditional/one-unconditional/shared-or-unknown/
-   disjoint-facets={pair_classes}).  Pairs sharing only a
-   generic token (df>{SPECIFIC_DF_MAX})=
-   {analysis['generic_only']} are an UNADJUDICATED residual.
+   disjoint-facets={pair_classes}).  Round 7: generic tokens
+   (df>{SPECIFIC_DF_MAX})={len(analysis['generic'])}; pairs sharing
+   only a generic token={gen_class['n']} (distinct must=
+   {gen_class['distinct_must']}, distinct mustNot=
+   {gen_class['distinct_mustnot']}, same-section=
+   {gen_class['same_section']}, same-line={gen_class['same_line']},
+   subject-mask overlap={gen_class['subject_overlap']},
+   same primary subject={gen_class['primary_same']},
+   condition-overlap classes={gen_class['cond_classes']}),
+   enumerated as genericCandidatePairs for adjudication
+   (reports/round7-k08.md).  Token-less code-less clauses
+   (objTokenCount=0)={n_tokenless} (must={n_tokenless_must},
+   mustNot={n_tokenless - n_tokenless_must}); specific surface
+   tokens (df 2..{SURFACE_DF_MAX}, outside backticks)=
+   {len(analysis['surface'])}; surface candidate pairs (at
+   least one token-less side, no shared backtick token)=
+   {surf_class['n']} (distinct must={surf_class['distinct_must']},
+   distinct mustNot={surf_class['distinct_mustnot']},
+   same-section={surf_class['same_section']}, same-line=
+   {surf_class['same_line']}, subject-mask overlap=
+   {surf_class['subject_overlap']}, same primary subject=
+   {surf_class['primary_same']}, condition-overlap classes=
+   {surf_class['cond_classes']}).  Pairs sharing no specific/
+   generic/surface token, pairs whose both sides carry
+   unshared backtick tokens, marker-less duties and ambiguous
+   forms remain an UNADJUDICATED residual outside candidate
+   generation.  Mechanical classification groups pairs for
+   adjudication; it prunes nothing and decides nothing.
    Subject/condition lexicons and limits are stated in the
    generator docstring; classification is a surface lower
    bound, not a semantic proof.
@@ -585,7 +762,16 @@ inductive SMod where
     unclassified); `condMask`/`condNums` classify the explicit
     condition span only (bit i = condFacetNames[i]);
     `specificObjTokens` are indices into specificTokenNames
-    (code-less df 2..5 backtick object tokens). -/
+    (code-less df 2..5 backtick object tokens).  Round 7:
+    `genericObjTokens` are indices into
+    genericTokenNames (code-less df >5 backtick tokens);
+    `surfaceTokenMask` is a bitmask over surfaceTokenNames
+    (code-less df 2..5 surface tokens outside backticks,
+    kind-prefixed A:/N:/K:/J:; bit i = surfaceTokenNames[i],
+    mask form so the pair predicate decides within heartbeat
+    limits);
+    `objTokenCount` is the number of backtick object tokens
+    (0 = token-less clause). -/
 structure SClause where
   idx : Nat
   secIdx : Option Nat
@@ -604,6 +790,9 @@ structure SClause where
   condMask : Nat
   condNums : List Nat
   specificObjTokens : List Nat
+  genericObjTokens : List Nat
+  surfaceTokenMask : Nat
+  objTokenCount : Nat
   deriving DecidableEq, Repr
 
 /-- Round 6 subject lexicon names, priority order. -/
@@ -617,6 +806,20 @@ def condFacetNames : List String := {cond_names_lean}
     code-less must/mustNot clauses.  Clause
     `specificObjTokens` are indices into this list. -/
 def specificTokenNames : List String := {specific_lean}
+
+/-- Round 7 generic object-token dictionary: normalized
+    backtick tokens with document frequency > {SPECIFIC_DF_MAX} among
+    code-less must/mustNot clauses.  Clause
+    `genericObjTokens` are indices into this list. -/
+def genericTokenNames : List String := {generic_lean}
+
+/-- Round 7 surface-token dictionary: kind-prefixed surface
+    tokens outside backtick spans (A: ASCII identifier,
+    N: number, K: katakana run, J: kanji run) with document
+    frequency 2..{SURFACE_DF_MAX} among code-less must/mustNot
+    clauses.  Clause `surfaceTokenMask` bit i refers to
+    this list. -/
+def surfaceTokenNames : List String := {surface_lean}
 
 """ + "\n".join(chunk_src) + f"""
 def clausesS : List SClause :=
@@ -680,11 +883,11 @@ def conflictPair (a b : SClause) : Bool :=
 
 private def synthDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0]⟩
+   0, 0, 0, [], [0], [], 0, 1⟩
 
 private def synthProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [999], [], "",
-   0, 0, 0, [], [0]⟩
+   0, 0, 0, [], [0], [], 0, 1⟩
 
 /-- Non-vacuity: unlike the rc63 (subject, condKey) check
     (0 duplicate groups, never fired), this predicate fires
@@ -720,9 +923,9 @@ def codelessEligible (c : SClause) : Bool :=
     object token.  Subject/condition masks classify the pair
     for adjudication; they do not prune it.  A candidate is
     not a contradiction, and absence of candidates would not
-    prove absence of contradiction (generic-token pairs,
-    token-less clauses and marker-less duties are outside
-    this predicate). -/
+    prove absence of contradiction (generic-token pairs and
+    token-less surface pairs are the separate round-7
+    predicates below; marker-less duties remain outside). -/
 def codelessConflictPair (a b : SClause) : Bool :=
   codelessEligible a && codelessEligible b
     && a.modality == .must && b.modality == .mustNot
@@ -768,11 +971,11 @@ def condOverlapClass (a b : SClause) : Nat :=
 
 private def synthCodelessDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
-   0, 0, 0, [], [0]⟩
+   0, 0, 0, [], [0], [], 0, 1⟩
 
 private def synthCodelessProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, true, 0, [], [], "",
-   0, 0, 1, [], [0]⟩
+   0, 0, 1, [], [0], [], 0, 1⟩
 
 /-- Non-vacuity of the code-less predicate, and of the
     condition-overlap classifier on the same witness. -/
@@ -783,6 +986,115 @@ theorem codelessConflictPair_nonvacuous :
         synthCodelessDuty = false ∧
     condOverlapClass synthCodelessDuty
         synthCodelessProhib = 1 := by
+  decide
+
+/-- Round 7 generic-token candidate predicate: a code-less
+    must clause and a code-less mustNot clause sharing a
+    generic backtick token (df > 5) and no specific token.
+    Disjoint from `codelessConflictPair` by construction.
+    Mechanical classification (mustNot group, shared token,
+    condition class, section, subject overlap) groups these
+    pairs for adjudication in reports/round7-k08.md; it
+    prunes nothing.  A candidate is not a contradiction. -/
+def genericConflictPair (a b : SClause) : Bool :=
+  codelessEligible a && codelessEligible b
+    && a.modality == .must && b.modality == .mustNot
+    && a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+
+def genericCandidatePairs : List (Nat × Nat) :=
+  codelessMusts.flatMap (fun a =>
+    (codelessMustNots.filter (fun b =>
+      a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+      && !a.specificObjTokens.any
+          (fun t => t ∈ b.specificObjTokens))).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem genericCandidatePairs_eq :
+    genericCandidatePairs = {generic_pairs_lean} := by
+  decide
+
+/-- Round 7 surface-token candidate predicate for token-less
+    clauses: a code-less must clause and a code-less mustNot
+    clause, at least one side token-less
+    (`objTokenCount = 0`), sharing a specific surface token
+    (df 2..5 outside backticks) and no specific/generic
+    backtick token.  No shared specific/generic token is
+    equivalent to no shared backtick token here: a token
+    shared by two code-less clauses has df >= 2, hence is
+    specific or generic.  Pairs sharing no surface token and
+    pairs whose both sides carry unshared backtick tokens
+    remain outside candidate generation.  A candidate is not
+    a contradiction, and absence of candidates would not
+    prove absence of contradiction. -/
+def surfaceConflictPair (a b : SClause) : Bool :=
+  codelessEligible a && codelessEligible b
+    && a.modality == .must && b.modality == .mustNot
+    && (a.objTokenCount == 0 || b.objTokenCount == 0)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+
+def surfaceCandidatePairs : List (Nat × Nat) :=
+  codelessMusts.flatMap (fun a =>
+    (codelessMustNots.filter (fun b =>
+      (a.objTokenCount == 0 || b.objTokenCount == 0)
+      && (a.surfaceTokenMask &&& b.surfaceTokenMask) != 0
+      && !a.specificObjTokens.any
+          (fun t => t ∈ b.specificObjTokens)
+      && !a.genericObjTokens.any
+          (fun t => t ∈ b.genericObjTokens))).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem surfaceCandidatePairs_eq :
+    surfaceCandidatePairs = {surface_pairs_lean} := by
+  decide
+
+private def synthGenericDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [0], 0, 1⟩
+
+private def synthGenericProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [0], 0, 1⟩
+
+private def synthSurfaceDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], 1, 0⟩
+
+private def synthSurfaceProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], 1, 1⟩
+
+/-- Non-vacuity of the round-7 predicates, and disjointness
+    witnesses: the generic pair is not a specific or surface
+    candidate, the surface pair (one token-less side) is not
+    a specific or generic candidate, and same-modality pairs
+    do not fire. -/
+theorem generic_surface_nonvacuous :
+    genericConflictPair synthGenericDuty
+        synthGenericProhib = true ∧
+    codelessConflictPair synthGenericDuty
+        synthGenericProhib = false ∧
+    surfaceConflictPair synthGenericDuty
+        synthGenericProhib = false ∧
+    surfaceConflictPair synthSurfaceDuty
+        synthSurfaceProhib = true ∧
+    codelessConflictPair synthSurfaceDuty
+        synthSurfaceProhib = false ∧
+    genericConflictPair synthSurfaceDuty
+        synthSurfaceProhib = false ∧
+    genericConflictPair synthGenericDuty
+        synthGenericDuty = false ∧
+    surfaceConflictPair synthSurfaceDuty
+        synthSurfaceDuty = false := by
   decide
 
 end NormativeSemantic71
@@ -799,6 +1111,12 @@ end TrueSharp
                  specific=len(analysis["specific"]),
                  codeless_pairs=len(analysis["pairs"]),
                  generic_only=analysis["generic_only"],
+                 generic_tokens=len(analysis["generic"]),
+                 generic_class=gen_class,
+                 tokenless=n_tokenless,
+                 surface_tokens=len(analysis["surface"]),
+                 surface_pairs=len(analysis["surface_pairs"]),
+                 surface_class=surf_class,
                  pair_classes=pair_classes,
                  pair_subj_overlap=pair_subj_overlap,
                  pair_same_line=pair_same_line)
@@ -821,7 +1139,9 @@ def main():
               f"kinds={st['kinds']} candidates={st['cand']} "
               f"subject={st['subject']} condFacet={st['cond_facet']} "
               f"codelessPairs={st['codeless_pairs']} "
-              f"genericOnlyResidual={st['generic_only']})")
+              f"genericPairs={st['generic_only']} "
+              f"tokenless={st['tokenless']} "
+              f"surfacePairs={st['surface_pairs']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -835,7 +1155,13 @@ def main():
           f"condNums={st['cond_nums']} "
           f"codeless={st['codeless']} specific={st['specific']} "
           f"codelessPairs={st['codeless_pairs']} "
-          f"genericOnlyResidual={st['generic_only']} "
+          f"genericTokens={st['generic_tokens']} "
+          f"genericPairs={st['generic_only']} "
+          f"genericClass={st['generic_class']} "
+          f"tokenless={st['tokenless']} "
+          f"surfaceTokens={st['surface_tokens']} "
+          f"surfacePairs={st['surface_pairs']} "
+          f"surfaceClass={st['surface_class']} "
           f"pairClasses={st['pair_classes']} "
           f"spec_sha256={st['sha']}")
     return 0

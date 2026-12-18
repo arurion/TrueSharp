@@ -697,17 +697,18 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
                     converted += 1
                     if not effective:
                         continue
-                    if obj['canon_head'] in ('Baseline', 'CapHeight') \
-                            and not obj['canon_members']:
-                        # K04-2: verified constituents pass through;
-                        # generation must not re-extract by name.
-                        for pt in obj['pts']:
-                            ops.append(('when', pt, axis,
-                                        list(effective), disp))
-                    else:
-                        for pt in obj['pts']:
-                            ops.append(('when', pt, axis,
-                                        list(effective), disp))
+                    # K04-2: verified constituents pass through;
+                    # generation must not re-extract by name.
+                    # K06 round7: one action = one when_pts op
+                    # carrying the point set, so generation does
+                    # not have to guess operation boundaries by
+                    # bundling consecutive same-condition
+                    # single-point when ops (which conflated
+                    # separate PointRef actions with one EdgeRef
+                    # action and skewed warning multiplicity).
+                    if obj['pts']:
+                        ops.append(('when_pts', list(obj['pts']),
+                                    axis, list(effective), disp))
             # 未変換の when 内幾何操作 (区間形式違い・Shift 以外等) は
             # 黙って落とさず TH073 で止める
             if len(_GEO_METHOD_RE.findall(inner.replace(' ', ''))) \

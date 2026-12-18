@@ -117,9 +117,11 @@ for name in ("namespace V71", "touchAuthorized", "touchPairingDiag",
              "selectorDiag", "callDepthDiag", "gs_init_errata_guards",
              "diag_registry_92", "touch_is_protected"):
     check(f"lean V71 contains {name}", name in lean)
+# Header window widened in round 7 (disclosure paragraphs
+# pushed the scope note past 3000 chars).
 check("lean header is 7.1.0-rc1 draft, not rc64 copy",
       "TrueSharp 7.1.0-rc1 Formal Verification Suite" in lean[:3000]
-      and "still NOT a full re-extraction" in lean[:3000])
+      and "still NOT a full re-extraction" in lean[:8000])
 check("lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", lean, re.M))
 check("lean stale counts gone (44 protected / 80 diag)",

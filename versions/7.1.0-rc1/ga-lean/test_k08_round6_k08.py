@@ -9,8 +9,10 @@ sharing a specific object token (df 2..5).  Every candidate
 pair must be covered by the human adjudication table below
 (keyed by the mustNot clause index); a new pair FAILS this
 test until adjudicated, it is never silently absorbed.
-Pairs sharing only a generic token (df > 5) are an
-unadjudicated residual, counted and pinned as a snapshot.
+Pairs sharing only a generic token (df > 5) were an
+unadjudicated residual in round 6, counted and pinned as a
+snapshot; round 7 enumerates and adjudicates them
+(test_k08_round7_k08.py).
 This is candidate generation + adjudication, NOT a proof of
 absence of contradiction.  No GA/freeze/completion claim.
 Spec is edited by another workstream in parallel: after any
@@ -70,8 +72,8 @@ check("code-less eligible 349 (must 224 / mustNot 125)",
       len(analysis["eligible"]) == 349
       and analysis["n_must"] == 224
       and analysis["n_mustnot"] == 125)
-check("specific tokens 112, generic-only residual 225 "
-      "(unadjudicated, not absorbed)",
+check("specific tokens 112, generic-only pairs 225 "
+      "(round 7: enumerated + adjudicated, not absorbed)",
       len(analysis["specific"]) == 112
       and analysis["generic_only"] == 225,
       f"specific={len(analysis['specific'])} "
@@ -83,7 +85,8 @@ row_re = re.compile(
     r"⟨(\d+), (?:none|\(some \d+\)), \d+, \.\w+, \d+, "
     r"(?:true|false), (?:true|false), (?:true|false), \d+, "
     r"\[[0-9, ]*\], \[[0-9, ]*\], " + STR +
-    r", (\d+), (\d+), (\d+), \[([0-9, ]*)\], \[([0-9, ]*)\]⟩")
+    r", (\d+), (\d+), (\d+), \[([0-9, ]*)\], \[([0-9, ]*)\], "
+    r"\[[0-9, ]*\], \d+, \d+⟩")
 
 
 def nums(s):
@@ -225,7 +228,9 @@ check("synthetic code-less pair eligible + class 1; "
       and not ex.codeless_eligible(dict(base, th_mention=[1])))
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:6000]
+# Header window widened in round 7: the round-7 disclosure
+# paragraph pushed the not-a-proof sentence past 6000 chars.
+head = main[:8000]
 check("main header: round6 code-less candidates + residual + "
       "not a proof",
       "code-less" in head and "UNADJUDICATED" in head

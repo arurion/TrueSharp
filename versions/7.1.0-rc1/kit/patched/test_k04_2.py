@@ -169,8 +169,11 @@ try:
     check("modify source ops resolved only", not name_forms,
           repr(ops))
     kinds = {o[0] for o in ops}
+    # K06 round7: source when is one when_pts point-set op per
+    # action (was per-point 'when' expansion + bundling guess).
     check("modify source resolved kinds",
-          {'align_pair', 'constrain_pts', 'align_pts', 'when'} <= kinds,
+          {'align_pair', 'constrain_pts', 'align_pts',
+           'when_pts'} <= kinds,
           repr(kinds))
 except Exception as e:  # noqa: BLE001
     check("modify source ops resolved only", False, repr(e))
