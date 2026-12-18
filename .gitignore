@@ -1,0 +1,17 @@
+# Local and generated files
+.DS_Store
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+
+# Lean build artifacts
+.lake/
+*.olean
+*.ilean
+
+# Font outputs generated during experiments
+*.ttf
+*.otf
+*.woff
+*.woff2

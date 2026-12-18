@@ -1,0 +1,3291 @@
+/- TrueSharp 7.0.0-rc42 Formal Verification Suite (Single-File Playground Edition, Lean 4.14..4.36+) -/
+
+/- ===== Module: TypesAndDims.lean ===== -/
+namespace TrueSharp
+
+/-- Primitive runtime-storable scalar types (Section 3.1) -/
+inductive PrimType where
+  | int
+  | bool
+  | funits
+  | px
+  | frames
+  deriving DecidableEq, Repr
+
+/-- Edge intrinsic axis (Section 3.2.1 & 3.6.1) -/
+inductive Axis where
+  | horizontal -- constrained/shifted along Y
+  | vertical   -- constrained/shifted along X
+  deriving DecidableEq, Repr
+
+/-- Geometric handle & internal types (Section 3.1 & 3.2.1) -/
+inductive Ty where
+  | prim (p : PrimType)
+  | void
+  | selector
+  | pointRef (axis? : Option Axis) -- Extremes.Top/Bottom => horizontal (Y), Left/Right => vertical (X), raw_pt => none
+  | edgeRef (axis : Axis)
+  | stemPair
+  | verticalStemPair
+  | horizontalStemPair
+  | tokenRef
+  deriving DecidableEq, Repr
+
+def Ty.isStorable : Ty → Bool
+  | .prim _ => true
+  | _ => false
+
+/-- Subtyping relation for compile-time geometric handles (Section 3.2.1) -/
+inductive Subtype : Ty → Ty → Prop where
+  | refl (t : Ty) : Subtype t t
+  | vert_stem : Subtype .verticalStemPair .stemPair
+  | horiz_stem : Subtype .horizontalStemPair .stemPair
+  | point_sel (a : Option Axis) : Subtype (.pointRef a) .selector
+  | edge_sel (a : Axis) : Subtype (.edgeRef a) .selector
+  | stem_sel : Subtype .stemPair .selector
+  | vert_sel : Subtype .verticalStemPair .selector
+  | horiz_sel : Subtype .horizontalStemPair .selector
+
+theorem subtype_trans {a b c : Ty} (h1 : Subtype a b) (h2 : Subtype b c) : Subtype a c := by
+  cases h1 <;> cases h2 <;> constructor
+
+/-- TokenRef is NOT a subtype of Selector (Section 3.2.1) -/
+theorem tokenRef_not_subtype_selector : ¬ Subtype .tokenRef .selector := by
+  intro h; cases h
+
+/-- Binary operators (Section 3.4 & 4.5.1) -/
+inductive BinOp where
+  | add | sub | mul | div | mod
+  | bitAnd | bitOr | bitXor | shl | shr
+  | logAnd | logOr
+  | eq | ne | lt | le | gt | ge
+  deriving DecidableEq, Repr
+
+/-- Unary operators (Section 3.4) -/
+inductive UnOp where
+  | pos | neg | logNot | bitNot
+  deriving DecidableEq, Repr
+
+/-- Explicit cast judgment (Section 3.5) -/
+def canCast (target : PrimType) (src : Ty) : Bool :=
+  match src with
+  | .prim s =>
+    if target == s then true
+    else match target, s with
+    | .px, .funits => true
+    | .funits, .px => true
+    | .px, .int => true
+    | .int, .funits => true
+    | .int, .frames => true
+    | .int, .px => true
+    | .funits, .int => true
+    | .frames, .int => true
+    | .int, .bool => true
+    | .bool, .int => true
+    | _, _ => false
+  | _ => false
+
+/-- Dimensional Arithmetic Typing (Section 3.4) -/
+def typeBinOp (op : BinOp) (lhs rhs : Ty) (lhsLitZero rhsLitZero : Bool) : Option Ty :=
+  match lhs, rhs with
+  | .prim l, .prim r =>
+    match op with
+    | .add | .sub =>
+      if l == r && (l == .int || l == .funits || l == .px || l == .frames) then some (.prim l)
+      else none
+    | .mul =>
+      if l == .int && (r == .int || r == .funits || r == .px || r == .frames) then some (.prim r)
+      else if r == .int && (l == .funits || l == .px || l == .frames) then some (.prim l)
+      else none
+    | .div =>
+      if l == r && (l == .int || l == .funits || l == .px || l == .frames) then some (.prim .int)
+      else if r == .int && (l == .funits || l == .px || l == .frames) then some (.prim l)
+      else none
+    | .mod =>
+      if l == r && (l == .int || l == .funits || l == .px || l == .frames) then some (.prim l)
+      else if r == .int && (l == .funits || l == .px || l == .frames) then some (.prim l)
+      else none
+    | .bitAnd | .bitOr | .bitXor | .shl | .shr =>
+      if l == .int && r == .int then some (.prim .int) else none
+    | .logAnd | .logOr =>
+      if l == .bool && r == .bool then some (.prim .bool) else none
+    | .eq | .ne =>
+      if l == r then some (.prim .bool)
+      else if (l == .funits || l == .px || l == .frames) && r == .int && rhsLitZero then some (.prim .bool)
+      else if (r == .funits || r == .px || r == .frames) && l == .int && lhsLitZero then some (.prim .bool)
+      else none
+    | .lt | .le | .gt | .ge =>
+      if l == r && l != .bool then some (.prim .bool)
+      else if (l == .funits || l == .px || l == .frames) && r == .int && rhsLitZero then some (.prim .bool)
+      else if (r == .funits || r == .px || r == .frames) && l == .int && lhsLitZero then some (.prim .bool)
+      else none
+  | _, _ => none
+
+def typeUnOp (op : UnOp) (t : Ty) : Option Ty :=
+  match op, t with
+  | .pos, .prim p => if p == .int || p == .funits || p == .px || p == .frames then some (.prim p) else none
+  | .neg, .prim p => if p == .int || p == .funits || p == .px || p == .frames then some (.prim p) else none
+  | .logNot, .prim .bool => some (.prim .bool)
+  | .bitNot, .prim .int => some (.prim .int)
+  | _, _ => none
+
+theorem mul_commutative_typing (l r : PrimType) :
+    typeBinOp .mul (.prim l) (.prim r) false false =
+    typeBinOp .mul (.prim r) (.prim l) false false := by
+  cases l <;> cases r <;> rfl
+
+theorem dim_ratio_is_int (p : PrimType) (h : p ≠ .bool) :
+    typeBinOp .div (.prim p) (.prim p) false false = some (.prim .int) := by
+  cases p <;> simp_all [typeBinOp]
+
+theorem zero_poly_symmetric (op : BinOp) (l r : PrimType) (lz rz : Bool)
+    (h : op = .eq ∨ op = .ne ∨ op = .lt ∨ op = .le ∨ op = .gt ∨ op = .ge) :
+    typeBinOp op (.prim l) (.prim r) lz rz =
+    typeBinOp op (.prim r) (.prim l) rz lz := by
+  rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;>
+    cases l <;> cases r <;> cases lz <;> cases rz <;> rfl
+
+/-- Zero polymorphism does NOT apply to assignments (Section 3.4.2) -/
+def canAssign (lhsTy rhsTy : Ty) : Bool :=
+  lhsTy.isStorable && lhsTy == rhsTy
+
+theorem assign_strict_no_zero_poly (p : PrimType) (h : p ≠ .int) :
+    canAssign (.prim p) (.prim .int) = false := by
+  cases p <;> simp_all [canAssign, Ty.isStorable]
+
+/-!
+  Version-agnostic helper theorems (compatible across Lean 4.14 .. 4.36+)
+-/
+
+theorem ts_if_pos {c : Prop} [Decidable c] {α : Sort _} {a b : α} (h : c) :
+    (if c then a else b) = a := by simp only [h, ↓reduceIte]
+
+theorem ts_if_neg {c : Prop} [Decidable c] {α : Sort _} {a b : α} (h : ¬ c) :
+    (if c then a else b) = b := by simp only [h, ↓reduceIte]
+
+theorem ts_natCast_mul (m n : Nat) :
+    ((m * n : Nat) : Int) = (m : Int) * (n : Int) := rfl
+
+theorem ts_tdiv_nat_nat (m n : Nat) :
+    Int.tdiv (m : Int) (n : Int) = ((m / n : Nat) : Int) := rfl
+
+theorem ts_natCast_nonneg (n : Nat) : (n : Int) ≥ 0 := by omega
+
+theorem ts_ediv_add_emod_pos (a : Int) (k : Nat) (hk : 0 < k) :
+    (a / (k : Int)) * (k : Int) + a % (k : Int) = a := by
+  cases k with
+  | zero => contradiction
+  | succ k' =>
+    cases a with
+    | ofNat m =>
+      have h : (m / (k' + 1)) * (k' + 1) + m % (k' + 1) = m := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod m (k' + 1)
+      have hm : ((m / (k' + 1) : Nat) : Int) * ((k' + 1 : Nat) : Int) =
+          (((m / (k' + 1)) * (k' + 1) : Nat) : Int) := rfl
+      change (((m / (k' + 1) : Nat) : Int) * ((k' + 1 : Nat) : Int) +
+        ((m % (k' + 1) : Nat) : Int)) = (m : Int)
+      rw [hm]; omega
+    | negSucc m =>
+      have h : (m / (k' + 1)) * (k' + 1) + m % (k' + 1) = m := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod m (k' + 1)
+      change (-((m / (k' + 1) + 1 : Nat) : Int)) * ((k' + 1 : Nat) : Int) +
+        (Int.subNatNat (k' + 1) (Nat.succ (m % (k' + 1)))) = (Int.negSucc m)
+      have h2 : (m % (k' + 1) + 1) ≤ (k' + 1) := Nat.mod_lt m (Nat.succ_pos k')
+      have hsub : Int.subNatNat (k' + 1) (Nat.succ (m % (k' + 1))) =
+          ((k' + 1 : Nat) : Int) - ((m % (k' + 1) + 1 : Nat) : Int) := by
+        unfold Int.subNatNat
+        have hz : (Nat.succ (m % (k' + 1))) - (k' + 1) = 0 := Nat.sub_eq_zero_of_le h2
+        rw [hz]
+        dsimp only
+        have hc : Int.ofNat (k' + 1 - Nat.succ (m % (k' + 1))) =
+            ((k' + 1 - (m % (k' + 1) + 1) : Nat) : Int) := rfl
+        rw [hc]
+        omega
+      rw [hsub]
+      have hneg : (-((m / (k' + 1) + 1 : Nat) : Int)) * ((k' + 1 : Nat) : Int) =
+          -((((m / (k' + 1) + 1) * (k' + 1) : Nat) : Int)) := by
+        rw [Int.neg_mul]; rfl
+      rw [hneg]
+      have hmul : (m / (k' + 1) + 1) * (k' + 1) = (m / (k' + 1)) * (k' + 1) + (k' + 1) := Nat.succ_mul _ _
+      rw [hmul]
+      have hns : Int.negSucc m = -((m + 1 : Nat) : Int) := rfl
+      rw [hns]
+      omega
+
+theorem ts_ediv_add_emod_int_pos (a k : Int) (hk : 0 < k) :
+    (a / k) * k + a % k = a := by
+  have hk_eq : k = (k.natAbs : Int) := (Int.natAbs_of_nonneg (by omega)).symm
+  rw [hk_eq]
+  exact ts_ediv_add_emod_pos a k.natAbs (by omega)
+
+theorem ts_tdiv_add_tmod_pos (a : Int) (k : Nat) (hk : 0 < k) :
+    (Int.tdiv a (k : Int)) * (k : Int) + Int.tmod a (k : Int) = a := by
+  cases k with
+  | zero => contradiction
+  | succ k' =>
+    cases a with
+    | ofNat m =>
+      have h : (m / (k' + 1)) * (k' + 1) + m % (k' + 1) = m := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod m (k' + 1)
+      have hm : ((m / (k' + 1) : Nat) : Int) * ((k' + 1 : Nat) : Int) =
+          (((m / (k' + 1)) * (k' + 1) : Nat) : Int) := rfl
+      change (((m / (k' + 1) : Nat) : Int) * ((k' + 1 : Nat) : Int) +
+        ((m % (k' + 1) : Nat) : Int)) = (m : Int)
+      rw [hm]; omega
+    | negSucc m =>
+      have h : ((m + 1) / (k' + 1)) * (k' + 1) + (m + 1) % (k' + 1) = m + 1 := by
+        rw [Nat.mul_comm]; exact Nat.div_add_mod (m + 1) (k' + 1)
+      change (-(((m + 1) / (k' + 1) : Nat) : Int)) * ((k' + 1 : Nat) : Int) +
+        (-(((m + 1) % (k' + 1) : Nat) : Int)) = (Int.negSucc m)
+      have hneg : (-(((m + 1) / (k' + 1) : Nat) : Int)) * ((k' + 1 : Nat) : Int) =
+          -((((m + 1) / (k' + 1) * (k' + 1) : Nat) : Int)) := by
+        rw [Int.neg_mul]; rfl
+      rw [hneg]
+      have hns : Int.negSucc m = -((m + 1 : Nat) : Int) := rfl
+      rw [hns]
+      omega
+
+theorem ts_tdiv_add_tmod_int_pos (a k : Int) (hk : 0 < k) :
+    (Int.tdiv a k) * k + Int.tmod a k = a := by
+  have hk_eq : k = (k.natAbs : Int) := (Int.natAbs_of_nonneg (by omega)).symm
+  rw [hk_eq]
+  exact ts_tdiv_add_tmod_pos a k.natAbs (by omega)
+
+end TrueSharp
+
+/- ===== Module: ConstExprAndScope.lean ===== -/
+
+namespace TrueSharp
+
+/-- Diagnostic codes for compile-time checks -/
+inductive DiagCode where
+  | TH001 | TH002 | TH004 | TH005 | TH007 | TH008 | TH009 | TH010 | TH011 | TH012
+  | TH013 | TH014 | TH015 | TH016 | TH017 | TH018 | TH019 | TH020 | TH021 | TH022
+  | TH023 | TH024 | TH025 | TH026 | TH027 | TH028 | TH029 | TH030 | TH031 | TH032
+  | TH033 | TH034 | TH036 | TH038 | TH039 | TH040 | TH041 | TH042 | TH043 | TH044
+  | TH045 | TH046 | TH047 | TH048 | TH049 | TH050 | TH051 | TH052 | TH053 | TH054
+  | TH055 | TH056 | TH057 | TH058 | TH059 | TH060 | TH061 | TH062 | TH063 | TH064
+  | TH065 | TH066
+  | TH101 | TH102 | TH103 | TH104 | TH105 | TH106 | TH107 | TH108 | TH109 | TH110 | TH111
+  | TH201 | TH202 | TH203 | TH206 | TH235 | TH237
+  deriving DecidableEq, Repr
+
+/-- Evaluation context for Tokens & Compile-Time Constant Expressions (Section 5.2.1) -/
+inductive ExprContext where
+  | designSpaceConst -- tokens, metrics, kerning, compose @(x, y)
+  | runtimeOrHint    -- prep, fpgm, compute, when, stab, glyph direct
+  deriving DecidableEq, Repr
+
+/-- Simplified AST for statements to formalize Definite Return (Section 3.7) -/
+inductive Stmt where
+  | decl (name : String) (isTape : Bool)
+  | assign
+  | expr
+  | block (stmts : List Stmt)
+  | ifStmt (thenB : Stmt) (elseB : Option Stmt)
+  | whileStmt (body : Stmt)
+  | forStmt (body : Stmt)
+  | ret (hasVal : Bool)
+  | brk
+  | cont
+  deriving Repr
+
+mutual
+/-- Syntactic Definite-Return Rule (Section 3.7) -/
+def definitelyReturns : Stmt → Bool
+  | .ret _ => true
+  | .block stmts => listDefinitelyReturns stmts
+  | .ifStmt thenB (some elseB) => definitelyReturns thenB && definitelyReturns elseB
+  | .ifStmt _ none => false
+  | .whileStmt _ => false
+  | .forStmt _ => false
+  | _ => false
+
+def listDefinitelyReturns : List Stmt → Bool
+  | [] => false
+  | s :: ss => definitelyReturns s || listDefinitelyReturns ss
+end
+
+theorem while_never_definitely_returns (b : Stmt) :
+    definitelyReturns (.whileStmt b) = false := rfl
+
+theorem if_without_else_never_returns (b : Stmt) :
+    definitelyReturns (.ifStmt b none) = false := rfl
+
+theorem else_if_chain_returns (b1 b2 b3 : Stmt)
+    (h1 : definitelyReturns b1 = true)
+    (h2 : definitelyReturns b2 = true)
+    (h3 : definitelyReturns b3 = true) :
+    definitelyReturns (.ifStmt b1 (some (.ifStmt b2 (some b3)))) = true := by
+  simp [definitelyReturns, h1, h2, h3]
+
+/-- Storage Layout Model (Section 5.2 & 5.5.1) -/
+structure StorageLayout where
+  localsPrep : Nat
+  globalTapeLen : Nat
+  maxGlyphStorage : Nat
+  allocatedFuncFrameSize : Nat
+  deriving Repr
+
+def StorageLayout.baseG (s : StorageLayout) : Nat :=
+  1 + s.localsPrep + s.globalTapeLen
+
+def StorageLayout.frameBase (s : StorageLayout) : Nat :=
+  s.baseG + s.maxGlyphStorage
+
+def StorageLayout.maxStorage (s : StorageLayout) : Nat :=
+  s.frameBase + s.allocatedFuncFrameSize
+
+/-- Prove pairwise disjointness of all 5 Storage Area partitions -/
+theorem storage_partitions_disjoint (s : StorageLayout) :
+    1 ≤ s.baseG ∧
+    s.baseG ≤ s.frameBase ∧
+    s.frameBase ≤ s.maxStorage ∧
+    (∀ k, 1 ≤ k ∧ k < s.baseG → ¬(s.baseG ≤ k ∧ k < s.frameBase)) ∧
+    (∀ k, s.baseG ≤ k ∧ k < s.frameBase → ¬(s.frameBase ≤ k ∧ k < s.maxStorage)) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> simp [StorageLayout.baseG, StorageLayout.frameBase, StorageLayout.maxStorage] <;> omega
+
+/-- Definite Constant Expression Predicate (Resolving rc36 ambiguity!) -/
+inductive ConstContextExpr where
+  | litInt (v : Int)
+  | litFUnits (v : Int)
+  | litFrames (v : Int)
+  | litPx (v : Int)
+  | litBool (v : Bool)
+  | tokenVal (name : String)
+  | tokenConst (name : String)
+  | tapeLength (name : String)
+  | ppem
+  | localVar (name : String)
+  | fnCall (name : String)
+  | castExpr (target : PrimType) (srcTy : PrimType) (inner : ConstContextExpr)
+  | binExpr (op : BinOp) (lhs rhs : ConstContextExpr)
+  | unExpr (op : UnOp) (inner : ConstContextExpr)
+  deriving Repr
+
+/-- Formal definition of Compile-Time Constant Expression:
+    Notice cast<px>(funits) and cast<funits>(px) depend on runtime PPEM so they are NOT constant!
+    Also local val/var bindings and fpgm calls and ppem are NOT constant! -/
+def isConstExpr (ctx : ExprContext) : ConstContextExpr → Bool
+  | .litInt _ => true
+  | .litFUnits _ => true
+  | .litFrames _ => true
+  | .litPx _ => true
+  | .litBool _ => true
+  | .tokenConst _ => true
+  | .tokenVal _ => ctx == .designSpaceConst
+  | .tapeLength _ => true
+  | .ppem => false
+  | .localVar _ => false
+  | .fnCall _ => false
+  | .castExpr target src inner =>
+    if (target == .px && src == .funits) || (target == .funits && src == .px) then false
+    else isConstExpr ctx inner
+  | .binExpr _ l r => isConstExpr ctx l && isConstExpr ctx r
+  | .unExpr _ i => isConstExpr ctx i
+
+theorem cast_px_funits_not_const (ctx : ExprContext) (e : ConstContextExpr) :
+    isConstExpr ctx (.castExpr .px .funits e) = false := rfl
+
+theorem cast_funits_px_not_const (ctx : ExprContext) (e : ConstContextExpr) :
+    isConstExpr ctx (.castExpr .funits .px e) = false := rfl
+
+/-- Section 3.4.3 & 5.5.6: Contexts that require `ConstExpr` vs syntax-only `IntLiteral` (`MatchRange`). -/
+inductive ConstRequirementSite where
+  | tokensBinding
+  | metricsProperty
+  | kerningPair
+  | composeOffset
+  | tapeLength
+  | contourIndex
+  | rawPtIndex
+  | whenDisplacement
+  | stabInterval
+  | stabDispDefault
+  | stabDispException
+  deriving DecidableEq, Repr
+
+/-- Diagnostic emitted when a non-constant expression violates `ConstExpr` at a site:
+    `composeOffset` emits dedicated `TH041`, all other `ConstExpr` sites emit `TH044`. -/
+def nonConstDiagForSite : ConstRequirementSite → DiagCode
+  | .composeOffset => .TH041
+  | _ => .TH044
+
+theorem compose_offset_diag_is_TH041 :
+    nonConstDiagForSite .composeOffset = .TH041 := rfl
+
+theorem stab_interval_diag_is_TH044 :
+    nonConstDiagForSite .stabInterval = .TH044 := rfl
+
+/-- Section 5.5.1: In `prep`, both global scalars (`var`/`val`) and global `tape` declarations
+    become visible via `fpgm` only after their lexical declaration completes; earlier statements
+    or preceding initializers accessing them transitively via `fpgm` emit `TH060`. -/
+inductive PrepGlobalKind where
+  | scalarVar
+  | scalarVal
+  | globalTape
+  deriving DecidableEq, Repr
+
+def prepTransitiveRefDiag (kind : PrepGlobalKind) (declaredBeforeStmt : Bool) : Option DiagCode :=
+  match kind, declaredBeforeStmt with
+  | _, true => none
+  | _, false => some .TH060
+
+theorem prep_undeclared_tape_via_fpgm_is_TH060 :
+    prepTransitiveRefDiag .globalTape false = some .TH060 := rfl
+
+theorem prep_declared_tape_via_fpgm_ok :
+    prepTransitiveRefDiag .globalTape true = none := rfl
+
+/-- Section 3.2 / 5.5.3 (4) / 5.5.4 (2): Non-overlapping diagnostic priority for non-storable
+    or disallowed types in `prep`, `fpgm` signatures, and `glyph`/`compute`. -/
+inductive DeclTypeSite where
+  | prepVar
+  | fpgmSignature
+  | glyphVar
+  deriving DecidableEq, Repr
+
+inductive DeclTypeKind where
+  | scalarPrimitive
+  | tapeType
+  | geomHandle
+  deriving DecidableEq, Repr
+
+def declTypeDiag (site : DeclTypeSite) (kind : DeclTypeKind) : Option DiagCode :=
+  match site, kind with
+  | .prepVar, .geomHandle => some .TH022
+  | .fpgmSignature, .geomHandle => some .TH022
+  | .fpgmSignature, .tapeType => some .TH104
+  | .glyphVar, .geomHandle => some .TH054
+  | .glyphVar, .tapeType => some .TH104
+  | _, .scalarPrimitive => none
+  | .prepVar, .tapeType => none -- via TapeDecl syntax in prep; TypeName annotation emits TH104
+
+theorem fpgm_geom_param_prioritizes_TH022 :
+    declTypeDiag .fpgmSignature .geomHandle = some .TH022 := rfl
+
+theorem fpgm_tape_param_is_TH104 :
+    declTypeDiag .fpgmSignature .tapeType = some .TH104 := rfl
+
+theorem prep_geom_var_prioritizes_TH022 :
+    declTypeDiag .prepVar .geomHandle = some .TH022 := rfl
+
+theorem glyph_geom_var_is_TH054 :
+    declTypeDiag .glyphVar .geomHandle = some .TH054 := rfl
+
+/-- Section 5.6.2 (1): Diagnostic priority for `stab` placement, including direct placement
+    inside control-flow (`if`/`else`/`while`/`for`) via `ComputeMember` / `Block`. -/
+structure StabContext where
+  inPrepOrFpgm : Bool
+  inCompositeGlyph : Bool
+  inComputeOrControlFlow : Bool
+  multipleStabInGlyph : Bool
+  hasAllowCorruptor : Bool
+  deriving DecidableEq, Repr
+
+def stabPlacementDiag (c : StabContext) : Option DiagCode :=
+  if c.inPrepOrFpgm then some .TH022
+  else if c.inCompositeGlyph then some .TH032
+  else if c.inComputeOrControlFlow || c.multipleStabInGlyph then some .TH046
+  else if !c.hasAllowCorruptor then some .TH047
+  else none
+
+theorem stab_in_control_flow_is_TH046 (hasPerm : Bool) :
+    stabPlacementDiag ⟨false, false, true, false, hasPerm⟩ = some .TH046 := by
+  cases hasPerm <;> rfl
+
+theorem stab_in_prep_prioritizes_TH022 (inCtrl hasPerm : Bool) :
+    stabPlacementDiag ⟨true, false, inCtrl, false, hasPerm⟩ = some .TH022 := by
+  cases inCtrl <;> cases hasPerm <;> rfl
+
+/-- Section 2.5.2 / 3.1: `void` is a protected identifier (`TH011` if declared)
+    and rejected as an unknown `TypeName` (`TH051`). -/
+inductive VoidUsageSite where
+  | identDeclaration
+  | typeNameAnnotation
+  deriving DecidableEq, Repr
+
+def voidUsageDiag : VoidUsageSite → DiagCode
+  | .identDeclaration => .TH011
+  | .typeNameAnnotation => .TH051
+
+theorem void_decl_is_TH011 : voidUsageDiag .identDeclaration = .TH011 := rfl
+theorem void_typename_is_TH051 : voidUsageDiag .typeNameAnnotation = .TH051 := rfl
+
+/-- Section 2.6.1 / 2.7: Lexer lookahead after `HexDigits` when followed by `..` vs single `.`. -/
+inductive DotSuffixKind where
+  | rangeDoubleDot       -- ".." -> IntLiteral + ".."
+  | validUnitSuffix      -- ".px" / ".funits" / ".frames" with boundary
+  | identMember          -- ".ident"
+  | decimalOrInvalidDot  -- ".5" or dangling "."
+  deriving DecidableEq, Repr
+
+inductive LexHexDotResult where
+  | hexAndRangeToken
+  | dimensionedLiteral
+  | hexDotIdent
+  | syntaxErrorTH001
+  deriving DecidableEq, Repr
+
+def lexHexDot : DotSuffixKind → LexHexDotResult
+  | .rangeDoubleDot => .hexAndRangeToken
+  | .validUnitSuffix => .dimensionedLiteral
+  | .identMember => .hexDotIdent
+  | .decimalOrInvalidDot => .syntaxErrorTH001
+
+theorem hex_followed_by_range_is_valid :
+    lexHexDot .rangeDoubleDot = .hexAndRangeToken := rfl
+
+end TrueSharp
+
+/- ===== Module: Arithmetic32.lean ===== -/
+
+namespace TrueSharp
+
+def INT32_MIN : Int := -2147483648
+def INT32_MAX : Int :=  2147483647
+
+def isInt32 (x : Int) : Prop := INT32_MIN ≤ x ∧ x ≤ INT32_MAX
+
+/-- Symmetric round half away from zero for rational num / den (den > 0) -/
+def roundHalfAway (num den : Int) : Int :=
+  let a := num.natAbs
+  let d := den.natAbs
+  let q := (a + d / 2) / d
+  if num ≥ 0 then (q : Int) else -(q : Int)
+
+/-- TrueType MUL[] specification: round((x * y) / 64) -/
+def ttMul (x y : Int) : Int :=
+  roundHalfAway (x * y) 64
+
+/-- TrueType DIV[] under round-half-away-from-zero (FreeType FT_MulDiv / Apple / DirectWrite) -/
+def ttDivNearest (d2 d1 : Int) : Int :=
+  if d1 ≥ 0 then roundHalfAway (d2 * 64) d1
+  else roundHalfAway (-(d2 * 64)) (-d1)
+
+/-- Section 7.3.1: Scalar Integer Multiplication Emulation -/
+def mulEmul (a b : Int) : Int :=
+  if -33554432 ≤ a ∧ a ≤ 33554431 then
+    ttMul (a * 64) b
+  else
+    ttMul a (b * 64)
+
+theorem roundHalfAway_exact_mul64 (k : Int) :
+    roundHalfAway (k * 64) 64 = k := by
+  unfold roundHalfAway
+  have h64n : (64 : Int).natAbs = 64 := rfl
+  have h64 : (64 : Nat) / 2 = 32 := rfl
+  have hnat : (k * 64).natAbs = k.natAbs * 64 := by
+    rw [Int.natAbs_mul]; rfl
+  by_cases hk : k ≥ 0
+  · have hk64 : k * 64 ≥ 0 := by omega
+    rw [ts_if_pos hk64, hnat, h64n, h64]
+    have hdiv : (k.natAbs * 64 + 32) / 64 = k.natAbs := by omega
+    rw [hdiv]
+    exact Int.natAbs_of_nonneg hk
+  · have hk64 : ¬ (k * 64 ≥ 0) := by omega
+    rw [ts_if_neg hk64, hnat, h64n, h64]
+    have hdiv : (k.natAbs * 64 + 32) / 64 = k.natAbs := by omega
+    rw [hdiv]
+    omega
+
+private theorem mul_bound_when_a_large (a b : Int)
+    (ha_large : a ≤ -33554433 ∨ a ≥ 33554432)
+    (hab : -2147483648 ≤ a * b ∧ a * b ≤ 2147483647) :
+    -64 ≤ b ∧ b ≤ 63 := by
+  rcases ha_large with hle | hge
+  · have h1 : b ≤ 63 := by
+      by_cases hb63 : b ≤ 63
+      · exact hb63
+      · have hb64 : b ≥ 64 := by omega
+        have h1' : (-33554433) * b ≤ (-33554433) * 64 := by
+          have : (-33554433 : Int) * b - (-33554433) * 64 = (-33554433) * (b - 64) := by rw [Int.mul_sub]
+          have hneg : (-33554433 : Int) * (b - 64) ≤ 0 :=
+            Int.mul_nonpos_of_nonpos_of_nonneg (by omega) (by omega)
+          omega
+        have h2' : a * b ≤ (-33554433) * b := Int.mul_le_mul_of_nonneg_right hle (by omega)
+        omega
+    have h2 : -64 ≤ b := by
+      by_cases hb64 : -64 ≤ b
+      · exact hb64
+      · have hb65 : b ≤ -65 := by omega
+        have hpos : (-a) * (-b) = a * b := by
+          rw [Int.neg_mul, Int.mul_neg, Int.neg_neg]
+        have hneg_a : -a ≥ 33554433 := by omega
+        have hneg_b : -b ≥ 65 := by omega
+        have ha : (33554433 : Int) * 65 ≤ 33554433 * (-b) :=
+          Int.mul_le_mul_of_nonneg_left hneg_b (by omega)
+        have hb : 33554433 * (-b) ≤ (-a) * (-b) :=
+          Int.mul_le_mul_of_nonneg_right hneg_a (by omega)
+        omega
+    exact ⟨h2, h1⟩
+  · have h1 : b ≤ 63 := by
+      by_cases hb63 : b ≤ 63
+      · exact hb63
+      · have hb64 : b ≥ 64 := by omega
+        have ha : (33554432 : Int) * 64 ≤ 33554432 * b :=
+          Int.mul_le_mul_of_nonneg_left hb64 (by omega)
+        have hb : 33554432 * b ≤ a * b :=
+          Int.mul_le_mul_of_nonneg_right hge (by omega)
+        omega
+    have h2 : -64 ≤ b := by
+      by_cases hb64 : -64 ≤ b
+      · exact hb64
+      · have hb65 : b ≤ -65 := by omega
+        have ha : (33554432 : Int) * 65 ≤ 33554432 * (-b) :=
+          Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+        have hb : 33554432 * (-b) ≤ a * (-b) :=
+          Int.mul_le_mul_of_nonneg_right hge (by omega)
+        have hneg : a * (-b) = -(a * b) := Int.mul_neg a b
+        omega
+    exact ⟨h2, h1⟩
+
+/-- Theorem: Section 7.3.1 has NO intermediate int32 overflow and equals exact a * b
+    whenever a, b, and (a * b) fit in Int32. -/
+theorem mul_emul_safe_and_exact (a b : Int)
+    (hab : isInt32 (a * b)) :
+    (if -33554432 ≤ a ∧ a ≤ 33554431 then isInt32 (a * 64) else isInt32 (b * 64)) ∧
+    mulEmul a b = a * b := by
+  unfold isInt32 INT32_MIN INT32_MAX at *
+  constructor
+  · by_cases h : -33554432 ≤ a ∧ a ≤ 33554431
+    · rw [ts_if_pos h]; omega
+    · rw [ts_if_neg h]
+      have ha_large : a ≤ -33554433 ∨ a ≥ 33554432 := by omega
+      have hb_range := mul_bound_when_a_large a b ha_large hab
+      omega
+  · unfold mulEmul ttMul
+    by_cases h : -33554432 ≤ a ∧ a ≤ 33554431
+    · rw [ts_if_pos h]
+      have hassoc : a * 64 * b = (a * b) * 64 := by
+        rw [Int.mul_right_comm]
+      rw [hassoc]
+      exact roundHalfAway_exact_mul64 (a * b)
+    · rw [ts_if_neg h]
+      have hassoc : a * (b * 64) = (a * b) * 64 := by
+        rw [← Int.mul_assoc]
+      rw [hassoc]
+      exact roundHalfAway_exact_mul64 (a * b)
+
+/-- COUNTEREXAMPLE to rc36 Section 7.3.2 step 2:
+    Under FreeType/TrueType round-to-nearest DIV[], (127 * 64) / 128 = 63.5 rounds to 64,
+    giving 64 / 64 = 1 instead of floor(127 / 128) = 0! -/
+theorem rc36_div_bug_counterexample :
+    (ttDivNearest 127 128) / 64 = 1 ∧ Int.tdiv 127 128 = 0 := by
+  decide
+
+/-- VERIFIED FIX for Section 7.3.2 step 2:
+    Works identically for ANY DIV[] rounding mode (floor, trunc, round-nearest, round-even, ceil)
+    with NO intermediate int32 overflow! -/
+def divSmallFixed (u v q_fixed : Int) : Int :=
+  if v > u then 0
+  else
+    let Q := q_fixed / 64
+    if Q * v > u then Q - 1 else Q
+
+theorem divSmallFixed_safe_and_exact (u v q_fixed : Int)
+    (hu0 : 0 ≤ u) (huMax : u ≤ 33554431) (hv : 2 ≤ v)
+    (hqLow : (u * 64) / v ≤ q_fixed)
+    (hqHigh : q_fixed ≤ (u * 64 + v - 1) / v) :
+    (v ≤ u → isInt32 (u * 64) ∧ isInt32 ((q_fixed / 64) * v)) ∧
+    divSmallFixed u v q_fixed = u / v := by
+  unfold divSmallFixed
+  by_cases hvu : v > u
+  · simp only [hvu, ↓reduceIte]
+    constructor
+    · intro hle; omega
+    · exact Eq.symm (Int.ediv_eq_zero_of_lt hu0 hvu)
+  · have hle : v ≤ u := by omega
+    simp only [hvu, ↓reduceIte]
+    have hq_nonneg : 0 ≤ q_fixed := by
+      have : 0 ≤ (u * 64) / v := Int.ediv_nonneg (by omega) (by omega)
+      omega
+    have hum : u + 1 ≤ (u / v + 1) * v := by
+      have hlt : u < (u / v + 1) * v := Int.lt_ediv_add_one_mul_self u (by omega : 0 < v)
+      omega
+    have h64_upper : u * 64 + v - 1 ≤ (u / v + 1) * 64 * v + (v - 1) := by
+      have hmul : (u + 1) * 64 ≤ (u / v + 1) * v * 64 :=
+        Int.mul_le_mul_of_nonneg_right hum (by omega)
+      have hcomm : (u / v + 1) * v * 64 = (u / v + 1) * 64 * v := by
+        rw [Int.mul_right_comm]
+      have hexp : (u + 1) * 64 = u * 64 + 64 := by
+        rw [Int.add_mul, Int.one_mul]
+      omega
+    have hq_upper : q_fixed ≤ (u / v + 1) * 64 := by
+      have h1 : (u * 64 + v - 1) / v ≤ ((u / v + 1) * 64 * v + (v - 1)) / v :=
+        Int.ediv_le_ediv (by omega) h64_upper
+      have h2 : ((u / v + 1) * 64 * v + (v - 1)) / v = (u / v + 1) * 64 := by
+        rw [Int.add_comm _ (v - 1), Int.add_mul_ediv_right _ _ (by omega)]
+        have hz : (v - 1) / v = 0 := Int.ediv_eq_zero_of_lt (by omega) (by omega)
+        omega
+      omega
+    have hQ_bound : q_fixed / 64 ≤ u / v + 1 := by
+      have h1 : q_fixed / 64 ≤ ((u / v + 1) * 64) / 64 := Int.ediv_le_ediv (by omega) hq_upper
+      have h2 : ((u / v + 1) * 64) / 64 = u / v + 1 := Int.mul_ediv_cancel _ (by omega)
+      omega
+    have hQ_low : u / v ≤ q_fixed / 64 := by
+      have hmul : (u / v) * v ≤ u := Int.ediv_mul_le u (by omega)
+      have h64 : (u / v) * 64 * v ≤ u * 64 := by
+        calc (u / v) * 64 * v = (u / v) * v * 64 := Int.mul_right_comm _ _ _
+          _ ≤ u * 64 := Int.mul_le_mul_of_nonneg_right hmul (by omega)
+      have hdiv : (u / v) * 64 ≤ (u * 64) / v := Int.le_ediv_of_mul_le (by omega) h64
+      have hq1 : (u / v) * 64 ≤ q_fixed := by omega
+      have hq2 : ((u / v) * 64) / 64 ≤ q_fixed / 64 := Int.ediv_le_ediv (by omega) hq1
+      have hq3 : ((u / v) * 64) / 64 = u / v := Int.mul_ediv_cancel _ (by omega)
+      omega
+    have hmul_uv : (u / v) * v ≤ u := Int.ediv_mul_le u (by omega)
+    have hmul_uv1 : u < (u / v + 1) * v := Int.lt_ediv_add_one_mul_self u (by omega : 0 < v)
+    have hQ_cases : q_fixed / 64 = u / v ∨ q_fixed / 64 = u / v + 1 := by omega
+    have hmul_nn : 0 ≤ (u / v) * v := Int.mul_nonneg (Int.ediv_nonneg hu0 (by omega)) (by omega)
+    constructor
+    · intro _
+      unfold isInt32 INT32_MIN INT32_MAX
+      constructor
+      · omega
+      · rcases hQ_cases with hEq | hEq
+        · rw [hEq]; omega
+        · rw [hEq]
+          have hadd : (u / v + 1) * v = (u / v) * v + v := by
+            rw [Int.add_mul, Int.one_mul]
+          omega
+    · rcases hQ_cases with hEq | hEq
+      · rw [hEq]
+        have hnot : ¬ ((u / v) * v > u) := by omega
+        simp [hnot]
+      · rw [hEq]
+        simp [hmul_uv1]
+
+/-- Section 7.3.2 Step 3: 31-step pure-arithmetic binary restoring division (no bit ops, no int32 overflow!) -/
+def restoringStep (v : Nat) (st : Nat × Nat × Nat) (i : Nat) : Nat × Nat × Nat :=
+  let (Q, R, u_rem) := st
+  let M := 2 ^ i
+  let R1 := R + R
+  let (u_rem', R2) := if u_rem ≥ M then (u_rem - M, R1 + 1) else (u_rem, R1)
+  if R2 ≥ v then (Q + M, R2 - v, u_rem') else (Q, R2, u_rem')
+
+def restoringDiv31Loop (v : Nat) : Nat → Nat × Nat × Nat → Nat × Nat × Nat
+  | 0, st => restoringStep v st 0
+  | n + 1, st => restoringDiv31Loop v n (restoringStep v st (n + 1))
+
+def restoringDiv31 (u v : Nat) : Nat × Nat :=
+  let (Q, R, _) := restoringDiv31Loop v 30 (0, 0, u)
+  (Q, R)
+
+private theorem restoringStep_inv (u v i : Nat) (_hv : 0 < v)
+    (Q R u_rem : Nat)
+    (hInv : u = (u / 2 ^ (i + 1)) * 2 ^ (i + 1) + u_rem)
+    (hDiv : (u / 2 ^ (i + 1)) * 2 ^ (i + 1) = Q * v + R * 2 ^ (i + 1))
+    (hR : R < v)
+    (hu_rem : u_rem < 2 ^ (i + 1)) :
+    let (Q', R', u_rem') := restoringStep v (Q, R, u_rem) i
+    (u / 2 ^ (i + 1) ≤ 1073741823 → R + R + 1 ≤ 2147483647) ∧
+    u = (u / 2 ^ i) * 2 ^ i + u_rem' ∧
+    (u / 2 ^ i) * 2 ^ i = Q' * v + R' * 2 ^ i ∧
+    R' < v ∧
+    u_rem' < 2 ^ i := by
+  dsimp [restoringStep]
+  have hM : 2 ^ (i + 1) = 2 ^ i * 2 := Nat.pow_succ 2 i
+  have hpow_pos : 0 < 2 ^ i := Nat.pow_pos (by omega)
+  have hbit : u / 2 ^ i = 2 * (u / 2 ^ (i + 1)) + (if u_rem ≥ 2 ^ i then 1 else 0) := by
+    have hdiv : u / 2 ^ i = (u_rem + 2 ^ i * (2 * (u / 2 ^ (i + 1)))) / 2 ^ i := by
+      have hc : (u / 2 ^ (i + 1)) * 2 ^ (i + 1) = 2 ^ i * (2 * (u / 2 ^ (i + 1))) := by
+        calc (u / 2 ^ (i + 1)) * 2 ^ (i + 1)
+            = (u / 2 ^ (i + 1)) * (2 ^ i * 2) := by rw [hM]
+          _ = (u / 2 ^ (i + 1)) * (2 * 2 ^ i) := by rw [Nat.mul_comm (2 ^ i) 2]
+          _ = ((u / 2 ^ (i + 1)) * 2) * 2 ^ i := by rw [← Nat.mul_assoc]
+          _ = 2 ^ i * ((u / 2 ^ (i + 1)) * 2) := by rw [Nat.mul_comm _ (2 ^ i)]
+          _ = 2 ^ i * (2 * (u / 2 ^ (i + 1))) := by rw [Nat.mul_comm (u / 2 ^ (i + 1)) 2]
+      have h1 : (u / 2 ^ (i + 1)) * 2 ^ (i + 1) + u_rem =
+          u_rem + 2 ^ i * (2 * (u / 2 ^ (i + 1))) := by
+        rw [hc, Nat.add_comm]
+      rw [← h1, ← hInv]
+    rw [hdiv, Nat.add_mul_div_left _ _ hpow_pos]
+    by_cases hge : u_rem ≥ 2 ^ i
+    · simp only [hge, ↓reduceIte]
+      have : u_rem / 2 ^ i = 1 := by
+        have hdiv1 : u_rem = (u_rem - 2 ^ i) + 1 * 2 ^ i := by omega
+        rw [hdiv1, Nat.add_mul_div_right _ _ hpow_pos]
+        have hz : (u_rem - 2 ^ i) / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
+        omega
+      omega
+    · simp only [hge, ↓reduceIte]
+      have : u_rem / 2 ^ i = 0 := Nat.div_eq_of_lt (by omega)
+      omega
+  have hR_bound : u / 2 ^ (i + 1) ≤ 1073741823 → R + R + 1 ≤ 2147483647 := by
+    intro hle
+    have h2pos : 0 < 2 ^ (i + 1) := Nat.pow_pos (by omega)
+    have hRmul : R * 2 ^ (i + 1) ≤ (u / 2 ^ (i + 1)) * 2 ^ (i + 1) := by omega
+    have hR_le : R ≤ u / 2 ^ (i + 1) := by
+      by_cases h : R ≤ u / 2 ^ (i + 1)
+      · exact h
+      · have hgt : u / 2 ^ (i + 1) + 1 ≤ R := by omega
+        have hm := Nat.mul_le_mul_right (2 ^ (i + 1)) hgt
+        rw [Nat.add_mul, Nat.one_mul] at hm
+        omega
+    omega
+  have hScale : (u / 2 ^ i) * 2 ^ i = Q * v + (2 * R + (if u_rem ≥ 2 ^ i then 1 else 0)) * 2 ^ i := by
+    rw [hbit]
+    have h1 : (2 * (u / 2 ^ (i + 1)) + if u_rem ≥ 2 ^ i then 1 else 0) * 2 ^ i =
+        (u / 2 ^ (i + 1)) * (2 ^ i * 2) + (if u_rem ≥ 2 ^ i then 1 else 0) * 2 ^ i := by
+      rw [Nat.add_mul, Nat.mul_comm 2 (u / 2 ^ (i + 1)), Nat.mul_assoc, Nat.mul_comm 2 (2 ^ i)]
+    rw [h1, ← hM, hDiv]
+    have h2 : (2 * R + if u_rem ≥ 2 ^ i then 1 else 0) * 2 ^ i =
+        R * (2 ^ i * 2) + (if u_rem ≥ 2 ^ i then 1 else 0) * 2 ^ i := by
+      rw [Nat.add_mul, Nat.mul_comm 2 R, Nat.mul_assoc, Nat.mul_comm 2 (2 ^ i)]
+    rw [h2, ← hM]
+    omega
+  by_cases hge : u_rem ≥ 2 ^ i
+  · simp only [hge, ↓reduceIte] at hScale ⊢
+    by_cases hRv : R + R + 1 ≥ v
+    · simp only [hRv, ↓reduceIte]
+      refine ⟨hR_bound, ?_, ?_, ?_, ?_⟩
+      · rw [hbit]; simp only [hge, ↓reduceIte]
+        have h1 : (2 * (u / 2 ^ (i + 1)) + 1) * 2 ^ i =
+            (u / 2 ^ (i + 1)) * (2 ^ i * 2) + 2 ^ i := by
+          rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm 2 (u / 2 ^ (i + 1)), Nat.mul_assoc, Nat.mul_comm 2 (2 ^ i)]
+        rw [h1, ← hM]
+        omega
+      · have h2R : R + R + 1 = 2 * R + 1 := by omega
+        rw [h2R]
+        have hmul1 : (Q + 2 ^ i) * v = Q * v + 2 ^ i * v := Nat.add_mul Q (2 ^ i) v
+        have hmul2 : (2 * R + 1 - v) * 2 ^ i + v * 2 ^ i = (2 * R + 1) * 2 ^ i := by
+          rw [← Nat.add_mul]; congr 1; omega
+        have hcomm : 2 ^ i * v = v * 2 ^ i := Nat.mul_comm (2 ^ i) v
+        omega
+      · omega
+      · omega
+    · simp only [hRv, ↓reduceIte]
+      refine ⟨hR_bound, ?_, ?_, ?_, ?_⟩
+      · rw [hbit]; simp only [hge, ↓reduceIte]
+        have h1 : (2 * (u / 2 ^ (i + 1)) + 1) * 2 ^ i =
+            (u / 2 ^ (i + 1)) * (2 ^ i * 2) + 2 ^ i := by
+          rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm 2 (u / 2 ^ (i + 1)), Nat.mul_assoc, Nat.mul_comm 2 (2 ^ i)]
+        rw [h1, ← hM]
+        omega
+      · have h2R : R + R + 1 = 2 * R + 1 := by omega
+        rw [h2R, hScale]
+      · omega
+      · omega
+  · simp only [hge, ↓reduceIte, Nat.add_zero] at hScale ⊢
+    by_cases hRv : R + R ≥ v
+    · simp only [hRv, ↓reduceIte]
+      refine ⟨hR_bound, ?_, ?_, ?_, ?_⟩
+      · rw [hbit]; simp only [hge, ↓reduceIte]
+        have h1 : (2 * (u / 2 ^ (i + 1)) + 0) * 2 ^ i =
+            (u / 2 ^ (i + 1)) * (2 ^ i * 2) := by
+          rw [Nat.add_zero, Nat.mul_comm 2 (u / 2 ^ (i + 1)), Nat.mul_assoc, Nat.mul_comm 2 (2 ^ i)]
+        rw [h1, ← hM]
+        omega
+      · have h2R : R + R = 2 * R := by omega
+        rw [h2R]
+        have hmul1 : (Q + 2 ^ i) * v = Q * v + 2 ^ i * v := Nat.add_mul Q (2 ^ i) v
+        have hmul2 : (2 * R - v) * 2 ^ i + v * 2 ^ i = (2 * R) * 2 ^ i := by
+          rw [← Nat.add_mul]; congr 1; omega
+        have hcomm : 2 ^ i * v = v * 2 ^ i := Nat.mul_comm (2 ^ i) v
+        omega
+      · omega
+      · omega
+    · simp only [hRv, ↓reduceIte]
+      refine ⟨hR_bound, ?_, ?_, ?_, ?_⟩
+      · rw [hbit]; simp only [hge, ↓reduceIte]
+        have h1 : (2 * (u / 2 ^ (i + 1)) + 0) * 2 ^ i =
+            (u / 2 ^ (i + 1)) * (2 ^ i * 2) := by
+          rw [Nat.add_zero, Nat.mul_comm 2 (u / 2 ^ (i + 1)), Nat.mul_assoc, Nat.mul_comm 2 (2 ^ i)]
+        rw [h1, ← hM]
+        omega
+      · have h2R : R + R = 2 * R := by omega
+        rw [h2R, hScale]
+      · omega
+      · omega
+
+private theorem restoringLoop_inv (u v n : Nat) (hv : 0 < v)
+    (Q R u_rem : Nat)
+    (hInv : u = (u / 2 ^ (n + 1)) * 2 ^ (n + 1) + u_rem)
+    (hDiv : (u / 2 ^ (n + 1)) * 2 ^ (n + 1) = Q * v + R * 2 ^ (n + 1))
+    (hR : R < v)
+    (hu_rem : u_rem < 2 ^ (n + 1)) :
+    let (Q', R', u_rem') := restoringDiv31Loop v n (Q, R, u_rem)
+    u = Q' * v + R' ∧ R' < v ∧ u_rem' = 0 := by
+  induction n generalizing Q R u_rem with
+  | zero =>
+    dsimp [restoringDiv31Loop]
+    have hs := restoringStep_inv u v 0 hv Q R u_rem hInv hDiv hR hu_rem
+    rcases hs with ⟨_, h1, h2, h3, h4⟩
+    simp only [Nat.pow_zero, Nat.div_one, Nat.mul_one] at h1 h2 h4
+    exact ⟨h2, h3, Nat.lt_one_iff.mp h4⟩
+  | succ k ih =>
+    dsimp [restoringDiv31Loop]
+    have hs := restoringStep_inv u v (k + 1) hv Q R u_rem hInv hDiv hR hu_rem
+    rcases hs with ⟨_, h1, h2, h3, h4⟩
+    exact ih _ _ _ h1 h2 h3 h4
+
+/-- Theorem: 31-step binary restoring division is exact for ALL u ≤ 2^31 - 1 and v ≥ 1,
+    and R + R + 1 ≤ 2^31 - 1 holds at every step (no int32 overflow!). -/
+theorem restoringDiv31_exact (u v : Nat) (hu : u ≤ 2147483647) (hv : 0 < v) :
+    let (Q, R) := restoringDiv31 u v
+    u = Q * v + R ∧ R < v := by
+  unfold restoringDiv31
+  have h0 : u / 2 ^ 31 = 0 := Nat.div_eq_of_lt (by omega)
+  have hInv : u = (u / 2 ^ (30 + 1)) * 2 ^ (30 + 1) + u := by
+    have h0' : u / 2 ^ (30 + 1) = 0 := h0
+    rw [h0', Nat.zero_mul, Nat.zero_add]
+  have hDiv : (u / 2 ^ (30 + 1)) * 2 ^ (30 + 1) = 0 * v + 0 * 2 ^ (30 + 1) := by
+    have h0' : u / 2 ^ (30 + 1) = 0 := h0
+    rw [h0', Nat.zero_mul, Nat.zero_mul, Nat.add_zero]
+  have hloop := restoringLoop_inv u v 30 hv 0 0 u hInv hDiv hv (by omega)
+  rcases hloop with ⟨h1, h2, _⟩
+  exact ⟨h1, h2⟩
+
+/-- Section 7.3.2 Step 1 (Bullet 3): Extreme dividend A = -2^31 with |B| ≥ 2 and B ≠ -2^31
+    (B = -2^31 is already handled in Bullet 1 before taking v = |B|). -/
+theorem div_extreme_a_min_exact (b : Int) (hb : isInt32 b) (hb_not_min : b ≠ INT32_MIN) (hb_ge2 : b.natAbs ≥ 2) :
+    let v : Nat := b.natAbs
+    let q' := 2147483647 / v
+    let r' := 2147483647 % v
+    let q : Int := if r' + 1 ≥ v then (q' + 1 : Nat) else (q' : Nat)
+    let res := if b < 0 then q else -q
+    isInt32 (r' + 1 : Int) ∧ isInt32 (q' + 1 : Int) ∧ isInt32 res ∧
+    res = Int.tdiv (-2147483648) b := by
+  intro v q' r' q res
+  have hv_pos : 0 < v := by omega
+  have hv_le : v ≤ 2147483647 := by
+    unfold isInt32 INT32_MIN INT32_MAX at *
+    dsimp [v]
+    omega
+  have hdiv_mod : 2147483647 = q' * v + r' := by
+    have h := (Nat.div_add_mod 2147483647 v).symm
+    dsimp [q', r']
+    rw [Nat.mul_comm] at h
+    exact h
+  have hr_lt : r' < v := Nat.mod_lt 2147483647 hv_pos
+  have hq_nat : q.natAbs = 2147483648 / v := by
+    dsimp [q]
+    by_cases hge : r' + 1 ≥ v
+    · simp only [hge, ↓reduceIte]
+      have h1 : 2147483648 = (r' + 1 - v) + v * (q' + 1) := by
+        have hmul : v * (q' + 1) = q' * v + v := by rw [Nat.mul_add, Nat.mul_one, Nat.mul_comm]
+        omega
+      have hrem : r' + 1 - v < v := by omega
+      have hmod : (q' + 1 : Nat) = 2147483648 / v := by
+        have hdiv : 2147483648 / v = ((r' + 1 - v) + v * (q' + 1)) / v := by rw [← h1]
+        rw [hdiv, Nat.add_mul_div_left _ _ hv_pos]
+        have hz : (r' + 1 - v) / v = 0 := Nat.div_eq_of_lt hrem
+        omega
+      rw [← hmod]
+      rfl
+    · simp only [hge, ↓reduceIte]
+      have h1 : 2147483648 = (r' + 1) + v * q' := by
+        have hc : v * q' = q' * v := Nat.mul_comm v q'
+        omega
+      have hrem : r' + 1 < v := by omega
+      have hmod : q' = 2147483648 / v := by
+        have hdiv : 2147483648 / v = ((r' + 1) + v * q') / v := by rw [← h1]
+        rw [hdiv, Nat.add_mul_div_left _ _ hv_pos]
+        have hz : (r' + 1) / v = 0 := Nat.div_eq_of_lt hrem
+        omega
+      rw [← hmod]
+      rfl
+  have hq_bound : (2147483648 : Nat) / v ≤ 1073741824 := by
+    have hm := Nat.div_mul_le_self 2147483648 v
+    have hmul2 : (2147483648 / v) * 2 ≤ (2147483648 / v) * v := Nat.mul_le_mul_left _ hb_ge2
+    omega
+  have hq'_bound : q' ≤ 1073741823 := by
+    have hm := Nat.div_mul_le_self 2147483647 v
+    have hmul2 : (2147483647 / v) * 2 ≤ (2147483647 / v) * v := Nat.mul_le_mul_left _ hb_ge2
+    dsimp [q']
+    omega
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · unfold isInt32 INT32_MIN INT32_MAX at *; omega
+  · unfold isInt32 INT32_MIN INT32_MAX; omega
+  · unfold isInt32 INT32_MIN INT32_MAX; dsimp [res, q]
+    by_cases hbn : b < 0
+    · simp only [hbn, ↓reduceIte]
+      by_cases hge : r' + 1 ≥ v
+      · simp only [hge, ↓reduceIte]; omega
+      · simp only [hge, ↓reduceIte]; omega
+    · simp only [hbn, ↓reduceIte]
+      by_cases hge : r' + 1 ≥ v
+      · simp only [hge, ↓reduceIte]; omega
+      · simp only [hge, ↓reduceIte]; omega
+  · dsimp [res]
+    have hq_nn : q ≥ 0 := by
+      dsimp [q]
+      by_cases hge : r' + 1 ≥ v
+      · rw [ts_if_pos hge]; exact ts_natCast_nonneg _
+      · rw [ts_if_neg hge]; exact ts_natCast_nonneg _
+    have hq_eq : q = ((2147483648 / v : Nat) : Int) := by
+      rw [← hq_nat, Int.natAbs_of_nonneg hq_nn]
+    rw [hq_eq]
+    by_cases hbn : b < 0
+    · simp only [hbn, ↓reduceIte]
+      have hb_eq : b = -(v : Int) := by dsimp [v]; omega
+      rw [hb_eq, Int.tdiv_neg]
+      have hneg : (-2147483648 : Int) = -(2147483648 : Int) := rfl
+      rw [hneg, Int.neg_tdiv]
+      have hed : Int.tdiv (2147483648 : Int) (v : Int) = ((2147483648 / v : Nat) : Int) :=
+        ts_tdiv_nat_nat 2147483648 v
+      rw [hed, Int.neg_neg]
+    · simp only [hbn, ↓reduceIte]
+      have hb_eq : b = (v : Int) := by dsimp [v]; omega
+      rw [hb_eq]
+      have hneg : (-2147483648 : Int) = -(2147483648 : Int) := rfl
+      rw [hneg, Int.neg_tdiv]
+      have hed : Int.tdiv (2147483648 : Int) (v : Int) = ((2147483648 / v : Nat) : Int) :=
+        ts_tdiv_nat_nat 2147483648 v
+      rw [hed]
+
+/-- Section 5.5.8 (3): Arithmetic right shift for negative integers via ~((~a) >> n) -/
+theorem arith_shr_neg_identity (a : Int) (n : Nat) (ha : a < 0) (haMin : INT32_MIN ≤ a) :
+    let comp := -1 - a
+    isInt32 comp ∧ (-1 - comp / ((2 ^ n : Nat) : Int)) = a / ((2 ^ n : Nat) : Int) := by
+  intro comp
+  have hpow_nat : 0 < 2 ^ n := Nat.pow_pos (by omega)
+  have hpow_int : (0 : Int) < ((2 ^ n : Nat) : Int) := by omega
+  constructor
+  · unfold isInt32 INT32_MIN INT32_MAX at *; omega
+  · have hdiv_spec : comp = (comp / ((2 ^ n : Nat) : Int)) * ((2 ^ n : Nat) : Int) + comp % ((2 ^ n : Nat) : Int) :=
+      (ts_ediv_add_emod_pos comp (2 ^ n) hpow_nat).symm
+    have hmod_range : 0 ≤ comp % ((2 ^ n : Nat) : Int) ∧ comp % ((2 ^ n : Nat) : Int) < ((2 ^ n : Nat) : Int) :=
+      ⟨Int.emod_nonneg comp (by omega), Int.emod_lt_of_pos comp hpow_int⟩
+    have ha_eq : a = (((2 ^ n : Nat) : Int) - 1 - comp % ((2 ^ n : Nat) : Int)) +
+        (-1 - comp / ((2 ^ n : Nat) : Int)) * ((2 ^ n : Nat) : Int) := by
+      have hmul : (-1 - comp / ((2 ^ n : Nat) : Int)) * ((2 ^ n : Nat) : Int) =
+          -((2 ^ n : Nat) : Int) - (comp / ((2 ^ n : Nat) : Int)) * ((2 ^ n : Nat) : Int) := by
+        rw [Int.sub_mul, Int.neg_mul, Int.one_mul]
+      have h1 : comp = -1 - a := rfl
+      rw [hmul]
+      omega
+    have hrem : 0 ≤ ((2 ^ n : Nat) : Int) - 1 - comp % ((2 ^ n : Nat) : Int) ∧
+        ((2 ^ n : Nat) : Int) - 1 - comp % ((2 ^ n : Nat) : Int) < ((2 ^ n : Nat) : Int) := by omega
+    rw [ha_eq, Int.add_mul_ediv_right _ _ (by omega)]
+    have hz : (((2 ^ n : Nat) : Int) - 1 - comp % ((2 ^ n : Nat) : Int)) / ((2 ^ n : Nat) : Int) = 0 :=
+      Int.ediv_eq_zero_of_lt hrem.1 hrem.2
+    omega
+
+/-- Section 3.5.1 & 7.3.3: Equivalence of floor(A/B + 0.5) = floor((A + floor(B/2)) / B)
+    and 2*(A % B) >= B for ANY positive B (even OR odd!) -/
+theorem round_half_away_odd_even_equiv (a b : Nat) (hb : 0 < b) :
+    (a + b / 2) / b = a / b + (if 2 * (a % b) ≥ b then 1 else 0) := by
+  have h1 : a = a % b + b * (a / b) := by
+    have := (Nat.div_add_mod a b).symm
+    omega
+  have h2 : a % b < b := Nat.mod_lt a hb
+  have h3 : a + b / 2 = (a % b + b / 2) + b * (a / b) := by omega
+  rw [h3, Nat.add_mul_div_left _ _ hb]
+  by_cases hge : 2 * (a % b) ≥ b
+  · simp only [hge, ↓reduceIte]
+    have : (a % b + b / 2) / b = 1 := by
+      have hsub : a % b + b / 2 = (a % b + b / 2 - b) + b * 1 := by omega
+      rw [hsub, Nat.add_mul_div_left _ _ hb]
+      have hz : (a % b + b / 2 - b) / b = 0 := Nat.div_eq_of_lt (by omega)
+      omega
+    omega
+  · simp only [hge, ↓reduceIte]
+    have : (a % b + b / 2) / b = 0 := Nat.div_eq_of_lt (by omega)
+    omega
+
+end TrueSharp
+
+/- ===== Module: StabAndPipeline.lean ===== -/
+
+namespace TrueSharp
+
+/-- Section 5.6.2 (2): Overflow-safe Euclidean phase (s, r_t) -/
+def euclidPhase (t k : Int) : Int × Int :=
+  let q := Int.tdiv t k
+  let r_trunc := Int.tmod t k
+  if r_trunc ≥ 0 then (q, r_trunc) else (q - 1, r_trunc + k)
+
+theorem euclidPhase_safe_and_exact (t k : Int) (ht : isInt32 t) (hk : 1 ≤ k ∧ isInt32 k) :
+    let (s, rt) := euclidPhase t k
+    isInt32 s ∧ isInt32 rt ∧ 0 ≤ rt ∧ rt < k ∧ t = s * k + rt ∧ (k ≥ 2 → isInt32 (s + 1)) := by
+  unfold euclidPhase
+  have hk_pos : 0 < k := by omega
+  have hdiv_mod : t = Int.tdiv t k * k + Int.tmod t k :=
+    (ts_tdiv_add_tmod_int_pos t k hk_pos).symm
+  have hneg_tmod : (-t).tmod k = -(t.tmod k) := by
+    have h1 := ts_tdiv_add_tmod_int_pos (-t) k hk_pos
+    have h2 := ts_tdiv_add_tmod_int_pos t k hk_pos
+    have h3 : (-t).tdiv k = -(t.tdiv k) := Int.neg_tdiv t k
+    rw [h3, Int.neg_mul] at h1
+    omega
+  have hmod_neg_le : Int.tmod t k ≤ 0 → t < 0 → -k < Int.tmod t k := by
+    intro _ htn
+    have h1 : Int.tmod (-t) k < k := Int.tmod_lt_of_pos (-t) hk_pos
+    rw [hneg_tmod] at h1
+    omega
+  have htdiv_nonpos : t ≤ 0 → Int.tdiv t k ≤ 0 := by
+    intro htn
+    have h1 : 0 ≤ Int.tdiv (-t) k := Int.tdiv_nonneg (by omega) (by omega)
+    have h2 : Int.tdiv (-t) k = -(Int.tdiv t k) := by rw [Int.neg_tdiv]
+    omega
+  have htmod_nonpos : t ≤ 0 → Int.tmod t k ≤ 0 := by
+    intro htn
+    have h1 : 0 ≤ Int.tmod (-t) k := Int.tmod_nonneg k (by omega)
+    rw [hneg_tmod] at h1
+    omega
+  have htmod_lt : Int.tmod t k < k := Int.tmod_lt_of_pos t hk_pos
+  by_cases hrt : Int.tmod t k ≥ 0
+  · rw [ts_if_pos hrt]
+    have hq_bound : isInt32 (Int.tdiv t k) := by
+      unfold isInt32 INT32_MIN INT32_MAX at *
+      by_cases ht0 : t ≥ 0
+      · have hq0 : 0 ≤ Int.tdiv t k := Int.tdiv_nonneg ht0 (by omega)
+        have hqle : Int.tdiv t k ≤ t := by
+          have hk1 : 1 ≤ k := by omega
+          have : Int.tdiv t k * 1 ≤ Int.tdiv t k * k := Int.mul_le_mul_of_nonneg_left hk1 hq0
+          omega
+        omega
+      · have htn : t < 0 := by omega
+        have hmod0 : Int.tmod t k = 0 := by
+          have := htmod_nonpos (by omega)
+          omega
+        have hq_np : Int.tdiv t k ≤ 0 := htdiv_nonpos (by omega)
+        have hk1 : 1 ≤ k := by omega
+        have : Int.tdiv t k * k ≤ Int.tdiv t k * 1 := by
+          have hd : Int.tdiv t k * k - Int.tdiv t k * 1 = Int.tdiv t k * (k - 1) := by rw [Int.mul_sub, Int.mul_one]
+          have hnp : Int.tdiv t k * (k - 1) ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg hq_np (by omega)
+          omega
+        omega
+    have hk2 : k ≥ 2 → isInt32 (Int.tdiv t k + 1) := by
+      intro hk_ge2
+      unfold isInt32 INT32_MIN INT32_MAX at *
+      have hq_max : Int.tdiv t k ≤ 1073741823 := by
+        by_cases htn : t < 0
+        · have := htdiv_nonpos (by omega)
+          omega
+        · have ht0 : 0 ≤ t := by omega
+          have hq0 : 0 ≤ Int.tdiv t k := Int.tdiv_nonneg ht0 (by omega)
+          have hmul : Int.tdiv t k * 2 ≤ Int.tdiv t k * k := Int.mul_le_mul_of_nonneg_left hk_ge2 hq0
+          omega
+      omega
+    refine ⟨hq_bound, ?_, hrt, htmod_lt, hdiv_mod, hk2⟩
+    unfold isInt32 INT32_MIN INT32_MAX at *; omega
+  · rw [ts_if_neg hrt]
+    have hrt_neg : Int.tmod t k < 0 := by omega
+    have ht_neg : t < 0 := by
+      by_cases h : 0 ≤ t
+      · have := Int.tmod_nonneg k h
+        omega
+      · omega
+    have hk_ge2 : k ≥ 2 := by
+      by_cases h : k = 1
+      · rw [h] at hrt_neg
+        have : Int.tmod t 1 = 0 := Int.tmod_one t
+        omega
+      · omega
+    have hq_range : -1073741824 ≤ Int.tdiv t k ∧ Int.tdiv t k ≤ 0 := by
+      have h1 : Int.tdiv t k ≤ 0 := htdiv_nonpos (by omega)
+      have h2 : Int.tdiv t k * k ≥ t := by
+        have := htmod_nonpos (by omega)
+        omega
+      unfold isInt32 INT32_MIN INT32_MAX at ht
+      have h3 : Int.tdiv t k * k ≤ Int.tdiv t k * 2 := by
+        have hd : Int.tdiv t k * k - Int.tdiv t k * 2 = Int.tdiv t k * (k - 2) := by rw [Int.mul_sub]
+        have hnp : Int.tdiv t k * (k - 2) ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg h1 (by omega)
+        omega
+      omega
+    have hrt_range : -k < Int.tmod t k := hmod_neg_le (by omega) ht_neg
+    have heq : t = (Int.tdiv t k - 1) * k + (Int.tmod t k + k) := by
+      rw [Int.sub_mul, Int.one_mul]
+      omega
+    refine ⟨?_, ?_, ?_, ?_, heq, ?_⟩
+    · unfold isInt32 INT32_MIN INT32_MAX at *; omega
+    · unfold isInt32 INT32_MIN INT32_MAX at *; omega
+    · omega
+    · omega
+    · intro _; unfold isInt32 INT32_MIN INT32_MAX at *; omega
+
+/-- Section 5.6.2 (3): Park-Miller LCG via Schrage's Method -/
+def schrageA : Int := 16807
+def schrageM : Int := 2147483647
+def schrageQ : Int := 127773
+def schrageR : Int := 2836
+
+def schrageStep (x : Int) : Int :=
+  let hi := x / schrageQ
+  let lo := x % schrageQ
+  let test := schrageA * lo - schrageR * hi
+  if test > 0 then test else test + schrageM
+
+private theorem dvd_seven_cancel {x : Int} (h : (2147483647 : Int) ∣ 7 * x) :
+    (2147483647 : Int) ∣ x := by
+  rcases h with ⟨k, hk⟩
+  refine ⟨x - 306783378 * k, ?_⟩
+  have h1 : (2147483647 : Int) = 7 * 306783378 + 1 := rfl
+  have h2 : 2147483647 * (x - 306783378 * k) = 2147483647 * x - 306783378 * (2147483647 * k) := by
+    rw [Int.mul_sub, Int.mul_left_comm]
+  rw [h2, ← hk]
+  have h3 : 306783378 * (7 * x) = (7 * 306783378) * x := by
+    rw [← Int.mul_assoc, Int.mul_comm 306783378 7]
+  rw [h3]
+  omega
+
+/-- Theorem: Schrage's Method has NO int32 overflow, preserves [1, 2147483646],
+    and is exact modulo 2147483647: schrageStep x = (16807 * x) % 2147483647! -/
+theorem schrage_safe_and_exact (x : Int) (hx : 1 ≤ x ∧ x ≤ 2147483646) :
+    let hi := x / schrageQ
+    let lo := x % schrageQ
+    let test := schrageA * lo - schrageR * hi
+    isInt32 (schrageA * lo) ∧ isInt32 (schrageR * hi) ∧ isInt32 test ∧
+    (1 ≤ schrageStep x ∧ schrageStep x ≤ 2147483646) ∧
+    schrageStep x = (schrageA * x) % schrageM := by
+  intro hi lo test
+  have hm_eq : schrageM = schrageA * schrageQ + schrageR := rfl
+  have hx_eq : x = hi * schrageQ + lo :=
+    (ts_ediv_add_emod_int_pos x schrageQ (by decide)).symm
+  have hlo : 0 ≤ lo ∧ lo < schrageQ := ⟨Int.emod_nonneg x (by decide), Int.emod_lt_of_pos x (by decide)⟩
+  have hhi : 0 ≤ hi ∧ hi ≤ 16807 := by
+    have h1 : 0 ≤ hi := Int.ediv_nonneg (by omega) (by decide)
+    have h2 : hi ≤ 2147483646 / 127773 := Int.ediv_le_ediv (by decide) hx.2
+    have h3 : (2147483646 : Int) / 127773 = 16807 := by decide
+    omega
+  have hal : 0 ≤ schrageA * lo ∧ schrageA * lo ≤ 2147464004 := by
+    have h1 : 0 ≤ schrageA * lo := Int.mul_nonneg (by decide) hlo.1
+    have h2 : schrageA * lo ≤ 16807 * 127772 := Int.mul_le_mul_of_nonneg_left (by dsimp [schrageQ] at hlo; omega) (by decide)
+    have h3 : (16807 : Int) * 127772 = 2147464004 := rfl
+    omega
+  have hrh : 0 ≤ schrageR * hi ∧ schrageR * hi ≤ 47664652 := by
+    have h1 : 0 ≤ schrageR * hi := Int.mul_nonneg (by decide) hhi.1
+    have h2 : schrageR * hi ≤ 2836 * 16807 := Int.mul_le_mul_of_nonneg_left hhi.2 (by decide)
+    have h3 : (2836 : Int) * 16807 = 47664652 := rfl
+    omega
+  have htest_eq : test = schrageA * x - schrageM * hi := by
+    dsimp [test]
+    have h1 : schrageA * x = schrageA * (hi * schrageQ + lo) := by rw [← hx_eq]
+    have h2 : schrageA * (hi * schrageQ + lo) = schrageA * schrageQ * hi + schrageA * lo := by
+      calc schrageA * (hi * schrageQ + lo)
+          = schrageA * (hi * schrageQ) + schrageA * lo := Int.mul_add _ _ _
+        _ = (schrageA * hi) * schrageQ + schrageA * lo := by rw [Int.mul_assoc]
+        _ = (hi * schrageA) * schrageQ + schrageA * lo := by rw [Int.mul_comm schrageA hi]
+        _ = hi * (schrageA * schrageQ) + schrageA * lo := by rw [Int.mul_assoc]
+        _ = schrageA * schrageQ * hi + schrageA * lo := by rw [Int.mul_comm hi (schrageA * schrageQ)]
+    have h3 : schrageM * hi = schrageA * schrageQ * hi + schrageR * hi := by
+      rw [hm_eq, Int.add_mul]
+    omega
+  have htest_range : -schrageM < test ∧ test < schrageM := by
+    have h1 : test ≥ -(schrageR * hi) := by dsimp [test]; omega
+    have h2 : test ≤ schrageA * lo := by dsimp [test]; omega
+    dsimp [schrageM] at *; omega
+  have hnot_zero : test ≠ 0 := by
+    intro h0
+    have hdvd0 : (2147483647 : Int) ∣ 16807 * x := by
+      have : (schrageA : Int) * x = schrageM * hi := by omega
+      exact ⟨hi, this⟩
+    have hdvd1 : (2147483647 : Int) ∣ 7 * (2401 * x) := by
+      have heq : (7 : Int) * (2401 * x) = 16807 * x := by rw [← Int.mul_assoc]; rfl
+      rw [heq]; exact hdvd0
+    have hdvd2 := dvd_seven_cancel hdvd1
+    have hdvd3 : (2147483647 : Int) ∣ 7 * (343 * x) := by
+      have heq : (7 : Int) * (343 * x) = 2401 * x := by rw [← Int.mul_assoc]; rfl
+      rw [heq]; exact hdvd2
+    have hdvd4 := dvd_seven_cancel hdvd3
+    have hdvd5 : (2147483647 : Int) ∣ 7 * (49 * x) := by
+      have heq : (7 : Int) * (49 * x) = 343 * x := by rw [← Int.mul_assoc]; rfl
+      rw [heq]; exact hdvd4
+    have hdvd6 := dvd_seven_cancel hdvd5
+    have hdvd7 : (2147483647 : Int) ∣ 7 * (7 * x) := by
+      have heq : (7 : Int) * (7 * x) = 49 * x := by rw [← Int.mul_assoc]; rfl
+      rw [heq]; exact hdvd6
+    have hdvd8 := dvd_seven_cancel (dvd_seven_cancel hdvd7)
+    rcases hdvd8 with ⟨q, hq⟩
+    by_cases hq0 : q ≤ 0
+    · have : 2147483647 * q ≤ 0 := Int.mul_nonpos_of_nonneg_of_nonpos (by decide) hq0
+      omega
+    · have hq1 : 1 ≤ q := by omega
+      have : 2147483647 * 1 ≤ 2147483647 * q := Int.mul_le_mul_of_nonneg_left hq1 (by decide)
+      omega
+  have htest_def : schrageA * (x % schrageQ) - schrageR * (x / schrageQ) = test := rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · unfold isInt32 INT32_MIN INT32_MAX; omega
+  · unfold isInt32 INT32_MIN INT32_MAX; omega
+  · unfold isInt32 INT32_MIN INT32_MAX; dsimp [schrageM] at htest_range; omega
+  · unfold schrageStep
+    dsimp only
+    rw [htest_def]
+    by_cases hgt : test > 0
+    · rw [ts_if_pos hgt]; dsimp [schrageM] at htest_range ⊢; omega
+    · rw [ts_if_neg hgt]; dsimp [schrageM] at htest_range ⊢; omega
+  · unfold schrageStep
+    dsimp only
+    rw [htest_def, htest_eq]
+    by_cases hgt : schrageA * x - schrageM * hi > 0
+    · rw [ts_if_pos hgt]
+      have hmod : (schrageA * x - schrageM * hi) % schrageM = (schrageA * x) % schrageM := by
+        rw [Int.sub_emod, Int.mul_emod_right, Int.sub_zero, Int.emod_emod]
+      rw [← hmod]
+      exact Eq.symm (Int.emod_eq_of_lt (by omega) (by omega))
+    · rw [ts_if_neg hgt]
+      have hmod : (schrageA * x - schrageM * hi + schrageM) % schrageM = (schrageA * x) % schrageM := by
+        rw [Int.add_emod, Int.sub_emod, Int.mul_emod_right, Int.sub_zero, Int.emod_self, Int.add_zero, Int.emod_emod, Int.emod_emod]
+      rw [← hmod]
+      exact Eq.symm (Int.emod_eq_of_lt (by omega) (by omega))
+
+/-- Section 7.3.3 & 7.3.4: Overflow-safe mod_mul_div(a, w, k) with 0 ≤ a < k, 0 ≤ w ≤ INT32_MAX, 2 ≤ k ≤ INT32_MAX -/
+def modMulDivAdd (k Q R cur_q cur_r w : Nat) : Nat × Nat :=
+  if w % 2 == 1 then
+    let Q' := Q + cur_q
+    if R ≥ k - cur_r then (Q' + 1, R - (k - cur_r))
+    else (Q', R + cur_r)
+  else (Q, R)
+
+def modMulDivDouble (k cur_q cur_r : Nat) : Nat × Nat :=
+  let cur_q' := cur_q + cur_q
+  if cur_r ≥ k - cur_r then (cur_q' + 1, cur_r - (k - cur_r))
+  else (cur_q', cur_r + cur_r)
+
+def modMulDivLoop (k : Nat) : Nat → Nat → Nat → Nat → Nat → Nat → Nat × Nat
+  | 0, Q, R, _, _, _ => (Q, R)
+  | fuel + 1, Q, R, cur_q, cur_r, w =>
+    if w == 0 then (Q, R)
+    else
+      let (Q1, R1) := modMulDivAdd k Q R cur_q cur_r w
+      let w1 := w / 2
+      if w1 > 0 then
+        let (cq1, cr1) := modMulDivDouble k cur_q cur_r
+        modMulDivLoop k fuel Q1 R1 cq1 cr1 w1
+      else (Q1, R1)
+
+def modMulDiv (a w k : Nat) : Nat × Nat :=
+  modMulDivLoop k 32 0 0 0 a w
+
+private theorem modMulDivAdd_inv (k Q R cur_q cur_r w : Nat) (hR : R < k) (hcr : cur_r < k) :
+    let (Q1, R1) := modMulDivAdd k Q R cur_q cur_r w
+    Q1 * k + R1 = Q * k + R + (cur_q * k + cur_r) * (w % 2) ∧ R1 < k := by
+  unfold modMulDivAdd
+  have hmod : w % 2 = 0 ∨ w % 2 = 1 := Nat.mod_two_eq_zero_or_one w
+  by_cases hw : (w % 2 == 1) = true
+  · rw [ts_if_pos hw]
+    have hw1 : w % 2 = 1 := by simpa using hw
+    rw [hw1, Nat.mul_one]
+    by_cases hge : R ≥ k - cur_r
+    · rw [ts_if_pos hge]
+      have hmul : (Q + cur_q + 1) * k = Q * k + cur_q * k + k := by
+        rw [Nat.add_mul, Nat.add_mul, Nat.one_mul]
+      omega
+    · rw [ts_if_neg hge]
+      have hmul : (Q + cur_q) * k = Q * k + cur_q * k := Nat.add_mul Q cur_q k
+      omega
+  · rw [ts_if_neg hw]
+    have hw0 : w % 2 = 0 := by
+      rcases hmod with h0 | h1
+      · exact h0
+      · exfalso; apply hw; simp [h1]
+    rw [hw0, Nat.mul_zero, Nat.add_zero]
+    exact ⟨rfl, hR⟩
+
+private theorem modMulDivDouble_inv (k cur_q cur_r : Nat) (hcr : cur_r < k) :
+    let (cq1, cr1) := modMulDivDouble k cur_q cur_r
+    cq1 * k + cr1 = 2 * (cur_q * k + cur_r) ∧ cr1 < k := by
+  unfold modMulDivDouble
+  by_cases hge : cur_r ≥ k - cur_r
+  · rw [ts_if_pos hge]
+    have hmul : (cur_q + cur_q + 1) * k = cur_q * k + cur_q * k + k := by
+      rw [Nat.add_mul, Nat.add_mul, Nat.one_mul]
+    omega
+  · rw [ts_if_neg hge]
+    have hmul : (cur_q + cur_q) * k = cur_q * k + cur_q * k := Nat.add_mul cur_q cur_q k
+    omega
+
+private theorem modMulDivLoop_inv (a k fuel Q R cur_q cur_r w pow2 : Nat)
+    (_hk : 2 ≤ k) (_ha : a < k)
+    (hCur : cur_q * k + cur_r = pow2 * a)
+    (hR : R < k) (hcr : cur_r < k) (hw_fuel : w < 2 ^ fuel) :
+    let (Q', R') := modMulDivLoop k fuel Q R cur_q cur_r w
+    Q' * k + R' = Q * k + R + (cur_q * k + cur_r) * w ∧ R' < k := by
+  induction fuel generalizing Q R cur_q cur_r w pow2 with
+  | zero =>
+    have hw0 : w = 0 := by simp at hw_fuel; omega
+    subst hw0
+    dsimp [modMulDivLoop]
+    exact ⟨by simp, hR⟩
+  | succ f ih =>
+    dsimp [modMulDivLoop]
+    by_cases hw0 : w = 0
+    · subst hw0
+      have hbeq : ((0 : Nat) == 0) = true := rfl
+      rw [ts_if_pos hbeq]
+      exact ⟨by simp, hR⟩
+    · have hbeq : ¬ ((w == 0) = true) := by simp [hw0]
+      rw [ts_if_neg hbeq]
+      have hAdd := modMulDivAdd_inv k Q R cur_q cur_r w hR hcr
+      dsimp only at hAdd
+      rcases hAdd with ⟨hQ1_eq, hR1_lt⟩
+      have hw_split : w = 2 * (w / 2) + w % 2 := by
+        have := (Nat.div_add_mod w 2).symm
+        omega
+      have hmul_w : (cur_q * k + cur_r) * w =
+          (2 * (cur_q * k + cur_r)) * (w / 2) + (cur_q * k + cur_r) * (w % 2) := by
+        have hl : (cur_q * k + cur_r) * w = (cur_q * k + cur_r) * (2 * (w / 2) + w % 2) := by
+          rw [← hw_split]
+        rw [hl, Nat.mul_add, ← Nat.mul_assoc, Nat.mul_comm (cur_q * k + cur_r) 2]
+      by_cases hw1_pos : w / 2 > 0
+      · rw [ts_if_pos hw1_pos]
+        have hDbl := modMulDivDouble_inv k cur_q cur_r hcr
+        dsimp only at hDbl
+        rcases hDbl with ⟨hcq_eq, hcr1_lt⟩
+        have hcr1_pow : (modMulDivDouble k cur_q cur_r).1 * k + (modMulDivDouble k cur_q cur_r).2 =
+            (2 * pow2) * a := by
+          rw [hcq_eq, hCur, Nat.mul_assoc]
+        have hw_lt : w / 2 < 2 ^ f := by rw [Nat.pow_succ] at hw_fuel; omega
+        have hih := ih (modMulDivAdd k Q R cur_q cur_r w).1 (modMulDivAdd k Q R cur_q cur_r w).2
+          (modMulDivDouble k cur_q cur_r).1 (modMulDivDouble k cur_q cur_r).2 (w / 2) (2 * pow2)
+          hcr1_pow hR1_lt hcr1_lt hw_lt
+        dsimp only at hih
+        rcases hih with ⟨hfinal, hRf⟩
+        refine ⟨?_, hRf⟩
+        rw [hfinal, hcq_eq, hQ1_eq, hmul_w]
+        omega
+      · rw [ts_if_neg hw1_pos]
+        have hw_div0 : w / 2 = 0 := by omega
+        rw [hw_div0, Nat.mul_zero, Nat.zero_add] at hmul_w
+        rw [hQ1_eq, hmul_w]
+        exact ⟨rfl, hR1_lt⟩
+
+theorem modMulDiv_exact (a w k : Nat) (hk : 2 ≤ k) (ha : a < k) (hw : w < 2147483648) :
+    let (Q, R) := modMulDiv a w k
+    a * w = Q * k + R ∧ R < k := by
+  unfold modMulDiv
+  have h := modMulDivLoop_inv a k 32 0 0 0 a w 1 hk ha (by simp) (by omega) ha (by omega)
+  dsimp only at h
+  rcases h with ⟨h1, h2⟩
+  rw [Nat.zero_mul, Nat.zero_add, Nat.zero_add] at h1
+  exact ⟨h1.symm, h2⟩
+
+/-- Explicit step-by-step int32 bound predicate for every intermediate value in Section 7.3.3 `mod_mul_div` -/
+def modMulDivLoopSafe (k : Nat) : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Prop
+  | 0, Q, R, _, _, _, cap => Q ≤ cap ∧ R ≤ cap
+  | fuel + 1, Q, R, cur_q, cur_r, w, cap =>
+    Q ≤ cap ∧ R ≤ cap ∧ cur_q ≤ cap ∧ cur_r ≤ cap ∧ w ≤ cap ∧
+    if w == 0 then True
+    else
+      (if w % 2 == 1 then
+        Q + cur_q ≤ cap ∧ k - cur_r ≤ cap ∧
+        (if R ≥ k - cur_r then Q + cur_q + 1 ≤ cap ∧ R - (k - cur_r) ≤ cap
+         else R + cur_r ≤ cap)
+      else True) ∧
+      let (Q1, R1) := modMulDivAdd k Q R cur_q cur_r w
+      let w1 := w / 2
+      if w1 > 0 then
+        cur_q + cur_q ≤ cap ∧ k - cur_r ≤ cap ∧
+        (if cur_r ≥ k - cur_r then cur_q + cur_q + 1 ≤ cap ∧ cur_r - (k - cur_r) ≤ cap
+         else cur_r + cur_r ≤ cap) ∧
+        let (cq1, cr1) := modMulDivDouble k cur_q cur_r
+        modMulDivLoopSafe k fuel Q1 R1 cq1 cr1 w1 cap
+      else Q1 ≤ cap ∧ R1 ≤ cap
+
+private theorem nat_mul_lt_cancel {x y z k : Nat} (h : x * k + y < z * k) : x < z := by
+  by_cases hlt : x < z
+  · exact hlt
+  · have hle : z ≤ x := by omega
+    have hm : z * k ≤ x * k := Nat.mul_le_mul_right k hle
+    omega
+
+private theorem nat_mul_le_cancel {x y k : Nat} (hk : 0 < k) (h : x * k ≤ y * k) : x ≤ y := by
+  by_cases hle : x ≤ y
+  · exact hle
+  · have hgt : y + 1 ≤ x := by omega
+    have hm : (y + 1) * k ≤ x * k := Nat.mul_le_mul_right k hgt
+    rw [Nat.add_mul, Nat.one_mul] at hm
+    omega
+
+private theorem mul_pred_add_self (p k : Nat) (hk : 1 ≤ k) : p * (k - 1) + p = p * k := by
+  calc p * (k - 1) + p
+      = p * (k - 1) + p * 1 := by rw [Nat.mul_one]
+    _ = p * ((k - 1) + 1) := (Nat.mul_add p (k - 1) 1).symm
+    _ = p * k := by rw [Nat.sub_add_cancel hk]
+
+private theorem modMulDivLoop_safe_aux (a k fuel Q R cur_q cur_r w accW pow2 w0 : Nat)
+    (hk : 2 ≤ k) (hk_cap : k ≤ 2147483647) (ha : a < k)
+    (hw0_cap : w0 ≤ 2147483647) (hw_pos : 0 < w)
+    (hSum : accW + pow2 * w = w0)
+    (hPow : 1 ≤ pow2)
+    (hQR : Q * k + R = accW * a)
+    (hCur : cur_q * k + cur_r = pow2 * a)
+    (hR : R < k) (hcr : cur_r < k) :
+    modMulDivLoopSafe k fuel Q R cur_q cur_r w 2147483647 := by
+  induction fuel generalizing Q R cur_q cur_r w accW pow2 with
+  | zero =>
+    dsimp [modMulDivLoopSafe]
+    have hk0 : 0 < k := by omega
+    have hq_le : Q ≤ accW := by
+      have hm := Nat.mul_le_mul_left accW (by omega : a ≤ k)
+      exact nat_mul_le_cancel hk0 (by omega)
+    have hacc_le : accW ≤ w0 := by omega
+    omega
+  | succ f ih =>
+    dsimp [modMulDivLoopSafe]
+    have hk0 : 0 < k := by omega
+    have hq_le : Q ≤ accW := by
+      have hm := Nat.mul_le_mul_left accW (by omega : a ≤ k)
+      exact nat_mul_le_cancel hk0 (by omega)
+    have hcq_lt : cur_q < pow2 := by
+      have hm := Nat.mul_le_mul_left pow2 (by omega : a ≤ k - 1)
+      have hm2 := mul_pred_add_self pow2 k (by omega)
+      have hlt : cur_q * k + cur_r < pow2 * k := by omega
+      exact nat_mul_lt_cancel hlt
+    have hacc_le : accW ≤ w0 := by omega
+    have hpow_w_le : pow2 * w ≤ w0 := by omega
+    have hw_le : w ≤ w0 := by
+      have := Nat.mul_le_mul_right w hPow
+      omega
+    have hpow_le : pow2 ≤ pow2 * w := by
+      have := Nat.mul_le_mul_left pow2 hw_pos
+      simpa using this
+    have hbeq : ¬ ((w == 0) = true) := by simp [Nat.ne_of_gt hw_pos]
+    refine ⟨by omega, by omega, by omega, by omega, by omega, ?_⟩
+    rw [ts_if_neg hbeq]
+    have hAdd := modMulDivAdd_inv k Q R cur_q cur_r w hR hcr
+    try dsimp only at hAdd
+    rcases hAdd with ⟨hQ1_eq, hR1_lt⟩
+    have hQ1_bound : (modMulDivAdd k Q R cur_q cur_r w).1 ≤ accW + pow2 * (w % 2) := by
+      have hacc1 : (modMulDivAdd k Q R cur_q cur_r w).1 * k + (modMulDivAdd k Q R cur_q cur_r w).2 =
+          (accW + pow2 * (w % 2)) * a := by
+        rw [hQ1_eq, hQR, hCur]
+        have hdist : (accW + pow2 * (w % 2)) * a = accW * a + (pow2 * a) * (w % 2) := by
+          rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_comm (w % 2) a, ← Nat.mul_assoc]
+        omega
+      have hm := Nat.mul_le_mul_left (accW + pow2 * (w % 2)) (by omega : a ≤ k)
+      exact nat_mul_le_cancel hk0 (by omega)
+    have hacc_next_le : accW + pow2 * (w % 2) ≤ w0 := by
+      have : w % 2 ≤ w := Nat.mod_le w 2
+      have : pow2 * (w % 2) ≤ pow2 * w := Nat.mul_le_mul_left pow2 this
+      omega
+    refine ⟨?_, ?_⟩
+    · by_cases hw1_mod : (w % 2 == 1) = true
+      · rw [ts_if_pos hw1_mod]
+        have hAdd_unfold : modMulDivAdd k Q R cur_q cur_r w =
+            let Q' := Q + cur_q
+            if R ≥ k - cur_r then (Q' + 1, R - (k - cur_r)) else (Q', R + cur_r) := by
+          unfold modMulDivAdd; rw [ts_if_pos hw1_mod]
+        by_cases hge : R ≥ k - cur_r
+        · have hQ1_val : (modMulDivAdd k Q R cur_q cur_r w).1 = Q + cur_q + 1 := by
+            rw [hAdd_unfold]; try dsimp only; rw [ts_if_pos hge]
+          refine ⟨by omega, by omega, ?_⟩
+          rw [ts_if_pos hge]
+          omega
+        · have hQ1_val : (modMulDivAdd k Q R cur_q cur_r w).1 = Q + cur_q := by
+            rw [hAdd_unfold]; try dsimp only; rw [ts_if_neg hge]
+          refine ⟨by omega, by omega, ?_⟩
+          rw [ts_if_neg hge]
+          omega
+      · rw [ts_if_neg hw1_mod]
+        trivial
+    · try dsimp only
+      by_cases hw1_pos : w / 2 > 0
+      · rw [ts_if_pos hw1_pos]
+        have hDbl := modMulDivDouble_inv k cur_q cur_r hcr
+        try dsimp only at hDbl
+        rcases hDbl with ⟨hcq_eq, hcr1_lt⟩
+        have hw_split : w = 2 * (w / 2) + w % 2 := (Nat.div_add_mod w 2).symm
+        have hpow2_bound : 2 * pow2 ≤ w0 := by
+          have : 2 ≤ w := by omega
+          have : pow2 * 2 ≤ pow2 * w := Nat.mul_le_mul_left pow2 this
+          omega
+        have hcq1_lt : (modMulDivDouble k cur_q cur_r).1 < 2 * pow2 := by
+          have h2 : (modMulDivDouble k cur_q cur_r).1 * k + (modMulDivDouble k cur_q cur_r).2 = (2 * pow2) * a := by
+            rw [hcq_eq, hCur, Nat.mul_assoc]
+          have hm := Nat.mul_le_mul_left (2 * pow2) (by omega : a ≤ k - 1)
+          have hm2 := mul_pred_add_self (2 * pow2) k (by omega)
+          have hlt : (modMulDivDouble k cur_q cur_r).1 * k + (modMulDivDouble k cur_q cur_r).2 < (2 * pow2) * k := by
+            omega
+          exact nat_mul_lt_cancel hlt
+        have hDbl_unfold : modMulDivDouble k cur_q cur_r =
+            let cur_q' := cur_q + cur_q
+            if cur_r ≥ k - cur_r then (cur_q' + 1, cur_r - (k - cur_r)) else (cur_q', cur_r + cur_r) := rfl
+        refine ⟨by omega, by omega, ?_, ?_⟩
+        · by_cases hge : cur_r ≥ k - cur_r
+          · rw [ts_if_pos hge]
+            have hcq1_val : (modMulDivDouble k cur_q cur_r).1 = cur_q + cur_q + 1 := by
+              rw [hDbl_unfold]; try dsimp only; rw [ts_if_pos hge]
+            omega
+          · rw [ts_if_neg hge]
+            omega
+        · have hmul : pow2 * w = (2 * pow2) * (w / 2) + pow2 * (w % 2) := by
+            calc pow2 * w
+                = pow2 * (2 * (w / 2) + w % 2) := by rw [← hw_split]
+              _ = pow2 * (2 * (w / 2)) + pow2 * (w % 2) := Nat.mul_add _ _ _
+              _ = (2 * pow2) * (w / 2) + pow2 * (w % 2) := by rw [← Nat.mul_assoc, Nat.mul_comm pow2 2]
+          have hNextSum : (accW + pow2 * (w % 2)) + (2 * pow2) * (w / 2) = w0 := by omega
+          have hNextQR : (modMulDivAdd k Q R cur_q cur_r w).1 * k + (modMulDivAdd k Q R cur_q cur_r w).2 =
+              (accW + pow2 * (w % 2)) * a := by
+            rw [hQ1_eq, hQR, hCur]
+            have : (accW + pow2 * (w % 2)) * a = accW * a + (pow2 * a) * (w % 2) := by
+              rw [Nat.add_mul, Nat.mul_assoc, Nat.mul_comm (w % 2) a, ← Nat.mul_assoc]
+            omega
+          have hNextCur : (modMulDivDouble k cur_q cur_r).1 * k + (modMulDivDouble k cur_q cur_r).2 = (2 * pow2) * a := by
+            rw [hcq_eq, hCur, Nat.mul_assoc]
+          exact ih (modMulDivAdd k Q R cur_q cur_r w).1 (modMulDivAdd k Q R cur_q cur_r w).2
+            (modMulDivDouble k cur_q cur_r).1 (modMulDivDouble k cur_q cur_r).2
+            (w / 2) (accW + pow2 * (w % 2)) (2 * pow2) hw1_pos hNextSum (by omega) hNextQR hNextCur hR1_lt hcr1_lt
+      · rw [ts_if_neg hw1_pos]
+        exact ⟨by omega, by omega⟩
+
+/-- Theorem (rc40): Section 7.3.3/7.3.4 `mod_mul_div` NEVER overflows int32 for ANY `w ≤ 2147483647`,
+    even when `w ≥ k` (e.g., `w = 32` with `2 ≤ ppem ≤ 32` in `cast<funits>(px)`). -/
+theorem modMulDiv_int32_safe (a w k : Nat)
+    (hk : 2 ≤ k ∧ k ≤ 2147483647) (ha : a < k) (hw : w ≤ 2147483647) :
+    modMulDivLoopSafe k 32 0 0 0 a w 2147483647 := by
+  by_cases hw0 : w = 0
+  · subst hw0
+    unfold modMulDivLoopSafe
+    have hbeq : ((0 : Nat) == 0) = true := rfl
+    refine ⟨by omega, by omega, by omega, by omega, by omega, ?_⟩
+    rw [ts_if_pos hbeq]
+    trivial
+  · exact modMulDivLoop_safe_aux a k 32 0 0 0 a w 0 1 w hk.1 hk.2 ha hw (by omega)
+      (by simp) (by decide) (by simp) (by simp) (by omega) ha
+
+/-- Section 5.2.2: Metric automatic advanceWidth x_max + |x_min| is always non-negative -/
+theorem metric_auto_advance_nonneg (xMin xMax : Int) (h : xMin ≤ xMax) :
+    0 ≤ xMax + (xMin.natAbs : Int) := by
+  omega
+
+/-- Section 5.4: First-match PPEM interval partitioning over Z_{>=1} -/
+inductive PpemRange where
+  | closed (lo hi : Nat)
+  | lt (n : Nat)
+  | le (n : Nat)
+  | gt (n : Nat)
+  | ge (n : Nat)
+  | eq (n : Nat)
+  deriving DecidableEq, Repr
+
+def PpemRange.matches (r : PpemRange) (p : Nat) : Bool :=
+  p ≥ 1 &&
+  match r with
+  | .closed lo hi => lo ≤ p && p ≤ hi
+  | .lt n => p < n
+  | .le n => p ≤ n
+  | .gt n => p > n
+  | .ge n => p ≥ n
+  | .eq n => p == n
+
+def firstMatchArm (arms : List PpemRange) (p : Nat) : Option Nat :=
+  let rec go : Nat → List PpemRange → Option Nat
+    | _, [] => none
+    | idx, r :: rs => if r.matches p then some idx else go (idx + 1) rs
+  go 0 arms
+
+/-- Effective predicate of arm i: matches arm i and no earlier arm j < i -/
+def effectiveMatch (arms : List PpemRange) (i p : Nat) : Bool :=
+  firstMatchArm arms p == some i
+
+theorem effectiveMatch_disjoint (arms : List PpemRange) (i j p : Nat) (hij : i ≠ j) :
+    ¬ (effectiveMatch arms i p = true ∧ effectiveMatch arms j p = true) := by
+  unfold effectiveMatch
+  intro ⟨hi, hj⟩
+  have heq : some i = some j := by
+    have h1 : firstMatchArm arms p = some i := beq_iff_eq.mp hi
+    have h2 : firstMatchArm arms p = some j := beq_iff_eq.mp hj
+    exact h1.symm.trans h2
+  injection heq with h
+  exact hij h
+
+/-- Section 5.6.2 (4): 32-bit safe scalar displacement amplitude projection.
+    Handles all non-zero `d` in [-2^31, 2^31 - 1], explicitly routing `-2,147,483,647`
+    alongside `2,147,483,647` and `-2,147,483,648` to the no-modulo branch so `|d| + 1`
+    and `|-2^31|` NEVER overflow int32. -/
+def stabAmpSafe (d u : Int) : Int :=
+  if d == 0 then 0
+  else
+    let sigma : Int := if u % 2 == 0 then 1 else -1
+    let sgnD : Int := if d > 0 then 1 else -1
+    if -2147483646 ≤ d ∧ d ≤ 2147483646 then
+      let m := if d < 0 then -d else d
+      let mag := (u - 1) % (m + 1)
+      sigma * sgnD * mag
+    else
+      sigma * sgnD * (u - 1)
+
+theorem stabAmpSafe_int32_safe (d u : Int)
+    (hd : isInt32 d) (hu : 1 ≤ u ∧ u ≤ 2147483646) :
+    isInt32 (u - 1) ∧
+    (∀ (_hmid : -2147483646 ≤ d ∧ d ≤ 2147483646),
+      let m := if d < 0 then -d else d
+      isInt32 m ∧ isInt32 (m + 1) ∧ 1 ≤ m + 1) ∧
+    isInt32 (stabAmpSafe d u) ∧
+    (stabAmpSafe d u).natAbs ≤ d.natAbs := by
+  unfold isInt32 INT32_MIN INT32_MAX at *
+  refine ⟨by omega, ?_, ?_⟩
+  · intro hmid
+    by_cases hneg : d < 0
+    · rw [ts_if_pos hneg]; omega
+    · rw [ts_if_neg hneg]; omega
+  · unfold stabAmpSafe
+    by_cases hd0 : d = 0
+    · have hbeq : (d == 0) = true := beq_iff_eq.mpr hd0
+      rw [ts_if_pos hbeq]
+      subst hd0
+      simp
+    · have hbeq : ¬ ((d == 0) = true) := by simp [hd0]
+      rw [ts_if_neg hbeq]
+      by_cases hm : (u % 2 == 0) = true <;> by_cases hp : d > 0
+      · rw [ts_if_pos hm, ts_if_pos hp]; try dsimp only
+        by_cases hmid : -2147483646 ≤ d ∧ d ≤ 2147483646
+        · rw [ts_if_pos hmid]; try dsimp only
+          have hneg : ¬ (d < 0) := by omega
+          rw [ts_if_neg hneg]; try dsimp only
+          have hmod_nn : 0 ≤ (u - 1) % (d + 1) := Int.emod_nonneg (u - 1) (by omega)
+          have hmod_lt : (u - 1) % (d + 1) < d + 1 := Int.emod_lt_of_pos (u - 1) (by omega)
+          omega
+        · rw [ts_if_neg hmid]; omega
+      · rw [ts_if_pos hm, ts_if_neg hp]; try dsimp only
+        by_cases hmid : -2147483646 ≤ d ∧ d ≤ 2147483646
+        · rw [ts_if_pos hmid]; try dsimp only
+          have hneg : d < 0 := by omega
+          rw [ts_if_pos hneg]; try dsimp only
+          have hmod_nn : 0 ≤ (u - 1) % (-d + 1) := Int.emod_nonneg (u - 1) (by omega)
+          have hmod_lt : (u - 1) % (-d + 1) < -d + 1 := Int.emod_lt_of_pos (u - 1) (by omega)
+          omega
+        · rw [ts_if_neg hmid]; omega
+      · rw [ts_if_neg hm, ts_if_pos hp]; try dsimp only
+        by_cases hmid : -2147483646 ≤ d ∧ d ≤ 2147483646
+        · rw [ts_if_pos hmid]; try dsimp only
+          have hneg : ¬ (d < 0) := by omega
+          rw [ts_if_neg hneg]; try dsimp only
+          have hmod_nn : 0 ≤ (u - 1) % (d + 1) := Int.emod_nonneg (u - 1) (by omega)
+          have hmod_lt : (u - 1) % (d + 1) < d + 1 := Int.emod_lt_of_pos (u - 1) (by omega)
+          omega
+        · rw [ts_if_neg hmid]; omega
+      · rw [ts_if_neg hm, ts_if_neg hp]; try dsimp only
+        by_cases hmid : -2147483646 ≤ d ∧ d ≤ 2147483646
+        · rw [ts_if_pos hmid]; try dsimp only
+          have hneg : d < 0 := by omega
+          rw [ts_if_pos hneg]; try dsimp only
+          have hmod_nn : 0 ≤ (u - 1) % (-d + 1) := Int.emod_nonneg (u - 1) (by omega)
+          have hmod_lt : (u - 1) % (-d + 1) < -d + 1 := Int.emod_lt_of_pos (u - 1) (by omega)
+          omega
+        · rw [ts_if_neg hmid]; omega
+
+theorem stabAmp_min_plus_one_omits_mod (u : Int) (hu : 1 ≤ u ∧ u ≤ 2147483646) :
+    isInt32 (stabAmpSafe (-2147483647) u) ∧
+    (stabAmpSafe (-2147483647) u).natAbs ≤ (-2147483647 : Int).natAbs := by
+  have h := stabAmpSafe_int32_safe (-2147483647) u (by unfold isInt32 INT32_MIN INT32_MAX; omega) hu
+  exact ⟨h.2.2.1, h.2.2.2⟩
+
+end TrueSharp
+
+/- ===== Module: InterpolationAndCasts.lean ===== -/
+
+namespace TrueSharp
+
+/-!
+  Machine-checked proofs for:
+  1. Section 7.3.3: End-to-end 32-bit overflow-safe `stab` continuous Lerp (`lerp32Safe`)
+  2. Section 3.5.1 / 7.3.4: End-to-end 32-bit overflow-safe resolution conversions (`castPxSafe`, `castFunitsSafe`)
+  3. Section 5.3 / 3.6.1: Phase 2/3/5 scheduling conflicts (`TH062` vs `TH203`) and Phase 4 re-targeting
+-/
+
+/-- Helper: signed quotient-remainder decomposition for `tdiv d k` (including d = -2^31, k = 2^31 - 1) -/
+theorem tdiv_rem_bound (d k : Int) (hd : isInt32 d) (hk : 2 ≤ k ∧ isInt32 k) :
+    let q := Int.tdiv d k
+    let m := d - q * k
+    isInt32 q ∧ d = q * k + m ∧
+    (d ≥ 0 → q ≥ 0 ∧ 0 ≤ m ∧ m < k) ∧
+    (d < 0 → q ≤ 0 ∧ -k < m ∧ m ≤ 0) := by
+  intro q m
+  have hk_pos : 0 < k := by omega
+  have hdm : d = q * k + m := by dsimp [m]; omega
+  have hdiv_mod : d = q * k + Int.tmod d k :=
+    (ts_tdiv_add_tmod_int_pos d k hk_pos).symm
+  have hm_eq : m = Int.tmod d k := by omega
+  have hneg_tmod : (-d).tmod k = -(d.tmod k) := by
+    have h1 := ts_tdiv_add_tmod_int_pos (-d) k hk_pos
+    have h2 := ts_tdiv_add_tmod_int_pos d k hk_pos
+    have h3 : (-d).tdiv k = -(d.tdiv k) := Int.neg_tdiv d k
+    rw [h3, Int.neg_mul] at h1
+    omega
+  refine ⟨?_, hdm, ?_, ?_⟩
+  · unfold isInt32 INT32_MIN INT32_MAX at *
+    by_cases hd0 : d ≥ 0
+    · have hq0 : 0 ≤ q := Int.tdiv_nonneg hd0 (by omega)
+      have hqle : q * 2 ≤ q * k := Int.mul_le_mul_of_nonneg_left hk.1 hq0
+      have hm0 : 0 ≤ Int.tmod d k := Int.tmod_nonneg k hd0
+      omega
+    · have hdn : d < 0 := by omega
+      have hq0 : q ≤ 0 := by
+        have h1 : 0 ≤ Int.tdiv (-d) k := Int.tdiv_nonneg (by omega) (by omega)
+        have h2 : Int.tdiv (-d) k = -q := Int.neg_tdiv d k
+        omega
+      have hqle : q * k ≤ q * 2 := by
+        have hdiff : q * k - q * 2 = q * (k - 2) := by rw [Int.mul_sub]
+        have hnp : q * (k - 2) ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg hq0 (by omega)
+        omega
+      have hm0 : Int.tmod d k ≤ 0 := by
+        have h1 : 0 ≤ Int.tmod (-d) k := Int.tmod_nonneg k (by omega)
+        rw [hneg_tmod] at h1
+        omega
+      omega
+  · intro hd0
+    have hq0 : 0 ≤ q := Int.tdiv_nonneg hd0 (by omega)
+    have hm0 : 0 ≤ Int.tmod d k := Int.tmod_nonneg k hd0
+    have hmlt : Int.tmod d k < k := Int.tmod_lt_of_pos d hk_pos
+    omega
+  · intro hdn
+    have hq0 : q ≤ 0 := by
+      have h1 : 0 ≤ Int.tdiv (-d) k := Int.tdiv_nonneg (by omega) (by omega)
+      have h2 : Int.tdiv (-d) k = -q := Int.neg_tdiv d k
+      omega
+    have hm0 : Int.tmod d k ≤ 0 := by
+      have h1 : 0 ≤ Int.tmod (-d) k := Int.tmod_nonneg k (by omega)
+      rw [hneg_tmod] at h1
+      omega
+    have hmlt : Int.tmod (-d) k < k := Int.tmod_lt_of_pos (-d) hk_pos
+    rw [hneg_tmod] at hmlt
+    omega
+
+/-- Section 7.3.3 Full Algorithm: 32-bit safe linear interpolation -/
+def lerpTerm (d w k : Int) : Int × Int × Nat :=
+  let q := Int.tdiv d k
+  let m := d - q * k
+  let s : Int := if m ≥ 0 then 1 else -1
+  let a := m.natAbs
+  let (Q, R) := modMulDiv a w.natAbs k.natAbs
+  (w * q + s * (Q : Int), s, R)
+
+def lerpCombineRem (I0 : Int) (s0 : Int) (R0 : Nat) (s1 : Int) (R1 : Nat) (k : Nat) : Int × Int :=
+  if s0 == s1 then
+    if R0 ≥ k - R1 then
+      if s0 > 0 then (I0 + 1, ((R0 - (k - R1) : Nat) : Int))
+      else (I0 - 1, -((R0 - (k - R1) : Nat) : Int))
+    else
+      if s0 > 0 then (I0, ((R0 + R1 : Nat) : Int))
+      else (I0, -((R0 + R1 : Nat) : Int))
+  else
+    (I0, s0 * (R0 : Int) + s1 * (R1 : Int))
+
+def lerp32Safe (d0 d1 k rt : Int) : Int :=
+  let w0 := k - rt
+  let w1 := rt
+  let (t0, s0, R0) := lerpTerm d0 w0 k
+  let (t1, s1, R1) := lerpTerm d1 w1 k
+  let I0 := t0 + t1
+  let (I1, R_norm) := lerpCombineRem I0 s0 R0 s1 R1 k.natAbs
+  let (I2, R2) :=
+    if I1 > 0 ∧ R_norm < 0 then (I1 - 1, R_norm + k)
+    else if I1 < 0 ∧ R_norm > 0 then (I1 + 1, R_norm - k)
+    else (I1, R_norm)
+  let absR := R2.natAbs
+  if absR ≥ k.natAbs - absR then
+    if R2 > 0 then I2 + 1 else I2 - 1
+  else I2
+
+private theorem lerpTerm_core (d w k q m s : Int) (a Q R : Nat)
+    (hd : isInt32 d) (hk : 2 ≤ k ∧ isInt32 k) (hw : 1 ≤ w ∧ w < k)
+    (_hq_def : q = Int.tdiv d k) (hm_def : m = d - q * k)
+    (hs_def : s = if m ≥ 0 then 1 else -1) (ha_def : a = m.natAbs)
+    (_hq_i32 : isInt32 q) (hdm : d = q * k + m)
+    (hpos : d ≥ 0 → q ≥ 0 ∧ 0 ≤ m ∧ m < k)
+    (hneg : d < 0 → q ≤ 0 ∧ -k < m ∧ m ≤ 0)
+    (hmul_eq : a * w.natAbs = Q * k.natAbs + R) (hR_lt : R < k.natAbs) :
+    let term := w * q + s * (Q : Int)
+    (s = 1 ∨ s = -1) ∧
+    (R : Int) < k ∧
+    term * k + s * (R : Int) = w * d ∧
+    (d ≥ 0 → s = 1 ∧ 0 ≤ term ∧ isInt32 (w * q) ∧ isInt32 term) ∧
+    (d < 0 → s * (R : Int) ≤ 0 ∧ term ≤ 0 ∧ isInt32 (w * q) ∧ isInt32 term) ∧
+    isInt32 (s * (R : Int)) := by
+  intro term
+  have hs_cases : s = 1 ∨ s = -1 := by
+    rw [hs_def]; by_cases hm : m ≥ 0
+    · rw [ts_if_pos hm]; left; rfl
+    · rw [ts_if_neg hm]; right; rfl
+  have hm_eq : m = s * (a : Int) := by
+    rw [hs_def, ha_def]; by_cases hm : m ≥ 0
+    · rw [ts_if_pos hm]; omega
+    · rw [ts_if_neg hm]; omega
+  have hmul_int : (a : Int) * w = (Q : Int) * k + (R : Int) := by
+    have hw_nn : w = (w.natAbs : Int) := by omega
+    have hk_nn : k = (k.natAbs : Int) := by omega
+    rw [hw_nn, hk_nn]
+    have hL : ((a * w.natAbs : Nat) : Int) = (a : Int) * (w.natAbs : Int) := rfl
+    have hR : ((Q * k.natAbs + R : Nat) : Int) = (Q : Int) * (k.natAbs : Int) + (R : Int) := rfl
+    rw [← hL, ← hR, hmul_eq]
+  have hmain : term * k + s * (R : Int) = w * d := by
+    dsimp only [term]
+    have hwd : w * d = w * (q * k + m) := by rw [← hdm]
+    rw [hwd, Int.mul_add, ← Int.mul_assoc, hm_eq]
+    have hsw : w * (s * (a : Int)) = s * ((a : Int) * w) := by
+      rw [Int.mul_left_comm, Int.mul_comm w (a : Int)]
+    rw [hsw, hmul_int, Int.add_mul, Int.mul_assoc s (Q : Int) k, Int.mul_add s ((Q : Int) * k) (R : Int)]
+    omega
+  have hQ_bound : (Q : Int) < w := by
+    have h1 : (Q : Int) * k + (R : Int) < w * k := by
+      rw [← hmul_int, Int.mul_comm w k]
+      have ha_i : (a : Int) < k := by
+        rw [ha_def]
+        by_cases hd0 : d ≥ 0
+        · have := hpos hd0; omega
+        · have := hneg (by omega); omega
+      have : k * w - (a : Int) * w = (k - (a : Int)) * w := by rw [Int.sub_mul]
+      have hpos_diff : 0 < (k - (a : Int)) * w := Int.mul_pos (by omega) (by omega)
+      omega
+    by_cases hQw : (Q : Int) < w
+    · exact hQw
+    · have hwQ : w ≤ (Q : Int) := by omega
+      have hm1 : w * k ≤ (Q : Int) * k := Int.mul_le_mul_of_nonneg_right hwQ (by omega)
+      omega
+  have hR_int : (R : Int) < k := by omega
+  refine ⟨hs_cases, hR_int, hmain, ?_, ?_, ?_⟩
+  · intro hd0
+    have hp := hpos hd0
+    have hs1 : s = 1 := by rw [hs_def, ts_if_pos hp.2.1]
+    have hwq_nn : 0 ≤ w * q := Int.mul_nonneg (by omega) hp.1
+    have hterm_nn : 0 ≤ term := by dsimp only [term]; rw [hs1]; omega
+    have hterm_le : term ≤ d := by
+      have hw_d : w * d ≤ k * d := by
+        have hd_sub : k * d - w * d = (k - w) * d := by rw [Int.sub_mul]
+        have hnn : 0 ≤ (k - w) * d := Int.mul_nonneg (by omega) hd0
+        omega
+      have htk : term * k ≤ d * k := by
+        rw [hs1] at hmain
+        rw [Int.mul_comm d k]
+        omega
+      by_cases hle : term ≤ d
+      · exact hle
+      · have hgt : d + 1 ≤ term := by omega
+        have hm := Int.mul_le_mul_of_nonneg_right hgt (by omega : 0 ≤ k)
+        rw [Int.add_mul, Int.one_mul] at hm
+        omega
+    unfold isInt32 INT32_MIN INT32_MAX at *
+    dsimp only [term] at hterm_nn hterm_le ⊢
+    rw [hs1] at hterm_nn hterm_le ⊢
+    exact ⟨rfl, hterm_nn, ⟨by omega, by omega⟩, ⟨by omega, by omega⟩⟩
+  · intro hdn
+    have hn := hneg hdn
+    have hq_np : q ≤ 0 := hn.1
+    have hwq_np : w * q ≤ 0 := Int.mul_nonpos_of_nonneg_of_nonpos (by omega) hq_np
+    have hm_zero_or_neg : m = 0 ∨ m < 0 := by omega
+    have hsr_np : s * (R : Int) ≤ 0 := by
+      rcases hm_zero_or_neg with hm0 | hmn
+      · have ha0 : a = 0 := by rw [ha_def, hm0]; rfl
+        have hQ0 : Q = 0 := by
+          rw [ha0, Nat.zero_mul] at hmul_eq
+          by_cases hq0 : Q = 0
+          · exact hq0
+          · have hq1 : Q ≥ 1 := by omega
+            have : 1 * k.natAbs ≤ Q * k.natAbs := Nat.mul_le_mul_right _ hq1
+            omega
+        have hR0 : R = 0 := by rw [ha0, Nat.zero_mul, hQ0, Nat.zero_mul, Nat.zero_add] at hmul_eq; exact hmul_eq.symm
+        rw [hR0]; simp
+      · have hsn : s = -1 := by rw [hs_def, ts_if_neg (by omega)]
+        rw [hsn]; omega
+    have hterm_np : term ≤ 0 := by
+      dsimp only [term]
+      rcases hm_zero_or_neg with hm0 | hmn
+      · have ha0 : a = 0 := by rw [ha_def, hm0]; rfl
+        have hQ0 : Q = 0 := by
+          rw [ha0, Nat.zero_mul] at hmul_eq
+          by_cases hq0 : Q = 0
+          · exact hq0
+          · have hq1 : Q ≥ 1 := by omega
+            have : 1 * k.natAbs ≤ Q * k.natAbs := Nat.mul_le_mul_right _ hq1
+            omega
+        rw [hQ0]; omega
+      · have hsn : s = -1 := by rw [hs_def, ts_if_neg (by omega)]
+        rw [hsn]; omega
+    have hterm_ge : -2147483648 ≤ term := by
+      have h1 : d * w ≥ d * k := by
+        have hd_sub : (-d) * (k - w) = d * w - d * k := by
+          rw [Int.mul_sub, Int.neg_mul, Int.neg_mul]; omega
+        have hnn : 0 ≤ (-d) * (k - w) := Int.mul_nonneg (by omega) (by omega)
+        omega
+      have hdw : w * d ≥ -2147483648 * k := by
+        unfold isInt32 INT32_MIN INT32_MAX at hd
+        have h1' : (-2147483648 : Int) * k ≤ d * k := Int.mul_le_mul_of_nonneg_right hd.1 (by omega)
+        rw [Int.mul_comm w d]; omega
+      have hterm_k : term * k ≥ -2147483648 * k - (k - 1) := by
+        rcases hs_cases with h | h <;> rw [h] at hmain <;> omega
+      by_cases hgt : -2147483648 ≤ term
+      · exact hgt
+      · have hle : term ≤ -2147483649 := by omega
+        have hmul_le : term * k ≤ (-2147483649 : Int) * k :=
+          Int.mul_le_mul_of_nonneg_right hle (by omega)
+        have hsub : (-2147483648 : Int) * k - (k - 1) - (-2147483649 : Int) * k = 1 := by
+          have : (-2147483648 : Int) * k - (-2147483649 : Int) * k = 1 * k := by
+            have h1 : (-2147483648 : Int) - (-2147483649) = 1 := rfl
+            rw [← Int.sub_mul, h1]
+          omega
+        omega
+    have hwq_ge : -2147483648 ≤ w * q := by
+      dsimp only [term] at hterm_ge
+      rcases hm_zero_or_neg with hm0 | hmn
+      · have ha0 : a = 0 := by rw [ha_def, hm0]; rfl
+        have hQ0 : Q = 0 := by
+          rw [ha0, Nat.zero_mul] at hmul_eq
+          by_cases hq0 : Q = 0
+          · exact hq0
+          · have hq1 : Q ≥ 1 := by omega
+            have : 1 * k.natAbs ≤ Q * k.natAbs := Nat.mul_le_mul_right _ hq1
+            omega
+        rw [hQ0] at hterm_ge; omega
+      · have hsn : s = -1 := by rw [hs_def, ts_if_neg (by omega)]
+        rw [hsn] at hterm_ge; omega
+    unfold isInt32 INT32_MIN INT32_MAX at *
+    exact ⟨hsr_np, hterm_np, ⟨hwq_ge, by omega⟩, ⟨hterm_ge, by omega⟩⟩
+  · unfold isInt32 INT32_MIN INT32_MAX at hk ⊢
+    rcases hs_cases with h | h <;> rw [h] <;> omega
+
+private theorem lerpTerm_spec (d w k : Int) (hd : isInt32 d) (hk : 2 ≤ k ∧ isInt32 k)
+    (hw : 1 ≤ w ∧ w < k) :
+    let (term, s, R) := lerpTerm d w k
+    (s = 1 ∨ s = -1) ∧
+    (R : Int) < k ∧
+    term * k + s * (R : Int) = w * d ∧
+    (d ≥ 0 → s = 1 ∧ 0 ≤ term ∧ isInt32 (w * Int.tdiv d k) ∧ isInt32 term) ∧
+    (d < 0 → s * (R : Int) ≤ 0 ∧ term ≤ 0 ∧ isInt32 (w * Int.tdiv d k) ∧ isInt32 term) ∧
+    isInt32 (s * (R : Int)) := by
+  unfold lerpTerm
+  dsimp only
+  have hdec := tdiv_rem_bound d k hd hk
+  dsimp only at hdec
+  rcases hdec with ⟨hq_i32, hdm, hpos, hneg⟩
+  have hk_nat : 2 ≤ k.natAbs := by omega
+  have ha_lt : (d - Int.tdiv d k * k).natAbs < k.natAbs := by
+    by_cases hd0 : d ≥ 0
+    · have := hpos hd0; omega
+    · have := hneg (by omega); omega
+  have hw_lt : w.natAbs < 2147483648 := by
+    unfold isInt32 INT32_MIN INT32_MAX at *; omega
+  have hmod := modMulDiv_exact (d - Int.tdiv d k * k).natAbs w.natAbs k.natAbs hk_nat ha_lt hw_lt
+  dsimp only at hmod
+  rcases hmod with ⟨hmul_eq, hR_lt⟩
+  revert hmul_eq hR_lt
+  generalize modMulDiv (d - Int.tdiv d k * k).natAbs w.natAbs k.natAbs = qr
+  rcases qr with ⟨Q, R⟩
+  intro hmul_eq hR_lt
+  dsimp only
+  exact lerpTerm_core d w k (Int.tdiv d k) (d - Int.tdiv d k * k)
+    (if d - Int.tdiv d k * k ≥ 0 then 1 else -1) (d - Int.tdiv d k * k).natAbs Q R
+    hd hk hw rfl rfl rfl rfl hq_i32 hdm hpos hneg hmul_eq hR_lt
+
+private theorem lerp32Safe_core (d0 d1 k rt : Int)
+    (t0 s0 : Int) (R0 : Nat) (t1 s1 : Int) (R1 : Nat)
+    (hd0 : isInt32 d0) (hd1 : isInt32 d1)
+    (hk : 2 ≤ k ∧ isInt32 k) (hrt : 0 < rt ∧ rt < k)
+    (hs0_c : s0 = 1 ∨ s0 = -1) (hR0_lt : (R0 : Int) < k) (hm0 : t0 * k + s0 * (R0 : Int) = (k - rt) * d0)
+    (hpos0 : d0 ≥ 0 → s0 = 1 ∧ 0 ≤ t0 ∧ isInt32 t0)
+    (hneg0 : d0 < 0 → s0 * (R0 : Int) ≤ 0 ∧ t0 ≤ 0 ∧ isInt32 t0)
+    (hs1_c : s1 = 1 ∨ s1 = -1) (hR1_lt : (R1 : Int) < k) (hm1 : t1 * k + s1 * (R1 : Int) = rt * d1)
+    (hpos1 : d1 ≥ 0 → s1 = 1 ∧ 0 ≤ t1 ∧ isInt32 t1)
+    (hneg1 : d1 < 0 → s1 * (R1 : Int) ≤ 0 ∧ t1 ≤ 0 ∧ isInt32 t1) :
+    let I0 := t0 + t1
+    let (I1, R_norm) := lerpCombineRem I0 s0 R0 s1 R1 k.natAbs
+    let (I2, R2) :=
+      if I1 > 0 ∧ R_norm < 0 then (I1 - 1, R_norm + k)
+      else if I1 < 0 ∧ R_norm > 0 then (I1 + 1, R_norm - k)
+      else (I1, R_norm)
+    let absR := R2.natAbs
+    let res := if absR ≥ k.natAbs - absR then if R2 > 0 then I2 + 1 else I2 - 1 else I2
+    isInt32 t0 ∧ isInt32 t1 ∧ isInt32 I0 ∧ isInt32 I1 ∧ isInt32 R_norm ∧
+    isInt32 res ∧ res = roundHalfAway ((k - rt) * d0 + rt * d1) k := by
+  intro I0
+  dsimp only
+  have ht0_i32 : isInt32 t0 := by
+    by_cases h0 : d0 ≥ 0
+    · exact (hpos0 h0).2.2
+    · exact (hneg0 (by omega)).2.2
+  have ht1_i32 : isInt32 t1 := by
+    by_cases h1 : d1 ≥ 0
+    · exact (hpos1 h1).2.2
+    · exact (hneg1 (by omega)).2.2
+  let w0 := k - rt
+  let w1 := rt
+  let num := w0 * d0 + w1 * d1
+  have hnum_range : -2147483648 * k ≤ num ∧ num ≤ 2147483647 * k := by
+    unfold isInt32 INT32_MIN INT32_MAX at hd0 hd1
+    have hlow0 : -2147483648 * w0 ≤ d0 * w0 := Int.mul_le_mul_of_nonneg_right hd0.1 (by omega)
+    have hlow1 : -2147483648 * w1 ≤ d1 * w1 := Int.mul_le_mul_of_nonneg_right hd1.1 (by omega)
+    have hhi0 : d0 * w0 ≤ 2147483647 * w0 := Int.mul_le_mul_of_nonneg_right hd0.2 (by omega)
+    have hhi1 : d1 * w1 ≤ 2147483647 * w1 := Int.mul_le_mul_of_nonneg_right hd1.2 (by omega)
+    have hk_eq0 : (-2147483648 : Int) * w0 + (-2147483648 : Int) * w1 = -2147483648 * k := by
+      rw [← Int.mul_add]; dsimp [w0, w1]; congr 1; omega
+    have hk_eq1 : (2147483647 : Int) * w0 + (2147483647 : Int) * w1 = 2147483647 * k := by
+      rw [← Int.mul_add]; dsimp [w0, w1]; congr 1; omega
+    dsimp [num]
+    rw [Int.mul_comm w0 d0, Int.mul_comm w1 d1]
+    omega
+  have hcomb_eq : I0 * k + (s0 * (R0 : Int) + s1 * (R1 : Int)) = num := by
+    have h1 : (t0 + t1) * k = t0 * k + t1 * k := Int.add_mul t0 t1 k
+    dsimp only [I0, num, w0, w1]
+    omega
+  have hI0_range : isInt32 I0 := by
+    unfold isInt32 INT32_MIN INT32_MAX at *
+    have hup : t0 + t1 ≤ 2147483647 := by
+      by_cases hle : t0 + t1 ≤ 2147483647
+      · exact hle
+      · exfalso
+        by_cases h0 : d0 ≥ 0 <;> by_cases h1 : d1 ≥ 0
+        · have hs0_1 := (hpos0 h0).1
+          have hs1_1 := (hpos1 h1).1
+          rw [hs0_1] at hm0; rw [hs1_1] at hm1
+          have hd : (t0 + t1) * k ≤ num := by
+            rw [Int.add_mul]; dsimp only [num, w0, w1]; omega
+          have hgt : 2147483648 ≤ t0 + t1 := by omega
+          have hm := Int.mul_le_mul_of_nonneg_right hgt (by omega : 0 ≤ k)
+          have hsub : (2147483648 : Int) * k - 2147483647 * k = k := by
+            have h1 : (2147483648 : Int) - 2147483647 = 1 := rfl
+            rw [← Int.sub_mul, h1, Int.one_mul]
+          omega
+        · have := (hneg1 (by omega)).2.1; omega
+        · have := (hneg0 (by omega)).2.1; omega
+        · have := (hneg0 (by omega)).2.1; have := (hneg1 (by omega)).2.1; omega
+    have hdn : -2147483648 ≤ t0 + t1 := by
+      by_cases hge : -2147483648 ≤ t0 + t1
+      · exact hge
+      · exfalso
+        by_cases h0 : d0 ≥ 0 <;> by_cases h1 : d1 ≥ 0
+        · have := (hpos0 h0).2.1; have := (hpos1 h1).2.1; omega
+        · have := (hpos0 h0).2.1; omega
+        · have := (hpos1 h1).2.1; omega
+        · have hr0_np := (hneg0 (by omega)).1
+          have hr1_np := (hneg1 (by omega)).1
+          have hd : num ≤ (t0 + t1) * k := by
+            rw [Int.add_mul]; dsimp only [num, w0, w1]; omega
+          have hlt : t0 + t1 ≤ -2147483649 := by omega
+          have hm := Int.mul_le_mul_of_nonneg_right hlt (by omega : 0 ≤ k)
+          have hsub : (-2147483648 : Int) * k - (-2147483649 : Int) * k = k := by
+            have h1 : (-2147483648 : Int) - (-2147483649) = 1 := rfl
+            rw [← Int.sub_mul, h1, Int.one_mul]
+          omega
+    exact ⟨hdn, hup⟩
+  -- Generalize lerpCombineRem output pair
+  have hI1_spec :
+      let (I1, R_norm) := lerpCombineRem I0 s0 R0 s1 R1 k.natAbs
+      I1 * k + R_norm = num ∧ -k < R_norm ∧ R_norm < k ∧ isInt32 I1 ∧ isInt32 R_norm := by
+    unfold lerpCombineRem
+    by_cases hs_eq : s0 = s1
+    · have hbeq : (s0 == s1) = true := beq_iff_eq.mpr hs_eq
+      rw [ts_if_pos hbeq]
+      by_cases hRk : R0 ≥ k.natAbs - R1
+      · rw [ts_if_pos hRk]
+        by_cases hs0p : s0 > 0
+        · rw [ts_if_pos hs0p]
+          have hs0_1 : s0 = 1 := by rcases hs0_c with h | h <;> omega
+          have hs1_1 : s1 = 1 := by omega
+          have heq : (I0 + 1) * k + ((R0 - (k.natAbs - R1) : Nat) : Int) = num := by
+            rw [Int.add_mul, Int.one_mul]
+            rw [hs0_1, hs1_1] at hcomb_eq
+            omega
+          have hI1_up : I0 + 1 ≤ 2147483647 := by
+            by_cases hle : I0 + 1 ≤ 2147483647
+            · exact hle
+            · have hgt : 2147483648 ≤ I0 + 1 := by omega
+              have hm := Int.mul_le_mul_of_nonneg_right hgt (by omega : 0 ≤ k)
+              have hsub : (2147483648 : Int) * k - 2147483647 * k = k := by
+                have h1 : (2147483648 : Int) - 2147483647 = 1 := rfl
+                rw [← Int.sub_mul, h1, Int.one_mul]
+              omega
+          unfold isInt32 INT32_MIN INT32_MAX at *; omega
+        · rw [ts_if_neg hs0p]
+          have hs0_n : s0 = -1 := by rcases hs0_c with h | h <;> omega
+          have hs1_n : s1 = -1 := by omega
+          have heq : (I0 - 1) * k + -((R0 - (k.natAbs - R1) : Nat) : Int) = num := by
+            rw [Int.sub_mul, Int.one_mul]
+            rw [hs0_n, hs1_n] at hcomb_eq
+            omega
+          have hI1_dn : -2147483648 ≤ I0 - 1 := by
+            by_cases hge : -2147483648 ≤ I0 - 1
+            · exact hge
+            · have hlt : I0 - 1 ≤ -2147483649 := by omega
+              have hm := Int.mul_le_mul_of_nonneg_right hlt (by omega : 0 ≤ k)
+              have hsub : (-2147483648 : Int) * k - (-2147483649 : Int) * k = k := by
+                have h1 : (-2147483648 : Int) - (-2147483649) = 1 := rfl
+                rw [← Int.sub_mul, h1, Int.one_mul]
+              omega
+          unfold isInt32 INT32_MIN INT32_MAX at *; omega
+      · rw [ts_if_neg hRk]
+        by_cases hs0p : s0 > 0
+        · rw [ts_if_pos hs0p]
+          have hs0_1 : s0 = 1 := by rcases hs0_c with h | h <;> omega
+          have hs1_1 : s1 = 1 := by omega
+          have heq : I0 * k + ((R0 + R1 : Nat) : Int) = num := by
+            rw [hs0_1, hs1_1] at hcomb_eq; omega
+          unfold isInt32 INT32_MIN INT32_MAX at *; omega
+        · rw [ts_if_neg hs0p]
+          have hs0_n : s0 = -1 := by rcases hs0_c with h | h <;> omega
+          have hs1_n : s1 = -1 := by omega
+          have heq : I0 * k + -((R0 + R1 : Nat) : Int) = num := by
+            rw [hs0_n, hs1_n] at hcomb_eq; omega
+          unfold isInt32 INT32_MIN INT32_MAX at *; omega
+    · have hbeq : ¬ ((s0 == s1) = true) := by simp [hs_eq]
+      rw [ts_if_neg hbeq]
+      have hr_bound : -k < s0 * (R0 : Int) + s1 * (R1 : Int) ∧ s0 * (R0 : Int) + s1 * (R1 : Int) < k := by
+        rcases hs0_c with rfl | rfl <;> rcases hs1_c with rfl | rfl <;> omega
+      unfold isInt32 INT32_MIN INT32_MAX at *; omega
+  revert hI1_spec
+  generalize lerpCombineRem I0 s0 R0 s1 R1 k.natAbs = c
+  rcases c with ⟨I1, R_norm⟩
+  intro hI1_spec
+  dsimp only at hI1_spec ⊢
+  rcases hI1_spec with ⟨hI1_eq, hRn_gt, hRn_lt, hI1_i32, hRn_i32⟩
+  -- Generalize sign alignment output pair
+  have hI2_spec :
+      let (I2, R2) :=
+        if I1 > 0 ∧ R_norm < 0 then (I1 - 1, R_norm + k)
+        else if I1 < 0 ∧ R_norm > 0 then (I1 + 1, R_norm - k)
+        else (I1, R_norm)
+      I2 * k + R2 = num ∧
+      ((I2 ≥ 0 ∧ R2 ≥ 0 ∧ R2 < k) ∨ (I2 ≤ 0 ∧ R2 ≤ 0 ∧ -k < R2)) ∧
+      isInt32 I2 := by
+    by_cases h1 : I1 > 0 ∧ R_norm < 0
+    · rw [ts_if_pos h1]
+      have hmul : (I1 - 1) * k = I1 * k - k := by rw [Int.sub_mul, Int.one_mul]
+      unfold isInt32 INT32_MIN INT32_MAX at *; refine ⟨by omega, Or.inl (by omega), by omega⟩
+    · rw [ts_if_neg h1]
+      by_cases h2 : I1 < 0 ∧ R_norm > 0
+      · rw [ts_if_pos h2]
+        have hmul : (I1 + 1) * k = I1 * k + k := by rw [Int.add_mul, Int.one_mul]
+        unfold isInt32 INT32_MIN INT32_MAX at *; refine ⟨by omega, Or.inr (by omega), by omega⟩
+      · rw [ts_if_neg h2]
+        unfold isInt32 INT32_MIN INT32_MAX at *
+        refine ⟨hI1_eq, ?_, hI1_i32⟩
+        by_cases hi0 : I1 ≥ 0
+        · by_cases hr0 : R_norm ≥ 0
+          · left; omega
+          · right; omega
+        · by_cases hr0 : R_norm ≤ 0
+          · right; omega
+          · left; omega
+  revert hI2_spec
+  generalize (if I1 > 0 ∧ R_norm < 0 then (I1 - 1, R_norm + k)
+    else if I1 < 0 ∧ R_norm > 0 then (I1 + 1, R_norm - k)
+    else (I1, R_norm)) = c2
+  rcases c2 with ⟨I2, R2⟩
+  intro hI2_spec
+  dsimp only at hI2_spec ⊢
+  rcases hI2_spec with ⟨hI2_eq, hI2_signs, hI2_i32⟩
+  refine ⟨ht0_i32, ht1_i32, hI0_range, hI1_i32, hRn_i32, ?_, ?_⟩
+  · by_cases hrnd : R2.natAbs ≥ k.natAbs - R2.natAbs
+    · rw [ts_if_pos hrnd]
+      by_cases hR2p : R2 > 0
+      · rw [ts_if_pos hR2p]
+        have hI2_nn : I2 ≥ 0 := by rcases hI2_signs with h | h <;> omega
+        have hI2_up : I2 + 1 ≤ 2147483647 := by
+          by_cases hle : I2 + 1 ≤ 2147483647
+          · exact hle
+          · have hge : I2 ≥ 2147483647 := by omega
+            have hm := Int.mul_le_mul_of_nonneg_right hge (by omega : 0 ≤ k)
+            omega
+        unfold isInt32 INT32_MIN INT32_MAX at *; omega
+      · rw [ts_if_neg hR2p]
+        have hR2_neg : R2 < 0 := by omega
+        have hI2_np : I2 ≤ 0 := by rcases hI2_signs with h | h <;> omega
+        have hI2_dn : -2147483648 ≤ I2 - 1 := by
+          by_cases hge : -2147483648 ≤ I2 - 1
+          · exact hge
+          · have hle : I2 ≤ -2147483648 := by omega
+            have hm := Int.mul_le_mul_of_nonneg_right hle (by omega : 0 ≤ k)
+            omega
+        unfold isInt32 INT32_MIN INT32_MAX at *; omega
+    · rw [ts_if_neg hrnd]; exact hI2_i32
+  · change (if R2.natAbs ≥ k.natAbs - R2.natAbs then if R2 > 0 then I2 + 1 else I2 - 1 else I2) =
+      roundHalfAway num k
+    unfold roundHalfAway
+    dsimp only
+    have hkn : 0 < k.natAbs := by omega
+    have hequiv := round_half_away_odd_even_equiv num.natAbs k.natAbs hkn
+    have hnat_decomp : num.natAbs = I2.natAbs * k.natAbs + R2.natAbs := by
+      rcases hI2_signs with ⟨hi, hr, _⟩ | ⟨hi, hr, _⟩
+      · have hIk_nn : I2 * k ≥ 0 := Int.mul_nonneg hi (by omega)
+        have h1 : (I2 * k).natAbs = I2.natAbs * k.natAbs := Int.natAbs_mul I2 k
+        omega
+      · have hIk_np : I2 * k ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg hi (by omega)
+        have h1 : (I2 * k).natAbs = I2.natAbs * k.natAbs := Int.natAbs_mul I2 k
+        omega
+    have hR2_lt_nat : R2.natAbs < k.natAbs := by
+      rcases hI2_signs with ⟨_, hr1, hr2⟩ | ⟨_, hr1, hr2⟩ <;> omega
+    have hdiv_nat : num.natAbs / k.natAbs = I2.natAbs := by
+      have hl : num.natAbs = R2.natAbs + k.natAbs * I2.natAbs := by rw [Nat.mul_comm, Nat.add_comm]; exact hnat_decomp
+      rw [hl, Nat.add_mul_div_left _ _ hkn, Nat.div_eq_of_lt hR2_lt_nat, Nat.zero_add]
+    have hmod_nat : num.natAbs % k.natAbs = R2.natAbs := by
+      have hl : num.natAbs = R2.natAbs + k.natAbs * I2.natAbs := by rw [Nat.mul_comm, Nat.add_comm]; exact hnat_decomp
+      rw [hl, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hR2_lt_nat]
+    rw [hdiv_nat, hmod_nat] at hequiv
+    rw [hequiv]
+    have hcond_eq : (R2.natAbs ≥ k.natAbs - R2.natAbs) ↔ (2 * R2.natAbs ≥ k.natAbs) := by omega
+    rcases hI2_signs with ⟨hi, hr, _⟩ | ⟨hi, hr, _⟩
+    · have hnum_nn : num ≥ 0 := by
+        have : I2 * k ≥ 0 := Int.mul_nonneg hi (by omega)
+        omega
+      rw [ts_if_pos hnum_nn]
+      by_cases hge : R2.natAbs ≥ k.natAbs - R2.natAbs
+      · have hge2 : 2 * R2.natAbs ≥ k.natAbs := hcond_eq.mp hge
+        have hR2p : R2 > 0 := by
+          by_cases hz : R2 = 0
+          · rw [hz] at hge2; simp at hge2; omega
+          · omega
+        rw [ts_if_pos hge, ts_if_pos hR2p, ts_if_pos hge2]; omega
+      · have hnge2 : ¬ (2 * R2.natAbs ≥ k.natAbs) := by omega
+        rw [ts_if_neg hge, ts_if_neg hnge2]; omega
+    · by_cases hnum0 : num = 0
+      · have hnum_nn : num ≥ 0 := by omega
+        have hi0 : I2 = 0 := by
+          by_cases hz : I2 = 0
+          · exact hz
+          · have : I2 ≤ -1 := by omega
+            have hm := Int.mul_le_mul_of_nonneg_right this (by omega : 0 ≤ k)
+            omega
+        have hr0 : R2 = 0 := by rw [hi0, Int.zero_mul, Int.zero_add] at hI2_eq; omega
+        have hnge : ¬ (R2.natAbs ≥ k.natAbs - R2.natAbs) := by rw [hr0]; simp; omega
+        have hnge2 : ¬ (2 * R2.natAbs ≥ k.natAbs) := by rw [hr0]; simp; omega
+        rw [ts_if_neg hnge, ts_if_pos hnum_nn, ts_if_neg hnge2, hi0]; rfl
+      · have hnum_neg : ¬ (num ≥ 0) := by
+          have : I2 * k ≤ 0 := Int.mul_nonpos_of_nonpos_of_nonneg hi (by omega)
+          omega
+        rw [ts_if_neg hnum_neg]
+        by_cases hge : R2.natAbs ≥ k.natAbs - R2.natAbs
+        · have hge2 : 2 * R2.natAbs ≥ k.natAbs := hcond_eq.mp hge
+          have hR2n : ¬ (R2 > 0) := by omega
+          rw [ts_if_pos hge, ts_if_neg hR2n, ts_if_pos hge2]; omega
+        · have hnge2 : ¬ (2 * R2.natAbs ≥ k.natAbs) := by omega
+          rw [ts_if_neg hge, ts_if_neg hnge2]; omega
+
+/-- Theorem: Section 7.3.3 `lerp32Safe` is 32-bit overflow-free AND mathematically exact! -/
+theorem lerp32Safe_exact (d0 d1 k rt : Int)
+    (hd0 : isInt32 d0) (hd1 : isInt32 d1)
+    (hk : 2 ≤ k ∧ isInt32 k) (hrt : 0 < rt ∧ rt < k) :
+    let w0 := k - rt
+    let w1 := rt
+    let (t0, s0, R0) := lerpTerm d0 w0 k
+    let (t1, s1, R1) := lerpTerm d1 w1 k
+    let I0 := t0 + t1
+    let (I1, R_norm) := lerpCombineRem I0 s0 R0 s1 R1 k.natAbs
+    isInt32 t0 ∧ isInt32 t1 ∧ isInt32 I0 ∧ isInt32 I1 ∧ isInt32 R_norm ∧
+    isInt32 (lerp32Safe d0 d1 k rt) ∧
+    lerp32Safe d0 d1 k rt = roundHalfAway ((k - rt) * d0 + rt * d1) k := by
+  have hw0 : 1 ≤ k - rt ∧ k - rt < k := by omega
+  have hw1 : 1 ≤ rt ∧ rt < k := by omega
+  have hs0 := lerpTerm_spec d0 (k - rt) k hd0 hk hw0
+  have hs1 := lerpTerm_spec d1 rt k hd1 hk hw1
+  unfold lerp32Safe
+  dsimp only at hs0 hs1 ⊢
+  revert hs0 hs1
+  generalize lerpTerm d0 (k - rt) k = p0
+  generalize lerpTerm d1 rt k = p1
+  rcases p0 with ⟨t0, s0, R0⟩
+  rcases p1 with ⟨t1, s1, R1⟩
+  intro hs0 hs1
+  dsimp only at hs0 hs1 ⊢
+  rcases hs0 with ⟨hs0_c, hR0_lt, hm0, hpos0, hneg0, _⟩
+  rcases hs1 with ⟨hs1_c, hR1_lt, hm1, hpos1, hneg1, _⟩
+  exact lerp32Safe_core d0 d1 k rt t0 s0 R0 t1 s1 R1 hd0 hd1 hk hrt
+    hs0_c hR0_lt hm0 (fun h => ⟨(hpos0 h).1, (hpos0 h).2.1, (hpos0 h).2.2.2⟩)
+    (fun h => ⟨(hneg0 h).1, (hneg0 h).2.1, (hneg0 h).2.2.2⟩)
+    hs1_c hR1_lt hm1 (fun h => ⟨(hpos1 h).1, (hpos1 h).2.1, (hpos1 h).2.2.2⟩)
+    (fun h => ⟨(hneg1 h).1, (hneg1 h).2.1, (hneg1 h).2.2.2⟩)
+
+/-!
+  Section 3.5.1 / 7.3.4: 32-bit Overflow-Safe Resolution Conversions (`cast<px>` & `cast<funits>`)
+-/
+
+def castPxSafe (f ppem : Int) : Int :=
+  if ppem ≤ 0 then 0
+  else
+    let qf := Int.tdiv f 32
+    let rf := f - qf * 32
+    let qp := ppem / 32
+    let rp := ppem % 32
+    let term1 := mulEmul qf ppem
+    let term2 := rf * qp
+    let rRound : Int := ((rf.natAbs * (rp.natAbs) + 16) / 32 : Nat)
+    let term3 := if f ≥ 0 then rRound else -rRound
+    term1 + term2 + term3
+
+theorem castPxSafe_safe_and_exact (f ppem : Int)
+    (hf : isInt32 f) (hpp : 0 ≤ ppem ∧ isInt32 ppem)
+    (hres_safe : ppem > 0 → isInt32 (roundHalfAway (f * ppem) 32)) :
+    isInt32 (castPxSafe f ppem) ∧
+    (ppem > 0 →
+      let qf := Int.tdiv f 32
+      let rf := f - qf * 32
+      let qp := ppem / 32
+      let rp := ppem % 32
+      let rRound : Int := ((rf.natAbs * rp.natAbs + 16) / 32 : Nat)
+      let term1 := mulEmul qf ppem
+      let term2 := rf * qp
+      let term3 := if f ≥ 0 then rRound else -rRound
+      isInt32 qf ∧ isInt32 (qf * ppem) ∧ isInt32 term2 ∧ isInt32 term3 ∧
+      isInt32 (rf.natAbs * rp.natAbs + 16 : Int) ∧ isInt32 (term1 + term2) ∧
+      castPxSafe f ppem = roundHalfAway (f * ppem) 32) := by
+  unfold castPxSafe
+  by_cases hpp0 : ppem ≤ 0
+  · rw [ts_if_pos hpp0]
+    refine ⟨by unfold isInt32 INT32_MIN INT32_MAX; omega, fun hp => by omega⟩
+  · have hpp_pos : 0 < ppem := by omega
+    rw [ts_if_neg hpp0]
+    have hdec := tdiv_rem_bound f 32 hf ⟨by omega, by unfold isInt32 INT32_MIN INT32_MAX; omega⟩
+    dsimp only at hdec
+    rcases hdec with ⟨hqf_i32, hfdm, hfpos, hfneg⟩
+    let qf := Int.tdiv f 32
+    let rf := f - qf * 32
+    let qp := ppem / 32
+    let rp := ppem % 32
+    have hqp_spec : ppem = qp * 32 + rp ∧ 0 ≤ rp ∧ rp < 32 ∧ 0 ≤ qp :=
+      ⟨(ts_ediv_add_emod_pos ppem 32 (by decide)).symm,
+       Int.emod_nonneg ppem (by omega), Int.emod_lt_of_pos ppem (by omega), Int.ediv_nonneg hpp.1 (by omega)⟩
+    have hrf_abs : rf.natAbs ≤ 31 := by
+      by_cases hf0 : f ≥ 0
+      · have := hfpos hf0; omega
+      · have := hfneg (by omega); omega
+    have hrp_abs : rp.natAbs ≤ 31 := by omega
+    have hsmall : rf.natAbs * rp.natAbs + 16 ≤ 977 := by
+      have h1 : rf.natAbs * rp.natAbs ≤ 31 * 31 := Nat.mul_le_mul hrf_abs hrp_abs
+      omega
+    have hrRound_lt : (rf.natAbs * rp.natAbs + 16) / 32 ≤ 30 := by omega
+    have hres := hres_safe hpp_pos
+    unfold roundHalfAway at hres ⊢
+    dsimp only at hres ⊢
+    have h32n : (32 : Int).natAbs = 32 := rfl
+    have h32h : (32 : Nat) / 2 = 16 := rfl
+    rw [h32n, h32h] at hres ⊢
+    have hprod_nat : (f * ppem).natAbs = f.natAbs * ppem.natAbs := Int.natAbs_mul f ppem
+    have hf_nat : f.natAbs = qf.natAbs * 32 + rf.natAbs := by
+      by_cases hf0 : f ≥ 0
+      · have := hfpos hf0; omega
+      · have := hfneg (by omega); omega
+    have hpp_nat : ppem.natAbs = qp.natAbs * 32 + rp.natAbs := by omega
+    have h_exact_nat :
+        (f.natAbs * ppem.natAbs + 16) / 32 =
+        qf.natAbs * ppem.natAbs + rf.natAbs * qp.natAbs + (rf.natAbs * rp.natAbs + 16) / 32 := by
+      have hexp : f.natAbs * ppem.natAbs + 16 =
+          (rf.natAbs * rp.natAbs + 16) + 32 * (qf.natAbs * ppem.natAbs + rf.natAbs * qp.natAbs) := by
+        calc f.natAbs * ppem.natAbs + 16
+            = (qf.natAbs * 32 + rf.natAbs) * ppem.natAbs + 16 := by rw [hf_nat]
+          _ = qf.natAbs * 32 * ppem.natAbs + rf.natAbs * (qp.natAbs * 32 + rp.natAbs) + 16 := by
+              rw [Nat.add_mul, hpp_nat]
+          _ = 32 * (qf.natAbs * ppem.natAbs) + (32 * (rf.natAbs * qp.natAbs) + rf.natAbs * rp.natAbs) + 16 := by
+              rw [Nat.mul_add]
+              have c1 : qf.natAbs * 32 * ppem.natAbs = 32 * (qf.natAbs * ppem.natAbs) := by
+                rw [Nat.mul_comm qf.natAbs 32, Nat.mul_assoc]
+              have c2 : rf.natAbs * (qp.natAbs * 32) = 32 * (rf.natAbs * qp.natAbs) := by
+                rw [Nat.mul_comm qp.natAbs 32, ← Nat.mul_assoc, Nat.mul_comm rf.natAbs 32, Nat.mul_assoc]
+              rw [c1, c2]
+          _ = (rf.natAbs * rp.natAbs + 16) + 32 * (qf.natAbs * ppem.natAbs + rf.natAbs * qp.natAbs) := by
+              rw [Nat.mul_add]; omega
+      rw [hexp, Nat.add_mul_div_left _ _ (by omega)]
+      omega
+    have hres_nat_bound : (f.natAbs * ppem.natAbs + 16) / 32 ≤ 2147483648 := by
+      unfold isInt32 INT32_MIN INT32_MAX at hres
+      by_cases hfp : f * ppem ≥ 0
+      · rw [ts_if_pos hfp, hprod_nat] at hres; omega
+      · rw [ts_if_neg hfp, hprod_nat] at hres; omega
+    have hqf_pp_i32 : isInt32 (qf * ppem) := by
+      unfold isInt32 INT32_MIN INT32_MAX at *
+      by_cases hf0 : f ≥ 0
+      · have hp := hfpos hf0
+        have hfp : f * ppem ≥ 0 := Int.mul_nonneg hf0 hpp.1
+        rw [ts_if_pos hfp, hprod_nat, h_exact_nat] at hres
+        have hqm : qf * ppem = ((qf.natAbs * ppem.natAbs : Nat) : Int) := by
+          have a1 : (qf.natAbs : Int) = qf := Int.natAbs_of_nonneg hp.1
+          have a2 : (ppem.natAbs : Int) = ppem := Int.natAbs_of_nonneg hpp.1
+          rw [ts_natCast_mul, a1, a2]
+        omega
+      · have hn := hfneg (by omega)
+        have hfp : ¬ (f * ppem ≥ 0) := by
+          have : f * ppem < 0 := Int.mul_neg_of_neg_of_pos (by omega) hpp_pos
+          omega
+        rw [ts_if_neg hfp, hprod_nat, h_exact_nat] at hres
+        have hqm : qf * ppem = -((qf.natAbs * ppem.natAbs : Nat) : Int) := by
+          have a1 : -(qf.natAbs : Int) = qf := by omega
+          have a2 : (ppem.natAbs : Int) = ppem := Int.natAbs_of_nonneg hpp.1
+          rw [ts_natCast_mul, ← Int.neg_mul, a1, a2]
+        omega
+    have hmul_em := (mul_emul_safe_and_exact qf ppem hqf_pp_i32).2
+    have hrf_qp_i32 : isInt32 (rf * qp) := by
+      unfold isInt32 INT32_MIN INT32_MAX at *
+      by_cases hf0 : f ≥ 0
+      · have hp := hfpos hf0
+        have hfp : f * ppem ≥ 0 := Int.mul_nonneg hf0 hpp.1
+        rw [ts_if_pos hfp, hprod_nat, h_exact_nat] at hres
+        have hrm : rf * qp = ((rf.natAbs * qp.natAbs : Nat) : Int) := by
+          have a1 : (rf.natAbs : Int) = rf := Int.natAbs_of_nonneg hp.2.1
+          have a2 : (qp.natAbs : Int) = qp := Int.natAbs_of_nonneg hqp_spec.2.2.2
+          rw [ts_natCast_mul, a1, a2]
+        omega
+      · have hn := hfneg (by omega)
+        have hfp : ¬ (f * ppem ≥ 0) := by
+          have : f * ppem < 0 := Int.mul_neg_of_neg_of_pos (by omega) hpp_pos
+          omega
+        rw [ts_if_neg hfp, hprod_nat, h_exact_nat] at hres
+        have hrm : rf * qp = -((rf.natAbs * qp.natAbs : Nat) : Int) := by
+          have a1 : -(rf.natAbs : Int) = rf := by omega
+          have a2 : (qp.natAbs : Int) = qp := Int.natAbs_of_nonneg hqp_spec.2.2.2
+          rw [ts_natCast_mul, ← Int.neg_mul, a1, a2]
+        omega
+    have h_exact_val :
+        mulEmul qf ppem + rf * qp + (if f ≥ 0 then (((rf.natAbs * rp.natAbs + 16) / 32 : Nat) : Int) else -(((rf.natAbs * rp.natAbs + 16) / 32 : Nat) : Int)) =
+        (if f * ppem ≥ 0 then (((((f * ppem).natAbs + 16) / 32 : Nat) : Int)) else -(((((f * ppem).natAbs + 16) / 32 : Nat) : Int))) := by
+      rw [hmul_em, hprod_nat]
+      by_cases hf0 : f ≥ 0
+      · have hp := hfpos hf0
+        have hfp : f * ppem ≥ 0 := Int.mul_nonneg hf0 hpp.1
+        rw [ts_if_pos hf0, ts_if_pos hfp, h_exact_nat]
+        have h1 : qf * ppem = ((qf.natAbs * ppem.natAbs : Nat) : Int) := by
+          have a1 : (qf.natAbs : Int) = qf := Int.natAbs_of_nonneg hp.1
+          have a2 : (ppem.natAbs : Int) = ppem := Int.natAbs_of_nonneg hpp.1
+          rw [ts_natCast_mul, a1, a2]
+        have h2 : rf * qp = ((rf.natAbs * qp.natAbs : Nat) : Int) := by
+          have a1 : (rf.natAbs : Int) = rf := Int.natAbs_of_nonneg hp.2.1
+          have a2 : (qp.natAbs : Int) = qp := Int.natAbs_of_nonneg hqp_spec.2.2.2
+          rw [ts_natCast_mul, a1, a2]
+        rw [h1, h2]; omega
+      · have hn := hfneg (by omega)
+        have hfp : ¬ (f * ppem ≥ 0) := by
+          have : f * ppem < 0 := Int.mul_neg_of_neg_of_pos (by omega) hpp_pos
+          omega
+        rw [ts_if_neg hf0, ts_if_neg hfp, h_exact_nat]
+        have h1 : qf * ppem = -((qf.natAbs * ppem.natAbs : Nat) : Int) := by
+          have a1 : -(qf.natAbs : Int) = qf := by omega
+          have a2 : (ppem.natAbs : Int) = ppem := Int.natAbs_of_nonneg hpp.1
+          rw [ts_natCast_mul, ← Int.neg_mul, a1, a2]
+        have h2 : rf * qp = -((rf.natAbs * qp.natAbs : Nat) : Int) := by
+          have a1 : -(rf.natAbs : Int) = rf := by omega
+          have a2 : (qp.natAbs : Int) = qp := Int.natAbs_of_nonneg hqp_spec.2.2.2
+          rw [ts_natCast_mul, ← Int.neg_mul, a1, a2]
+        rw [h1, h2]; omega
+    have hterm12_i32 : isInt32 (mulEmul qf ppem + rf * qp) := by
+      unfold isInt32 INT32_MIN INT32_MAX at *
+      rw [hmul_em]
+      by_cases hf0 : f ≥ 0
+      · have hp := hfpos hf0
+        have hfp : f * ppem ≥ 0 := Int.mul_nonneg hf0 hpp.1
+        rw [ts_if_pos hfp, hprod_nat, h_exact_nat] at hres
+        have h1 : qf * ppem = ((qf.natAbs * ppem.natAbs : Nat) : Int) := by
+          have a1 : (qf.natAbs : Int) = qf := Int.natAbs_of_nonneg hp.1
+          have a2 : (ppem.natAbs : Int) = ppem := Int.natAbs_of_nonneg hpp.1
+          rw [ts_natCast_mul, a1, a2]
+        have h2 : rf * qp = ((rf.natAbs * qp.natAbs : Nat) : Int) := by
+          have a1 : (rf.natAbs : Int) = rf := Int.natAbs_of_nonneg hp.2.1
+          have a2 : (qp.natAbs : Int) = qp := Int.natAbs_of_nonneg hqp_spec.2.2.2
+          rw [ts_natCast_mul, a1, a2]
+        rw [h1, h2]; omega
+      · have hn := hfneg (by omega)
+        have hfp : ¬ (f * ppem ≥ 0) := by
+          have : f * ppem < 0 := Int.mul_neg_of_neg_of_pos (by omega) hpp_pos
+          omega
+        rw [ts_if_neg hfp, hprod_nat, h_exact_nat] at hres
+        have h1 : qf * ppem = -((qf.natAbs * ppem.natAbs : Nat) : Int) := by
+          have a1 : -(qf.natAbs : Int) = qf := by omega
+          have a2 : (ppem.natAbs : Int) = ppem := Int.natAbs_of_nonneg hpp.1
+          rw [ts_natCast_mul, ← Int.neg_mul, a1, a2]
+        have h2 : rf * qp = -((rf.natAbs * qp.natAbs : Nat) : Int) := by
+          have a1 : -(rf.natAbs : Int) = rf := by omega
+          have a2 : (qp.natAbs : Int) = qp := Int.natAbs_of_nonneg hqp_spec.2.2.2
+          rw [ts_natCast_mul, ← Int.neg_mul, a1, a2]
+        rw [h1, h2]; omega
+    have h_final_i32 : isInt32 (mulEmul qf ppem + rf * qp +
+        if f ≥ 0 then (((rf.natAbs * rp.natAbs + 16) / 32 : Nat) : Int) else -(((rf.natAbs * rp.natAbs + 16) / 32 : Nat) : Int)) := by
+      rw [h_exact_val]
+      exact hres
+    have hsmall_i32 : isInt32 (rf.natAbs * rp.natAbs + 16 : Int) := by
+      rw [← ts_natCast_mul]
+      unfold isInt32 INT32_MIN INT32_MAX
+      omega
+    have hterm3_i32 : isInt32 (if f ≥ 0 then (((rf.natAbs * rp.natAbs + 16) / 32 : Nat) : Int)
+        else -(((rf.natAbs * rp.natAbs + 16) / 32 : Nat) : Int)) := by
+      unfold isInt32 INT32_MIN INT32_MAX
+      by_cases hf0 : f ≥ 0 <;> omega
+    refine ⟨h_final_i32, fun _ => ?_⟩
+    exact ⟨hqf_i32, hqf_pp_i32, hrf_qp_i32, hterm3_i32, hsmall_i32, hterm12_i32, h_exact_val⟩
+
+def castFunitsSafe (px ppem : Int) : Int :=
+  if ppem ≤ 0 then 0
+  else if ppem == 1 then mulEmul px 32
+  else
+    let q := Int.tdiv px ppem
+    let m := px - q * ppem
+    let a := m.natAbs
+    let (qr, R) := modMulDiv a 32 ppem.natAbs
+    let rBit : Nat := if R ≥ ppem.natAbs - R then 1 else 0
+    let term1 := mulEmul q 32
+    let term2 : Int := if px ≥ 0 then ((qr + rBit : Nat) : Int) else -((qr + rBit : Nat) : Int)
+    term1 + term2
+
+private theorem castFunitsSafe_core (px ppem q m : Int) (a qr R : Nat)
+    (hpp_ge2 : 2 ≤ ppem)
+    (hres : isInt32 (roundHalfAway (px * 32) ppem))
+    (_hq_def : q = Int.tdiv px ppem) (_hm_def : m = px - q * ppem) (ha_def : a = m.natAbs)
+    (_hq_i32 : isInt32 q) (_hpxdm : px = q * ppem + m)
+    (hpos : px ≥ 0 → q ≥ 0 ∧ 0 ≤ m ∧ m < ppem)
+    (hneg : px < 0 → q ≤ 0 ∧ -ppem < m ∧ m ≤ 0)
+    (hmul_eq : a * 32 = qr * ppem.natAbs + R) (hR_lt : R < ppem.natAbs) :
+    let rBit : Nat := if R ≥ ppem.natAbs - R then 1 else 0
+    let term1 := mulEmul q 32
+    let term2 : Int := if px ≥ 0 then ((qr + rBit : Nat) : Int) else -((qr + rBit : Nat) : Int)
+    isInt32 (term1 + term2) ∧
+    isInt32 (q * 32) ∧
+    term1 + term2 = roundHalfAway (px * 32) ppem := by
+  intro rBit term1 term2
+  have hpx_nat : px.natAbs = q.natAbs * ppem.natAbs + a := by
+    rw [ha_def]
+    by_cases hpx0 : px ≥ 0
+    · have hp := hpos hpx0
+      have hqp : ((q.natAbs * ppem.natAbs : Nat) : Int) = q * ppem := by
+        rw [ts_natCast_mul, Int.natAbs_of_nonneg hp.1, Int.natAbs_of_nonneg (by omega : 0 ≤ ppem)]
+      omega
+    · have hn := hneg (by omega)
+      have hqp : -((q.natAbs * ppem.natAbs : Nat) : Int) = q * ppem := by
+        rw [ts_natCast_mul, ← Int.neg_mul, (by omega : -(q.natAbs : Int) = q), Int.natAbs_of_nonneg (by omega : 0 ≤ ppem)]
+      omega
+  have h32_decomp : px.natAbs * 32 = (q.natAbs * 32 + qr) * ppem.natAbs + R := by
+    calc px.natAbs * 32
+        = (q.natAbs * ppem.natAbs + a) * 32 := by rw [hpx_nat]
+      _ = q.natAbs * ppem.natAbs * 32 + a * 32 := Nat.add_mul _ _ _
+      _ = (q.natAbs * 32) * ppem.natAbs + (qr * ppem.natAbs + R) := by
+          rw [hmul_eq, Nat.mul_right_comm q.natAbs ppem.natAbs 32]
+      _ = (q.natAbs * 32 + qr) * ppem.natAbs + R := by
+          rw [← Nat.add_assoc, ← Nat.add_mul]
+  have hdiv_eq : (px.natAbs * 32) / ppem.natAbs = q.natAbs * 32 + qr := by
+    have hl : px.natAbs * 32 = R + ppem.natAbs * (q.natAbs * 32 + qr) := by
+      rw [h32_decomp, Nat.mul_comm (q.natAbs * 32 + qr) ppem.natAbs, Nat.add_comm _ R]
+    rw [hl, Nat.add_mul_div_left _ _ (by omega), Nat.div_eq_of_lt hR_lt, Nat.zero_add]
+  have hmod_eq : (px.natAbs * 32) % ppem.natAbs = R := by
+    have hl : px.natAbs * 32 = R + ppem.natAbs * (q.natAbs * 32 + qr) := by
+      rw [h32_decomp, Nat.mul_comm (q.natAbs * 32 + qr) ppem.natAbs, Nat.add_comm _ R]
+    rw [hl, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hR_lt]
+  have hequiv := round_half_away_odd_even_equiv (px.natAbs * 32) ppem.natAbs (by omega)
+  rw [hdiv_eq, hmod_eq] at hequiv
+  unfold roundHalfAway at hres ⊢
+  dsimp only at hres ⊢
+  have h32n : (32 : Int).natAbs = 32 := rfl
+  rw [Int.natAbs_mul, h32n] at hres ⊢
+  have hcond : (R ≥ ppem.natAbs - R) ↔ (2 * R ≥ ppem.natAbs) := by omega
+  have hq32_i32 : isInt32 (q * 32) := by
+    unfold isInt32 INT32_MIN INT32_MAX at *
+    by_cases hpx0 : px ≥ 0
+    · have hp := hpos hpx0
+      have h32p : px * 32 ≥ 0 := by omega
+      rw [ts_if_pos h32p, hequiv] at hres
+      have : q * 32 = ((q.natAbs * 32 : Nat) : Int) := by
+        have a1 : q = (q.natAbs : Int) := (Int.natAbs_of_nonneg hp.1).symm
+        rw [a1]; rfl
+      omega
+    · have hn := hneg (by omega)
+      have h32n' : ¬ (px * 32 ≥ 0) := by omega
+      rw [ts_if_neg h32n', hequiv] at hres
+      have : q * 32 = -((q.natAbs * 32 : Nat) : Int) := by
+        have a1 : -(q.natAbs : Int) = q := by omega
+        rw [ts_natCast_mul, ← Int.neg_mul, a1]; rfl
+      omega
+  have hm_q := (mul_emul_safe_and_exact q 32 hq32_i32).2
+  have hexact : term1 + term2 =
+      (if px * 32 ≥ 0 then ↑((px.natAbs * 32 + ppem.natAbs / 2) / ppem.natAbs)
+      else -↑((px.natAbs * 32 + ppem.natAbs / 2) / ppem.natAbs)) := by
+    dsimp only [term1, term2, rBit]
+    rw [hm_q, hequiv]
+    by_cases hpx0 : px ≥ 0
+    · have hp := hpos hpx0
+      have h32p : px * 32 ≥ 0 := by omega
+      rw [ts_if_pos hpx0, ts_if_pos h32p]
+      have hq_nat : q * 32 = ((q.natAbs * 32 : Nat) : Int) := by
+        have a1 : (q.natAbs : Int) = q := Int.natAbs_of_nonneg hp.1
+        rw [ts_natCast_mul, a1]; rfl
+      rw [hq_nat]
+      by_cases hge : R ≥ ppem.natAbs - R
+      · have hge2 : 2 * R ≥ ppem.natAbs := hcond.mp hge
+        rw [ts_if_pos hge, ts_if_pos hge2]; omega
+      · have hnge2 : ¬ (2 * R ≥ ppem.natAbs) := by omega
+        rw [ts_if_neg hge, ts_if_neg hnge2]; omega
+    · have hn := hneg (by omega)
+      have h32n' : ¬ (px * 32 ≥ 0) := by omega
+      rw [ts_if_neg hpx0, ts_if_neg h32n']
+      have hq_nat : q * 32 = -((q.natAbs * 32 : Nat) : Int) := by
+        have a1 : -(q.natAbs : Int) = q := by omega
+        rw [ts_natCast_mul, ← Int.neg_mul, a1]; rfl
+      rw [hq_nat]
+      by_cases hge : R ≥ ppem.natAbs - R
+      · have hge2 : 2 * R ≥ ppem.natAbs := hcond.mp hge
+        rw [ts_if_pos hge, ts_if_pos hge2]; omega
+      · have hnge2 : ¬ (2 * R ≥ ppem.natAbs) := by omega
+        rw [ts_if_neg hge, ts_if_neg hnge2]; omega
+  refine ⟨?_, hq32_i32, hexact⟩
+  rw [hexact]; exact hres
+
+private theorem modMulDiv_split (a w k : Nat) (hk : 2 ≤ k) (ha : a < k) (hw : w < 2147483648) :
+    ∃ Q R, modMulDiv a w k = (Q, R) ∧ a * w = Q * k + R ∧ R < k := by
+  have hm := modMulDiv_exact a w k hk ha hw
+  dsimp only at hm
+  exact ⟨(modMulDiv a w k).1, (modMulDiv a w k).2, rfl, hm.1, hm.2⟩
+
+theorem castFunitsSafe_safe_and_exact (px ppem : Int)
+    (hpx : isInt32 px) (hpp : 0 ≤ ppem ∧ isInt32 ppem)
+    (hres_safe : ppem > 0 → isInt32 (roundHalfAway (px * 32) ppem)) :
+    isInt32 (castFunitsSafe px ppem) ∧
+    (ppem > 0 →
+      isInt32 (px * 32) ∨ (ppem ≥ 2 ∧ isInt32 (Int.tdiv px ppem * 32))) ∧
+    castFunitsSafe px ppem = (if ppem ≤ 0 then 0 else roundHalfAway (px * 32) ppem) := by
+  by_cases hpp0 : ppem ≤ 0
+  · unfold castFunitsSafe
+    rw [ts_if_pos hpp0, ts_if_pos hpp0]
+    refine ⟨by unfold isInt32 INT32_MIN INT32_MAX; omega, fun h => by omega, rfl⟩
+  · have hpp_pos : 0 < ppem := by omega
+    have hres := hres_safe hpp_pos
+    by_cases hpp1 : ppem = 1
+    · have hbeq : (ppem == 1) = true := beq_iff_eq.mpr hpp1
+      unfold castFunitsSafe
+      rw [ts_if_neg hpp0, ts_if_neg hpp0, ts_if_pos hbeq]
+      rw [hpp1] at hres ⊢
+      have hex : roundHalfAway (px * 32) 1 = px * 32 := by
+        unfold roundHalfAway
+        dsimp only
+        have h1 : (1 : Int).natAbs = 1 := rfl
+        have h2 : (1 : Nat) / 2 = 0 := rfl
+        rw [h1, h2, Nat.add_zero, Nat.div_one, Int.natAbs_mul]
+        have h32 : (32 : Int).natAbs = 32 := rfl
+        rw [h32]
+        by_cases hpx0 : px ≥ 0
+        · have h32p : px * 32 ≥ 0 := by omega
+          rw [ts_if_pos h32p]
+          have hpx_nat : (px.natAbs : Int) = px := Int.natAbs_of_nonneg hpx0
+          rw [ts_natCast_mul, hpx_nat]; rfl
+        · have h32n : ¬ (px * 32 ≥ 0) := by omega
+          rw [ts_if_neg h32n]
+          have hpx_nat : -(px.natAbs : Int) = px := by omega
+          rw [ts_natCast_mul, ← Int.neg_mul, hpx_nat]; rfl
+      rw [hex] at hres ⊢
+      have hm := mul_emul_safe_and_exact px 32 hres
+      exact ⟨by rw [hm.2]; exact hres, fun _ => Or.inl hres, hm.2⟩
+    · have hpp_ge2 : 2 ≤ ppem := by omega
+      have hdec := tdiv_rem_bound px ppem hpx ⟨hpp_ge2, hpp.2⟩
+      dsimp only at hdec
+      rcases hdec with ⟨hq_i32, hpxdm, hpos, hneg⟩
+      have ha_lt : (px - Int.tdiv px ppem * ppem).natAbs < ppem.natAbs := by
+        by_cases hpx0 : px ≥ 0
+        · have := hpos hpx0; omega
+        · have := hneg (by omega); omega
+      have hpp_nat2 : 2 ≤ ppem.natAbs := by omega
+      have hw32 : (32 : Nat) < 2147483648 := by decide
+      rcases modMulDiv_split (px - Int.tdiv px ppem * ppem).natAbs 32 ppem.natAbs hpp_nat2 ha_lt hw32 with
+        ⟨qr, R, hqr_eq, hmul_eq, hR_lt⟩
+      have hbeq : ¬ ((ppem == 1) = true) := by simp [hpp1]
+      unfold castFunitsSafe
+      rw [ts_if_neg hpp0, ts_if_neg hpp0, ts_if_neg hbeq]
+      dsimp only
+      rw [hqr_eq]
+      dsimp only
+      have hcore := castFunitsSafe_core px ppem (Int.tdiv px ppem) (px - Int.tdiv px ppem * ppem)
+        (px - Int.tdiv px ppem * ppem).natAbs qr R hpp_ge2 hres rfl rfl rfl
+        hq_i32 hpxdm hpos hneg hmul_eq hR_lt
+      dsimp only at hcore
+      exact ⟨hcore.1, fun _ => Or.inr ⟨hpp_ge2, hcore.2.1⟩, hcore.2.2⟩
+
+/-!
+  Section 5.3 & 3.6.1: Phase 2 / 3 / 5 Conflict Rules & Acyclic Interpolation Scheduling
+-/
+
+inductive PipelinePhase where
+  | phase2Static
+  | phase3Dynamic
+  | phase4Delta
+  | phase5Interp
+  deriving DecidableEq, Repr
+
+structure PointRule where
+  axis : Axis
+  phase : PipelinePhase
+  targetPt : Nat
+  refs : List Nat
+  deriving DecidableEq, Repr
+
+def classifyConflict (r1 r2 : PointRule) : Option DiagCode :=
+  if r1.axis == r2.axis && r1.targetPt == r2.targetPt then
+    match r1.phase, r2.phase with
+    | .phase3Dynamic, .phase5Interp => some .TH062
+    | .phase5Interp, .phase3Dynamic => some .TH062
+    | .phase2Static, .phase5Interp => some .TH203
+    | .phase5Interp, .phase2Static => some .TH203
+    | .phase2Static, .phase2Static => some .TH203
+    | .phase5Interp, .phase5Interp => some .TH203
+    | _, _ => none
+  else none
+
+/-- Phase 4 `when` delta on an IP-targeted point does NOT conflict (re-scheduled Post-IP inside Phase 5),
+    while Phase 3 dynamic shifts conflict fatally (TH062) and Phase 2 / Phase 5 / duplicates warn (TH203). -/
+theorem phase4_delta_retargeted_no_conflict (rDelta rInterp : PointRule)
+    (hp1 : rDelta.phase = .phase4Delta) (hp2 : rInterp.phase = .phase5Interp) :
+    classifyConflict rDelta rInterp = none := by
+  unfold classifyConflict
+  rw [hp1, hp2]
+  by_cases h : (rDelta.axis == rInterp.axis && rDelta.targetPt == rInterp.targetPt) = true
+  · rw [ts_if_pos h]
+  · rw [ts_if_neg h]
+
+theorem phase3_interp_conflict_is_TH062 (ax : Axis) (p : Nat) (refs1 refs2 : List Nat) :
+    classifyConflict ⟨ax, .phase3Dynamic, p, refs1⟩ ⟨ax, .phase5Interp, p, refs2⟩ = some .TH062 := by
+  unfold classifyConflict
+  simp
+
+theorem phase2_interp_conflict_is_TH203 (ax : Axis) (p : Nat) (refs1 refs2 : List Nat) :
+    classifyConflict ⟨ax, .phase2Static, p, refs1⟩ ⟨ax, .phase5Interp, p, refs2⟩ = some .TH203 := by
+  unfold classifyConflict
+  simp
+
+end TrueSharp
+
+/- ===== Module: OpenTypeAlignment.lean ===== -/
+
+namespace TrueSharp
+
+/-!
+  TrueSharp 7.0.0-rc42: OpenType / TrueType Specification Alignment Proofs
+  Covers:
+  1. Section 5.5.1: Shadow backup storage partition & rasterizer-independent restoration
+  2. Section 5.5.3: PUSHW signed int16 extension & non-negative [0, 65534] synthesis
+  3. Section 5.2:   glyf (uint16) vs prep/fpgm (uint32) table length bounds & TH111
+  4. Section 5.2.3 & 5.3.1: gasp Version 1 & SCANCTRL 0x07FF (0xFF unconditional all-PPEM)
+  5. Section 5.2.5: .notdef clockwise outer / counter-clockwise inner winding geometry
+-/
+
+/-! ## 1. Shadow Backup Restoration Soundness (Section 5.5.1) -/
+
+/-- Extended Storage Area layout including compiler-managed read-only shadow backups
+    inside the `locals_prep` scratch region before `Base_g`. -/
+structure ShadowStorageLayout where
+  prepGlobalsCount : Nat
+  prepTempScratch : Nat
+  shadowBackupCount : Nat
+  globalTapeLen : Nat
+  maxGlyphStorage : Nat
+  allocatedFuncFrameSize : Nat
+  deriving Repr
+
+def ShadowStorageLayout.prepScratchStart (l : ShadowStorageLayout) : Nat :=
+  1 + l.prepGlobalsCount
+
+def ShadowStorageLayout.shadowStart (l : ShadowStorageLayout) : Nat :=
+  l.prepScratchStart + l.prepTempScratch
+
+def ShadowStorageLayout.globalTapeStart (l : ShadowStorageLayout) : Nat :=
+  l.shadowStart + l.shadowBackupCount
+
+def ShadowStorageLayout.baseG (l : ShadowStorageLayout) : Nat :=
+  l.globalTapeStart + l.globalTapeLen
+
+def ShadowStorageLayout.frameBase (l : ShadowStorageLayout) : Nat :=
+  l.baseG + l.maxGlyphStorage
+
+def ShadowStorageLayout.maxStorage (l : ShadowStorageLayout) : Nat :=
+  l.frameBase + l.allocatedFuncFrameSize
+
+/-- Shadow backup slots [shadowStart, globalTapeStart) are non-zero, pairwise distinct,
+    disjoint from all prep globals [1, prepScratchStart), global tape [globalTapeStart, baseG),
+    glyph storage [baseG, frameBase), and FDEF function frames [frameBase, maxStorage). -/
+theorem shadow_layout_disjoint (l : ShadowStorageLayout) (i : Nat) (hi : i < l.shadowBackupCount) :
+    let bakSlot := l.shadowStart + i
+    1 ≤ bakSlot ∧
+    (∀ s, 1 ≤ s ∧ s < l.prepScratchStart → bakSlot ≠ s) ∧
+    l.shadowStart ≤ bakSlot ∧ bakSlot < l.globalTapeStart ∧
+    ¬ (l.globalTapeStart ≤ bakSlot ∧ bakSlot < l.baseG) ∧
+    ¬ (l.baseG ≤ bakSlot ∧ bakSlot < l.frameBase) ∧
+    ¬ (l.frameBase ≤ bakSlot ∧ bakSlot < l.maxStorage) := by
+  dsimp only
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    simp [ShadowStorageLayout.shadowStart, ShadowStorageLayout.prepScratchStart,
+          ShadowStorageLayout.globalTapeStart, ShadowStorageLayout.baseG,
+          ShadowStorageLayout.frameBase, ShadowStorageLayout.maxStorage] <;>
+    omega
+
+theorem shadow_slots_injective (l : ShadowStorageLayout) (i j : Nat) (hij : i ≠ j) :
+    l.shadowStart + i ≠ l.shadowStart + j := by
+  omega
+
+/-- Single-slot write helper on Storage Area memory `Nat → Int`. -/
+def writeSlot (mem : Nat → Int) (addr : Nat) (v : Int) : Nat → Int :=
+  fun k => if k == addr then v else mem k
+
+/-- Save `prep` globals into shadow backups at end of `prep`. -/
+def saveShadows (mem : Nat → Int) : List (Nat × Nat) → (Nat → Int)
+  | [] => mem
+  | (src, bak) :: rest => saveShadows (writeSlot mem bak (mem src)) rest
+
+/-- Restore `prep` globals from shadow backups in glyph prologue (before Phase 3). -/
+def restoreShadows (mem : Nat → Int) : List (Nat × Nat) → (Nat → Int)
+  | [] => mem
+  | (src, bak) :: rest => restoreShadows (writeSlot mem src (mem bak)) rest
+
+def AllSrcs (pairs : List (Nat × Nat)) : List Nat := pairs.map Prod.fst
+def AllBaks (pairs : List (Nat × Nat)) : List Nat := pairs.map Prod.snd
+
+def ValidShadowPairs : List (Nat × Nat) → Prop
+  | [] => True
+  | (s, b) :: rest =>
+      s ≠ b ∧
+      s ∉ AllSrcs rest ∧ s ∉ AllBaks rest ∧
+      b ∉ AllSrcs rest ∧ b ∉ AllBaks rest ∧
+      ValidShadowPairs rest
+
+private theorem writeSlot_eq (mem : Nat → Int) (a : Nat) (v : Int) :
+    writeSlot mem a v a = v := by
+  unfold writeSlot
+  simp
+
+private theorem writeSlot_ne (mem : Nat → Int) (a k : Nat) (v : Int) (hne : k ≠ a) :
+    writeSlot mem a v k = mem k := by
+  unfold writeSlot
+  have hbeq : ¬ ((k == a) = true) := by simp [hne]
+  rw [ts_if_neg hbeq]
+
+theorem saveShadows_preserves_non_bak (mem : Nat → Int) (pairs : List (Nat × Nat))
+    (k : Nat) (hk : k ∉ AllBaks pairs) :
+    saveShadows mem pairs k = mem k := by
+  induction pairs generalizing mem with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨s0, b0⟩
+    simp only [AllBaks, List.map_cons, List.mem_cons, not_or] at hk
+    rcases hk with ⟨hkb0, hk_tl⟩
+    dsimp [saveShadows]
+    rw [ih (writeSlot mem b0 (mem s0)) hk_tl]
+    exact writeSlot_ne mem b0 k (mem s0) hkb0
+
+theorem restoreShadows_preserves_non_src (mem : Nat → Int) (pairs : List (Nat × Nat))
+    (k : Nat) (hk : k ∉ AllSrcs pairs) :
+    restoreShadows mem pairs k = mem k := by
+  induction pairs generalizing mem with
+  | nil => rfl
+  | cons hd tl ih =>
+    rcases hd with ⟨s0, b0⟩
+    simp only [AllSrcs, List.map_cons, List.mem_cons, not_or] at hk
+    rcases hk with ⟨hks0, hk_tl⟩
+    dsimp [restoreShadows]
+    rw [ih (writeSlot mem s0 (mem b0)) hk_tl]
+    exact writeSlot_ne mem s0 k (mem b0) hks0
+
+theorem saveShadows_bak_eq (mem : Nat → Int) (pairs : List (Nat × Nat))
+    (hvalid : ValidShadowPairs pairs) (s b : Nat) (hmem : (s, b) ∈ pairs) :
+    saveShadows mem pairs b = mem s := by
+  induction pairs generalizing mem with
+  | nil => cases hmem
+  | cons hd tl ih =>
+    rcases hd with ⟨s0, b0⟩
+    rcases hvalid with ⟨hsb, _, _, hb_srcs, hb_baks, htl⟩
+    simp only [List.mem_cons] at hmem
+    dsimp [saveShadows]
+    rcases hmem with heq | htail
+    · cases heq
+      rw [saveShadows_preserves_non_bak (writeSlot mem b (mem s)) tl b hb_baks]
+      exact writeSlot_eq mem b (mem s)
+    · rw [ih (writeSlot mem b0 (mem s0)) htl htail]
+      have hs_in_srcs : s ∈ AllSrcs tl := List.mem_map.mpr ⟨(s, b), htail, rfl⟩
+      have hs_ne_b0 : s ≠ b0 := fun h => hb_srcs (h ▸ hs_in_srcs)
+      exact writeSlot_ne mem b0 s (mem s0) hs_ne_b0
+
+theorem restoreShadows_src_eq (mem : Nat → Int) (pairs : List (Nat × Nat))
+    (hvalid : ValidShadowPairs pairs) (s b : Nat) (hmem : (s, b) ∈ pairs) :
+    restoreShadows mem pairs s = mem b := by
+  induction pairs generalizing mem with
+  | nil => cases hmem
+  | cons hd tl ih =>
+    rcases hd with ⟨s0, b0⟩
+    rcases hvalid with ⟨_, hs_srcs, hs_baks, _, _, htl⟩
+    simp only [List.mem_cons] at hmem
+    dsimp [restoreShadows]
+    rcases hmem with heq | htail
+    · cases heq
+      rw [restoreShadows_preserves_non_src (writeSlot mem s (mem b)) tl s hs_srcs]
+      exact writeSlot_eq mem s (mem b)
+    · rw [ih (writeSlot mem s0 (mem b0)) htl htail]
+      have hb_in_baks : b ∈ AllBaks tl := List.mem_map.mpr ⟨(s, b), htail, rfl⟩
+      have hb_ne_s0 : b ≠ s0 := fun h => hs_baks (h ▸ hb_in_baks)
+      exact writeSlot_ne mem s0 b (mem b0) hb_ne_s0
+
+/-- Theorem: Whether the rasterizer resets Storage Area between glyphs or persists it
+    across glyphs, saving `prep` globals into read-only shadow slots at end of `prep`
+    and restoring them in glyph prologue recovers exact post-`prep` global state! -/
+theorem shadow_restore_rasterizer_invariant
+    (prepEndMem postGlyphMem : Nat → Int)
+    (pairs : List (Nat × Nat))
+    (hvalid : ValidShadowPairs pairs)
+    (hBakReadOnly : ∀ s b, (s, b) ∈ pairs → postGlyphMem b = (saveShadows prepEndMem pairs) b)
+    (hImmutablePreserved : ∀ g, g ∉ AllSrcs pairs → postGlyphMem g = prepEndMem g) :
+    let restored := restoreShadows postGlyphMem pairs
+    (∀ s b, (s, b) ∈ pairs → restored s = prepEndMem s) ∧
+    (∀ g, g ∉ AllSrcs pairs → restored g = prepEndMem g) := by
+  dsimp only
+  refine ⟨?_, ?_⟩
+  · intro s b hmem
+    rw [restoreShadows_src_eq postGlyphMem pairs hvalid s b hmem]
+    rw [hBakReadOnly s b hmem]
+    exact saveShadows_bak_eq prepEndMem pairs hvalid s b hmem
+  · intro g hg
+    rw [restoreShadows_preserves_non_src postGlyphMem pairs g hg]
+    exact hImmutablePreserved g hg
+
+/-- Case 1 (no glyph-mutable `prep` globals): zero shadow backups are needed and
+    post-`prep` global values remain identical across both rasterizer models. -/
+theorem shadow_unmodified_zero_cost (prepEndMem : Nat → Int) :
+    saveShadows prepEndMem [] = prepEndMem ∧
+    restoreShadows prepEndMem [] = prepEndMem := ⟨rfl, rfl⟩
+
+/-! ## 2. PUSHW Signed 16-bit Sign-Extension & Synthesis [0, 65534] (Section 5.5.3) -/
+
+def isInt16 (w : Int) : Prop := -32768 ≤ w ∧ w ≤ 32767
+
+/-- TrueType VM `PUSHW` / `NPUSHW` semantics: reads a raw 16-bit payload in [0, 65535]
+    and sign-extends bit 15 into a 32-bit signed integer. -/
+def pushW16Raw (payload : Int) : Int :=
+  if payload ≤ 32767 then payload else payload - 65536
+
+/-- Counterexample Theorem: Raw single `PUSHW` for any ID/index in [32768, 65534]
+    produces a NEGATIVE 32-bit integer on the TrueType VM stack! -/
+theorem pushW_raw_sign_extends_negative (n : Int) (hn : 32768 ≤ n ∧ n ≤ 65534) :
+    pushW16Raw n = n - 65536 ∧ pushW16Raw n < 0 := by
+  unfold pushW16Raw
+  have hnot : ¬ (n ≤ 32767) := by omega
+  rw [ts_if_neg hnot]
+  omega
+
+/-- Safe `PUSHW` emission for unsigned indices/IDs in [0, 65534]:
+    single `PUSHW n` when `n ≤ 32767`, two-word `PUSHW 32767; PUSHW (n - 32767); ADD[]`
+    when `32768 ≤ n ≤ 65534`. -/
+def pushU16Pair (n : Int) : Int × Int :=
+  if n ≤ 32767 then (n, 0) else (32767, n - 32767)
+
+def evalPushU16 (n : Int) : Int :=
+  if n ≤ 32767 then
+    pushW16Raw n
+  else
+    let (w1, w2) := pushU16Pair n
+    pushW16Raw w1 + pushW16Raw w2
+
+theorem max_two_pushW_bound : (32767 : Int) + 32767 = 65534 := rfl
+
+theorem pushU16Safe_safe_and_exact (n : Int) (hn : 0 ≤ n ∧ n ≤ 65534) :
+    let (w1, w2) := pushU16Pair n
+    isInt16 w1 ∧ isInt16 w2 ∧
+    isInt32 w1 ∧ isInt32 w2 ∧ isInt32 (w1 + w2) ∧
+    evalPushU16 n = n := by
+  by_cases hle : n ≤ 32767
+  · unfold pushU16Pair evalPushU16
+    rw [ts_if_pos hle, ts_if_pos hle]
+    dsimp only
+    unfold pushW16Raw isInt16 isInt32 INT32_MIN INT32_MAX
+    rw [ts_if_pos hle]
+    omega
+  · unfold evalPushU16
+    rw [ts_if_neg hle]
+    unfold pushU16Pair
+    rw [ts_if_neg hle]
+    dsimp only
+    unfold pushW16Raw isInt16 isInt32 INT32_MIN INT32_MAX
+    have h1 : (32767 : Int) ≤ 32767 := by omega
+    have h2 : n - 32767 ≤ 32767 := by omega
+    rw [ts_if_pos h1, ts_if_pos h2]
+    omega
+
+/-! ## 3. Bytecode Table Length Separation & TH111 Limit (Section 5.2) -/
+
+def maxPortabilityBytecodeLen : Nat := 65535
+def maxUint32TableLen : Nat := 4294967295
+
+def maxpMaxSizeOfInstructions (glyfLens : List Nat) : Nat :=
+  glyfLens.foldl max 0
+
+private theorem foldl_max_le (xs : List Nat) (acc cap : Nat)
+    (hacc : acc ≤ cap) (hxs : ∀ x ∈ xs, x ≤ cap) :
+    xs.foldl max acc ≤ cap := by
+  induction xs generalizing acc with
+  | nil => exact hacc
+  | cons y ys ih =>
+    apply ih (max acc y)
+    · have hy : y ≤ cap := hxs y (by simp)
+      omega
+    · intro x hx
+      exact hxs x (by simp [hx])
+
+/-- Section 5.2: `prep` and `fpgm` (`uint32` table lengths) are excluded from
+    `maxp.maxSizeOfInstructions`, while passing the unified `TH111` (65,535) cap
+    ensures both `uint16` `glyf`/`maxp` compliance and `uint32` table validity. -/
+theorem bytecode_table_bounds_sound (glyfLens : List Nat) (prepLen fpgmLen : Nat)
+    (hGlyf : ∀ len ∈ glyfLens, len ≤ maxPortabilityBytecodeLen)
+    (hPrep : prepLen ≤ maxPortabilityBytecodeLen)
+    (hFpgm : fpgmLen ≤ maxPortabilityBytecodeLen) :
+    maxpMaxSizeOfInstructions glyfLens ≤ 65535 ∧
+    prepLen ≤ maxUint32TableLen ∧
+    fpgmLen ≤ maxUint32TableLen := by
+  unfold maxpMaxSizeOfInstructions maxPortabilityBytecodeLen maxUint32TableLen at *
+  refine ⟨foldl_max_le glyfLens 0 65535 (by omega) hGlyf, by omega, by omega⟩
+
+/-! ## 4. SCANCTRL 0x07FF & gasp Version 1 Flags (Section 5.2.3 & 5.3.1) -/
+
+def scanctrlAllMask : Nat := 0x07FF
+def gaspVersion1 : Nat := 1
+def gaspRangeMaxAll : Nat := 0xFFFF
+def GASP_GRIDFIT : Nat := 0x0001
+def GASP_DOGRAY : Nat := 0x0002
+def GASP_SYMMETRIC_GRIDFIT : Nat := 0x0004
+def GASP_SYMMETRIC_SMOOTHING : Nat := 0x0008
+def gaspDefaultFlags : Nat :=
+  GASP_GRIDFIT + GASP_DOGRAY + GASP_SYMMETRIC_GRIDFIT + GASP_SYMMETRIC_SMOOTHING
+
+def scanctrlThreshold (w : Nat) : Nat := w % 256
+def scanctrlBit8 (w : Nat) : Bool := (w / 256) % 2 == 1
+def scanctrlBit9 (w : Nat) : Bool := (w / 512) % 2 == 1
+def scanctrlBit10 (w : Nat) : Bool := (w / 1024) % 2 == 1
+
+/-- OpenType `SCANCTRL` threshold semantics: `0xFF` means activate unconditionally
+    for ALL PPEM sizes (including `ppem > 255`), not capped at 255 ppem! -/
+def scanctrlActiveAtPpem (w ppem : Nat) : Bool :=
+  let t := scanctrlThreshold w
+  scanctrlBit8 w && (t == 255 || (t > 0 && ppem ≤ t))
+
+theorem scanctrl_0x07FF_unconditional_all_ppem (ppem : Nat) :
+    scanctrlThreshold scanctrlAllMask = 255 ∧
+    scanctrlBit8 scanctrlAllMask = true ∧
+    scanctrlBit9 scanctrlAllMask = true ∧
+    scanctrlBit10 scanctrlAllMask = true ∧
+    scanctrlActiveAtPpem scanctrlAllMask ppem = true := by
+  refine ⟨by decide, by decide, by decide, by decide, ?_⟩
+  unfold scanctrlActiveAtPpem scanctrlThreshold scanctrlBit8 scanctrlAllMask
+  simp
+
+/-- OpenType `gasp` Version 1 flag encoding:
+    `GASP_GRIDFIT = 0x0001`, `GASP_DOGRAY = 0x0002`,
+    `GASP_SYMMETRIC_GRIDFIT = 0x0004`, `GASP_SYMMETRIC_SMOOTHING = 0x0008`. -/
+theorem gasp_v1_flags_valid (useGridfit useDogray useSymGridfit useSymSmooth : Bool) :
+    let flags :=
+      (if useGridfit then GASP_GRIDFIT else 0) +
+      (if useDogray then GASP_DOGRAY else 0) +
+      (if useSymGridfit then GASP_SYMMETRIC_GRIDFIT else 0) +
+      (if useSymSmooth then GASP_SYMMETRIC_SMOOTHING else 0)
+    flags ≤ gaspDefaultFlags ∧ gaspDefaultFlags = 0x000F ∧
+    GASP_GRIDFIT = 0x0001 ∧ GASP_DOGRAY = 0x0002 ∧
+    GASP_SYMMETRIC_GRIDFIT = 0x0004 ∧ GASP_SYMMETRIC_SMOOTHING = 0x0008 ∧
+    gaspVersion1 = 1 ∧ gaspRangeMaxAll = 65535 := by
+  dsimp only
+  cases useGridfit <;> cases useDogray <;> cases useSymGridfit <;> cases useSymSmooth <;> decide
+
+/-! ## 5. .notdef Non-Zero Winding Rule Geometry (Section 5.2.5) -/
+
+abbrev Pt2 := Int × Int
+
+/-- Synthesized `.notdef` outer box: clockwise in Y-up TrueType coordinates. -/
+def notdefOuter : List Pt2 := [(100, 0), (100, 1400), (924, 1400), (924, 0)]
+
+/-- Synthesized `.notdef` inner hole: counter-clockwise in Y-up TrueType coordinates. -/
+def notdefInner : List Pt2 := [(164, 64), (860, 64), (860, 1336), (164, 1336)]
+
+def shoelaceEdges : List Pt2 → Pt2 → Int
+  | [], _ => 0
+  | [(x, y)], (x0, y0) => x * y0 - x0 * y
+  | (x1, y1) :: (x2, y2) :: rest, p0 =>
+      (x1 * y2 - x2 * y1) + shoelaceEdges ((x2, y2) :: rest) p0
+
+def twiceSignedArea : List Pt2 → Int
+  | [] => 0
+  | p0 :: rest => shoelaceEdges (p0 :: rest) p0
+
+/-- Standard non-zero winding contribution of an axis-aligned rectangle [x0, x1] × [y0, y1]
+    at an interior point (x, y), negative for clockwise and positive for counter-clockwise. -/
+def rectWinding (clockwise : Bool) (x0 y0 x1 y1 x y : Int) : Int :=
+  if x0 < x ∧ x < x1 ∧ y0 < y ∧ y < y1 then
+    if clockwise then -1 else 1
+  else 0
+
+def notdefNetWinding (x y : Int) : Int :=
+  rectWinding true 100 0 924 1400 x y +
+  rectWinding false 164 64 860 1336 x y
+
+/-- Outer contour has strictly negative shoelace area (clockwise) and inner hole has
+    strictly positive shoelace area (counter-clockwise). -/
+theorem notdef_opposite_winding :
+    twiceSignedArea notdefOuter = -2307200 ∧
+    twiceSignedArea notdefInner = 1770624 ∧
+    twiceSignedArea notdefOuter < 0 ∧
+    twiceSignedArea notdefInner > 0 := by
+  have h1 : twiceSignedArea notdefOuter = -2307200 := by decide
+  have h2 : twiceSignedArea notdefInner = 1770624 := by decide
+  omega
+
+/-- Inside the inner hole (164, 860) × (64, 1336), TrueType non-zero winding sums to 0 (unfilled). -/
+theorem notdef_hole_nonzero_winding_cancels (x y : Int)
+    (hx : 164 < x ∧ x < 860) (hy : 64 < y ∧ y < 1336) :
+    notdefNetWinding x y = 0 := by
+  unfold notdefNetWinding rectWinding
+  have hOuter : 100 < x ∧ x < 924 ∧ 0 < y ∧ y < 1400 := by omega
+  have hInner : 164 < x ∧ x < 860 ∧ 64 < y ∧ y < 1336 := ⟨hx.1, hx.2, hy.1, hy.2⟩
+  rw [ts_if_pos hOuter, ts_if_pos hInner]
+  decide
+
+/-- On the 64-funits border frame (strictly inside outer box, outside inner box),
+    TrueType non-zero winding is -1 ≠ 0 (filled glyph ink). -/
+theorem notdef_stroke_nonzero_winding_filled (x y : Int)
+    (hOuter : 100 < x ∧ x < 924 ∧ 0 < y ∧ y < 1400)
+    (hNotInner : ¬ (164 < x ∧ x < 860 ∧ 64 < y ∧ y < 1336)) :
+    notdefNetWinding x y = -1 ∧ notdefNetWinding x y ≠ 0 := by
+  unfold notdefNetWinding rectWinding
+  rw [ts_if_pos hOuter, ts_if_neg hNotInner]
+  decide
+
+/-- Default `.notdef` horizontal metrics & 64-funits symmetric frame thickness consistency. -/
+theorem notdef_metrics_consistent :
+    let lsb : Int := 100
+    let xMin : Int := 100
+    let xMax : Int := 924
+    let adv : Int := 1024
+    let rsb := adv - lsb - (xMax - xMin)
+    rsb = 100 ∧
+    (164 - 100 = (64 : Int)) ∧ (924 - 860 = (64 : Int)) ∧
+    (64 - 0 = (64 : Int)) ∧ (1400 - 1336 = (64 : Int)) := by
+  decide
+
+/-! ## 6. Composite Flattened BBox & head/OS/2 16-bit Bounds (Section 5.2.6 & 5.5.6) -/
+
+def isUint16 (n : Int) : Prop := 0 ≤ n ∧ n ≤ 65535
+
+structure GlyfBBox where
+  xMin : Int
+  yMin : Int
+  xMax : Int
+  yMax : Int
+  ordered : xMin ≤ xMax ∧ yMin ≤ yMax
+
+def GlyfBBox.shift (b : GlyfBBox) (dx dy : Int) : GlyfBBox where
+  xMin := b.xMin + dx
+  yMin := b.yMin + dy
+  xMax := b.xMax + dx
+  yMax := b.yMax + dy
+  ordered := ⟨by have h := b.ordered.1; omega, by have h := b.ordered.2; omega⟩
+
+def GlyfBBox.fitsInt16 (b : GlyfBBox) : Prop :=
+  isInt16 b.xMin ∧ isInt16 b.yMin ∧ isInt16 b.xMax ∧ isInt16 b.yMax
+
+/-- Counterexample (rc42): Even if component glyph bbox (`yMax = 30000`) and `compose` offset
+    (`dy = 30000`) individually fit in OpenType `int16`, their flattened coordinate `60000`
+    exceeds `int16` (`TH063: BinaryFieldOverflow`)! -/
+theorem composite_30000_shift_30000_overflows_int16 :
+    let comp : GlyfBBox := ⟨0, 0, 1000, 30000, by omega⟩
+    let shifted := comp.shift 0 30000
+    comp.fitsInt16 ∧ isInt16 30000 ∧ ¬ isInt16 shifted.yMax := by
+  simp only [GlyfBBox.fitsInt16, GlyfBBox.shift, isInt16]
+  omega
+
+/-- If every simple and flattened composite glyph bbox fits in `int16` (`[-32768, 32767]`),
+    then `head.{xMin,yMin,xMax,yMax}` and `OS/2.{sTypoAscender, sTypoDescender}` fit in `int16`,
+    and `OS/2.{usWinAscent, usWinDescent}` fit in `uint16` (`[0, 65535]`). -/
+theorem flattened_bbox_int16_implies_head_os2_fit
+    (headBBox : GlyfBBox) (hHead : headBBox.fitsInt16) :
+    isInt16 headBBox.yMax ∧ isInt16 headBBox.yMin ∧
+    isUint16 (max 0 headBBox.yMax) ∧ isUint16 (max 0 (-headBBox.yMin)) := by
+  unfold GlyfBBox.fitsInt16 isInt16 isUint16 at *
+  omega
+
+/-! ## 7. OpenType `post` Format 2.0 Character Whitelist (Section 5.2.7) -/
+
+/-- Exact OpenType `post` Format 2.0 unescaped glyph name character class `[A-Za-z0-9._]`.
+    Any scalar outside this predicate (including ASCII control chars `0..31`, `127`) MUST be normalized. -/
+def isPostAllowedByte (c : Nat) : Bool :=
+  (65 ≤ c && c ≤ 90) ||   -- A-Z
+  (97 ≤ c && c ≤ 122) ||  -- a-z
+  (48 ≤ c && c ≤ 57) ||   -- 0-9
+  c == 46 ||              -- '.'
+  c == 95                 -- '_'
+
+theorem post_ascii_control_must_normalize (c : Nat) (hctrl : c ≤ 31 ∨ c = 127) :
+    isPostAllowedByte c = false := by
+  unfold isPostAllowedByte
+  rcases hctrl with h | h <;> simp <;> omega
+
+end TrueSharp
