@@ -3,7 +3,10 @@
 
 Convenience front end over the existing single entry point
 kit/patched/fullpath.compile_entry:
-  standalone: source -> synthesized .ttf (font_bytes)
+  standalone: source -> synthesized .ttf (font_bytes); real glyph
+              outlines come from --outline-json (spec 1.1.2) or
+              --outline-font (borrowed, UPEM 2048), without which
+              the reference-model placeholder contour is used
   modify:     source + existing TrueType font -> modified .ttf
 
 This is not a GA / freeze / completion declaration.  Known limits
@@ -11,10 +14,17 @@ This is not a GA / freeze / completion declaration.  Known limits
 unit mismatch, K06 stab instruction cap, K08 unproven items) are
 recorded in STATUS.md and are not hidden by this CLI.
 
+Diagnostics print code + name + Japanese message body (extracted
+from spec section 7.1) + a fix hint, in both text and JSON output
+(see diag_catalog.py).  Options may come from a truesharp.toml
+config file (--config PATH, discovered upward from cwd / source
+dir, --no-config disables; CLI arguments win; see cli_config.py).
+
 Exit codes:
   0  success (warnings may have been printed)
   1  compile diagnostic (fatal THxxx) / Modify profile error
-  2  usage or I/O error (missing file, bad option combination, ...)
+  2  usage or I/O error (missing file, bad option combination,
+     bad config file, ...)
   3  unexpected internal error (traceback suppressed unless --verbose)
 """
 from __future__ import annotations
@@ -32,34 +42,42 @@ PATCHED = ROOT / "kit" / "patched"
 MODIFY = ROOT / "modify"
 VERSION = "TrueSharp 7.1.0-rc1 (unfrozen draft, reference compiler)"
 
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import cli_config  # noqa: E402
+import diag_catalog  # noqa: E402
 
-def _diag_names() -> dict[str, str]:
-    """TH code -> name, extracted from the spec draft if present."""
-    spec = ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md"
-    names: dict[str, str] = {}
-    try:
-        text = spec.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return names
-    for code, name in re.findall(r"(TH\d{3}):\s*([A-Za-z][A-Za-z0-9]*)", text):
-        names.setdefault(code, name)
-    # Codes whose spec mentions never use the THnnn: Name form.
-    for code, name in {
-        "TH067": "AmbiguousSelectorExtraction",
-        "TH068": "ConstraintConflict",
-        "TH069": "EmptyGlyphSideEffectDisallowed",
-        "TH070": "UnsupportedFontProfile",
-        "TH071": "GlyphMappingNotFound",
-        "TH072": "AmbiguousGlyphMapping",
-        "TH073": "ModifyProfileConflict",
-        "TH074": "StaticPpemOutOfRange",
-        "TH113": "ModifyOffsetOverflow",
-        "TH115": "StackMergeMismatch",
-        "TH116": "StorageWriteViolation",
-        "TH238": "StabAllInstructionCapRisk",
-    }.items():
-        names.setdefault(code, name)
-    return names
+
+def _catalog() -> diag_catalog.Catalog:
+    return diag_catalog.Catalog(
+        ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md")
+
+
+def _explain(catalog, code: str) -> list[str]:
+    """Message-body + hint lines (omitted when the code is unknown)."""
+    info = catalog.describe(code)
+    lines = []
+    if info["message"]:
+        lines.append(f"  説明: {info['message']}")
+    if info["hint"]:
+        lines.append(f"  修正提案: {info['hint']}")
+    return lines
+
+
+def _diag_entry(catalog, code: str, severity: str, phase=None,
+                line=None, column=None, detail=None) -> dict:
+    info = catalog.describe(code)
+    entry = {"code": code, "name": info["name"], "severity": severity}
+    if phase is not None:
+        entry["phase"] = phase
+    if line is not None:
+        entry["line"] = line
+        entry["column"] = column
+    entry["message"] = info["message"] or None
+    entry["hint"] = info["hint"] or None
+    if detail:
+        entry["detail"] = detail
+    return entry
 
 
 def _line_col(src: str, byte_pos: int) -> tuple[int, int, str]:
@@ -74,15 +92,15 @@ def _line_col(src: str, byte_pos: int) -> tuple[int, int, str]:
     return line, col, text
 
 
-def _format_diag(src_name: str, src: str, d, names: dict[str, str]) -> str:
+def _format_diag(src_name: str, src: str, d, catalog) -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
-    name = names.get(d.code, "")
-    label = f"{d.code} {name}".strip()
+    label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
     line, col, text = _line_col(src, getattr(d, "pos", 0) or 0)
     out = [f"{src_name}:{line}:{col}: {sev}: {label} [{d.phase}]"]
     if text.strip():
         out.append(f"  {text.rstrip()}")
         out.append("  " + " " * (col - 1) + "^")
+    out.extend(_explain(catalog, d.code))
     return "\n".join(out)
 
 
@@ -113,43 +131,66 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "examples:\n"
             "  truesharp.py examples/hello.ts -o hello.ttf\n"
+            "  truesharp.py examples/standalone-H.ts"
+            " --outline-json examples/outline-H.json -o H.ttf\n"
+            "  truesharp.py examples/standalone-H.ts"
+            " --outline-font DejaVuSans.ttf -o H.ttf\n"
             "  truesharp.py examples/hint-H.ts --input-font DejaVuSans.ttf"
             " -o DejaVuSans-hinted.ttf\n"
             "  truesharp.py examples/hint-H.ts --input-font DejaVuSans.ttf"
             " --check\n"
             "  cat prog.ts | truesharp.py - -o prog.ttf\n\n"
+            "config: truesharp.toml is discovered upward from the cwd "
+            "and the source directory (--config PATH to specify, "
+            "--no-config to disable). CLI arguments override config "
+            "values. See examples/truesharp.toml.example.\n\n"
             "exit codes: 0 ok (warnings allowed), 1 compile diagnostic, "
-            "2 usage/IO, 3 internal error"),
+            "2 usage/IO/config, 3 internal error"),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("source", help="TrueSharp source file (.ts), or - for stdin")
     p.add_argument("-o", "--output",
                    help="output .ttf (default: <source-stem>.ttf; "
                         "required when source is -)")
+    # default=None marks "not given on CLI" so config values can
+    # fill in; built-in defaults are applied after config merging.
+    p.add_argument("--config", metavar="PATH",
+                   help="config file (TOML; default: discover "
+                        "truesharp.toml upward from cwd / source dir)")
+    p.add_argument("--no-config", action="store_true",
+                   help="do not read any config file")
     p.add_argument("--profile", choices=("auto", "standalone", "modify"),
-                   default="auto",
-                   help="auto (default): modify iff --input-font is given")
+                   help="auto (default): modify iff an input font is given")
     p.add_argument("--input-font", metavar="FONT",
                    help="existing TrueType font to modify (Modify profile)")
+    p.add_argument("--outline-json", metavar="JSON",
+                   help="Standalone: glyph outlines as canonical "
+                        "JSON (spec 1.1.2, unitsPerEm 2048); without "
+                        "outline input the placeholder contour is used")
+    p.add_argument("--outline-font", metavar="FONT",
+                   help="Standalone: borrow declared glyphs' outlines "
+                        "from a UPEM-2048 TrueType font (outlines "
+                        "only; metrics/kerning are not borrowed)")
     p.add_argument("--mode", choices=("keep-append", "replace"),
-                   default="keep-append",
                    help="Modify: keep existing instructions and append "
                         "(default), or replace them")
     p.add_argument("--allow-checksum-mismatch", action="store_true",
+                   default=None,
                    help="Modify: continue despite table checksum mismatch "
                         "(structural corruption still fails)")
     p.add_argument("--selector-band", type=int, metavar="FUNITS",
                    help="Modify: Baseline/CapHeight band half-width "
                         "(default: UPEM-proportional)")
     p.add_argument("--stab-host-time", choices=("forbid", "relocate"),
-                   default="forbid",
-                   help="Modify: Storage[0]/stab host-time coexistence")
-    p.add_argument("--check", action="store_true",
+                   help="Modify: Storage[0]/stab host-time coexistence "
+                        "(default: forbid)")
+    p.add_argument("--check", action="store_true", default=None,
                    help="validate and generate, but write no output file")
-    p.add_argument("--format", choices=("text", "json"), default="text",
-                   help="diagnostic/summary format (json: one object on stdout)")
-    p.add_argument("-q", "--quiet", action="store_true",
+    p.add_argument("--format", choices=("text", "json"),
+                   help="diagnostic/summary format (default: text; "
+                        "json: one object on stdout)")
+    p.add_argument("-q", "--quiet", action="store_true", default=None,
                    help="suppress the success summary (diagnostics still shown)")
-    p.add_argument("--verbose", action="store_true",
+    p.add_argument("--verbose", action="store_true", default=None,
                    help="show traceback on internal error")
     p.add_argument("--version", action="version", version=VERSION)
     return p
@@ -157,8 +198,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    names = _diag_names()
-    summary: dict = {"version": VERSION, "ok": False, "diagnostics": []}
+    catalog = _catalog()
+    summary: dict = {"version": VERSION, "ok": False, "diagnostics": [],
+                     "config": None}
+    # Until config merging, only a CLI --format can shape errors.
+    cli_format = args.format
+    args.format = cli_format or "text"
 
     def emit(code: int) -> int:
         if args.format == "json":
@@ -170,6 +215,29 @@ def main(argv: list[str] | None = None) -> int:
         if args.format != "json":
             print(f"truesharp: error: {msg}", file=sys.stderr)
         return emit(2)
+
+    # --- config file: CLI > config > built-in default ----------------
+    if args.config and args.no_config:
+        return usage_error("--config and --no-config cannot be combined")
+    cfg = {"top": {}, "modify": {}}
+    cfg_path = None
+    if not args.no_config:
+        if args.config:
+            cfg_path = Path(args.config)
+            if not cfg_path.is_file():
+                return usage_error(f"config file not found: {args.config}")
+        else:
+            starts = [Path.cwd()]
+            if args.source != "-":
+                starts.append(Path(args.source).resolve().parent)
+            cfg_path = cli_config.discover(*starts)
+        if cfg_path is not None:
+            try:
+                cfg = cli_config.load(cfg_path)
+            except cli_config.ConfigError as e:
+                return usage_error(str(e))
+            summary["config"] = str(cfg_path.resolve())
+    profile, components = cli_config.merge(args, cfg, cli_format)
 
     # --- read source -------------------------------------------------
     if args.source == "-":
@@ -187,9 +255,6 @@ def main(argv: list[str] | None = None) -> int:
         except UnicodeDecodeError as e:
             return usage_error(f"source is not valid UTF-8: {e}")
 
-    profile = args.profile
-    if profile == "auto":
-        profile = "modify" if args.input_font else "standalone"
     summary["profile"] = profile
     summary["source"] = src_name
 
@@ -199,6 +264,16 @@ def main(argv: list[str] | None = None) -> int:
         return usage_error("--profile modify requires --input-font FONT")
     if args.selector_band is not None and args.selector_band < 0:
         return usage_error("--selector-band must be a non-negative integer")
+    outline_path = args.outline_json or args.outline_font
+    if args.outline_json and args.outline_font:
+        return usage_error("--outline-json and --outline-font "
+                           "cannot be combined")
+    if outline_path and profile != "standalone":
+        return usage_error("--outline-json/--outline-font require "
+                           "the standalone profile (Modify outlines "
+                           "come from --input-font)")
+    if outline_path and not Path(outline_path).is_file():
+        return usage_error(f"outline input not found: {outline_path}")
 
     out_path: Path | None = None
     if not args.check:
@@ -212,6 +287,11 @@ def main(argv: list[str] | None = None) -> int:
                                "(input font is never overwritten)")
         if args.source != "-" and out_path.resolve() == Path(args.source).resolve():
             return usage_error("output must differ from the source file")
+        if outline_path and \
+                out_path.resolve() == Path(outline_path).resolve():
+            return usage_error("output must differ from the outline "
+                               "input (outline input is never "
+                               "overwritten)")
 
     for p in (str(PATCHED), str(MODIFY)):
         if p not in sys.path:
@@ -221,16 +301,24 @@ def main(argv: list[str] | None = None) -> int:
         from fullpath import compile_entry
 
         if profile == "standalone":
-            result = compile_entry(src, profile="standalone")
+            contours = None  # None: reference-model placeholder
+            if outline_path:
+                # OutlineError carries a TH code and is formatted
+                # by the except handler below, like Modify errors.
+                from outline_input import prepare_outline
+                contours, summary["outline"] = prepare_outline(
+                    src, json_path=args.outline_json,
+                    font_path=args.outline_font)
+            result = compile_entry(src, profile="standalone",
+                                   contours=contours)
             for d in result.diagnostics:
-                summary["diagnostics"].append({
-                    "code": d.code, "name": names.get(d.code, ""),
-                    "severity": "warning" if d.is_warning else "error",
-                    "phase": d.phase,
-                    "line": _line_col(src, d.pos or 0)[0],
-                    "column": _line_col(src, d.pos or 0)[1]})
+                line, col, _ = _line_col(src, d.pos or 0)
+                summary["diagnostics"].append(_diag_entry(
+                    catalog, d.code,
+                    "warning" if d.is_warning else "error",
+                    phase=d.phase, line=line, column=col))
                 if args.format == "text":
-                    print(_format_diag(src_name, src, d, names),
+                    print(_format_diag(src_name, src, d, catalog),
                           file=sys.stderr)
             if not result.ok:
                 return emit(1)
@@ -250,12 +338,15 @@ def main(argv: list[str] | None = None) -> int:
                 return usage_error(f"input font not found: {args.input_font}")
             config = {
                 "mode": args.mode,
+                "components": components,
                 "allow_checksum_mismatch": args.allow_checksum_mismatch,
                 "selector_band": args.selector_band,
                 "stab_host_time": args.stab_host_time,
             }
             summary["input_font"] = args.input_font
             summary["mode"] = args.mode
+            if components:
+                summary["components"] = components
             # Modify route writes the file itself (atomic in modify_proto).
             # For --check, generate into a temp file and discard it, so
             # validation is the real generation path, not a weaker check.
@@ -270,13 +361,14 @@ def main(argv: list[str] | None = None) -> int:
                                     input_path=args.input_font,
                                     output_path=str(target), config=config)
                 for code in getattr(gen, "warnings", []) or []:
-                    summary["diagnostics"].append({
-                        "code": code, "name": names.get(code, ""),
-                        "severity": "warning", "phase": "warning"})
+                    summary["diagnostics"].append(_diag_entry(
+                        catalog, code, "warning", phase="warning"))
                     if args.format == "text":
-                        print(f"{src_name}: warning: "
-                              f"{code} {names.get(code, '')}".rstrip(),
-                              file=sys.stderr)
+                        label = f"{code} " \
+                            f"{catalog.describe(code)['name']}".rstrip()
+                        print("\n".join(
+                            [f"{src_name}: warning: {label}"]
+                            + _explain(catalog, code)), file=sys.stderr)
                 summary["glyph_gids"] = {
                     str(k): v for k, v in
                     sorted((gen.glyph_gids or {}).items())}
@@ -294,13 +386,13 @@ def main(argv: list[str] | None = None) -> int:
         code = getattr(e, "code", None)
         if isinstance(code, str) and re.fullmatch(r"TH\d{3}", code):
             msg = getattr(e, "message", str(e))
-            summary["diagnostics"].append({
-                "code": code, "name": names.get(code, ""),
-                "severity": "error", "message": msg})
+            summary["diagnostics"].append(_diag_entry(
+                catalog, code, "error", detail=msg))
             if args.format == "text":
-                print(f"{src_name}: error: {code} "
-                      f"{names.get(code, '')}: {msg}".rstrip(),
-                      file=sys.stderr)
+                label = f"{code} {catalog.describe(code)['name']}".strip()
+                print("\n".join(
+                    [f"{src_name}: error: {label}: {msg}"]
+                    + _explain(catalog, code)), file=sys.stderr)
             return emit(1)
         if args.verbose:
             raise

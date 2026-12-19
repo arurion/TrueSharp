@@ -1558,7 +1558,9 @@ TrueType の Phantom Points（グリフ末尾の4点）は、Modify Profile に�
 - 対象グリフ命令: 既存命令列を破棄し、True# 生成命令列のみを出力する。
 - `gasp`: `replace` 指定時のみ置換する。既定は keep。
 
-**孤立参照の禁止**: `fpgm` または `cvt ` を置換する場合、保持される既存命令（非対象グリフ命令、keep 指定の `prep` 等）が旧 FDEF 番号・旧 CVT インデックスを参照し得る。静的走査で参照の有無を証明できない場合は `TH073` で診断して停止しなければならない（MUST）。利用者は、参照する全グリフを対象に含めるか、Keep＋Append モードを使うことで回避する。黙って旧参照を壊してはならない（MUST NOT）。
+**孤立参照の禁止**: `fpgm` または `cvt ` を置換する場合、保持される既存命令（非対象グリフ命令、keep 指定の `prep` 等）が旧 FDEF 番号・旧 CVT インデックスを参照し得る。静的走査で参照の無さを証明できない場合は `TH073` で診断して停止しなければならない（MUST）。利用者は、参照する全グリフを対象に含めるか、Keep＋Append モードを使うことで回避する。黙って旧参照を壊してはならない（MUST NOT）。
+
+**静的証明の範囲（7.1.0-rc1 で確定）**: 保持コードとは出力に残る既存命令列の全部をいう。すなわち keep／keep-append の `fpgm`・`prep`（keep-append の対象グリフでは旧命令列が前置として残る）、`glyph_instr = replace` の非対象グリフ、keep／keep-append の全グリフ、および輪郭数0グリフ埋め込み命令である。保持コードは PUSH オペランドを実デコードして読み飛ばす走査で検査し（オペランド値が opcode 値と一致しても参照とはみなさない）、次を全て満たす場合に限り受理してよい。(i) `fpgm` 置換時、保持コードに `CALL`／`LOOPCALL` が無く、保持される `fpgm` 自身の外に `FDEF` が無い（新 FDEF 番号との衝突・上書き防止）。(ii) `cvt ` 置換時、保持コードに CVT 参照命令（`RCVT`／`WCVTP`／`WCVTF`／`MIAP`／`MIRP`／`DELTAC1`〜`DELTAC3`）が無い。保持される `fpgm` 本体内の CVT 参照も含む。(iii) Storage 割当が 0 へ戻る場合（`fpgm`／`prep`／`glyph_instr` が全て replace で、既存 `maxStorage > 0` か新規割当・`stab` がある場合）、保持コードに `WS`／`RS` が無い（旧スロットは新規割当と重なり、`maxStorage` も縮み得る）。(iv) 保持コードに `IDEF`（opcode 再定義）・`DEBUG`・`GETVARIATION`・予約 opcode・切断した PUSH オペランド・対応しない `FDEF`／`ENDF` が無く、`WE_HAVE_INSTRUCTIONS` フラグだけあって命令列が読めない複合グリフが無い。到達可能性は解析せず、到達不能コード内の参照でも `TH073` としてよい（保守的）。`prep` 置換に伴う Graphics State・初期化副作用への依存は孤立参照ではなく replace 指定自体の意味論であり、本証明の範囲外である。
 
 ##### 5.7.6.2 Keep＋Append モード
 

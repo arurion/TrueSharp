@@ -1,0 +1,41 @@
+# TrueSharp 7.1.0-rc1 packaging (unfrozen draft, private only).
+# NOT a GA / freeze / completion declaration.  Do not upload to PyPI
+# or any public index; build and install locally / privately only.
+# The "Private :: Do Not Upload" classifier below is a guard rail.
+#
+# Layout note: the compiler sources keep their working-tree layout
+# (truesharp.py + kit/patched/ + modify/ + spec/) as the single
+# source of truth.  setup.py stages an explicit allowlist of those
+# files into the installed `truesharp` package, preserving the
+# relative layout the code already assumes, so truesharp.py itself
+# needs no packaging-specific changes.  ELF binaries, test suites,
+# logs, reports and generated files are never staged (see setup.py).
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "truesharp"
+# PEP 440 pre-release spelling of 7.1.0-rc1; unfrozen draft.
+version = "7.1.0rc1"
+description = "TrueSharp 7.1.0-rc1 reference compiler (unfrozen draft, private; not GA)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fonttools>=4.0",
+]
+classifiers = [
+    "Private :: Do Not Upload",
+    "Development Status :: 2 - Pre-Alpha",
+    "Programming Language :: Python :: 3",
+]
+
+[project.scripts]
+truesharp = "truesharp.cli:main"
+
+[tool.setuptools]
+packages = ["truesharp"]
+
+[tool.setuptools.package-dir]
+truesharp = "packaging/truesharp"

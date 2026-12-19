@@ -18,8 +18,9 @@ def check(name, cond, detail=""):
     RESULTS.append((name, bool(cond)))
     print(f"{'PASS' if cond else 'FAIL'}: {name} {detail}")
 
-def run(args, stdin=None):
-    r = subprocess.run(CLI + args, input=stdin, capture_output=True, text=True)
+def run(args, stdin=None, cwd=None):
+    r = subprocess.run(CLI + args, input=stdin, capture_output=True,
+                       text=True, cwd=cwd)
     return r.returncode, r.stdout, r.stderr
 
 def checksum_ok(path):
@@ -33,7 +34,35 @@ def checksum_ok(path):
 def main():
     rc, out, _ = run(["--help"])
     check("help exit0 + exit codes documented",
-          rc == 0 and "exit codes" in out and "--input-font" in out)
+          rc == 0 and "exit codes" in out and "--input-font" in out
+          and "--config" in out and "--no-config" in out)
+
+    # diagnostic catalog: spec 7.1 table == embedded names == hints,
+    # mechanically (92 codes; TH114 reserved, range endpoints excluded)
+    import re as _re
+    sys.path.insert(0, str(ROOT))
+    import cli_config, diag_catalog
+    spec = ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md"
+    rows = _re.findall(r"^\| \*\*`(TH\d{3})`\*\* \| ([A-Za-z0-9]+) \| (.*?) \|$",
+                       spec.read_text(encoding="utf-8"), _re.M)
+    spec_codes = {c for c, _, _ in rows}
+    msgs = diag_catalog.load_messages(spec)
+    check("diag catalog covers all 92 spec codes (message+hint)",
+          len(rows) == 92 and spec_codes == set(diag_catalog.ENTRIES)
+          and spec_codes == set(msgs) and "TH114" not in spec_codes
+          and all(msgs[c] and diag_catalog.ENTRIES[c][1] for c in spec_codes)
+          and all(diag_catalog.ENTRIES[c][0] == n for c, n, _ in rows),
+          f"spec={len(rows)} entries={len(diag_catalog.ENTRIES)} "
+          f"missing={sorted(spec_codes - set(msgs))}")
+    # tomllib absent (Python < 3.11): explicit error, not a crash
+    try:
+        cli_config.load(ROOT / "examples/truesharp.toml.example",
+                        _tomllib=None)
+        toml_msg = ""
+    except cli_config.ConfigError as e:
+        toml_msg = str(e)
+    check("config without tomllib -> explicit 3.11+/--no-config error",
+          "3.11" in toml_msg and "--no-config" in toml_msg, toml_msg)
     rc, out, _ = run(["--version"])
     check("version unfrozen draft", rc == 0 and "unfrozen" in out, out.strip())
 
@@ -61,6 +90,18 @@ def main():
         check("diagnostic exit1 TH104 pos caret no-output",
               rc == 1 and "TH104" in err and ":1:" in err and "^" in err
               and not (tmp/"bad.ttf").exists(), err.strip().splitlines()[0] if err else "")
+        check("diagnostic text has message body + hint",
+              "説明:" in err and "型・次元" in err and "修正提案:" in err,
+              err.strip().splitlines()[-1] if err else "")
+        rc, out, err = run([str(bad), "--no-config", "--format", "json"],
+                           cwd=tmp)
+        try:
+            diag = json.loads(out)["diagnostics"][0]
+        except Exception:
+            diag = {}
+        check("diagnostic json message+hint",
+              rc == 1 and diag.get("code") == "TH104"
+              and diag.get("message") and diag.get("hint"), str(diag)[:160])
         # usage / IO: exit2
         rc, _, _ = run([str(tmp/"missing.ts")])
         check("missing source exit2", rc == 2)
@@ -119,6 +160,122 @@ def main():
                             "-o", str(tmp/"x.ttf")])
         check("non-font input exit1 TH-diagnostic",
               rc == 1 and "TH" in err, err.strip()[:160])
+        # --- config file (truesharp.toml) ---
+        hello_src = (ROOT/"examples/hello.ts").read_text()
+        proj = tmp/"proj"; proj.mkdir()
+        (proj/"hello.ts").write_text(hello_src)
+        (proj/"truesharp.toml").write_text(
+            'format = "json"\noutput = "cfg.ttf"\n')
+        rc, out, err = run(["hello.ts"], cwd=proj)
+        try:
+            doc = json.loads(out)
+        except Exception:
+            doc = {}
+        check("config discovery (cwd) + output/format from config",
+              rc == 0 and (proj/"cfg.ttf").is_file()
+              and doc.get("config", "").endswith("truesharp.toml"),
+              (out+err).strip()[:160])
+        rc, out, err = run(["hello.ts", "-o", "cli.ttf",
+                            "--format", "text"], cwd=proj)
+        check("CLI overrides config output/format",
+              rc == 0 and (proj/"cli.ttf").is_file()
+              and out.startswith("ok:"), (out+err).strip()[:120])
+        # discovery upward from source dir; relative output resolves
+        # against the config dir, not cwd or the source dir
+        proj2 = tmp/"proj2"; (proj2/"sub").mkdir(parents=True)
+        (proj2/"sub/hello.ts").write_text(hello_src)
+        (proj2/"truesharp.toml").write_text('output = "out.ttf"\n')
+        rc, out, err = run([str(proj2/"sub/hello.ts")], cwd=tmp)
+        check("config discovery (source dir upward) + relative output",
+              rc == 0 and (proj2/"out.ttf").is_file()
+              and not (proj2/"sub/out.ttf").exists(),
+              (out+err).strip()[:160])
+        # check=true from config writes nothing
+        (proj2/"truesharp.toml").write_text(
+            'check = true\noutput = "never.ttf"\n')
+        rc, out, err = run([str(proj2/"sub/hello.ts")], cwd=tmp)
+        check("config check=true", rc == 0 and "check only" in out
+              and not (proj2/"never.ttf").exists(), out.strip())
+        # invalid configs: exit2 with the offending key named
+        bad_configs = [
+            ("unknown top key", 'mod = "replace"\n', "mod"),
+            ("modify key at top level", 'mode = "replace"\n', "[modify]"),
+            ("unknown modify key", '[modify]\nmod = "replace"\n', "modify.mod"),
+            ("type: selector_band str",
+             '[modify]\nselector_band = "wide"\n', "selector_band"),
+            ("type: selector_band bool",
+             '[modify]\nselector_band = true\n', "selector_band"),
+            ("type: quiet str", 'quiet = "yes"\n', "quiet"),
+            ("enum: mode", '[modify]\nmode = "append"\n', "mode"),
+            ("enum: gasp component",
+             '[modify.components]\ngasp = "keep-append"\n', "gasp"),
+            ("glyphs unsupported",
+             '[[modify.glyphs]]\nunicode = 65\n', "glyphs"),
+            ("TOML syntax", 'format = \n', "invalid TOML"),
+        ]
+        for label, text, needle in bad_configs:
+            cfgf = tmp/"bad.toml"; cfgf.write_text(text)
+            rc, out, err = run([str(proj/"hello.ts"), "--config",
+                                str(cfgf)], cwd=tmp)
+            check(f"config invalid exit2: {label}",
+                  rc == 2 and needle in err, err.strip()[:160])
+        rc, _, err = run([str(proj/"hello.ts"), "--config",
+                          str(tmp/"nope.toml")], cwd=tmp)
+        check("config --config missing exit2", rc == 2, err.strip()[:120])
+        rc, _, err = run([str(proj/"hello.ts"), "--config", "x.toml",
+                          "--no-config"], cwd=tmp)
+        check("config --config+--no-config exit2", rc == 2, err.strip()[:120])
+        # --no-config ignores a broken discovered config
+        (proj/"truesharp.toml").write_text('bogus = 1\n')
+        rc, out, err = run(["hello.ts", "--no-config", "-o", "nc.ttf"],
+                           cwd=proj)
+        check("--no-config ignores discovered config",
+              rc == 0 and (proj/"nc.ttf").is_file(), (out+err).strip()[:120])
+        # [modify] input is inert under explicit standalone
+        (proj/"truesharp.toml").write_text(
+            f'[modify]\ninput = "{DEJAVU}"\n')
+        rc, out, err = run(["hello.ts", "--profile", "standalone",
+                            "-o", "sa.ttf"], cwd=proj)
+        check("config [modify] inert under standalone",
+              rc == 0 and (proj/"sa.ttf").is_file(), (out+err).strip()[:120])
+        # modify entirely from config; mode=replace -> TH073 json
+        # message/hint/detail, then CLI --mode overrides to success
+        hint_src = (ROOT/"examples/hint-H.ts").read_text()
+        (proj/"hint-H.ts").write_text(hint_src)
+        (proj/"truesharp.toml").write_text(
+            'format = "json"\n[modify]\n'
+            f'input = "{DEJAVU}"\noutput = "hinted.ttf"\n'
+            'mode = "replace"\n[modify.components]\ngasp = "keep"\n')
+        rc, out, err = run(["hint-H.ts"], cwd=proj)
+        try:
+            doc = json.loads(out); diag = doc["diagnostics"][0]
+        except Exception:
+            doc, diag = {}, {}
+        check("config modify replace TH073 json message/hint/detail",
+              rc == 1 and diag.get("code") == "TH073"
+              and diag.get("message") and diag.get("hint")
+              and diag.get("detail")
+              and doc.get("profile") == "modify", str(diag)[:200])
+        rc, out, err = run(["hint-H.ts", "--mode", "keep-append"],
+                           cwd=proj)
+        try:
+            doc = json.loads(out)
+        except Exception:
+            doc = {}
+        check("config modify input/output/components + CLI mode override",
+              rc == 0 and (proj/"hinted.ttf").is_file()
+              and doc.get("mode") == "keep-append"
+              and doc.get("components") == {"gasp": "keep"},
+              (out+err).strip()[:200])
+
+        # outline input via config reaches the standalone route
+        (proj/"truesharp.toml").write_text(
+            'outline_json = "missing-outline.json"\n')
+        rc, out, err = run(["hello.ts", "-o", "ol.ttf"], cwd=proj)
+        check("config outline_json wired (missing -> exit2)",
+              rc == 2 and "outline input not found" in err,
+              err.strip()[:160])
+
         # OTS acceptance of DejaVu output if binary present (else FAIL)
         ots = ROOT / "kit/tools/ots-build/build/ots-sanitize"
         check("ots-sanitize present", ots.is_file(), str(ots))

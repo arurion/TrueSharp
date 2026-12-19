@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""Config file support for the TrueSharp 7.1.0-rc1 CLI.
+
+Schema (TOML; [modify] keys follow spec section 5.7.2, the rest are
+CLI-level extensions documented in README.md):
+
+    profile = "auto"            # auto | standalone | modify
+    output  = "out.ttf"         # default output path
+    outline_json = "glyphs.json"  # standalone outline input (spec 1.1.2)
+    outline_font = "base.ttf"     # standalone: borrow outlines (UPEM 2048)
+    format  = "text"            # text | json
+    check   = false
+    quiet   = false
+    verbose = false
+
+    [modify]
+    input  = "input.ttf"        # existing font (Modify profile)
+    output = "output.ttf"       # wins over top-level output in Modify
+    mode   = "keep-append"      # keep-append | replace
+    stab_host_time = "forbid"   # forbid | relocate
+    allow_checksum_mismatch = false
+    selector_band = 20          # non-negative integer (funits)
+
+    [modify.components]         # per-component mode overrides
+    fpgm = "keep-append"        # keep | replace | keep-append
+    gasp = "keep"               # keep | replace
+
+[[modify.glyphs]] from spec 5.7.2 is NOT supported by this CLI
+(target glyphs come from source declarations); its presence is an
+explicit error, never silently ignored.
+
+Precedence: CLI argument > config file > built-in default.
+Relative input/output paths in the config resolve against the
+config file's directory, not the process cwd.
+Unknown keys, wrong types, and bad enum values are ConfigError
+(the CLI reports them as usage errors, exit 2).
+
+Parsing uses stdlib tomllib (Python 3.11+); no new dependency.
+On Python < 3.11 a present/specified config file is an explicit
+ConfigError (rerun with --no-config or a newer Python); running
+without any config file works as before.
+
+This is not a GA / freeze / completion declaration.
+"""
+from __future__ import annotations
+
+import difflib
+from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11
+    tomllib = None  # type: ignore[assignment]
+
+CONFIG_NAME = "truesharp.toml"
+
+_TOP_KEYS = {"profile", "output", "outline_json", "outline_font",
+             "format", "check", "quiet", "verbose"}
+_MODIFY_KEYS = {"input", "output", "mode", "stab_host_time",
+                "allow_checksum_mismatch", "selector_band",
+                "components", "glyphs"}
+_COMPONENT_VALUES = {
+    "fpgm": ("keep", "replace", "keep-append"),
+    "prep": ("keep", "replace", "keep-append"),
+    "cvt": ("keep", "replace", "keep-append"),
+    "glyph_instr": ("keep", "replace", "keep-append"),
+    "gasp": ("keep", "replace"),
+}
+
+
+class ConfigError(Exception):
+    """Config file problem; CLI maps this to exit 2."""
+
+
+def discover(*start_dirs: Path) -> Path | None:
+    """First truesharp.toml searching upward from each start dir."""
+    seen: set[Path] = set()
+    for start in start_dirs:
+        try:
+            cur = start.resolve()
+        except OSError:
+            continue
+        for directory in (cur, *cur.parents):
+            if directory in seen:
+                continue
+            seen.add(directory)
+            candidate = directory / CONFIG_NAME
+            if candidate.is_file():
+                return candidate
+    return None
+
+
+def _fail(path: Path, msg: str) -> ConfigError:
+    return ConfigError(f"config {path}: {msg}")
+
+
+def _unknown(path: Path, where: str, keys: set, allowed: set) -> None:
+    for key in sorted(keys - allowed):
+        close = difflib.get_close_matches(key, sorted(allowed), n=1)
+        hint = f" (did you mean '{close[0]}'?)" if close else ""
+        raise _fail(path, f"unknown key '{where}{key}'{hint}; "
+                          f"allowed: {', '.join(sorted(allowed))}")
+
+
+def _typename(value) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    return type(value).__name__
+
+
+def _str(path, where, value, choices=None) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise _fail(path, f"'{where}' must be a non-empty string, "
+                          f"got {_typename(value)} {value!r}")
+    if choices is not None and value not in choices:
+        raise _fail(path, f"'{where}' must be one of "
+                          f"{'|'.join(choices)}, got {value!r}")
+    return value
+
+
+def _bool(path, where, value) -> bool:
+    if not isinstance(value, bool):
+        raise _fail(path, f"'{where}' must be a boolean (true/false), "
+                          f"got {_typename(value)} {value!r}")
+    return value
+
+
+def load(path: Path, _tomllib=tomllib) -> dict:
+    """Parse+validate config; return {'top': {...}, 'modify': {...}}.
+
+    Path values (output/input) are returned as absolute strings
+    resolved against the config file's directory.
+    """
+    if _tomllib is None:
+        raise _fail(path, "reading a config file requires Python 3.11+ "
+                          "(stdlib tomllib); rerun with --no-config or "
+                          "a newer Python")
+    try:
+        with path.open("rb") as f:
+            raw = _tomllib.load(f)
+    except OSError as e:
+        raise _fail(path, f"cannot read config file: {e}") from e
+    except _tomllib.TOMLDecodeError as e:
+        raise _fail(path, f"invalid TOML: {e}") from e
+    if not isinstance(raw, dict):  # tomllib always returns dict
+        raise _fail(path, "top level must be a TOML table")
+
+    base = path.resolve().parent
+
+    def resolve(value: str) -> str:
+        p = Path(value).expanduser()
+        return str(p if p.is_absolute() else (base / p).resolve())
+
+    for key in sorted(set(raw) - {"modify"} - _TOP_KEYS):
+        if key in _MODIFY_KEYS:
+            raise _fail(path, f"unknown key '{key}'; it belongs in the "
+                              f"[modify] table as 'modify.{key}'")
+    _unknown(path, "", set(raw) - {"modify"}, _TOP_KEYS)
+    top: dict = {}
+    if "profile" in raw:
+        top["profile"] = _str(path, "profile", raw["profile"],
+                              ("auto", "standalone", "modify"))
+    if "output" in raw:
+        top["output"] = resolve(_str(path, "output", raw["output"]))
+    for key in ("outline_json", "outline_font"):
+        if key in raw:
+            top[key] = resolve(_str(path, key, raw[key]))
+    if "format" in raw:
+        top["format"] = _str(path, "format", raw["format"],
+                             ("text", "json"))
+    for key in ("check", "quiet", "verbose"):
+        if key in raw:
+            top[key] = _bool(path, key, raw[key])
+
+    modify: dict = {}
+    if "modify" in raw:
+        section = raw["modify"]
+        if not isinstance(section, dict):
+            raise _fail(path, f"'modify' must be a table ([modify]), "
+                              f"got {_typename(section)} {section!r}")
+        _unknown(path, "modify.", set(section), _MODIFY_KEYS)
+        if "glyphs" in section:
+            raise _fail(path, "'modify.glyphs' is not supported by this "
+                              "CLI (target glyphs come from source "
+                              "declarations); remove it")
+        if "input" in section:
+            modify["input"] = resolve(
+                _str(path, "modify.input", section["input"]))
+        if "output" in section:
+            modify["output"] = resolve(
+                _str(path, "modify.output", section["output"]))
+        if "mode" in section:
+            modify["mode"] = _str(path, "modify.mode", section["mode"],
+                                  ("keep-append", "replace"))
+        if "stab_host_time" in section:
+            modify["stab_host_time"] = _str(
+                path, "modify.stab_host_time", section["stab_host_time"],
+                ("forbid", "relocate"))
+        if "allow_checksum_mismatch" in section:
+            modify["allow_checksum_mismatch"] = _bool(
+                path, "modify.allow_checksum_mismatch",
+                section["allow_checksum_mismatch"])
+        if "selector_band" in section:
+            value = section["selector_band"]
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or value < 0:
+                raise _fail(path, "'modify.selector_band' must be a "
+                                  "non-negative integer, got "
+                                  f"{_typename(value)} {value!r}")
+            modify["selector_band"] = value
+        if "components" in section:
+            comps = section["components"]
+            if not isinstance(comps, dict):
+                raise _fail(path, "'modify.components' must be a table "
+                                  "([modify.components]), got "
+                                  f"{_typename(comps)} {comps!r}")
+            _unknown(path, "modify.components.", set(comps),
+                     set(_COMPONENT_VALUES))
+            modify["components"] = {
+                key: _str(path, f"modify.components.{key}", value,
+                          _COMPONENT_VALUES[key])
+                for key, value in comps.items()}
+    return {"top": top, "modify": modify}
+
+
+def merge(args, cfg: dict, cli_format) -> tuple[str, dict]:
+    """Apply config under CLI values on argparse namespace `args`.
+
+    CLI (non-None) > config > built-in default.  Returns
+    (effective profile, modify components).  [modify] input/output
+    are inert under an explicit standalone profile; a CLI
+    --input-font with standalone is left in place so the caller
+    reports it as a usage error, as before config support.
+    """
+    top, modify = cfg["top"], cfg["modify"]
+
+    def pick(cli_value, cfg_value, default):
+        if cli_value is not None:
+            return cli_value
+        return default if cfg_value is None else cfg_value
+
+    args.format = pick(cli_format, top.get("format"), "text")
+    args.profile = pick(args.profile, top.get("profile"), "auto")
+    args.outline_json = pick(getattr(args, "outline_json", None),
+                             top.get("outline_json"), None)
+    args.outline_font = pick(getattr(args, "outline_font", None),
+                             top.get("outline_font"), None)
+    args.check = pick(args.check, top.get("check"), False)
+    args.quiet = pick(args.quiet, top.get("quiet"), False)
+    args.verbose = pick(args.verbose, top.get("verbose"), False)
+    args.mode = pick(args.mode, modify.get("mode"), "keep-append")
+    args.stab_host_time = pick(args.stab_host_time,
+                               modify.get("stab_host_time"), "forbid")
+    args.allow_checksum_mismatch = pick(
+        args.allow_checksum_mismatch,
+        modify.get("allow_checksum_mismatch"), False)
+    args.selector_band = pick(args.selector_band,
+                              modify.get("selector_band"), None)
+
+    cli_input = args.input_font
+    if args.profile == "auto":
+        profile = "modify" if (cli_input or modify.get("input")) \
+            else "standalone"
+    else:
+        profile = args.profile
+    args.input_font = cli_input if profile == "standalone" else \
+        (cli_input or modify.get("input"))
+    if not args.output:
+        args.output = (modify.get("output")
+                       if profile == "modify" else None) \
+            or top.get("output")
+    return profile, modify.get("components", {})

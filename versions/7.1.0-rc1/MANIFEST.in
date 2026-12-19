@@ -1,0 +1,22 @@
+# sdist contents: exactly what setup.py needs to rebuild the wheel,
+# plus the CLI test for reference.  Everything else in the working
+# tree (ELF binaries, kit/tools, ga-lean, logs, reports, generated
+# files) stays out.  Keep in sync with the allowlist in setup.py.
+include pyproject.toml setup.py README.md MANIFEST.in
+include truesharp.py test_cli.py test_outline_cli.py
+include cli_config.py diag_catalog.py outline_input.py
+include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
+include spec/truesharp-spec-7.1.0-rc1-draft.md
+include examples/compute.ts examples/hello.ts examples/hint-H.ts
+include examples/outline-H.json examples/standalone-H.ts
+include examples/truesharp.toml.example
+include kit/patched/cmapspec.py kit/patched/comptest.py
+include kit/patched/extraction.py kit/patched/fullfont.py
+include kit/patched/fullpath.py kit/patched/geo.py
+include kit/patched/gposspec.py kit/patched/refparser.py
+include kit/patched/stage2_cases.py kit/patched/stage4_cases.py
+include kit/patched/tsc.py kit/patched/tsfuzz.py
+include kit/patched/tsparse.py kit/patched/vthelpers.py
+include kit/patched/vtlib.py kit/patched/ws_guard.py
+include modify/generate.py modify/modify_proto.py modify/source.py
+include modify/stackpeak.py modify/storage_plan.py

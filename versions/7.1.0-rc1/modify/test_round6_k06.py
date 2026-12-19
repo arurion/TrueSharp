@@ -267,16 +267,25 @@ def main() -> int:
               f2["maxp"].maxSizeOfInstructions == glyph_max,
               f"(maxSize={f2['maxp'].maxSizeOfInstructions})")
 
-    # fpgm 置換時は保持される埋め込み命令が孤立参照として止まる
-    # (DejaVu は他グリフにも既存命令があるため、ここでは全グリフを
-    # 対象に含めても space を対象に含めなければ止まることを見る)
+    # fpgm/cvt 置換時の非対象埋め込み命令は、参照の無さを静的証明
+    # できれば保持して受理する (仕様5.7.6.1、コンパイラ第二弾 B)。
+    # ここの埋め込みは SVTCA[x] のみで旧 FDEF/CVT/Storage を参照
+    # しないため、全グリフ対象 + space 非対象でも成功し、埋め込みは
+    # そのまま保持される。参照あり (CALL 等) の埋め込みが TH073 に
+    # なることは test_compiler2_replace.py の合成ケースで固定する
+    # (埋め込み経路も同じ _retained_chunks を通る)。
     all_targets = {i: b"" for i in range(len(order))
                    if font["glyf"][order[i]].numberOfContours != 0}
-    run(embedded_src, mp.ModifyConfig(
+    out = run(embedded_src, mp.ModifyConfig(
             components={"fpgm": "replace", "prep": "replace",
                         "cvt": "replace", "glyph_instr": "replace"}),
-        mp.Payload(glyph_instr=all_targets), mp.TH073,
-        "fpgm 置換時に非対象の埋め込み命令で TH073")
+        mp.Payload(glyph_instr=all_targets), None,
+        "参照なし埋め込みは fpgm/cvt 置換でも保持して受理")
+    if out is not None:
+        check("置換後も参照なし埋め込みが保持される",
+              raw_glyph_slice(out, space_gid, len(order))
+              .rstrip(b"\0").endswith(instr)
+              and checksum_ok(out))
 
     # 32,768B 超の埋め込み命令も保持する (instructionLength は uint16)
     big_instr = NOP * 40000

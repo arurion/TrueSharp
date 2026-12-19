@@ -45,9 +45,11 @@
   これは31ケースの範囲の主張であり、GA・凍結・完了の
   宣言ではない。UNINTEGRATED 3件と各系統の残FAILは
   解消していない。
-- 本 STATUS は round12 統合時点の作業場実態へ追随させた。
-  ZIP は round12 時点で再梱包済み（作成記録は
-  `reports/package-7.1.md`、ZIP自身のハッシュ記録のためZIP外）。
+- 本 STATUS は round12 統合時点の作業場実態へ追随させた後、
+  2026-12-19 のコンパイラ第二弾統合時点へも追随させた
+  （末尾「コンパイラ第二弾」節）。ZIP は第二弾統合時点で
+  再梱包済み（作成記録は `reports/package-7.1.md`、
+  ZIP自身のハッシュ記録のためZIP外）。
 
 ## 入ったもの
 
@@ -771,15 +773,18 @@ NormativeLaw は歴史表として残ること、閾値言及・用語DAG・
   各系統の残FAILは解消していない
   （`reports/round11-acceptance.md`・`reports/round12.md`）。
 
-## 同梱物・除外（round12 再梱包ZIPの記録）
+## 同梱物・除外（コンパイラ第二弾統合時 再梱包ZIPの記録）
 
-以下は round12 時点で再梱包したZIPの記録である。作成記録の詳細
-（サイズ・ハッシュ・マニフェスト照合）は `reports/package-7.1.md`
-（ZIP外）を正とする。
+以下は 2026-12-19 コンパイラ第二弾統合時点で再梱包したZIPの
+記録である。作成記録の詳細（サイズ・ハッシュ・マニフェスト照合）は
+`reports/package-7.1.md`（ZIP外）を正とする。
 
 - 同梱: `README.md`、`STATUS.md`、`MANIFEST.sha256`、`docs/`
-  （キックオフ計画）、`spec/`、`ga-lean/`、`kit/`、`modify/`、
-  `reports/`。
+  （キックオフ計画）、`truesharp.py`、`cli_config.py`、
+  `diag_catalog.py`、`outline_input.py`、`test_cli.py`、
+  `test_outline_cli.py`、`pyproject.toml`、`setup.py`、
+  `MANIFEST.in`、`.gitignore`、`examples/`、`spec/`、`ga-lean/`、
+  `kit/`、`modify/`、`packaging/`、`reports/`。
 - 除外: `__pycache__/`・`*.pyc`、生成途中 `*.ttf`、および
   qemu・OTS・FreeTypeドライバ等のELFバイナリ
   （`kit/tools/ftruncnt/qemu-i386-static`、
@@ -813,3 +818,39 @@ NormativeLaw は歴史表として残ること、閾値言及・用語DAG・
 - これは利便性の追加であり、GA・凍結・完了宣言ではない。
   Standalone 輪郭はプレースホルダ、UNINTEGRATED 3件ほか
   上記残FAILは解消していない。
+
+## コンパイラ第二弾（2026-12-19 統合）
+
+統合報告は `reports/compiler2.md`。4系統:
+
+- A Standalone輪郭入力: `outline_input.py`、`--outline-json`
+  （仕様1.1.2、UPEM 2048固定）／`--outline-font`（UPEM 2048の
+  既存フォントから宣言グリフの輪郭のみ借用）。
+  `test_outline_cli.py` 38/38 PASS。借りるのは輪郭のみで
+  メトリクス・カーニングは借りず、UPEM≠2048は TH070。
+  輪郭入力なしのプレースホルダは不変。
+- B Modify replace緩和: 保持命令が置換対象（fpgm/cvt/Storage）を
+  参照しないことの静的証明を実装し、証明できた範囲だけ受理
+  （仕様5.7.6.1）。`modify/test_compiler2_replace.py` 42/42 PASS。
+  素の実フォントで一部グリフだけの replace は依然 TH073。
+  prep初期化副作用への依存は証明範囲外。
+- C 診断本文・修正提案＋設定ファイル: `diag_catalog.py`
+  （仕様7.1節92コード全件、機械照合済み）、`cli_config.py`
+  （`truesharp.toml`、CLI＞設定＞既定）。`test_cli.py` 56/56 PASS。
+  `[[modify.glyphs]]` は未対応として明示拒否（残FAIL）。
+- D パッケージ配布: `pyproject.toml`／`setup.py`
+  （allowlist staging、新モジュール・新examples込み）／
+  `MANIFEST.in`／`packaging/truesharp/`。wheel/sdistのローカル
+  ビルドまでは完了したが、**別venvへのインストール実測
+  （console script `truesharp` での実行・作業場CLIとの出力一致）は
+  実行リスクチェックのため明示承認待ちで未完了**であり、
+  「パッケージとして動く」は未証明。外部公開はしていない。
+  editable install非対応、ライセンス未宣言（private前提）。
+
+統合時主要回帰（逐次、全てexit 0、分母は各スイートのみ）:
+test_cli 56/56、test_outline_cli 38/38、test_fullpath 39/39、
+test_k05_typecheck 154/154、modify/test_modify 74/74、
+modify/test_integration4 38/38、
+modify/test_compiler2_replace 42/42、受け入れハーネス
+PASS 31 / FAIL 0 / 全31件。UNINTEGRATED 3件と上記残FAILは
+解消していない。GA・凍結・完了宣言ではない。

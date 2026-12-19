@@ -1,0 +1,5 @@
+# Packaging / Python build artifacts (never commit or bundle)
+build/
+dist/
+*.egg-info/
+__pycache__/

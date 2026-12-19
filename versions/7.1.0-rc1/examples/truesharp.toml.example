@@ -1,0 +1,34 @@
+# TrueSharp CLI config example. Copy to truesharp.toml (discovered
+# upward from the cwd and the source directory) or pass --config.
+# CLI arguments override config values. Relative input/output paths
+# resolve against this file's directory. Unknown keys / wrong types
+# are usage errors (exit 2). Requires Python 3.11+ (stdlib tomllib).
+
+# profile = "auto"        # auto | standalone | modify
+# output  = "out.ttf"     # default output (Modify: [modify] output wins)
+# outline_json = "glyphs.json"  # standalone outline input (spec 1.1.2)
+# outline_font = "base.ttf"     # standalone: borrow outlines (UPEM 2048)
+# format  = "text"        # text | json
+# check   = false         # validate/generate, write no output file
+# quiet   = false
+# verbose = false
+
+[modify]
+# input  = "input.ttf"    # existing TrueType font to modify
+# output = "output.ttf"
+mode   = "keep-append"    # keep-append | replace
+stab_host_time = "forbid" # forbid | relocate
+# allow_checksum_mismatch = false
+# selector_band = 20      # Baseline/CapHeight band half-width (funits)
+
+# Per-component mode overrides (spec 5.7.2; gasp: keep | replace,
+# others: keep | replace | keep-append). Omit to follow mode.
+# [modify.components]
+# fpgm        = "keep-append"
+# prep        = "keep-append"
+# cvt         = "keep-append"
+# glyph_instr = "keep-append"
+# gasp        = "keep"
+
+# [[modify.glyphs]] is not supported by this CLI (target glyphs come
+# from source declarations); specifying it is an explicit error.

@@ -56,6 +56,14 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
     # Standalone: ソースからフォントを合成
     python3 truesharp.py examples/hello.ts -o hello.ttf
 
+    # Standalone + 実輪郭（仕様1.1.2のJSON、またはUPEM 2048の
+    # 既存フォントから宣言グリフの輪郭だけを借用）
+    python3 truesharp.py examples/standalone-H.ts \
+      --outline-json examples/outline-H.json -o H.ttf
+    python3 truesharp.py examples/standalone-H.ts \
+      --outline-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+      -o H.ttf
+
     # Modify: 既存 TrueType フォントへヒンティングを追加
     python3 truesharp.py examples/hint-H.ts \
       --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
@@ -68,13 +76,59 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
 - `--input-font` があれば Modify、無ければ Standalone
   （`--profile` で明示も可）。入力フォントは上書きしない。
 - 診断は `file:line:col: error: TH104 TypeMismatch` 形式で
-  ソース行とキャレット付き。`--format json` で機械可読サマリ。
+  ソース行とキャレット付き。続けて仕様7.1節の日本語説明本文
+  （`説明:`）と修正提案（`修正提案:`）を表示する。全92コード
+  網羅をテストで機械確認済み。`--format json` では診断ごとに
+  `message`（説明本文）・`hint`（修正提案）・`detail`
+  （Modify側の具体的理由、ある場合）を含む機械可読サマリ。
+- 設定ファイル `truesharp.toml` を cwd とソースのディレクトリ
+  から上方探索する（`--config PATH` で明示、`--no-config` で
+  無効化）。優先順位は CLI引数 ＞ 設定ファイル ＞ 既定値。
+  `[modify]` 節は仕様5.7.2の項目（input/output/mode/
+  stab_host_time/components）＋CLI拡張（allow_checksum_mismatch/
+  selector_band）、トップレベルは profile/output/outline_json/
+  outline_font/format/check/quiet/verbose。相対パスは設定
+  ファイルのディレクトリ基準。未知キー・型不正・列挙値不正は
+  キー名付きで exit 2。`[[modify.glyphs]]` は未対応として
+  明示的に拒否する（対象グリフはソース宣言で指定）。
+  例は `examples/truesharp.toml.example`。読み取りには
+  Python 3.11+（標準 `tomllib`、依存追加なし）が必要で、
+  無い環境で設定ファイルがある場合は exit 2 で明示する
+  （設定なし・`--no-config` なら従来どおり動く）。
 - 終了コード: 0 成功（警告可）／1 コンパイル診断／
-  2 使用法・I/O／3 内部エラー。
-- 使用例は `examples/`（hello / hint-H / compute）。
+  2 使用法・I/O・設定ファイル／3 内部エラー。
+- 使用例は `examples/`（hello / hint-H / compute / standalone-H）。
   CLIテストは `python3 test_cli.py`（実在フォント3書体・OTS含む。
   件数はこのスイートのみで、受け入れ31件へ合算しない）。
-- 限界（FAILとして残す）: Standalone のグリフ輪郭は参照モデルの
-  プレースホルダであり描画された字形ではない。Modify の
-  replace モードは対象外グリフに旧参照が残り得る場合 TH073 で
-  拒否する。UNINTEGRATED 3件ほか `STATUS.md` の残FAILは解消していない。
+  輪郭入力テストは `python3 test_outline_cli.py`（出力輪郭が
+  入力と一致することの実測含む）。
+- Standalone の実輪郭は `--outline-json`（仕様1.1.2正規JSON、
+  unitsPerEm 2048固定）か `--outline-font`（UPEM 2048の既存
+  TrueTypeから宣言グリフの輪郭のみ借用。メトリクス・カーニングは
+  借りず、送り幅は仕様5.2.2の補完か `metrics()` 明示による）で
+  与える。UPEMが違うフォントは黙って換算せず TH070 で拒否する
+  （そのフォント自体をヒントするなら Modify を使う）。
+- 限界（FAILとして残す）: 輪郭入力なしの Standalone グリフ輪郭は
+  参照モデルのプレースホルダであり描画された字形ではない。Modify の
+  replace モードは、保持される既存命令が置換対象（fpgm/cvt、
+  割当が戻る Storage）を参照しないことを静的走査で証明できた
+  範囲だけ受理し、証明できない場合は TH073 で拒否する
+  （仕様5.7.6.1、`reports/compiler2-replace.md`）。
+  UNINTEGRATED 3件ほか `STATUS.md` の残FAILは解消していない。
+
+## パッケージ（private、未凍結）
+
+`pyproject.toml`／`setup.py`／`MANIFEST.in`／
+`packaging/truesharp/` で wheel/sdist をローカルビルドできる
+（version `7.1.0rc1`、console script `truesharp`、
+`Private :: Do Not Upload`。PyPI等へ公開しない）。
+作業場レイアウトを単一の真実とし、ビルド時に明示allowlist
+（CLI本体・`diag_catalog.py`・`cli_config.py`・
+`outline_input.py`・kit/patched閉包・modify・spec・examples）
+だけを相対レイアウト保存でstagingする。ELF・テスト・ログは
+同梱しない。editable install（`pip install -e .`）は非対応。
+
+**注意: 別venvへのインストール実測は未完了**（実行リスク
+チェックのため明示承認待ち。`reports/compiler2.md` 参照）。
+「パッケージとしてインストールして動く」は未証明であり、
+現時点で確実なのは作業場での `python3 truesharp.py` 実行である。

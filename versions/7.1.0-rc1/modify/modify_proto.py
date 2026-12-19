@@ -5,8 +5,12 @@ modify-profile.md の規則のうち、フォント入出力まわりを fontToo
 True# コンパイラ本体は含まない。生成コードは Payload としてバイト列で受け取る。
 
 対応: B01-B15 の入出力・保持・オフセット・原子性まわり (gasp replace 含む)。
-未対応: True# ソースのコンパイル、セレクタ抽出、孤立参照の完全な静的証明
-        (保守的に TH073 で止める)。HarfBuzz/OTS 受理はテスト側で検証する。
+Replace 時の孤立参照は、保持される既存命令を実デコードして置換対象
+(fpgm/cvt、割当が 0 へ戻る場合の Storage) への参照が無いことを証明
+できた範囲だけ受理し、証明できない場合は TH073 で止める
+(_check_orphan_references、仕様5.7.6.1)。
+未対応: True# ソースのコンパイル、セレクタ抽出。
+HarfBuzz/OTS 受理はテスト側で検証する。
 """
 from __future__ import annotations
 
@@ -501,6 +505,190 @@ def has_existing_instructions(font: TTFont, exclude_gids: set[int]) -> bool:
     return False
 
 
+# --- Replace 時の孤立参照の静的証明 (B08、仕様5.7.6.1) ---------------------
+#
+# 従来は「保持される既存命令があれば一律 TH073」だったが、仕様は
+# 静的走査で参照の無さを証明できれば受理してよいと定める。証明の
+# 範囲は次に限る (それ以外は従来どおり TH073 で止める):
+#
+# - 保持コード = 出力に残る既存命令列の全部。すなわち keep /
+#   keep-append の fpgm・prep (keep-append の対象グリフでは旧命令列が
+#   前置として残る)、glyph_instr=replace の非対象グリフ、keep /
+#   keep-append の全グリフ、輪郭数0グリフ埋め込み命令。
+# - fpgm 置換時: 保持コードに CALL/LOOPCALL (旧 FDEF 参照) が無いこと。
+#   保持コード内の FDEF も、新 FDEF 番号 (0 起点) と衝突・上書きし得る
+#   ため証明不能とする (保持される fpgm 自身の FDEF は対象外。
+#   fpgm が保持される場合は fpgm 置換ではない)。
+# - cvt 置換時: 保持コードに CVT 参照命令 (RCVT/WCVTP/WCVTF/MIAP/
+#   MIRP/DELTAC1-3) が無いこと。保持される fpgm 本体内の CVT 参照も
+#   含む (従来判定はこれを見ていなかった)。
+# - Storage 割当が 0 へ戻る場合 (fpgm/prep/glyph_instr が全て replace
+#   で BaseStorage=0、かつ既存 maxStorage>0 か新規割当・stab がある):
+#   保持コードに WS/RS が無いこと。旧スロットは新規割当と重なり、
+#   maxStorage も縮み得るためである。
+# - 証明不能として常に止めるもの: IDEF (opcode 再定義で以後の意味が
+#   変わる)、DEBUG/GETVARIATION、予約 opcode、切断した PUSH
+#   オペランド、対応しない FDEF/ENDF、WE_HAVE_INSTRUCTIONS フラグ
+#   だけあって命令列が読めない複合グリフ。
+#
+# PUSH オペランドは実デコードして読み飛ばすため、オペランド値が
+# CALL 等の opcode 値と一致しても参照とはみなさない。逆に分岐の
+# 到達可能性は解析しない: 到達不能コード内の参照でも止める
+# (保守的)。prep 置換に伴う Graphics State・初期化副作用への依存
+# (旧 prep が設定した丸め/DELTA ベース等) は孤立参照ではなく
+# replace 指定自体の意味論であり、本証明の範囲外である。
+
+_FDEF_REF_OPS = {0x2A, 0x2B}                    # LOOPCALL, CALL
+_CVT_REF_OPS = ({0x3E, 0x3F,                     # MIAP[0/1]
+                 0x44, 0x45,                     # WCVTP, RCVT
+                 0x70,                           # WCVTF
+                 0x73, 0x74, 0x75}               # DELTAC1-3
+                | set(range(0xE0, 0x100)))       # MIRP[flags]
+_STORAGE_REF_OPS = {0x42, 0x43}                  # WS, RS
+# IDEF/DEBUG/GETVARIATION と予約 opcode (stackpeak の opcode 表と一致)。
+_UNPROVABLE_OPS = ({0x28, 0x4F, 0x7B, 0x83, 0x84, 0x89, 0x8F, 0x90, 0x91}
+                   | set(range(0x92, 0xB0)))
+_OP_NAMES = {0x2A: "LOOPCALL", 0x2B: "CALL", 0x2C: "FDEF", 0x2D: "ENDF",
+             0x3E: "MIAP", 0x3F: "MIAP", 0x42: "WS", 0x43: "RS",
+             0x44: "WCVTP", 0x45: "RCVT", 0x70: "WCVTF",
+             0x73: "DELTAC1", 0x74: "DELTAC2", 0x75: "DELTAC3",
+             0x89: "IDEF", 0x4F: "DEBUG", 0x91: "GETVARIATION"}
+
+
+def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
+                         fpgm_replaced: bool, cvt_replaced: bool,
+                         storage_reset: bool) -> str | None:
+    """保持命令列1つを走査し、孤立参照・証明不能の理由を返す (無ければ None)。"""
+    i = 0
+    fdef_depth = 0
+    while i < len(bc):
+        op = bc[i]
+        i += 1
+        # PUSH 系はオペランドを読み飛ばす (切断は証明不能)。
+        if 0xB0 <= op <= 0xB7:                    # PUSHB[n]
+            n = op - 0xAF
+            if i + n > len(bc):
+                return f"{label}: PUSHB オペランドが切断している"
+            i += n
+            continue
+        if 0xB8 <= op <= 0xBF:                    # PUSHW[n]
+            n = op - 0xB7
+            if i + 2 * n > len(bc):
+                return f"{label}: PUSHW オペランドが切断している"
+            i += 2 * n
+            continue
+        if op in (0x40, 0x41):                    # NPUSHB / NPUSHW
+            if i >= len(bc):
+                return f"{label}: NPUSH の要素数が切断している"
+            n = bc[i] * (1 if op == 0x40 else 2)
+            i += 1
+            if i + n > len(bc):
+                return f"{label}: NPUSH オペランドが切断している"
+            i += n
+            continue
+        if op in _UNPROVABLE_OPS:
+            name = _OP_NAMES.get(op, f"予約 opcode 0x{op:02X}")
+            return f"{label}: {name} を含むため参照の無さを証明できない"
+        if op == 0x2C:                            # FDEF
+            if fpgm_replaced and not is_fpgm:
+                return (f"{label}: FDEF が新 fpgm の関数番号と"
+                        "衝突し得るため証明できない")
+            fdef_depth += 1
+            continue
+        if op == 0x2D:                            # ENDF
+            if fdef_depth == 0:
+                return f"{label}: 対応する FDEF のない ENDF がある"
+            fdef_depth -= 1
+            continue
+        if fpgm_replaced and op in _FDEF_REF_OPS:
+            return (f"{label}: {_OP_NAMES[op]} が置換される旧 fpgm の"
+                    "関数を参照し得る")
+        if cvt_replaced and op in _CVT_REF_OPS:
+            name = "MIRP" if op >= 0xE0 else _OP_NAMES[op]
+            return (f"{label}: {name} が置換される旧 cvt を"
+                    "参照し得る")
+        if storage_reset and op in _STORAGE_REF_OPS:
+            return (f"{label}: {_OP_NAMES[op]} が割当の戻る Storage を"
+                    "参照し得る")
+    if fdef_depth:
+        return f"{label}: FDEF が ENDF で閉じていない"
+    return None
+
+
+def _retained_chunks(font: TTFont, modes: dict[str, str],
+                     targets: set[int]):
+    """出力に残る既存命令列を (label, bytecode, is_fpgm) で列挙する。
+
+    命令列が読めないのに保持される形 (WE_HAVE_INSTRUCTIONS フラグのみ)
+    は (label, None, False) として証明不能に倒す。
+    """
+    if modes["fpgm"] != "replace" and "fpgm" in font:
+        bc = font["fpgm"].program.getBytecode()
+        if bc:
+            yield ("fpgm", bc, True)
+    if modes["prep"] != "replace" and "prep" in font:
+        bc = font["prep"].program.getBytecode()
+        if bc:
+            yield ("prep", bc, False)
+    order = font.getGlyphOrder()
+    glyf = font["glyf"]
+    embedded = _embedded_zero_contour(font)
+    for gid, name in enumerate(order):
+        if modes["glyph_instr"] == "replace" and gid in targets:
+            continue  # 対象グリフの旧命令は破棄される
+        if gid in embedded:
+            yield (f"glyph {name!r} (gid={gid}, 輪郭数0埋め込み)",
+                   embedded[gid][12:], False)
+            continue
+        glyph = glyf[name]
+        bc = glyph.program.getBytecode() \
+            if hasattr(glyph, "program") else b""
+        if bc:
+            yield (f"glyph {name!r} (gid={gid})", bc, False)
+        elif glyph.isComposite() and glyph.components and any(
+                c.flags & 0x0100 for c in glyph.components):
+            yield (f"glyph {name!r} (gid={gid})", None, False)
+
+
+def _check_orphan_references(font: TTFont, plan: "Plan",
+                             payload: Payload) -> None:
+    """Replace 時の孤立参照を静的証明し、証明できなければ TH073。
+
+    fpgm/cvt のいずれも置換せず Storage 割当も戻らない場合は、
+    保持コードの参照先が全て残るため検査自体が不要である。
+    """
+    modes = plan.modes
+    fpgm_replaced = modes["fpgm"] == "replace"
+    cvt_replaced = modes["cvt"] == "replace"
+    # Storage 割当が 0 へ戻るのは fpgm/prep/glyph_instr が全て
+    # replace の場合だけである (plan_bases)。既存 maxStorage=0 の
+    # keep-append で BaseStorage=0 なのは「戻る」のではなく元々 0 で
+    # あり、従来どおり検査対象にしない。
+    storage_reset = (
+        all(modes[c] == "replace"
+            for c in ("fpgm", "prep", "glyph_instr"))
+        and (font["maxp"].maxStorage > 0 or payload.new_storage > 0
+             or payload.uses_stab))
+    if not (fpgm_replaced or cvt_replaced or storage_reset):
+        return
+    targets = set(payload.glyph_instr.keys())
+    for label, bc, is_fpgm in _retained_chunks(font, modes, targets):
+        if bc is None:
+            reason = (f"{label}: WE_HAVE_INSTRUCTIONS があるが"
+                      "命令列が読めないため証明できない")
+        else:
+            reason = _scan_retained_chunk(
+                label, bc, is_fpgm=is_fpgm,
+                fpgm_replaced=fpgm_replaced, cvt_replaced=cvt_replaced,
+                storage_reset=storage_reset)
+        if reason is not None:
+            raise ModifyError(
+                TH073,
+                "Replace 時の孤立参照を証明できない: " + reason
+                + " (参照する全グリフを対象に含めるか、"
+                  "Keep+Append を使うこと)")
+
+
 # --- 計画 (B10, B12) --------------------------------------------------------
 
 def plan_bases(font: TTFont, config: ModifyConfig,
@@ -667,16 +855,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
                         existing_len, len(payload.glyph_instr[gid]),
                         gs_len=len(GS_INIT))
 
-    # Replace 時の孤立参照 (B08/§6.1): 保守的に止める
-    if modes["fpgm"] == "replace" or modes["cvt"] == "replace":
-        targets = set(payload.glyph_instr.keys())
-        kept_prep = modes["prep"] != "replace" and "prep" in font \
-            and len(font["prep"].program.getBytecode()) > 0
-        if kept_prep or has_existing_instructions(font, targets):
-            raise ModifyError(
-                TH073,
-                "fpgm/cvt 置換時に保持される既存命令が旧参照を持つ可能性がある "
-                "(全グリフを対象にするか Keep+Append を使うこと)")
+    # Replace 時の孤立参照 (B08/仕様5.7.6.1): 保持コードを実デコード
+    # して置換対象への参照が無いことを証明できた範囲だけ受理し、
+    # 証明できない場合は TH073 で止める (_check_orphan_references)。
+    _check_orphan_references(font, plan, payload)
 
     return plan
 

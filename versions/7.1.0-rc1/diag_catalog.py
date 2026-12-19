@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""Diagnostic message catalog for the TrueSharp 7.1.0-rc1 CLI.
+
+Message bodies are extracted at runtime from the spec draft's
+section 7.1 registry tables (code / name / Japanese description),
+so the CLI text cannot silently drift from the spec draft in this
+workspace.  Fix suggestions (hints) are authored here, one per
+registered code; test_cli.py mechanically checks that the spec
+table, the embedded name table below, and the hints all cover
+exactly the same code set (92 codes at the time of writing).
+
+TH114 is reserved/unregistered in the spec and must not be emitted;
+range endpoints such as TH099/TH100/TH199/TH200/TH299 are not codes.
+Codes outside the catalog describe as empty name/message/hint and
+the CLI still prints code + position (no crash, no invented text).
+
+This is not a GA / freeze / completion declaration.
+"""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+# code -> (name, hint).  Names mirror spec section 7.1; they are
+# embedded so name+hint still show if the spec draft is absent
+# (message body then degrades to empty, which the CLI omits).
+ENTRIES: dict[str, tuple[str, str]] = {
+    "TH001": ("SyntaxError", "指摘位置前後の括弧・セミコロン・属性/列挙値の綴りを確認し、仕様の文法に合わせてください。"),
+    "TH002": ("UnresolvedDoF", "対象軸に拘束アンカーを追加するか、セレクタ/軸指定を実輪郭のある要素へ変えてください。"),
+    "TH004": ("UndefinedSelector", "セレクタ名の綴りと、そのトポロジー要素がグリフ内に存在するか確認してください（存在しない要素は指定できません）。"),
+    "TH005": ("UndefinedToken", "tokens内の名前の綴り・宣言順を確認し、後方参照や循環参照を解消してください。"),
+    "TH007": ("UnsafeRawPointsRequired", "raw_ptを使うブロックに unsafe(RawPoints) を付けるか、通常セレクタで書き換えてください。"),
+    "TH008": ("InvalidLValue", "左辺は代入可能な変数/tape要素にしてください（tape.length等は読み取り専用です）。"),
+    "TH009": ("ReassignmentToVal", "valは不変です。再代入が必要ならvarで宣言し直してください。"),
+    "TH010": ("UndefinedVariable", "名前の綴りと宣言スコープを確認し、未宣言なら使用前に宣言してください。"),
+    "TH011": ("DuplicateIdentifier", "同名宣言を改名・削除するか、保護識別子でない名前へ変えてください。"),
+    "TH012": ("UnknownUnsafeFlag", "unsafeフラグ名を有効なフラグ（IgnoreDof/RawPoints/AllowStackGlitch/AllowCorruptor）へ直してください。"),
+    "TH013": ("BreakContinueOutsideLoop", "break/continueはループ内へ移すか、条件分岐で書き換えてください。"),
+    "TH014": ("InapplicableSelectorMethod", "セレクタ型に合うメソッド/軸へ変えるか、対象セレクタの型を確認してください。"),
+    "TH015": ("ReturnOutsideFunction", "returnはfnブロック内でのみ使えます。関数外の処理は文の流れで書いてください。"),
+    "TH016": ("ArgumentCountMismatch", "関数シグネチャに合わせて引数の個数を増減してください。"),
+    "TH017": ("ReturnTypeMismatch", "return式を戻り値型に合わせるか、関数の戻り値型宣言を直してください。"),
+    "TH018": ("DuplicateFunction", "同名関数のどちらかを改名するか、重複宣言を削除してください。"),
+    "TH019": ("RecursionDisallowed", "再帰をループ（while/for）へ書き換えてください（再帰呼び出しは禁止です）。"),
+    "TH020": ("MissingReturn", "全ての制御パス末尾にreturnを追加するか、戻り値型をvoidにしてください。"),
+    "TH021": ("InvalidReturnValue", "void関数では値を返さず、非void関数ではreturnに値を付けてください。"),
+    "TH022": ("GeometricOpInPrepDisallowed", "幾何操作はglyphブロック内へ移してください（prep/fpgm/トップレベルでは使えません）。"),
+    "TH023": ("RelationalTypeMismatch", "比較する両辺の単位型を揃えるか、castで変換してから比較してください。boolは等値比較のみです。"),
+    "TH024": ("UnaryTypeMismatch", "その型に使える単項演算子へ変えるか、被演算子の型を変換してください。"),
+    "TH025": ("IndexOutOfBounds", "インデックスを0以上N未満の定数に直すか、tape長を増やしてください。"),
+    "TH026": ("CircularComposition", "composeの参照関係から循環を取り除き、依存を一方向にしてください。"),
+    "TH027": ("InvalidExpressionStatement", "副作用のない式文は削除するか、代入・関数呼び出しなど効果のある文にしてください。"),
+    "TH028": ("ComponentGlyphNotFound", "コンポーネント名の綴りを確認し、宣言済みグリフ（Modifyでは入力フォント内グリフ）を指定してください。"),
+    "TH029": ("InvalidFloatLiteral", "小数には.pxサフィックスを付けるか、整数リテラルに直してください。"),
+    "TH030": ("InvalidAttributeArg", "Render属性のパラメータ名・型を仕様どおりに直し、重複指定を除いてください。"),
+    "TH031": ("InvalidTapeLength", "tape長は1以上65534以下の整数にしてください。"),
+    "TH032": ("GeometricSelectorsInCompositeDisallowed", "複合グリフ内ではセレクタ/raw_pt/when/stabを直接使わず、コンポーネント側で指定してください。"),
+    "TH033": ("KerningGlyphNotFound", "kerningのグリフ名の綴りと、宣言/入力フォント内の存在を確認してください。"),
+    "TH034": ("UnterminatedComment", "/* に対応する */ を追加してコメントを閉じてください。"),
+    "TH036": ("ConstTokenInCvtContext", "CVTを要求する箇所にはconstでないトークン（CVT登録される宣言）を使ってください。"),
+    "TH038": ("InvalidZeroComparison", "単位型との比較はリテラル0とのみ可能です。0と比較するか、両辺を同じ単位型に揃えてください。"),
+    "TH039": ("DuplicateRenderAttribute", "[Render(...)]はトップレベルに1回だけ宣言し、内容を統合してください。"),
+    "TH040": ("DuplicateUnicodeMapping", "同じコードポイントへの割当を1グリフに絞るか、別のコードポイントへ変えてください。"),
+    "TH041": ("DynamicComponentOffsetDisallowed", "composeオフセットは定数式にしてください（動的変数は使えません）。"),
+    "TH042": ("MetricsGlyphNotFound", "metricsのグリフ名の綴りと、宣言/入力フォント内の存在を確認してください。"),
+    "TH043": ("InvalidGlyphNameLength", "グリフ名を1〜63バイト（post正規化後）のASCII名にしてください。"),
+    "TH044": ("ConstantExpressionRequired", "その箇所は定数式専用です。リテラル/定数宣言で置き換えてください。"),
+    "TH045": ("InvalidTapeDeclarationScope", "tape宣言を許容スコープ（トップレベル/グリフ直下等）へ移してください。"),
+    "TH046": ("InvalidStabPlacement", "stabは単一グリフ直下に1つだけ配置してください（compute/制御構文内は不可）。"),
+    "TH047": ("UnsafeCorruptorRequired", "stabを使うブロックに unsafe(AllowCorruptor) を付けてください。"),
+    "TH048": ("UnsafeStackGlitchRequired", "asm/inject_bytecode_glitchには unsafe(AllowStackGlitch) を付けてください。"),
+    "TH049": ("IntegerOverflow", "値を32ビット符号付き（26.6含む）範囲内に収めるようリテラル/定数式を直してください。"),
+    "TH050": ("DuplicateDeclaration", "重複した宣言・属性・ペア・プロパティのどちらかを削除/統合してください。"),
+    "TH051": ("UnknownType", "型名の綴りを確認し、仕様にある型（int/px/funits/bool等）を指定してください。"),
+    "TH052": ("InvalidStabInterval", "stab intervalは正の値（0より大きいframes）にしてください。"),
+    "TH053": ("MissingRequiredProperty", "必須プロパティ（interval等）をstabブロックへ追加してください。"),
+    "TH054": ("NonStorableType", "幾何ハンドル型はvarに格納できません。val/直接使用に書き換えてください。"),
+    "TH055": ("UnconstrainedReferencePoint", "InterpolateBetweenの基準点を先に拘束するか、共通拘束軸のある基準点を選んでください。"),
+    "TH056": ("StaticGeometricOpInComputeDisallowed", "静的幾何操作/whenはglyph直下へ移してください（compute/制御構文内では不可。変位Shift系は可）。"),
+    "TH057": ("UndefinedFunction", "関数名の綴りと宣言を確認し、未宣言ならfpgm内に定義してください。"),
+    "TH058": ("FunctionAsValueDisallowed", "関数は呼び出し形 fn(...) で使うか、値が必要なら結果を変数へ代入してください。"),
+    "TH059": ("UndefinedMember", "その型に存在するメンバー名へ直すか、対象の型を確認してください。"),
+    "TH060": ("UninitializedGlobalReference", "prepでは初期化完了後のグローバルだけを参照するよう順序/参照先を直してください。"),
+    "TH061": ("InvalidShiftAmount", "シフト量は0〜31の定数にしてください。"),
+    "TH062": ("InterpolationConflict", "補間対象点と同一軸の動的変位を取り除くか、軸/対象点を変えて競合を解消してください。"),
+    "TH063": ("BinaryFieldOverflow", "対象フィールドの16/32ビット範囲に収まるよう値・要素数を減らしてください。"),
+    "TH064": ("CircularInterpolation", "InterpolateBetweenの依存関係から循環を取り除いてください。"),
+    "TH065": ("NotCallable", "呼び出せるのは関数だけです。対象が変数なら関数名へ直すか呼び出しをやめてください。"),
+    "TH066": ("NotIndexable", "インデックスアクセスはtape/Contourにのみ使えます。対象の型を確認してください。"),
+    "TH067": ("AmbiguousSelectorExtraction", "セレクタ候補が一意になるよう、より具体的なセレクタ指定に絞ってください。"),
+    "TH068": ("ConstraintConflict", "同一頂点・同一軸への異なる静的拘束を取り除き、拘束を一本化してください。"),
+    "TH069": ("EmptyGlyphSideEffectDisallowed", "輪郭数0グリフ内のcompute/asm/when/stab/幾何操作を取り除くか、輪郭のあるグリフへ移してください。"),
+    "TH070": ("UnsupportedFontProfile", "入力フォント形式・必須テーブル・unitsPerEmを確認し、対応するTrueTypeフォントを指定してください。"),
+    "TH071": ("GlyphMappingNotFound", "対象グリフの指定（名前/コードポイント/GID）と入力フォント内の存在を確認してください。"),
+    "TH072": ("AmbiguousGlyphMapping", "対象グリフ指定を一意に定まるよう、指定方法間の不一致・重複を解消してください。"),
+    "TH073": ("ModifyProfileConflict", "Modifyのモード/オプション競合を解消してください（replace時の孤立参照、Storage[0]/stab共存、asm絶対参照など。詳細メッセージ参照）。"),
+    "TH074": ("StaticPpemOutOfRange", "PPEM前提を1〜65535の範囲に収めるか、castの前提条件を見直してください。"),
+    "TH101": ("StorageOverflow", "Storage使用量（tape/var等）を減らすか分割し、総量65535以内に収めてください。"),
+    "TH102": ("StackDepthExceeded", "式のネスト/ループ内スタック使用を減らし、中間結果を変数へ退避してください。"),
+    "TH103": ("InvalidTapeElementType", "tape要素型をサポートされるスカラ型（int/px/funits/bool等）にしてください。"),
+    "TH104": ("TypeMismatch", "左辺/注釈/引数の型・単位に合わせて式を直すか、castで明示変換してください。"),
+    "TH105": ("CvtOverflow", "CVT登録数を減らすか共有し、65535以内に収めてください。"),
+    "TH106": ("DivisionByZero", "除数を0以外にし、最小値÷-1の形も避けてください（定数式を確認）。"),
+    "TH107": ("BooleanConditionRequired", "条件式はboolにしてください（比較演算・論理演算で真偽値化する等）。"),
+    "TH108": ("ContourIndexOutOfBounds", "Contourインデックスをグリフの輪郭数範囲内の定数に直してください。"),
+    "TH109": ("TwilightPointOverflow", "トワイライトゾーン同時確保数を減らし、65535以内に収めてください。"),
+    "TH110": ("FunctionDefOverflow", "関数定義数を減らす/統合し、65535以内に収めてください。"),
+    "TH111": ("BytecodeOverflow", "バイトコード長を減らす（処理の関数化・簡略化）か分割し、65535バイト以内に収めてください。"),
+    "TH112": ("CallStackOverflow", "関数呼出ネストを浅くし、32段以内に収めてください（ヘルパ経由も含む）。"),
+    "TH113": ("ModifyOffsetOverflow", "既存フォント側の使用量と合算で65535を超えています。追加量を減らすか、空きの多い入力フォントを使ってください。"),
+    "TH115": ("StackMergeMismatch", "asm/分岐の全パスでスタック深度が一致するよう、push/popの釣り合いを直してください。"),
+    "TH116": ("StorageWriteViolation", "asmのWS[]/RS[]は割当済みスロット範囲内・所有領域内だけにしてください（予約スロット0等は不可）。"),
+    "TH201": ("MetricOverlap", "metrics（lsb/rsb/advance）を形状が重ならない値へ調整してください。"),
+    "TH202": ("InconsistentRsb", "宣言rsbを輪郭から計算される幾何RSBに合わせるか、宣言を削除してください。"),
+    "TH203": ("OverConstrained", "重複するwhen変位/stab例外を整理してください（結果は仕様どおり一意ですが意図と違う可能性があります）。"),
+    "TH206": ("DeltaBandExceeded", "delta適用帯域（PPEM 9〜56）外でも問題ないか確認し、必要ならwhenで分岐してください。"),
+    "TH235": ("DeadWhenArm", "実行されないwhenアームを削除するか、区間が先行アームと重ならないよう直してください。"),
+    "TH237": ("DeltaValuePromotedToShpix", "変位をDELTAPで表せる刻みに合わせるか、SHPIX昇格を許容してください（警告のみ、出力は生成されます）。"),
+    "TH238": ("StabAllInstructionCapRisk", "stab select=Allの対象/範囲を絞るかintervalを見直してください（警告のみですが実行時打ち切りの恐れがあります。無警告も完走保証ではありません）。"),
+}
+
+_ROW = re.compile(
+    r"^\| \*\*`(TH\d{3})`\*\* \| ([A-Za-z][A-Za-z0-9]*) \| (.*?) \|$",
+    re.MULTILINE)
+
+
+def _clean(text: str) -> str:
+    """Spec-table markdown/LaTeX -> plain CLI text (wording unchanged)."""
+    text = text.replace("`", "").replace("$", "")
+    text = text.replace(r"\le", "≤").replace(r"\text{.frames}", ".frames")
+    return text.strip()
+
+
+def load_messages(spec_path: Path) -> dict[str, str]:
+    """code -> Japanese description, from spec section 7.1 tables."""
+    try:
+        text = spec_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return {code: _clean(desc) for code, _name, desc in _ROW.findall(text)}
+
+
+def load_spec_names(spec_path: Path) -> dict[str, str]:
+    """code -> name as written in the spec tables (for drift checks)."""
+    try:
+        text = spec_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    return {code: name for code, name, _desc in _ROW.findall(text)}
+
+
+class Catalog:
+    """Merged view: embedded name/hint + spec-extracted message."""
+
+    def __init__(self, spec_path: Path):
+        self.messages = load_messages(spec_path)
+
+    def describe(self, code: str) -> dict:
+        name, hint = ENTRIES.get(code, ("", ""))
+        return {"name": name,
+                "message": self.messages.get(code, ""),
+                "hint": hint}
