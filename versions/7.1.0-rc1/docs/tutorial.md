@@ -1,0 +1,340 @@
+# TrueSharp チュートリアル
+
+TrueSharp 7.1.0-rc1（未凍結ドラフト、GA・完了宣言ではない）の
+参照コンパイラを、同梱の `examples/` で一通り動かす入門です。
+言語の全仕様は
+[`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)、
+CLI の全項目は [`cli-reference.md`](cli-reference.md)、
+制限と残 FAIL は [`../STATUS.md`](../STATUS.md) を参照してください。
+
+コマンドは作業場ルートから `python3 truesharp.py ...` と書きます。
+パッケージをインストール済みなら `truesharp ...` に読み替えて
+ください（インストール方法は [`../README.md`](../README.md)）。
+
+## 0. 準備
+
+- Python 3.10 以上（実測は 3.12.3 のみ。3.10／3.11 は未検証）
+- `fonttools>=4.46`（作業場から直接実行する場合も必要です）
+- Modify の例では、既存の TrueType フォントが1つ必要です。
+  以下では DejaVu Sans のパスを使いますが、環境に合わせて
+  読み替えてください。`glyf` 輪郭を持つ単体フォントが対象で、
+  CFF フォント（多くの `.otf`）や可変フォントは `TH070` で
+  止まります。
+
+まず版とヘルプを確認します。
+
+```sh
+python3 truesharp.py --version
+python3 truesharp.py --help
+```
+
+## 1. Standalone: ソースからフォントを合成する
+
+いちばん小さい例が [`examples/hello.tsharp`](../examples/hello.tsharp) です。
+
+```text
+glyph("A") {
+  VerticalPair.Leftmost.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+}
+```
+
+`glyph("A")` がグリフ宣言、`VerticalPair.Leftmost`（左端の
+垂直ステムペア）と `HorizontalBar.Middle`（中央の水平バー）が
+幾何セレクタ、`.AlignToGrid()` がグリッドへの拘束です。
+頂点番号を書かず、字形の意味で要素を選ぶのが TrueSharp の
+基本形です。
+
+```sh
+python3 truesharp.py examples/hello.tsharp -o hello.ttf
+# ok: examples/hello.tsharp -> hello.ttf (standalone, N bytes)
+```
+
+**ここで注意**: 輪郭入力を与えていないため、生成される
+グリフ輪郭は参照モデルのプレースホルダであり、描画された
+「A」ではありません。コンパイルとヒンティング命令の合成を
+確かめるための出力です。実輪郭は次の節で与えます。
+
+出力先を省略すると、ソース名の拡張子を `.ttf` に変えた
+ファイル（この例では `examples/hello.ttf`）へ書きます。
+`--check` を付けると、生成まで行って出力ファイルは作りません。
+
+```sh
+python3 truesharp.py examples/hello.tsharp --check
+# ok: examples/hello.tsharp (standalone, check only, N bytes would be written)
+```
+
+## 2. Standalone + 実輪郭
+
+実輪郭の与え方は2通りあります。どちらも
+[`examples/standalone-H.tsharp`](../examples/standalone-H.tsharp)
+（グリフ `H` と空白グリフ `space` の宣言）で試せます。
+
+### 2.1 JSON で輪郭を与える（`--outline-json`）
+
+```sh
+python3 truesharp.py examples/standalone-H.tsharp \
+  --outline-json examples/outline-H.json -o H.ttf
+```
+
+[`examples/outline-H.json`](../examples/outline-H.json) は
+仕様 1.1.2 の正規スキーマです。要点だけ挙げます。
+
+- `unitsPerEm` は Standalone では **2048 固定**です。違う値は
+  黙って換算されず `TH070` になります。
+- `glyphs` はグリフ名から `contours`（輪郭の列）への対応です。
+  各頂点は `x`／`y`（整数 funits、原点はベースライン上の
+  グリフ原点、y は上向き）と `onCurve`（真偽値、省略不可）を
+  持ちます。
+- 空白グリフは `"contours": []` と明示します。空の輪郭
+  （頂点0個の輪郭）はスキーマ違反です。
+- 宣言したグリフに対応する輪郭項目が無いと `TH071`、
+  重複や不一致は `TH072`、未知フィールドは `TH070` です。
+  輪郭項目だけあってソース宣言が無いグリフは、出力へ
+  加わりません。
+
+### 2.2 既存フォントから輪郭だけ借りる（`--outline-font`）
+
+```sh
+python3 truesharp.py examples/standalone-H.tsharp \
+  --outline-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf -o H.ttf
+```
+
+UPEM 2048 の TrueType フォントから、宣言グリフの輪郭だけを
+借ります。メトリクスやカーニングは借りず、送り幅は仕様の
+補完か `metrics()` の明示によります。UPEM が 2048 でない
+フォントは `TH070` で拒否されます（そのフォント自体を
+ヒントしたい場合は次の Modify を使ってください）。
+
+`--outline-json` と `--outline-font` は併用できません。
+どちらも Standalone 専用で、Modify とは組み合わせられません
+（使用法エラー、終了コード 2）。
+
+## 3. Modify: 既存フォントへヒンティングを追加する
+
+[`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、
+既存フォントのグリフ `H` に拘束を2つ追加する例です。
+
+```text
+glyph("H") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+}
+```
+
+```sh
+python3 truesharp.py examples/hint-H.tsharp \
+  --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+  -o DejaVuSans-hinted.ttf
+# ok: examples/hint-H.tsharp -> DejaVuSans-hinted.ttf (modify, N bytes)
+```
+
+- `--input-font` があると Modify になります。入力フォントは
+  上書きされず、出力先を入力と同じパスにすると使用法エラーに
+  なります。
+- 既定のモード `keep-append` は、既存のヒンティング命令を
+  保持して追加します。対象外のグリフやテーブルは保持規則
+  （仕様 5.7.5）に従います。入力フォントとのバイト同一性は
+  保証しません。
+- 対象グリフが入力フォントに無いと `TH071`、指定方法間で
+  食い違うと `TH072` です。非対応形式（CFF／TTC／WOFF／
+  可変フォント等）は `TH070` です。
+- `--check` は Modify でも実生成経路を通して検証し、出力
+  ファイルだけ作りません（弱い検査ではありません）。
+
+セレクタが字形に合わないこともあります。例えば円弧の
+オーバーシュートで `Baseline` の帯域から外れる字形では
+`TH004`（候補なし）や `TH067`（候補が一意でない）が出ます。
+その場合は診断の具体策が示す代替（`Contour[i].Extremes.*` や
+`unsafe(RawPoints)` の `raw_pt(...)`）を検討してください。
+セレクタ抽出は実在グリフで重く、性能保証はありません。
+フォント全体への一括適用は実用にならない水準です。
+
+### 3.1 replace モードと孤立参照
+
+既存命令を置き換える場合は `--mode replace` です。
+
+```sh
+python3 truesharp.py examples/hint-H.tsharp \
+  --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+  --mode replace -o DejaVuSans-replaced.ttf
+```
+
+ただし replace は無条件には通りません。保持される既存命令が
+置換対象（fpgm／cvt、割当が戻る Storage）を参照していない
+ことを静的走査で証明できた範囲だけ受理し、証明できない
+場合は `TH073` で拒否します。素の実フォントで一部グリフだけ
+replace すると、たいていここで止まります。
+
+そのときの進め方は次の順です。
+
+1. まず列挙だけする（出力ファイルは作られません。参照が
+   残れば終了コード 1、無ければ 0）。
+
+   ```sh
+   python3 truesharp.py examples/hint-H.tsharp \
+     --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+     --mode replace --list-references
+   ```
+
+   参照保持コードの全件と、設定へ貼れる
+   `[[modify.glyphs]]` 対象リストが出ます。
+
+2. 対象リストを設定へ貼って、参照グリフの命令除去を
+   明示する（宣言の無い指定グリフは、replace では既存命令の
+   明示除去として扱われます）。設定の書き方は第5節。
+
+3. あるいは `--auto-remove-referencing-glyphs` で自動除去を
+   明示オプトインする。原因が全て glyph 命令 replace の
+   参照グリフである場合だけ除去し、除去した gid を報告
+   します。保持 prep／fpgm の参照は解消できず、その場合は
+   部分除去せず `TH073` です。
+
+参照命令自体の自動書き換えは、健全性を証明できないため
+未実装です。到達不能な参照も列挙・除去対象になるなど、
+判定は保守側です。
+
+## 4. 計算を書く: `.trs` と `compute`
+
+拡張子 `.trs` は `.tsharp` の短形で、同一言語です。
+[`examples/compute.trs`](../examples/compute.trs) は、
+ヒンティングの中で計算を回す例です。
+
+```text
+tape<int, 8> t;
+fpgm {
+  fn dbl(p: int) -> int { return p * 2; }
+}
+prep {
+  t[0] = dbl(21);
+}
+glyph("H") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  compute {
+    var x: int = t[0] + 1;
+    while (x > 0) { x = x - 1; }
+  }
+}
+```
+
+- `tape<int, 8> t;` は要素型と長さを持つメモリ（Storage）です。
+- `fpgm` ブロックに関数、`prep` ブロックに初期化を書きます。
+- グリフ内の `compute` ブロックで `while` 等の制御構文が
+  使えます。静的幾何拘束（`AlignToGrid` 等）は `compute` の
+  中には書けません（`TH056`）。グリフ直下に書きます。
+- 再帰呼出は禁止（`TH019`）で、停止性は保証されません。
+  Storage・スタック・命令数等の物理上限を超えると診断で
+  止まります（黙って切り捨てません）。
+
+```sh
+python3 truesharp.py examples/compute.trs --check
+```
+
+型は `int`／`bool`／`funits`／`px`／`frames` 等の物理次元を
+区別します。単位の不一致は原則 `TH104` ですが、注釈も
+アンカーも無い Modify 直接 API 等の素通りが残っています
+（残 FAIL。ソース経路の通常の書き方では型注釈を付けるのが
+安全です）。
+
+## 5. 設定ファイルで繰り返しを省く
+
+入力フォントやモードが固定なら、`truesharp.toml` に書いて
+おけます。カレントディレクトリとソースのディレクトリから
+上方探索されます。雛形は
+[`examples/truesharp.toml.example`](../examples/truesharp.toml.example)
+です。
+
+```toml
+# truesharp.toml（プロジェクトのルートに置く）
+[modify]
+input  = "fonts/DejaVuSans.ttf"
+output = "build/DejaVuSans-hinted.ttf"
+mode   = "keep-append"
+```
+
+```sh
+python3 truesharp.py hint-H.tsharp
+```
+
+- 優先順位は CLI 引数 ＞ 設定ファイル ＞ 既定値です。
+  真偽値フラグは `--no-check` のように否定形で設定の `true`
+  を上書きできます。
+- 相対パスは設定ファイルのディレクトリ基準です（実行時の
+  カレントディレクトリ基準ではありません）。
+- 未知キー・型不正・列挙値不正は、キー名と候補付きで
+  終了コード 2 になります。黙って無視されません。
+- `--config PATH` で明示指定、`--no-config` で無効化できます。
+  意図しない設定を拾っていないか不安なときは `--no-config`
+  か `--format json`（使った設定パスが `config` に入ります）で
+  確認してください。
+- 対象グリフのリストは `[[modify.glyphs]]` で書けます
+  （`unicode`／`name`／`gid`、併記した場合は一致が必須で
+  不一致は `TH072`、不在は `TH071`）。ソース宣言はその
+  部分集合でなければならず、外れると `TH073` です。
+
+全項目は [`cli-reference.md`](cli-reference.md) の設定節に
+あります。
+
+## 6. 診断の読み方
+
+わざと壊したソースで見てみます。
+
+```sh
+printf 'glyph("A") { Nope.AlignToGrid(); }\n' > bad.tsharp
+python3 truesharp.py --no-config bad.tsharp -o bad.ttf
+echo $?
+```
+
+```text
+bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
+  glyph("A") { Nope.AlignToGrid(); }
+               ^
+  説明: 指定されたトポロジー要素がグリフ内に存在しない
+  修正提案: セレクタ名の綴りと、そのトポロジー要素がグリフ内に存在するか確認してください（存在しない要素は指定できません）。
+  具体策: その要素が輪郭に無い場合は、Contour[i].Extremes.* または unsafe(RawPoints) の raw_pt(...) で直接指定できます。
+```
+
+終了コードは 1 です。1行目が `ファイル:行:列: error: コード
+名前 [フェーズ]`、続けてソース行とキャレット、`説明:` が
+仕様 7.1 節の本文、`修正提案:` が直し方、`具体策:` が文脈で
+確定できる場合の具体的な代替案です。致命的エラーは最初に
+確定した1件で止まり、出力は生成されません。警告のみの場合は
+出力が生成され、終了コードは 0 です。
+
+機械処理する場合は `--format json` を使います。標準出力に
+1オブジェクトが出て、診断は `diagnostics` 配列に入ります。
+
+```sh
+python3 truesharp.py --no-config --format json bad.tsharp -o bad.ttf
+```
+
+よく出るコードだけ先に挙げます（全92コードの説明は CLI が
+表示します）。
+
+| コード | 意味 | まず見ること |
+|---|---|---|
+| `TH001` | 構文エラー | キャレット位置の前後 |
+| `TH004` | セレクタ候補なし | 綴り、その要素が字形にあるか |
+| `TH067` | セレクタ候補が一意でない | 代替セレクタの具体策 |
+| `TH070` | 非対応フォント形式・輪郭スキーマ違反 | CFF／可変／UPEM 等 |
+| `TH071` | 対象グリフが見つからない | グリフ名・unicode・輪郭項目 |
+| `TH072` | グリフ指定が曖昧・不一致 | 併記した指定同士 |
+| `TH073` | Modify の競合・孤立参照 | `--list-references` の列挙 |
+| `TH104` | 型不一致 | 単位（funits／px／int 等） |
+| `TH238` | `stab select = All` の命令数上限リスク（警告） | 完走保証ではない点 |
+
+終了コードは 0 成功（警告可）／1 コンパイル診断／2 使用法・
+I/O・設定／3 内部エラーです。3 が出たら `--verbose` で
+トレースバックを表示できます。それは想定外の経路なので、
+再現ソースと一緒に記録してください。
+
+## 7. 次に読むもの
+
+- [`cli-reference.md`](cli-reference.md) — 全オプションと設定項目
+- [`examples.md`](examples.md) — 各 example の説明
+- [`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)
+  — 言語仕様ドラフト（未凍結。保証範囲と保証外範囲の明記あり）
+- [`../STATUS.md`](../STATUS.md) — 残 FAIL の台帳。
+  「できそうに見える」ことと「保証されている」ことの区別は
+  ここが正です

@@ -146,12 +146,12 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2301 / amb 1099, subset 616 / 214, "
-      "section-only 137 / 58, residual 1685 / 885",
+check("overflow main 2301 / amb 1105, subset 616 / 214, "
+      "section-only 137 / 58, residual 1685 / 891",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2301, 1099, 616, 214, 137, 58)
+       len(msec), len(asec)) == (2301, 1105, 616, 214, 137, 58)
       and len(mo) - len(msub) == 1685
-      and len(ao) - len(asub) == 885)
+      and len(ao) - len(asub) == 891)
 check("section-only classification snapshot main",
       classify(msec, clauses, clauses)["cond"]
       == [sum(1 for a, b, _t in msec
@@ -211,7 +211,7 @@ check("subset is exactly the signal pairs; residual is "
               and amb[a]["line"] != clauses[b]["line"]
               and amb[a]["sec_idx"] != clauses[b]["sec_idx"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1685, 885))
+      and (len(mres), len(ares)) == (1685, 891))
 check("round11 subset is the band/multi/line part "
       "(479 / 156) and disjoint from section-only",
       sum(1 for a, b, t in msub
@@ -411,11 +411,11 @@ MAIN_ADJ = {
     417: ("allocation must not overlap other locals/"
           "scratch/tape; displacement derivation duty "
           "different action", {}),
-    464: ("existing code reference targets must not "
+    466: ("existing code reference targets must not "
           "change; Keep+Append allocation-base duty "
-          "complementary", {"C": [463]}),
-    465: ("duplicate marker row of 464; same "
-          "adjudication", {"C": [463]}),
+          "complementary", {"C": [465]}),
+    467: ("duplicate marker row of 464; same "
+          "adjudication", {"C": [465]}),
 }
 
 # --- amb section-only adjudication (58 pairs, 16 groups) -------
@@ -573,7 +573,7 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      f"absorbed; overflow residual 1685/885 "
+      f"absorbed; overflow residual 1685/891 "
       f"unadjudicated; absence of contradiction "
       f"unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

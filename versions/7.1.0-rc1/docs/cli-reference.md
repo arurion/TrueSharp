@@ -1,0 +1,301 @@
+# TrueSharp CLI リファレンス
+
+TrueSharp 7.1.0-rc1（未凍結ドラフト、GA・完了宣言ではない）の
+参照コンパイラ CLI の全オプション・設定ファイル・出力形式・
+終了コードです。入門は [`tutorial.md`](tutorial.md)、
+言語仕様は
+[`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)、
+制限と残 FAIL は [`../STATUS.md`](../STATUS.md) を参照してください。
+`--help` の表示も同じ内容の要約です。
+
+## 書式
+
+```text
+truesharp [オプション] <source>
+python3 truesharp.py [オプション] <source>   # 作業場から直接実行
+```
+
+- `<source>` は TrueSharp ソースファイルです。拡張子は
+  `.tsharp`（長形）と `.trs`（短形）の両方が使え、同一言語・
+  同一形式です。`-` で標準入力から読みます（その場合は
+  `-o` が必須です。ただし `--check`／`--list-references` では
+  不要です）。
+- ソースは UTF-8 です（BOM は許容され、無視されます）。
+  UTF-8 でない場合は終了コード 2 です。
+- 出力は TrueType フォント（`.ttf`）です。拡張子自体は
+  検査されません。
+
+## プロファイルの決まり方
+
+| 条件 | プロファイル |
+|---|---|
+| `--input-font` あり（設定の `modify.input` を含む） | Modify |
+| `--input-font` なし | Standalone |
+| `--profile standalone`／`--profile modify` | 明示指定（矛盾は終了コード 2） |
+
+`--profile` の既定は `auto` です。Standalone に
+`--input-font` を渡す、Modify に入力フォントが無い、といった
+矛盾は使用法エラー（終了コード 2）です。
+
+入力フォント・ソース・輪郭入力は上書きしません。出力先が
+それらと同じパスだと使用法エラーになります。出力書き込みは
+一時ファイル経由で置き換えます。
+
+## オプション一覧
+
+真偽値フラグは否定形（`--no-check` 等）を持ち、設定ファイルの
+`true` を CLI で上書きできます。
+
+| オプション | 値・既定 | 説明 |
+|---|---|---|
+| `-h`, `--help` | — | ヘルプを表示して終了 |
+| `--version` | — | 版を表示して終了 |
+| `-o`, `--output` | パス。既定はソース名の拡張子を `.ttf` に変えたもの | 出力先。標準入力時は必須（`--check` 等を除く） |
+| `--config` | パス | 設定ファイルを明示指定 |
+| `--no-config` | 真偽 | 設定ファイルを読まない。`--config` と併用不可 |
+| `--profile` | `auto`（既定）／`standalone`／`modify` | プロファイルの明示 |
+| `--input-font` | パス | Modify: 既存 TrueType フォント |
+| `--outline-json` | パス | Standalone: 輪郭 JSON（仕様 1.1.2、`unitsPerEm` 2048 固定） |
+| `--outline-font` | パス | Standalone: UPEM 2048 フォントから宣言グリフの輪郭だけ借用 |
+| `--mode` | `keep-append`（既定）／`replace` | Modify: 既存命令を保持して追加／置換 |
+| `--allow-checksum-mismatch`／`--no-...` | 真偽。既定 false | Modify: テーブルチェックサム不一致でも続行（構造破損は依然失敗） |
+| `--selector-band` | 非負整数 funits、または `none` | Modify: Baseline／CapHeight 帯域半幅。既定は UPEM 比例。`none` は設定値を既定へ戻す |
+| `--stab-host-time` | `forbid`（既定）／`relocate` | Modify: Storage[0]／stab の host-time 共存の扱い |
+| `--auto-remove-referencing-glyphs`／`--no-...` | 真偽。既定 false | Modify replace: 参照グリフの既存命令の自動除去を明示オプトイン |
+| `--list-references` | 真偽 | Modify: 出力を書かず孤立参照を全件列挙 |
+| `--check`／`--no-check` | 真偽。既定 false | 生成まで行い、出力ファイルを書かない |
+| `--format` | `text`（既定）／`json` | 診断・サマリの形式 |
+| `-q`, `--quiet`／`--no-quiet` | 真偽。既定 false | 成功サマリを抑止（診断は表示） |
+| `--verbose`／`--no-verbose` | 真偽。既定 false | 内部エラー時にトレースバック表示 |
+
+### Standalone 専用: `--outline-json`／`--outline-font`
+
+- どちらも省略すると、グリフ輪郭は参照モデルの
+  プレースホルダになります（描画された字形ではありません）。
+- `--outline-json` は仕様 1.1.2 の正規 JSON です。
+  `unitsPerEm` は 2048 固定、未知フィールドは `TH070`、
+  宣言グリフの輪郭項目欠落は `TH071`、重複・不一致は
+  `TH072` です。空白グリフは `"contours": []` と明示します。
+- `--outline-font` は UPEM 2048 の既存 TrueType フォントから
+  宣言グリフの輪郭のみを借ります。メトリクス・カーニングは
+  借りません。UPEM が違うフォントは換算せず `TH070` です。
+- 両者の併用、Modify との組み合わせは使用法エラーです。
+
+### Modify 専用: モードと参照
+
+- `--mode keep-append`（既定）: 既存命令を保持して追加します。
+- `--mode replace`: 置換します。ただし保持される既存命令が
+  置換対象（fpgm／cvt、割当が戻る Storage）を参照しないことを
+  静的走査で証明できた範囲だけ受理し、証明できない場合は
+  `TH073` で拒否します。prep 初期化副作用への依存は証明範囲外
+  です。コンポーネント別モードは設定ファイルでのみ指定
+  できます（後述）。
+- `--list-references`: 出力ファイルを書かず、replace で
+  孤立する保持コードを全件列挙し、設定へ貼れる
+  `[[modify.glyphs]]` 対象リストも出します。参照が残れば
+  終了コード 1、無ければ 0 です。Modify 専用で、この指定時は
+  自動除去は行われません（列挙が目的のため）。
+- `--auto-remove-referencing-glyphs`: 明示した場合に限り、
+  原因が全て glyph 命令 replace の参照グリフであるときに
+  それらを空操作対象として自動除去し、除去 gid を報告します
+  （テキストでは件数の注記、JSON では `auto_removed_gids`）。
+  保持 prep／fpgm の参照は解消できず、その場合は部分除去せず
+  `TH073` です。参照命令自体の書き換えは行いません
+  （未実装）。到達不能な参照も対象になる保守的な判定です。
+- `--selector-band`: Baseline／CapHeight の帯域半幅
+  （funits）です。既定は UPEM 比例
+  （`max(1, floor(UPEM/100 + 0.5))`。UPEM 2048 で 20）。
+  負数は使用法エラーです。
+- `--stab-host-time forbid`（既定）は Storage[0]／stab の
+  host-time 共存を拒否し、`relocate` は移設して共存させます。
+- `--allow-checksum-mismatch` は、チェックサム不一致のみで
+  構造が読める入力の続行を許可します。出力チェックサムは
+  再計算されます。構造として読めない入力は依然 `TH070` です。
+
+Modify の対応入力は、`glyf`／`loca` と必須テーブルを持つ
+単体 TrueType フォント（UPEM 16〜16384）です。CFF／CFF2、
+TTC、WOFF／WOFF2、可変フォント（`fvar` の有無によらず
+バリエーションテーブルを持つものを含む）は `TH070` で
+止まります。カラー／SVG グリフへの幾何操作、複合グリフへの
+幾何操作（`TH032`）、輪郭編集、グリフ追加・削除・並べ替えは
+未対応です。
+
+### `--check`
+
+検証のみで出力ファイルを書きません。Standalone は合成まで、
+Modify は一時ファイルへの実生成まで行って捨てるので、
+通常実行より弱い検査ではありません。成功時は
+`ok: <ソース> (<プロファイル>, check only, N bytes would be written)`
+と表示します。
+
+## 設定ファイル `truesharp.toml`
+
+### 探索と優先順位
+
+- `--config PATH` があればそれを使います（無ければ終了
+  コード 2）。`--no-config` なら読みません。両者の併用は
+  使用法エラーです。
+- どちらも無い場合は、カレントディレクトリから上方へ、
+  次にソースのディレクトリから上方へ `truesharp.toml` を
+  探索し、最初に見つかったものを使います。標準入力の場合は
+  カレントディレクトリ側のみです。
+- 優先順位は **CLI 引数 ＞ 設定ファイル ＞ 既定値** です。
+  真偽値は `--no-...` で、帯域は `--selector-band none` で
+  設定値を上書き／既定へ戻せます。
+- 設定内の相対パスは、設定ファイルのディレクトリ基準で
+  解決されます。
+- 読み取りは標準 `tomllib`（Python 3.11+）または `tomli`
+  バックポート（3.10 向けに条件付き依存として宣言）です。
+  どちらも無い環境で設定ファイルがある場合は終了コード 2 で
+  明示します（設定なし・`--no-config` なら動きます）。
+  3.10 実機と `tomli` 経路は未検証です。
+- 未知キー・型不正・列挙値不正は、キー名と候補（did-you-mean
+  含む）付きで終了コード 2 です。黙って無視されません。
+
+雛形は
+[`../examples/truesharp.toml.example`](../examples/truesharp.toml.example)
+にあります。
+
+### トップレベル項目
+
+| キー | 型・値 | 対応する CLI |
+|---|---|---|
+| `profile` | `"auto"`／`"standalone"`／`"modify"` | `--profile` |
+| `output` | 文字列（パス） | `-o`。Modify では `modify.output` が優先 |
+| `outline_json` | 文字列（パス） | `--outline-json` |
+| `outline_font` | 文字列（パス） | `--outline-font` |
+| `format` | `"text"`／`"json"` | `--format` |
+| `check` | 真偽値 | `--check` |
+| `quiet` | 真偽値 | `--quiet` |
+| `verbose` | 真偽値 | `--verbose` |
+
+### `[modify]` 項目
+
+仕様 5.7.2 の項目に、CLI 拡張を加えたものです。
+
+| キー | 型・値 | 説明 |
+|---|---|---|
+| `input` | 文字列（パス） | 入力フォント。あると Modify になる |
+| `output` | 文字列（パス） | 出力先。トップレベル `output` より優先 |
+| `mode` | `"keep-append"`／`"replace"` | 既存命令の扱い |
+| `stab_host_time` | `"forbid"`／`"relocate"` | Storage[0]／stab 共存 |
+| `allow_checksum_mismatch` | 真偽値 | CLI 拡張。チェックサム不一致の許可 |
+| `selector_band` | 非負整数（funits） | CLI 拡張。帯域半幅 |
+| `auto_remove_referencing_glyphs` | 真偽値 | 参照グリフ自動除去のオプトイン |
+
+### `[modify.components]`
+
+コンポーネント別モード上書きです。省略したものは `mode` に
+従います（`gasp` のみ既定 `keep`）。
+
+| キー | 値 |
+|---|---|
+| `fpgm`／`prep`／`cvt`／`glyph_instr` | `"keep"`／`"replace"`／`"keep-append"` |
+| `gasp` | `"keep"`／`"replace"` |
+
+### `[[modify.glyphs]]`
+
+対象グリフのリストです（仕様 5.7.2／5.7.3）。
+
+```toml
+[[modify.glyphs]]
+unicode = 0x48
+name = "H"          # 併記した場合は全指定が一致しなければならない
+[[modify.glyphs]]
+name = ".notdef"
+# gid = 36          # gid 指定も可
+```
+
+- 各エントリは `unicode`／`name`／`gid` のいずれか以上を
+  持ちます。併記した指定同士が食い違うと `TH072`、対象が
+  入力フォントに無いと `TH071` です。重複は除去されます。
+- リストがある場合、それが対象リストになります。ソース宣言は
+  その部分集合でなければならず、外れると `TH073` です。
+- 宣言の無い指定グリフは空操作対象です。`replace` では
+  既存命令の明示除去、`keep-append`／`keep` では無操作に
+  なります。`--list-references` が出す貼り付け用リストは
+  この形です。
+
+## 出力形式
+
+### テキスト（既定）
+
+- 成功: `ok: <ソース> -> <出力> (<プロファイル>, N bytes)`
+  を標準出力へ1行。`--quiet` で抑止できます。
+- 診断: 標準エラーへ
+  `ファイル:行:列: error: TH004 UndefinedSelector [geometry]`
+  形式で、ソース行・キャレット・`説明:`（仕様 7.1 節の本文）・
+  `修正提案:`・`具体策:`（文脈で確定できる場合）を続けます。
+  Modify 側の診断は位置を持たない場合があり、その場合は
+  理由文に続けて説明・提案・具体策を表示します。
+  `TH073` の孤立参照では、原因保持コードの全件列挙と
+  貼り付け可能な対象リスト（件数が多い場合は
+  `--list-references` への誘導）を含みます。
+- 警告のみの場合は出力を生成し、終了コードは 0 です。
+  致命的エラーは最初に確定した1件で止まり、出力は生成
+  されません。
+
+### JSON（`--format json`）
+
+標準出力へ1オブジェクトを出します（診断もここに入ります）。
+未凍結ドラフトのため、このスキーマ自体の安定性は保証しません。
+主なフィールドは次のとおりです（条件により出ないものが
+あります）。
+
+| フィールド | 内容 |
+|---|---|
+| `version` | 版文字列 |
+| `ok` | 成功したか |
+| `diagnostics` | 診断の配列（下記） |
+| `config` | 使った設定ファイルの絶対パス。無ければ `null` |
+| `profile` | `standalone`／`modify` |
+| `source` | ソースパス（標準入力は `<stdin>`） |
+| `output` | 出力パス（`--check` 等では出ない場合あり） |
+| `glyphs` | Standalone: 生成グリフ名の配列 |
+| `outline` | Standalone で輪郭入力を使った場合の要約 |
+| `input_font`／`mode` | Modify: 入力フォントとモード |
+| `glyph_gids`／`target_gids` | Modify: グリフ名→gid、対象 gid 列 |
+| `components`／`config_glyphs` | 設定で指定された場合のみ |
+| `helpers` | Modify: 使われた共有ヘルパ |
+| `auto_removed_gids`／`auto_removed_count` | 自動除去した場合のみ |
+| `references`／`reference_count`／`glyphs_snippet` | 孤立参照がある場合 |
+| `bytes` | 出力バイト数（`--check` では書かれるはずだった数） |
+| `error` | 使用法エラー・内部エラーの理由 |
+
+診断1件のフィールドは次のとおりです。
+
+| フィールド | 内容 |
+|---|---|
+| `code`／`name` | 例: `TH004`／`UndefinedSelector` |
+| `severity` | `error`／`warning` |
+| `phase` | 診断フェーズ（位置を持つ診断等） |
+| `line`／`column` | 1始まりの位置（ある場合） |
+| `message` | 説明本文（仕様 7.1 節）。無い場合は `null` |
+| `hint` | 修正提案。無い場合は `null` |
+| `context_hint` | 文脈依存の具体策（ある場合） |
+| `detail` | Modify 側の具体的理由（ある場合） |
+| `references`／`reference_count`／`target_gids`／`glyphs_snippet` | `TH073` 孤立参照の場合 |
+
+診断コードは仕様 7.1 節の全92コード分の説明・提案を同梱し、
+網羅をテストで機械確認しています。ただし全診断の発火条件の
+完全性は保証範囲外です。
+
+## 終了コード
+
+| コード | 意味 |
+|---|---|
+| 0 | 成功（警告可）。`--list-references` で参照が無い場合も 0 |
+| 1 | コンパイル診断（致命的 `THxxx`）／Modify プロファイルエラー。`--list-references` で参照が残る場合も 1 |
+| 2 | 使用法・I/O・設定ファイルのエラー |
+| 3 | 内部エラー（`--verbose` でトレースバック） |
+
+## 使用例
+
+```sh
+truesharp examples/hello.tsharp -o hello.ttf
+truesharp examples/standalone-H.tsharp --outline-json examples/outline-H.json -o H.ttf
+truesharp examples/standalone-H.tsharp --outline-font DejaVuSans.ttf -o H.ttf
+truesharp examples/hint-H.tsharp --input-font DejaVuSans.ttf -o DejaVuSans-hinted.ttf
+truesharp examples/hint-H.tsharp --input-font DejaVuSans.ttf --check
+cat prog.trs | truesharp - -o prog.ttf
+```

@@ -8,6 +8,9 @@ Public surface is deliberately small:
   __version__     "7.1.0rc1"
   compile_entry   the existing single entry point
                   (kit/patched/fullpath.compile_entry), loaded lazily
+  compile_entry_unified
+                  same entry, unified EntryResult return type
+                  (compiler8), loaded lazily
   main            the CLI entry point (truesharp.cli:main), lazily
 
 The staged subdirectories kit/patched/ and modify/ keep the
@@ -20,7 +23,8 @@ import sys
 from pathlib import Path
 
 __version__ = "7.1.0rc1"
-__all__ = ["__version__", "compile_entry", "main"]
+__all__ = ["__version__", "compile_entry",
+           "compile_entry_unified", "main"]
 
 
 def __getattr__(name: str):
@@ -28,12 +32,12 @@ def __getattr__(name: str):
         from .cli import main
 
         return main
-    if name == "compile_entry":
+    if name in ("compile_entry", "compile_entry_unified"):
         root = Path(__file__).resolve().parent
         for p in (str(root / "kit" / "patched"), str(root / "modify")):
             if p not in sys.path:
                 sys.path.insert(0, p)
-        from fullpath import compile_entry
+        import fullpath
 
-        return compile_entry
+        return getattr(fullpath, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

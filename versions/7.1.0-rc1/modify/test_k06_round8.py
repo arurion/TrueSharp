@@ -55,14 +55,14 @@ def test_estimate_shared():
                 bad.append((k, amp, a, b))
     check("推定式はfullpathと同値 (round8連続log係数)",
           not bad, f"(bad={bad[:2]})")
-    check("k=2^25 警告開始P=32",
-          gen.stab_all_estimate(29, "Continuous", 33554432, 32)
+    check("k=2^25 警告開始P=36 (compiler8軸係数)",
+          gen.stab_all_estimate(35, "Continuous", 33554432, 32)
           <= gen.STAB_ALL_INS_CAP
-          < gen.stab_all_estimate(32, "Continuous", 33554432, 32))
-    check("k=1e9+7 警告開始P=19",
-          gen.stab_all_estimate(16, "Continuous", 1000000007, 32)
+          < gen.stab_all_estimate(36, "Continuous", 33554432, 32))
+    check("k=1e9+7 警告開始P=20 (compiler8軸係数)",
+          gen.stab_all_estimate(19, "Continuous", 1000000007, 32)
           <= gen.STAB_ALL_INS_CAP
-          < gen.stab_all_estimate(19, "Continuous", 1000000007, 32))
+          < gen.stab_all_estimate(20, "Continuous", 1000000007, 32))
 
 
 def make(tmp, name, prog):

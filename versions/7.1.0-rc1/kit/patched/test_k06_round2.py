@@ -6,8 +6,9 @@ and Continuous Storage accounting.
   calling the 31-stage unrolled bitop helper on every point/axis
   (disp_assign guard, exception-interval selection).  Logical
   or/and restores the spec 5.6.2(3) measured completion boundary
-  (Discrete ~138, Continuous ~54 at r=5/k=10, ~68 at r=0,
-  ~19 at k=1e9+7 r~k/2); before the fix fullpath truncated at
+  (Discrete ~184, Continuous ~68 at r=5/k=10, ~91 at r=0,
+  ~19 at k=1e9+7 r=k/3; compiler8 parity generation,
+  was 138/54/68/19); before the fix fullpath truncated at
   Discrete P~89 / Continuous P~45 (r=0).
 - Executed instructions for select=All are O(P) by semantics and
   cannot be made O(1); the FreeType 1M cap is instead a normative
@@ -67,15 +68,15 @@ def compile_p(p, **kw):
 
 # ---------- estimate formula (unit) ----------
 case('est-disc-boundary',
-     stab_all_estimate(136, 'Discrete', 10, 32) <= STAB_ALL_INS_CAP
-     < stab_all_estimate(140, 'Discrete', 10, 32),
-     f"136={stab_all_estimate(136, 'Discrete', 10, 32)} "
-     f"140={stab_all_estimate(140, 'Discrete', 10, 32)}")
+     stab_all_estimate(184, 'Discrete', 10, 32) <= STAB_ALL_INS_CAP
+     < stab_all_estimate(192, 'Discrete', 10, 32),
+     f"184={stab_all_estimate(184, 'Discrete', 10, 32)} "
+     f"192={stab_all_estimate(192, 'Discrete', 10, 32)}")
 case('est-cont-k10-boundary',
-     stab_all_estimate(52, 'Continuous', 10, 32) <= STAB_ALL_INS_CAP
-     < stab_all_estimate(56, 'Continuous', 10, 32),
-     f"52={stab_all_estimate(52, 'Continuous', 10, 32)} "
-     f"56={stab_all_estimate(56, 'Continuous', 10, 32)}")
+     stab_all_estimate(64, 'Continuous', 10, 32) <= STAB_ALL_INS_CAP
+     < stab_all_estimate(68, 'Continuous', 10, 32),
+     f"64={stab_all_estimate(64, 'Continuous', 10, 32)} "
+     f"68={stab_all_estimate(68, 'Continuous', 10, 32)}")
 case('est-cont-kbig-boundary',
      stab_all_estimate(16, 'Continuous', 1000000007, 32)
      <= STAB_ALL_INS_CAP
@@ -91,8 +92,8 @@ case('est-k-monotone',
      < stab_all_estimate(20, 'Continuous', 100000, 32)
      < stab_all_estimate(20, 'Continuous', 1000000007, 32))
 case('est-amp0-cheaper',
-     stab_all_estimate(200, 'Discrete', 10, 0) <= STAB_ALL_INS_CAP
-     < stab_all_estimate(212, 'Discrete', 10, 0)
+     stab_all_estimate(324, 'Discrete', 10, 0) <= STAB_ALL_INS_CAP
+     < stab_all_estimate(328, 'Discrete', 10, 0)
      and stab_all_estimate(100, 'Discrete', 10, 2147483647)
      == stab_all_estimate(100, 'Discrete', 10, 0))
 case('est-exc-interval-cost',
@@ -122,10 +123,10 @@ case('storage-flat-rsp',
 
 # ---------- TH238 warning boundaries ----------
 for name, p, kw, warn in (
-        ('disc-136', 136, dict(stepping='Discrete'), False),
-        ('disc-140', 140, dict(stepping='Discrete'), True),
-        ('cont-k10-52', 52, dict(stepping='Continuous'), False),
-        ('cont-k10-56', 56, dict(stepping='Continuous'), True),
+        ('disc-184', 184, dict(stepping='Discrete'), False),
+        ('disc-192', 192, dict(stepping='Discrete'), True),
+        ('cont-k10-64', 64, dict(stepping='Continuous'), False),
+        ('cont-k10-72', 72, dict(stepping='Continuous'), True),
         ('cont-kbig-16', 16,
          dict(stepping='Continuous', k=1000000007), False),
         ('cont-kbig-20', 20,
@@ -133,12 +134,12 @@ for name, p, kw, warn in (
         ('rsp-cont-200', 200,
          dict(stepping='Continuous', select='RandomSinglePoint'),
          False),
-        ('disc-amp0-200', 200,
+        ('disc-amp0-324', 324,
          dict(stepping='Discrete', disp='default = 0.px;'), False),
-        ('disc-amp0-212', 212,
+        ('disc-amp0-328', 328,
          dict(stepping='Discrete', disp='default = 0.px;'), True),
-        ('cont-k1-136', 136, dict(stepping='Continuous', k=1), False),
-        ('cont-k1-140', 140, dict(stepping='Continuous', k=1), True)):
+        ('cont-k1-184', 184, dict(stepping='Continuous', k=1), False),
+        ('cont-k1-192', 192, dict(stepping='Continuous', k=1), True)):
     r = compile_p(p, **kw)
     case(f'th238-{name}',
          r.ok and len(r.font_bytes) > 0
@@ -151,7 +152,7 @@ def _glyph(name):
             'stab { interval = 10.frames; stepping = Discrete; '
             'select = All; displacement { default = 0.5.px; } } }')
 r = compile_source(_glyph('A') + _glyph('B'),
-                   {'A': subdiv_rect(140), 'B': subdiv_rect(140)})
+                   {'A': subdiv_rect(192), 'B': subdiv_rect(192)})
 case('th238-per-glyph',
      r.codes == ['TH238', 'TH238']
      and [d.glyph for d in r.diagnostics] == [0, 1] and r.ok,
@@ -159,7 +160,7 @@ case('th238-per-glyph',
 
 # warning is suppressed by (never emitted past) a fatal
 r = compile_source(stab_src(extra='Foo.Bar.AlignToGrid(); '),
-                   {'A': subdiv_rect(140)})
+                   {'A': subdiv_rect(192)})
 case('th238-suppressed-by-fatal',
      r.codes == ['TH004'] and not r.ok, f'codes={r.codes}')
 
@@ -195,10 +196,10 @@ def ft_err_count(r, contours, t):
         os.unlink(path)
 
 for name, p, kw, t, warn in (
-        ('disc-136', 136, dict(stepping='Discrete'), 0, False),
-        ('disc-140', 140, dict(stepping='Discrete'), 0, True),
-        ('cont-k10-52-r5', 52, dict(stepping='Continuous'), 5, False),
-        ('cont-k10-56-r5', 56, dict(stepping='Continuous'), 5, True),
+        ('disc-184', 184, dict(stepping='Discrete'), 0, False),
+        ('disc-192', 192, dict(stepping='Discrete'), 0, True),
+        ('cont-k10-64-r5', 64, dict(stepping='Continuous'), 5, False),
+        ('cont-k10-72-r5', 72, dict(stepping='Continuous'), 5, True),
         # round8: estimate is worst-r_t (k/3) fitted, so the
         # INSCNT closeness check runs at t=k/3, not k/2.
         ('cont-kbig-16', 16, dict(stepping='Continuous',

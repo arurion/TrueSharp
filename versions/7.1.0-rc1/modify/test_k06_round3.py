@@ -18,6 +18,8 @@ Standalone と揃え、その上で同じ固定係数の推定式で TH238 を
 INSCNT 実測と推定の近接 (5%以内)、コード量 O(1)、変位場の
 仕様モデル一致、ソース経路での二重警告なしを検証する。
 失敗は FAIL 明示・非0終了。GA/完了宣言はしない。
+compiler8 で偶奇生成を替えたため境界は Discrete 184/188 等へ
+追随した (旧 136/140)。
 """
 from __future__ import annotations
 
@@ -127,19 +129,19 @@ def test_estimate_shared():
 # --- TH238 境界 + FreeType 対応 + 推定近接 ----------------------------------
 
 BOUNDARY = (
-    ("disc-136", 136, stab(), 0, False),
-    ("disc-140", 140, stab(), 0, True),
-    ("cont-k10-52-r5", 52, stab("Continuous"), 5, False),
-    ("cont-k10-56-r5", 56, stab("Continuous"), 5, True),
+    ("disc-184", 184, stab(), 0, False),
+    ("disc-188", 188, stab(), 0, True),
+    ("cont-k10-64-r5", 64, stab("Continuous"), 5, False),
+    ("cont-k10-72-r5", 72, stab("Continuous"), 5, True),
     # round8: 推定は最悪 r_t (k/3) 基準のため実測も t=k/3。
     ("cont-kbig-16", 16, stab("Continuous", k=1000000007),
      333333002, False),
     ("cont-kbig-20", 20, stab("Continuous", k=1000000007),
      333333002, True),
-    ("disc-amp0-200", 200, stab(default=0), 0, False),
-    ("disc-amp0-212", 212, stab(default=0), 0, True),
-    ("cont-k1-136", 136, stab("Continuous", k=1), 0, False),
-    ("cont-k1-140", 140, stab("Continuous", k=1), 0, True),
+    ("disc-amp0-324", 324, stab(default=0), 0, False),
+    ("disc-amp0-328", 328, stab(default=0), 0, True),
+    ("cont-k1-184", 184, stab("Continuous", k=1), 0, False),
+    ("cont-k1-188", 188, stab("Continuous", k=1), 0, True),
     ("rsp-cont-200", 200, stab("Continuous",
                                select="RandomSinglePoint"), 5, False),
 )
@@ -282,7 +284,7 @@ def test_per_glyph_and_fatal(tmp):
     fb.setupGlyphOrder([".notdef", "G", "H"])
     fb.setupCharacterMap({0x47: "G", 0x48: "H"})
     gl = {}
-    for name, p in ((".notdef", 4), ("G", 140), ("H", 140)):
+    for name, p in ((".notdef", 4), ("G", 188), ("H", 188)):
         pen = TTGlyphPen(None)
         pts = subdiv(p)[0]
         pen.moveTo(pts[0][:2])
@@ -319,7 +321,7 @@ def test_per_glyph_and_fatal(tmp):
 
 
 def test_source_route(tmp):
-    for p, warn in ((136, []), (140, ["TH238"])):
+    for p, warn in ((184, []), (188, ["TH238"])):
         inp = tmp / f"src{p}-in.ttf"
         build_outline_font(str(inp), subdiv(p), b"")
         f = TTFont(str(inp))

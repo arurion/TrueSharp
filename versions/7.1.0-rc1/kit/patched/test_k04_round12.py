@@ -141,7 +141,11 @@ dup_resolved = [r for r in dup
                               "identical_outline_as_measured"}]
 dup_pending = [r for r in dup
                if r.get("outline_source_comparison")
-               == "pending_round12"
+               in ("pending_round12",
+                   # compiler8 resume: duplicate of a duplicate
+                   # whose source outline is itself unmeasured
+                   # is censored too, never resolved.
+                   "identical_outline_as_measured")
                and r not in dup_resolved]
 check("duplicate-outline records resolve to a measured "
       "non-unknown source or are explicitly pending "

@@ -122,14 +122,18 @@ UNINTEGRATED = [
     'type checking exhaustiveness unproven (token-scan based; '
     'unknown subexpressions rely on name/geometry stages) and '
     'Modify direct generate.Program API unit checking limited '
-    'to annotated/anchored nodes (unannotated unit mismatch '
-    'still passes; not a substitute for source type checking)',
+    'to annotated/anchored nodes by default (unannotated unit '
+    'mismatch still passes unless the caller opts into '
+    'Program(strict_types=True), compiler8, which makes '
+    'annotations mandatory and rejects raw; not a substitute '
+    'for source type checking)',
     'stab select=All completion beyond the FreeType 1M '
     'total-instruction cap (16x-unrolled loop, backward jumps '
     'ceil(P/16) proven by structure; code size and Storage '
     'O(1) in P, executed instructions still O(P) by semantics; '
-    'measured completion Discrete P<=138, Continuous P<=54 '
-    'at r=5/k=10, P<=68 at r=0, P<=19 at k=1e9+7 r~k/2; '
+    'measured completion Discrete P<=184, Continuous P<=68 '
+    'at r=5/k=10, P<=91 at r=0, P<=19 at k=1e9+7 r=k/3 '
+    '(compiler8 parity generation; was 138/54/68/19); '
     'beyond that the spec 7.2(2) runtime stop, pedantic '
     'err=139, warned at compile time as TH238 in both '
     'profiles (Standalone and Modify, direct API and source '
@@ -178,9 +182,12 @@ UNINTEGRATED = [
     'into fullpath (own synthesis Standalone only here; '
     'compile_entry(profile="modify") reaches modify/ '
     'synthesis by lazy delegation, byte-identical to '
-    'modify_source, but synthesis code lives in modify/, the '
-    'direct generate.Program API bypasses the entry, and '
-    'result types differ per profile; incl. round4 glyph '
+    'modify_source, but synthesis code lives in modify/ and '
+    'the direct generate.Program API bypasses the entry; '
+    'compile_entry_unified (compiler8) unifies the entry '
+    'result type into EntryResult with the profile-native '
+    'result in .raw, but compile_entry itself still returns '
+    'Result vs generate.Generated; incl. round4 glyph '
     'instructionLength splice for 32768..65535B '
     'simple/composite; fontTools TTFont readback of that '
     'range still unreliable)',
@@ -213,17 +220,22 @@ def stab_all_estimate(points, stepping, interval, default_amp,
 
     Coefficients are fitted to ftruncnt INSCNT measurements of
     this generation (2026-12-18, reports/round2-k06.md;
-    re-verified round7, reports/round7-k06.md):
-    per axis/field advance+displacement ~3650 instructions at
-    |amp| = 32 (schrage + signed_mod(u-1,|amp|+1) +
-    signed_mod(u,2), all 0-back-jump unrolled helpers), falling
+    re-verified round7, reports/round7-k06.md; axis cost
+    re-fitted compiler8 after the parity generation change,
+    reports/compiler8-unintegrated.md):
+    per axis/field advance+displacement ~2700 instructions at
+    |amp| = 32 (schrage + signed_mod(u-1,|amp|+1) long
+    divisions, plus parity by bit-strip + tdiv_pos fast-path
+    halving instead of the former signed_mod(u,2) long
+    division, which cost ~1030/axis/field; measured
+    completion Discrete 138 -> 184 points, Continuous
+    k=10 r=5: 54 -> 68, r=0: 68 -> 91, at the price of
+    ~9.7KB (Discrete) / ~19.4KB (Continuous) more glyph
+    bytecode from the unrolled parity columns), falling
     ~8 per bit of |amp| and faster above 2^27 (the modulus
-    approaches u, so the tdiv_pos long division cheapens;
-    round7 measured axis cost ~3670 at |amp| = 1 down to
-    ~2570 at |amp| = 2^31-2, where the old flat 3650
-    overestimated the fragment by ~42%), ~2450 when the
-    amplitude is 0 (modulus 1 fast path) or huge (modulus
-    skipped); lerp32 per axis ~700 + 300*bitlen(k), plus
+    approaches u, so the tdiv_pos long division cheapens),
+    ~1520 when the amplitude is 0 (modulus 1 fast path) or
+    huge (modulus skipped); lerp32 per axis ~700 + 300*bitlen(k), plus
     ~1600 per bit above 25 (mod_mul_div halvings of a >2^25
     weight leave the tdiv_pos DIV fast path) -- this term is
     anchored at k ~ 1e9 and overestimates by up to ~15% of
@@ -244,9 +256,9 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     _stab_fragment (mask None/'X'/'Y')."""
     def axis_cost(amp):
         if amp == 0 or abs(amp) >= 2147483647:
-            return 2450
+            return 1520
         bl = abs(amp).bit_length()
-        return (3650 - 8 * (bl - 6)
+        return (2700 - 8 * (bl - 6)
                 - 52 * max(0, bl - 27) ** 2)
     continuous = stepping == 'Continuous' and interval >= 2
     fields = 2 if continuous else 1
@@ -10433,10 +10445,35 @@ class Compiler:
                    B('%', B('-', V(uvar), L(1)),
                      B('+', V('__stab_aa'), L(1))))]),
                 scope, None)
-            out += comp.S(('if', B('==', B('%', V(uvar), L(2)), L(1)),
-                           [('assign', f'__stab_d{off}',
-                             ('un', '-', V(f'__stab_d{off}')))], None),
+            # Parity u mod 2 without signed_mod(u, 2): that call
+            # takes tdiv_pos's 31-step long division for every
+            # u > 33,554,431 (almost all RNG states) and was one
+            # of the three long divisions per axis/field.
+            # Strip bits 30..25 by comparison/subtraction
+            # (__stab_aa is free here; |amp| is no longer
+            # needed), leaving aa = u mod 2^25 <= 33,554,431,
+            # whose parity equals u's and whose halving takes
+            # tdiv_pos's DIV fast path.  Exact for every
+            # u in [1, 2^31 - 2]; semantics unchanged, executed
+            # instructions per axis/field drop by roughly a
+            # third (compiler8, reports/compiler8-unintegrated.md).
+            out += comp.S(('assign', '__stab_aa', V(uvar)),
                           scope, None)
+            for _bit in range(30, 24, -1):
+                out += comp.S(
+                    ('if', B('>=', V('__stab_aa'), L(1 << _bit)),
+                     [('assign', '__stab_aa',
+                       B('-', V('__stab_aa'), L(1 << _bit)))],
+                     None), scope, None)
+            out += comp.S(
+                ('if', B('==',
+                         B('-', V('__stab_aa'),
+                           B('*', L(2),
+                             B('/', V('__stab_aa'), L(2)))),
+                         L(1)),
+                 [('assign', f'__stab_d{off}',
+                   ('un', '-', V(f'__stab_d{off}')))], None),
+                scope, None)
             out += comp.S(('if', B('<', V(ampvar), L(0)),
                            [('assign', f'__stab_d{off}',
                              ('un', '-', V(f'__stab_d{off}')))], None),
@@ -11724,6 +11761,62 @@ def compile_entry(src: str, *, profile: str = 'standalone',
                                      output_path, config)
     raise ValueError(f'unknown profile {profile!r}; '
                      "expected 'standalone' or 'modify'")
+
+
+@dataclass
+class EntryResult:
+    """Unified result of compile_entry_unified (compiler8).
+
+    One shape for both profiles, so callers do not branch on
+    Result vs generate.Generated for the common questions:
+    did it succeed, what warnings/diagnostics, where is the
+    font.  ``raw`` keeps the profile-native result (Result for
+    standalone, generate.Generated for modify) for callers
+    that need profile-specific detail; the synthesis code
+    itself is still split (UNINTEGRATED), this only unifies
+    the entry-point result type."""
+    profile: str
+    ok: bool
+    diagnostics: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)   # TH2xx codes
+    font_bytes: bytes = b''      # standalone synthesized sfnt
+    output_path: object = None   # modify written font path
+    raw: object = None
+
+    @property
+    def codes(self):
+        return [getattr(d, 'code', d) for d in self.diagnostics]
+
+
+def compile_entry_unified(src: str, *, profile: str = 'standalone',
+                          contours=None, input_path=None,
+                          output_path=None, config=None):
+    """compile_entry with a unified EntryResult return type.
+
+    Argument discipline and diagnostics are compile_entry's:
+    standalone failures come back as ok=False with diagnostics
+    (not an exception), modify failures propagate as
+    ModifyError with their TH code (the modify route has no
+    partial-result form), and mismatched arguments are
+    ValueError.  On modify success ok is True, warnings are
+    the Generated warning codes, and output_path is the path
+    written; on standalone success font_bytes is the
+    synthesized font.  ``raw`` is the exact object
+    compile_entry would have returned."""
+    raw = compile_entry(src, profile=profile, contours=contours,
+                        input_path=input_path,
+                        output_path=output_path, config=config)
+    if profile == 'standalone':
+        return EntryResult(
+            profile=profile, ok=raw.ok,
+            diagnostics=list(raw.diagnostics),
+            warnings=[d.code for d in raw.diagnostics
+                      if d.is_warning],
+            font_bytes=raw.font_bytes, raw=raw)
+    return EntryResult(
+        profile=profile, ok=True, diagnostics=[],
+        warnings=list(raw.warnings), output_path=output_path,
+        raw=raw)
 
 
 if __name__ == '__main__':

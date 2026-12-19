@@ -64,24 +64,100 @@ WARNING_PREFIX = "TH2"  # TH2xx は警告 (TH203/206/235/237 等)
 _SCALAR_TYPES = ('int', 'bool', 'funits', 'px', 'frames')
 
 
-def _font_contours(font):
-    """glyph名 -> [[(x,y,on),...]] (fullpath 形式)。複合は空。"""
-    out = {}
-    glyf = font["glyf"]
-    for name in font.getGlyphOrder():
-        g = glyf[name]
+class _LazyFontContours(dict):
+    """glyph名 -> [[(x,y,on),...]] (fullpath 形式) の遅延マップ。
+
+    値は従来の全グリフ展開と同一 (複合・輪郭数0は空) だが、展開は
+    アクセスされたグリフだけに行う (compiler8 CJK性能)。CJK全量
+    フォントでは宣言グリフが数件でも全13,584グリフの座標展開が
+    Modify の支配項になっていた。所属判定 (in) はグリフ順序と
+    文字エイリアスだけで答え、展開を起こさない。items()/values()
+    は従来どおり全件を実体化して返す (意味論は不変)。
+    """
+
+    def __init__(self, font):
+        super().__init__()
+        self._font = font
+        self._order = list(font.getGlyphOrder())
+        self._known = set(self._order)
+        self._aliases = {}   # 文字リテラル名 -> post名 (未展開)
+        self._cache = {}     # post名 (または明示代入名) -> 輪郭
+
+    def _materialize(self, name):
+        real = self._aliases.get(name, name)
+        hit = self._cache.get(real)
+        if hit is not None:
+            return hit
+        glyf = self._font["glyf"]
+        g = glyf[real]
         if g.isComposite() or g.numberOfContours == 0:
-            out[name] = []
-            continue
-        coords, end_pts, flags = g.getCoordinates(glyf)
-        contours, start = [], 0
-        for end in end_pts:
-            contours.append([(int(coords[i][0]), int(coords[i][1]),
-                              int(flags[i]) & 1)
-                             for i in range(start, end + 1)])
-            start = end + 1
-        out[name] = contours
-    return out
+            contours = []
+        else:
+            coords, end_pts, flags = g.getCoordinates(glyf)
+            contours, start = [], 0
+            for end in end_pts:
+                contours.append([(int(coords[i][0]), int(coords[i][1]),
+                                  int(flags[i]) & 1)
+                                 for i in range(start, end + 1)])
+                start = end + 1
+        self._cache[real] = contours
+        return contours
+
+    def add_alias(self, alias, real):
+        """文字名エイリアスを展開せず登録する (既存名は上書きしない)。"""
+        if alias not in self and real in self._known:
+            self._aliases[alias] = real
+
+    def __contains__(self, name):
+        return (name in self._cache or name in self._aliases
+                or name in self._known)
+
+    def __getitem__(self, name):
+        if name in self._cache:
+            return self._cache[name]
+        if name not in self:
+            raise KeyError(name)
+        return self._materialize(name)
+
+    def get(self, name, default=None):
+        return self[name] if name in self else default
+
+    def __setitem__(self, name, value):
+        self._cache[name] = value
+
+    def __iter__(self):
+        seen = set(self._order)
+        names = list(self._order)
+        for name in list(self._aliases) + list(self._cache):
+            if name not in seen:
+                seen.add(name)
+                names.append(name)
+        return iter(names)
+
+    def __len__(self):
+        return len(list(self.__iter__()))
+
+    def keys(self):
+        return dict.fromkeys(self.__iter__()).keys()
+
+    def items(self):
+        return [(name, self[name]) for name in self.__iter__()]
+
+    def values(self):
+        return [self[name] for name in self.__iter__()]
+
+    def __repr__(self):
+        return (f"_LazyFontContours(known={len(self._known)}, "
+                f"aliases={len(self._aliases)}, "
+                f"materialized={len(self._cache)})")
+
+
+def _font_contours(font):
+    """glyph名 -> [[(x,y,on),...]] (fullpath 形式)。複合は空。
+
+    遅延マップを返す (値は従来の全展開と同一、展開はアクセス時)。
+    """
+    return _LazyFontContours(font)
 
 
 def _name_to_cp(font, name):
@@ -409,16 +485,16 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # Modify では kerning/metrics/compose のグリフ名はソース宣言
     # だけでなく入力フォント内グリフ (post名 + cmap文字) で解決
     # する (仕様5.7.3)。どちらにも無い名前だけ TH033/TH042/TH028。
+    cmap = font.getBestCmap()
     known = set(font.getGlyphOrder())
-    known |= {chr(cp) for cp in font.getBestCmap()}
+    known |= {chr(cp) for cp in cmap}
     # 文字リテラル宣言 glyph("À") を cmap 経由で post 名グリフへ
     # 解決する (compiler4 実フォント棚卸し: 従来は post 名と偶然
     # 一致する文字しか通らなかった)。post 名が優先で、文字名が
-    # 既存グリフ名と衝突する場合は別名を作らない。
-    for cp, gname in font.getBestCmap().items():
-        ch = chr(cp)
-        if ch not in contours and gname in contours:
-            contours[ch] = contours[gname]
+    # 既存グリフ名と衝突する場合は別名を作らない。エイリアス登録
+    # 自体は輪郭を展開しない (compiler8: cmap 全件の展開回避)。
+    for cp, gname in cmap.items():
+        contours.add_alias(chr(cp), gname)
     comp = fullpath.Compiler(
         src, contours, asm_call_unknown=True,
         known_glyph_names=known,
@@ -949,8 +1025,12 @@ def modify_source(input_path, output_path, config, src: str):
     """ソース文字列から生成・書き出しまでの一貫経路。"""
     font = mp.open_input(
         input_path, allow_checksum_mismatch=config.allow_checksum_mismatch)
-    for tag in ("head", "maxp", "glyf", "cmap", "fpgm", "prep", "cvt ",
-                "hmtx", "hhea", "GPOS", "kern"):
+    # program_from_source が実際に読むテーブルだけ実体化する。
+    # hmtx (metrics 指定時のみ) 等は fontTools の lazy 展開で
+    # アクセス時に同じオブジェクトが得られるため、無条件の
+    # GPOS/kern/hmtx/hhea 実体化は CJK全量では無駄になる
+    # (compiler8)。この font インスタンスは保存されない。
+    for tag in ("head", "maxp", "glyf", "cmap"):
         if tag in font:
             _ = font[tag]
     program = program_from_source(font, src, config)

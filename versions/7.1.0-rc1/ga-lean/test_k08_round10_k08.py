@@ -119,19 +119,24 @@ def classify(pairs):
 # ban, weak-generic +54) and the auto-remove reporting
 # duty 455 (rare +1 vs amb 56, complementary); keys/named
 # remapped again (amb >= 54 +1, clause >= 453 +3).
-check("weak-generic 317 (17 amb groups, 100 main), "
-      "weak-surface 171 (41 groups, 126 main), rare 12",
-      len(wg) == 317 and len(ws) == 171 and len(rare) == 12
+# Compiler8: strict_types must clauses 463/464 add
+# weak-generic +2 (amb 22, different action), rare +4
+# (amb 59 scope-disjoint, amb 60 complementary), amb
+# overflow residual +6; clause indices >= 463 remapped +2,
+# pair identity otherwise verified vs compiler7 spec.
+check("weak-generic 319 (17 amb groups, 102 main), "
+      "weak-surface 171 (41 groups, 126 main), rare 16",
+      len(wg) == 319 and len(ws) == 171 and len(rare) == 16
       and classify(wg)["amb_groups"] == 17
-      and classify(wg)["distinct_main"] == 100
+      and classify(wg)["distinct_main"] == 102
       and classify(ws)["amb_groups"] == 41
       and classify(ws)["distinct_main"] == 126)
 check("weak-generic classification snapshot",
       classify(wg) == dict(
-          n=317, cond=[118, 119, 73, 7], same_section=5,
-          same_line=0, subject_overlap=313, amb_groups=17,
-          distinct_main=100,
-          kinds={"ambProhib": 190, "ambDuty": 3,
+          n=319, cond=[118, 121, 73, 7], same_section=5,
+          same_line=0, subject_overlap=315, amb_groups=17,
+          distinct_main=102,
+          kinds={"ambProhib": 192, "ambDuty": 3,
                  "ambPermit": 101, "ambShould": 23}),
       str(classify(wg)))
 check("weak-surface classification snapshot",
@@ -144,11 +149,11 @@ check("weak-surface classification snapshot",
       str(classify(ws)))
 check("rare classification snapshot",
       classify(rare) == dict(
-          n=12, cond=[10, 1, 1, 0], same_section=2,
-          same_line=0, subject_overlap=12, amb_groups=6,
-          distinct_main=12,
+          n=16, cond=[10, 3, 3, 0], same_section=6,
+          same_line=0, subject_overlap=16, amb_groups=8,
+          distinct_main=14,
           kinds={"ambPermit": 7, "ambShould": 2,
-                 "ambProhib": 3}),
+                 "ambProhib": 7}),
       str(classify(rare)))
 
 # --- df partition: specific/generic/rare cover every token -----
@@ -160,20 +165,20 @@ for a in amb:
 spec_set = set(analysis["specific"])
 gen_set = set(analysis["generic"])
 rare_set = set(analysis["rare"])
-check("specific/generic/rare partition all 459 backtick "
-      "object tokens (112/16/331, disjoint)",
-      len(all_tokens) == 459
+check("specific/generic/rare partition all 466 backtick "
+      "object tokens (112/16/338, disjoint)",
+      len(all_tokens) == 466
       and (len(spec_set), len(gen_set), len(rare_set))
-      == (112, 16, 331)
+      == (112, 16, 338)
       and not (spec_set & gen_set)
       and not (spec_set & rare_set)
       and not (gen_set & rare_set)
       and spec_set | gen_set | rare_set == all_tokens)
 check("rare tokens are exactly eligible-df 0..1 "
-      "(df0 141 / df1 190)",
+      "(df0 148 / df1 190)",
       collections.Counter(analysis["df"].get(t, 0)
                           for t in rare_set)
-      == {0: 141, 1: 190})
+      == {0: 148, 1: 190})
 check("every clause/amb token carries exactly one "
       "dictionary id",
       all(len(c["specific_obj_token_ids"])
@@ -193,8 +198,8 @@ chan = {
     "ws": {(a, c) for a, c, _t in ws},
 }
 union = set().union(*chan.values())
-check("amb channels disjoint, union 75+317+12+171=575",
-      sum(len(v) for v in chan.values()) == len(union) == 575)
+check("amb channels disjoint, union 75+319+16+171=581",
+      sum(len(v) for v in chan.values()) == len(union) == 581)
 # Independent recomputation of the backtick/thEmit union:
 # every opposite-modality pair sharing a backtick token or a
 # thEmit code must be in strong/wg/rare (df-independent).
@@ -226,10 +231,10 @@ check("weak-surface pairs share no backtick token/thEmit "
           for a, c in chan["ws"]))
 
 # --- overflow + boundary counts --------------------------------
-check("surface overflow counted (main 2301 / amb 1099), "
+check("surface overflow counted (main 2301 / amb 1105), "
       "not enumerated",
       analysis["surface_overflow"] == 2301
-      and amb_an["surface_overflow"] == 1099)
+      and amb_an["surface_overflow"] == 1105)
 check("boundary-dependent pairs main 22/0/102, "
       "amb 15/10/44",
       analysis["boundary"] == {"specific": 22, "generic": 0,
@@ -284,8 +289,9 @@ WG_ADJ = {
          "index type, allocation, zero-init, bounds, "
          "ConstExpr, visibility, compound-assign, parser, "
          "lvalue, locals, leak protection, uninitialized "
-         "global, stab accounting) are different actions",
-         {}),
+         "global, stab accounting) are different actions; "
+         "compiler8 strict_types tape-annotation duty "
+         "(463/464) is a different action", {}),
     23: ("sibling compute blocks may redeclare same-name "
          "tape with non-shared slots and separate zero-init; "
          "sibling redeclaration authorization and non-shared "
@@ -480,7 +486,7 @@ WS_ADJ = {
     39: ("composite glyph instructions can be saved via "
          "WE_HAVE_INSTRUCTIONS; zero-contour payload non-"
          "saving is scope-disjoint, rest share only "
-         "直接/経路, different actions", {"S": [483]}),
+         "直接/経路, different actions", {"S": [485]}),
     42: ("large prep tape read-only handling recommended; "
          "input-file read-only prohibitions share only 専用, "
          "different object/action", {}),
@@ -529,7 +535,7 @@ WS_ADJ = {
          "actions", {}),
 }
 
-# --- rare adjudication (12 pairs, 6 groups) --------------------
+# --- rare adjudication (16 pairs, 8 groups; compiler8 +4) --------------------
 RARE_ADJ = {
     34: ("tokens block may reference earlier Tokens.ident "
          "only; geometry bans in top-level declarations are "
@@ -558,6 +564,16 @@ RARE_ADJ = {
          "TH073; generated CALL emission duty is scope-"
          "disjoint, rest shares only CALL, different "
          "action", {"S": [363]}),
+    59: ("compiler8: source-route decl annotation may be "
+         "absent when inference fails; the strict_types "
+         "annotation duty (463/464) is direct-Program-API "
+         "opt-in only and the source typed AST satisfies "
+         "it, scope-disjoint", {"S": [463, 464]}),
+    60: ("compiler8: default-mode unannotated unit "
+         "mismatch example passes unchecked; the "
+         "strict_types opt-in duty (463/464) is the "
+         "complementary explicit path that closes it",
+         {"C": [463, 464]}),
 }
 
 
@@ -585,13 +601,13 @@ def adjudicate(name, pairs, table, total):
     return cats
 
 
-wg_cats = adjudicate("weak-generic", wg, WG_ADJ, 317)
+wg_cats = adjudicate("weak-generic", wg, WG_ADJ, 319)
 ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 171)
-rare_cats = adjudicate("rare", rare, RARE_ADJ, 12)
+rare_cats = adjudicate("rare", rare, RARE_ADJ, 16)
 check("adjudication categories snapshot wg/ws/rare",
-      wg_cats == {"C": 9, "S": 10, "D": 298}
+      wg_cats == {"C": 9, "S": 10, "D": 300}
       and ws_cats == {"C": 19, "S": 4, "D": 148}
-      and rare_cats == {"C": 1, "S": 4, "D": 7},
+      and rare_cats == {"C": 3, "S": 6, "D": 7},
       f"{dict(wg_cats)} {dict(ws_cats)} {dict(rare_cats)}")
 
 # --- synthetic df-migration: union preserved, surface counted --

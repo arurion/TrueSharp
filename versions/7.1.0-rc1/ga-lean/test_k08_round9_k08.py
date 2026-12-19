@@ -79,10 +79,10 @@ main = open(MAIN, encoding="utf-8").read()
 
 # --- lexicon promotion snapshots -------------------------------
 mods = collections.Counter(c["modality"] for c in clauses)
-check("clauses 524 (must 324 / mustNot 181 / may 12 / "
+check("clauses 526 (must 326 / mustNot 181 / may 12 / "
       "should 6 / shouldNot 1)",
-      len(clauses) == 524 and mods == {
-          "must": 324, "mustNot": 181, "may": 12,
+      len(clauses) == 526 and mods == {
+          "must": 326, "mustNot": 181, "may": 12,
           "should": 6, "shouldNot": 1}, str(dict(mods)))
 check("diagnostic candidates 16 codes (10 + 9/19/32/41/64/104)",
       ex.candidates(clauses) == [4, 9, 19, 25, 32, 41, 64, 67,
@@ -116,15 +116,15 @@ check("ambClausesS 64 (ambProhib 20 / ambPermit 32 / "
           "ambDuty": 5, "ambShould": 7}
       and not any(a["historical"] for a in amb),
       str(dict(amb_counts)))
-check("ambiguous forms in marked segments 22 / in 1.2 0 "
+check("ambiguous forms in marked segments 23 / in 1.2 0 "
       "(outside this layer, stated residual)",
-      amb_in_marked == 22 and amb_in_mention == 0)
+      amb_in_marked == 23 and amb_in_mention == 0)
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
-check("strong amb pairs 75, weak generic 317 / "
+check("strong amb pairs 75, weak generic 319 / "
       "surface 171 (enumerated+adjudicated round 10)",
       len(amb_an["strong"]) == 75
-      and amb_an["weak_generic"] == 317
+      and amb_an["weak_generic"] == 319
       and amb_an["weak_surface"] == 171,
       f"strong={len(amb_an['strong'])}")
 check("strong pairs share specific token or thEmit code, "
@@ -254,7 +254,7 @@ AMB_ADJ = {
          "name, different actions", {}),
     52: ("uninterpretable embedded instructions are TH070, "
          "not silently dropped; unsupported-profile TH070 "
-         "emit duty is complementary", {"C": [510]}),
+         "emit duty is complementary", {"C": [512]}),
     53: ("compiler7: keep-append retained prep/glyph FDEF "
          "proven ID overlapping the new function range, or "
          "unprovable ID while new functions exist, is "

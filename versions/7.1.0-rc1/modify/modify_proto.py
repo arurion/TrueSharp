@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import os
 import struct
+import sys
 import tempfile
 from array import array
 from dataclasses import dataclass, field
@@ -234,14 +235,19 @@ def _table_checksum(data: bytes, tag: str, offset: int, length: int) -> int:
     head テーブルは checkSumAdjustment フィールドを0として計算する
     (OpenType 仕様の規定。§1.4 の「checkSumAdjustment を除く」に対応)。
     """
-    raw = bytearray(data[offset:offset + length])
+    raw = data[offset:offset + length]
     if tag == "head" and len(raw) >= 12:
-        raw[8:12] = b"\0\0\0\0"
+        raw = raw[:8] + b"\0\0\0\0" + raw[12:]
     raw += b"\0" * ((4 - len(raw) % 4) % 4)
-    total = 0
-    for (word,) in struct.iter_unpack(">I", bytes(raw)):
-        total = (total + word) & 0xFFFFFFFF
-    return total
+    # compiler8: 語単位の Python ループを array 一括変換 + sum へ。
+    # 加算は mod 2^32 で結合的なので結果は従来と同一。
+    words = array("I")
+    if words.itemsize != 4:  # 想定外プラットフォームでは従来形
+        return sum(struct.unpack(f">{len(raw) // 4}I", raw)) & 0xFFFFFFFF
+    words.frombytes(raw)
+    if sys.byteorder == "little":
+        words.byteswap()
+    return sum(words) & 0xFFFFFFFF
 
 
 def checksum_mismatches(data: bytes) -> list[str]:
@@ -344,14 +350,15 @@ def _scan_zero_contour_embedded(data: bytes) -> dict[int, bytes]:
     entry_size = 2 if loc_format == 0 else 4
     if loca_len < entry_size * (num_glyphs + 1):
         raise ModifyError(TH070, "loca テーブルが numGlyphs に対して短い")
-    loca = []
-    for i in range(num_glyphs + 1):
-        if loc_format == 0:
-            loca.append(struct.unpack(
-                ">H", data[loca_off + 2 * i:loca_off + 2 * i + 2])[0] * 2)
-        else:
-            loca.append(struct.unpack(
-                ">I", data[loca_off + 4 * i:loca_off + 4 * i + 4])[0])
+    # compiler8: loca は一括 unpack (値は従来の逐次 unpack と同一)。
+    if loc_format == 0:
+        loca = [v * 2 for v in struct.unpack(
+            f">{num_glyphs + 1}H",
+            data[loca_off:loca_off + 2 * (num_glyphs + 1)])]
+    else:
+        loca = list(struct.unpack(
+            f">{num_glyphs + 1}I",
+            data[loca_off:loca_off + 4 * (num_glyphs + 1)]))
     embedded: dict[int, bytes] = {}
     for gid in range(num_glyphs):
         start, end = loca[gid], loca[gid + 1]
@@ -360,6 +367,12 @@ def _scan_zero_contour_embedded(data: bytes) -> dict[int, bytes]:
                 TH070,
                 f"gid={gid} の loca 範囲 [{start}, {end}) が "
                 f"glyf テーブル長 {glyf_len} の範囲外")
+        # 早期剪定: ヘッダ長以上で輪郭数 != 0 のグリフは
+        # _parse_zero_contour_raw が必ず None を返すため、生データの
+        # コピーと全バイト走査を省く (診断・結果は不変)。
+        if end - start >= 10 and struct.unpack(
+                ">h", data[glyf_off + start:glyf_off + start + 2])[0] != 0:
+            continue
         parsed = _parse_zero_contour_raw(
             gid, data[glyf_off + start:glyf_off + end])
         if parsed is not None:
@@ -543,6 +556,79 @@ def existing_max_fdef(font: TTFont) -> int:
     return max_id
 
 
+def _raw_glyph_instructions(glyph):
+    """未展開グリフの生データから既存命令列だけを読む。
+
+    compiler8 CJK性能: 保持命令の走査は従来、全グリフを
+    glyf[name] で展開して座標まで復号していた (CJK全量では
+    13,584グリフ分を生成時と書出時の2回)。命令列の位置は
+    生形式から決まるため、fontTools の decompileCoordinates /
+    decompileComponents が program へ入れるバイト列と同一の
+    スライスを展開なしで返す。生データが無い (展開済み・合成
+    グリフ) 場合や、fontTools の符号付き instructionLength 解釈
+    と食い違い得る形・切断形では None を返し、呼び出し側が
+    従来の展開経路へ落とす (結果・診断は不変)。
+    輪郭数0グリフの埋め込み命令は _embedded_zero_contour が
+    別途担うため、ここでは従来の展開経路と同じく空を返す。
+    WE_HAVE_INSTRUCTIONS フラグ自体は返さない: fontTools の
+    GlyphComponent.decompile は展開時に同フラグを component.flags
+    から剥がすため、従来の展開経路では「フラグのみ・命令列空」の
+    複合グリフは保持命令として数えられていなかった。生フラグを
+    数えると結果が変わる (test_modify の stripped フォントで検出)。
+    プログラム的に組まれた (生データの無い) グリフのフラグ判定は
+    従来どおり展開経路側に残る。
+    """
+    raw = glyph.__dict__.get("data") if glyph is not None else None
+    if raw is None:
+        return None
+    if not raw:
+        return b""
+    if len(raw) < 10:
+        return None
+    n_contours = struct.unpack(">h", raw[:2])[0]
+    if n_contours > 0:
+        pos = 10 + 2 * n_contours
+        if pos + 2 > len(raw):
+            return None
+        instr_len = struct.unpack(">h", raw[pos:pos + 2])[0]
+        if instr_len < 0:
+            return None
+        return raw[pos + 2:pos + 2 + instr_len]
+    if n_contours == 0:
+        return b""
+    if n_contours < -1:
+        return None  # var composite 等は展開経路へ
+    # 複合: コンポーネント列を辿って命令列の開始位置を求める
+    # (fontTools GlyphComponent.decompile の読み進めと同一)。
+    pos = 10
+    have_instructions = False
+    more = True
+    while more:
+        if pos + 4 > len(raw):
+            return None
+        flags = struct.unpack(">H", raw[pos:pos + 2])[0]
+        pos += 4
+        pos += 4 if flags & 0x0001 else 2   # ARG_1_AND_2_ARE_WORDS
+        if flags & 0x0008:                  # WE_HAVE_A_SCALE
+            pos += 2
+        elif flags & 0x0040:                # WE_HAVE_AN_X_AND_Y_SCALE
+            pos += 4
+        elif flags & 0x0080:                # WE_HAVE_A_TWO_BY_TWO
+            pos += 8
+        if pos > len(raw):
+            return None
+        have_instructions = have_instructions or bool(flags & 0x0100)
+        more = bool(flags & 0x0020)         # MORE_COMPONENTS
+    if not have_instructions:
+        return b""
+    if pos + 2 > len(raw):
+        return None
+    instr_len = struct.unpack(">h", raw[pos:pos + 2])[0]
+    if instr_len < 0:
+        return None
+    return raw[pos + 2:pos + 2 + instr_len]
+
+
 def has_existing_instructions(font: TTFont, exclude_gids: set[int]) -> bool:
     """対象外グリフまたは prep に既存命令が残るか (孤立参照の保守的判定)。"""
     # 輪郭数0グリフ埋め込み命令も保持される既存命令であり、旧
@@ -554,6 +640,11 @@ def has_existing_instructions(font: TTFont, exclude_gids: set[int]) -> bool:
     glyf = font["glyf"]
     for gid, name in enumerate(order):
         if gid in exclude_gids:
+            continue
+        raw_bc = _raw_glyph_instructions(glyf.glyphs.get(name))
+        if raw_bc is not None:
+            if raw_bc:
+                return True
             continue
         g = glyf[name]
         if g.isComposite():
@@ -800,6 +891,12 @@ def _retained_chunks(font: TTFont, modes: dict[str, str],
         if gid in embedded:
             yield (f"glyph {name!r} (gid={gid}, 輪郭数0埋め込み)",
                    embedded[gid][12:], False, gid, name)
+            continue
+        raw_bc = _raw_glyph_instructions(glyf.glyphs.get(name))
+        if raw_bc is not None:
+            if raw_bc:
+                yield (f"glyph {name!r} (gid={gid})", raw_bc,
+                       False, gid, name)
             continue
         glyph = glyf[name]
         bc = glyph.program.getBytecode() \

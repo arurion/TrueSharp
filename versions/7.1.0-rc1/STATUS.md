@@ -909,3 +909,52 @@ GA・凍結・完了宣言ではない。
   modify/test_modify 74/74、受け入れ PASS 31 / FAIL 0 / 全31件ほか。
   分母は各スイートのみ）。UNINTEGRATED 3件ほか残FAILは不変。
   GA・凍結・完了宣言ではない。
+
+## コンパイラ第六弾（2026-12-19、CJK性能・UNINTEGRATED・K04/K05・docs）
+
+統合報告は `reports/compiler8.md`。
+
+- A CJK性能: Sazanami Gothic Modify全量 CPU 11–12s → 4.0–4.2s
+  （遅延輪郭・生glyf保持走査・チェックサム一括化、結果不変のみ）。
+  5ケース出力SHA-256一致。新規 `modify/test_compiler8_cjk_perf.py`
+  29/29。保存時全グリフ再コンパイルが残支配項で性能保証なし。
+- B UNINTEGRATED 3件: いずれも前進したが解消とは主張せず
+  FAIL表示を維持する。①明示オプトイン注釈必須モード
+  `Program(strict_types=True)`（既定の注釈なし素通りは残FAIL）。
+  ②stab偶奇生成の定数削減で完走境界 Discrete P=138→184、
+  Continuous k=10 P=54→68（r_t=5）／91（r_t=0）、k=1e9+7 P=19不変。
+  代償としてグリフ命令列 +9.7KB／+19.4KBで TH111 余裕は減る。
+  実行命令数は依然 O(P) で完走保証なし。③入口結果型統一
+  `compile_entry_unified`／`EntryResult`（合成本体は依然
+  `modify/`、直接APIは入口を迂回する）。新規
+  `modify/test_compiler8_unintegrated.py` 31/31。
+- C K05/K04: 全経路で最終値が定まる大域書込み・複数 return の
+  必須値選言制約（片枝のみ・上書き・ループ内は意図的受理のまま）、
+  K04 censored 600件追加解決し累計20,619件で署名変化0件
+  （censored 10,779件残存、性能保証なし）、抽出入力検証 TH070。
+  新規 `modify/test_compiler8_k04k05.py` 41/41。
+- D docs: README全面書き換え、`docs/tutorial.md`・
+  `docs/cli-reference.md`・`docs/examples.md`・
+  `docs/development.md`・`examples/README.md` 新規。
+  **docsはZIP・リポジトリには入れるが、wheel allowlist
+  （`setup.py`）と sdist `MANIFEST.in` には入れない判断とした**
+  （実行時不要の文書で、wheelは実行物のみという従来方針を維持。
+  sdist同梱README単体では docs リンク先が無いことは残FAIL）。
+- Lean/K08: 仕様編集（strict_types MUST条項463/464追加、条項
+  524→526）を受け生成表2件を再生成し本体へ再syncした。
+  本体候補ペア（特異65・汎用241・表層292・オーバーフロー
+  616/214）は恒等で不変、新規は曖昧形の弱汎用+2・希少+4件で
+  全件裁定（確定矛盾0件）、オーバーフロー残件へ+6件
+  （本体1,685・曖昧形891ペア未裁定）。K08テスト6本は全て緑。
+  ただし本統合環境にLeanバイナリが無く、Leanコンパイルは
+  未検証である（生成器・syncの `--check` はPASS）。
+  義務矛盾の不在は依然未証明。
+- 統合回帰は全てexit 0（test_cli 60/60、test_compiler4 34/34、
+  test_compiler5_refs 25/25、test_compiler5_fonts 26/26、
+  test_outline_cli 38/38、modify/test_modify 74/74、
+  modify/test_integration4 38/38、compiler8新規3本 29/29・
+  31/31・41/41、K05代表 56/56・45/45・45/45、K04代表 8/8、
+  K08 18/18・22/22・18/18・29/29・26/26・18/18、
+  受け入れ PASS 31 / FAIL 0 / 全31件。分母は各スイートのみ）。
+  UNINTEGRATED 3件ほか残FAILは解消していない。
+  GA・凍結・完了宣言ではない。

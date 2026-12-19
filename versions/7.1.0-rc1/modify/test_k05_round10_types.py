@@ -463,24 +463,28 @@ def main() -> int:
                            ('return', BIN('*', V('p'), V('q')))]}},
                   prep_stmts=[('exprpop',
                                ('call', 'f', [PX, PX]))]))
-    expect_ok("残FAIL: 複数 return の戻り値選言は未追跡",
-              base(functions={'f': {
-                  'params': ['p', 'q'],
-                  'body': [('if', COND,
-                            [('return', BIN('*', V('p'), V('q')))],
-                            [('return', V('p'))])]}},
-                  prep_stmts=[D('x', ('call', 'f', [PX, INT])),
-                              A('x', FU)]))
-    expect_ok("残FAIL: 全経路でも算術値の大域書込みは未追跡",
-              base(prep_stmts=[D0('g')],
-                   functions={'f': {'params': ['p', 'q'], 'body': [
-                       ('if', COND,
-                        [A('g', BIN('*', V('p'), V('q')))],
-                        [A('g', BIN('*', V('p'), V('q')))]),
-                       ('returnvoid',)]}},
-                   glyphs=[glyph([
-                       ('exprpop', ('call', 'f', [FU, INT])),
-                       USE_PX('g')])]))
+    # compiler8 で必須戻り値・必須大域書込みの選言制約を入れた
+    # ため旧残FAIL 2件は TH104 期待へ追随する (分母不変)。
+    expect_error("compiler8追随: 複数 return の戻り値選言は TH104",
+                 "TH104",
+                 base(functions={'f': {
+                     'params': ['p', 'q'],
+                     'body': [('if', COND,
+                               [('return', BIN('*', V('p'), V('q')))],
+                               [('return', V('p'))])]}},
+                     prep_stmts=[D('x', ('call', 'f', [PX, INT])),
+                                 A('x', FU)]))
+    expect_error("compiler8追随: 全経路算術値の大域書込みは TH104",
+                 "TH104",
+                 base(prep_stmts=[D0('g')],
+                      functions={'f': {'params': ['p', 'q'], 'body': [
+                          ('if', COND,
+                           [A('g', BIN('*', V('p'), V('q')))],
+                           [A('g', BIN('*', V('p'), V('q')))]),
+                          ('returnvoid',)]}},
+                      glyphs=[glyph([
+                          ('exprpop', ('call', 'f', [FU, INT])),
+                          USE_PX('g')])]))
     expect_ok("残FAIL: prep_call 生値境界へ選言は適用しない",
               base(functions=mul, prep_call=('f', [10, 10], 0)))
     expect_ok("残FAIL: 注釈なし lit のみの不一致は検査不能",

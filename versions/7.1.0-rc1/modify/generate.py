@@ -187,7 +187,17 @@ class Program:
     fullpath の型環境から伝播して付ける (round4 K05。素の int
     リテラル 0 はゼロ多相のため注釈しない)。
     注釈は検証後に除去したコピーで生成するため、下流の計画・生成段は
-    従来形式だけを見る。呼出側 Program は変更しない。"""
+    従来形式だけを見る。呼出側 Program は変更しない。
+
+    strict_types=True (compiler8、明示オプトイン) では注釈を必須化
+    する: 全 decl・非ゼロ lit・tape/top_tapes 要素型・関数の
+    param_types (None 不可) と return_type が揃わない Program と、
+    単位を検査できない raw 文を含む Program は TH104 で止まる。
+    ゼロ多相の lit 0 だけは無注釈を許す (型が文脈で決まり不一致を
+    生まない)。これにより「注釈もアンカーも無い単位不一致の素通り」
+    は strict 指定時に限り閉じる。既定 False では従来どおり受理し
+    (残FAIL)、生成バイト列は strict の有無で変わらない。ソース経路
+    の型注釈付き AST はこの必須形を満たす。"""
     glyphs: list[GlyphProgram] = field(default_factory=list)
     cvt: list[int] = field(default_factory=list)      # 追加 CVT 値 (funits)
     functions: dict = field(default_factory=dict)     # tsc 形式 name->dict(params, body[, param_types, return_type])
@@ -203,6 +213,7 @@ class Program:
     metrics: dict = field(default_factory=dict)      # gid -> (advance, lsb)
     kerning: list = field(default_factory=list)      # [(左gid, 右gid, 値)]
     warnings: list = field(default_factory=list)     # ソース検証段の警告
+    strict_types: bool = False   # True で型注釈必須化 (compiler8)
 
 
 @dataclass
@@ -504,6 +515,13 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # prep_call 境界へ適用するようにした。注釈なしでも確定する
 # 使用推論型 (bool 使用・cast 戻り・ビット演算 int 等) は
 # 差分に出ないため従来どおり適用しない。
+# compiler8 で、全経路で最終値が定まる大域書込み (算術値・
+# 枝違い・定数条件の片枝) と全経路で返る戻り値 (複数 return
+# の値違い) を、最終値端点を含む可能性集合の和集合として
+# 呼出側へ伝播するようにした。prep_call 境界へは注釈剪定で
+# 初めて一意化した端点型だけを伝播し、cast 結果等の本体
+# 推論は漏らさない。片枝のみ・上書き・ループ内書込み・
+# 局所算術結果経由・推移的書込みは対象外のままである。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
 # 同士、全経路でない条件付き大域書込み等、上記の
 # 安全範囲外の経由、raw asm 内の単位そのもの、生値境界
@@ -2735,6 +2753,408 @@ def _param_write_ok(body, pname, gkey, ctx, fn_writes,
         fn_writes, globals_declared, global_tapes)
 
 
+# compiler8 (K05): 全経路で最終値が定まる大域書込み・戻り値の
+# 選言制約。round10 までは「同じ仮引数・大域由来値を全経路で
+# 書く」等式だけを伝播し、算術値 (g=p*q) や枝違いの値
+# (g=p / g=q)、複数 return の値違いは未追跡だった。最終値が
+# 全経路で必ず書かれる/返る場合、その型は各経路の値型の
+# いずれかであるため、可能性集合の和集合として呼出側へ
+# 伝播できる (最終値が保証されない片枝のみ・上書き・
+# ループ内書込みは従来どおり対象外で、意図的受理のまま)。
+_ALL_TYPES = ('int', 'bool', 'funits', 'px', 'frames')
+
+
+def _const_bool(node):
+    """条件式が構文的に定数 bool なら True/False、でなければ None。"""
+    if isinstance(node, tuple) and len(node) == 3 \
+            and node[0] == 'lit' and node[2] == 'bool' \
+            and node[1] in (0, 1):
+        return bool(node[1])
+    return None
+
+
+def _must_write_values(body, gkey, fn_writes, globals_declared,
+                       global_tapes):
+    """全経路の最終大域書込み値ノード集合。保証できなければ None。
+
+    状態は bad (未書込み・他値で上書きされ得る) / 値ノード /
+    return 済み (bad または値)。if の両枝・定数条件の片枝・
+    無条件書込みは値を確定し、片枝のみ・書込み後上書き・
+    書込み前 return・ループ内書込み (0 回経路) は bad を残す。
+    値式自体が当該大域を書き得る場合も bad とする (保守的)。
+    tcompound の乗除剰余は旧要素型が混ざるため対象外。"""
+    if not isinstance(body, list):
+        return None
+    values_by_id: dict = {}
+
+    def process_stmts(stmts, states):
+        for st in stmts if isinstance(stmts, list) else []:
+            nxt = set()
+            for state in states:
+                nxt |= process_stmt(st, state)
+            states = nxt
+            if not states:
+                break
+        return states
+
+    def process_stmt(st, state):
+        if state[0] in ('ret_bad', 'ret_val'):
+            return {state}      # return 後の文は到達不能
+        if not isinstance(st, tuple) or not st:
+            return {('bad',)}
+        value = _direct_write_value(st, gkey)
+        if value is not None:
+            if st[0] == 'tcompound' and st[3] not in ('+', '-'):
+                return {('bad',)}
+            if _may_write_key(value, gkey, fn_writes,
+                              globals_declared, global_tapes):
+                return {('bad',)}
+            values_by_id[id(value)] = value
+            return {('val', id(value))}
+        if st[0] == 'if' and len(st) == 4:
+            const = _const_bool(st[1])
+            base = ('bad',) if _may_write_key(
+                st[1], gkey, fn_writes, globals_declared,
+                global_tapes) else state
+            if const is True:
+                return process_stmts(st[2], {base})
+            if const is False:
+                return process_stmts(st[3], {base}) \
+                    if st[3] is not None else {base}
+            then_states = process_stmts(st[2], {base})
+            else_states = process_stmts(st[3], {base}) \
+                if st[3] is not None else {base}
+            return then_states | else_states
+        if st[0] in ('return', 'returnvoid'):
+            if state[0] == 'val':
+                return {('ret_val', state[1])}
+            return {('ret_bad',)}
+        if _may_write_key(st, gkey, fn_writes, globals_declared,
+                          global_tapes) or _contains_return(st):
+            return {('bad',)}
+        return {state}
+
+    states = process_stmts(body, {('bad',)})
+    values = []
+    for state in states:
+        if state[0] not in ('val', 'ret_val'):
+            return None
+        values.append(values_by_id[state[1]])
+    return values or None
+
+
+def _must_return_values(body):
+    """全経路で返る値ノード集合。保証できなければ None。
+
+    落下経路・returnvoid・ループ内 return を含む形は対象外
+    (残FAIL)。定数条件の片枝はその枝だけを見る。"""
+    if not isinstance(body, list) or not body:
+        return None
+    values_by_id: dict = {}
+
+    def process_stmts(stmts, states):
+        for st in stmts if isinstance(stmts, list) else []:
+            nxt = set()
+            for state in states:
+                nxt |= process_stmt(st, state)
+            states = nxt
+            if not states:
+                break
+        return states
+
+    def process_stmt(st, state):
+        if state[0] in ('ret_val', 'bad'):
+            return {state}
+        if not isinstance(st, tuple) or not st:
+            return {('bad',)}
+        if st[0] == 'return' and len(st) == 2:
+            values_by_id[id(st[1])] = st[1]
+            return {('ret_val', id(st[1]))}
+        if st[0] == 'returnvoid':
+            return {('bad',)}
+        if st[0] == 'if' and len(st) == 4:
+            const = _const_bool(st[1])
+            if const is True:
+                return process_stmts(st[2], {state})
+            if const is False:
+                return process_stmts(st[3], {state}) \
+                    if st[3] is not None else {state}
+            then_states = process_stmts(st[2], {state})
+            else_states = process_stmts(st[3], {state}) \
+                if st[3] is not None else {state}
+            return then_states | else_states
+        if _contains_return(st):
+            return {('bad',)}
+        return {state}
+
+    states = process_stmts(body, {('fall',)})
+    values = []
+    for state in states:
+        if state[0] != 'ret_val':
+            return None
+        values.append(values_by_id[state[1]])
+    return values or None
+
+
+def _combine_poss(parts, result_fn):
+    """部分式の可能性集合を結合する。
+
+    parts は (端点列, 可能性列) の列で、可能性は端点型に
+    部分結果型を末尾へ付けたタプル。result_fn は部分結果型の
+    タプルから全体結果型 (不認可なら None) を返す。戻り値は
+    (端点列, 可能性列) で可能性の末尾が全体結果型。端点が
+    重なる部分同士は型が一致する組合せだけを残す。"""
+    eps: list = []
+    assigns = [({}, ())]
+    for part_eps, part_poss in parts:
+        for ep in part_eps:
+            if ep not in eps:
+                eps.append(ep)
+        nxt = []
+        for assign, results in assigns:
+            for poss in part_poss:
+                merged = dict(assign)
+                ok = True
+                for ep, ty in zip(part_eps, poss):
+                    if merged.setdefault(ep, ty) != ty:
+                        ok = False
+                        break
+                if ok:
+                    nxt.append((merged, results + (poss[-1],)))
+        assigns = nxt
+        if len(assigns) > 4096:
+            return None
+    poss = set()
+    for assign, results in assigns:
+        result = result_fn(results)
+        if result is None:
+            continue
+        poss.add(tuple(assign[ep] for ep in eps) + (result,))
+    if not poss:
+        return None
+    return tuple(eps), tuple(sorted(poss))
+
+
+def _expr_type_possibilities(ctx, node, index, writable):
+    """式の結果型と仮引数・書かない大域端点の可能性集合。
+
+    戻り値は (端点列, 可能性列) で可能性の末尾が結果型。
+    追跡できない式 (未知局所・注釈なし lit・ユーザー呼出等) は
+    None を返し、制約自体を作らない (残FAIL)。変数・tape 読出し
+    の端点は、値コピー等式で結ばれた仮引数ラベルと書かない
+    大域スロットの「いずれか」として扱う: 枝違いコピー
+    (x=p / x=q) では最終値型はどちらか一方であり、等式として
+    扱うより弱いが誤拒否しない。スロットの確定型そのものは
+    使わない (再代入・分岐合流後の型を呼出前型と混同しない)。"""
+    if not isinstance(node, tuple) or not node:
+        return None
+    kind = node[0]
+    if kind == 'lit':
+        if len(node) == 3 and node[2] in _SCALAR_TYPES:
+            return (), ((node[2],),)
+        return None
+    if kind == 'ppem':
+        return (), (('int',),)
+    if kind == 'rcvt':
+        return (), (('px',),)
+    if kind in ('var', 'tread'):
+        key = _var_key(ctx, node[1]) if kind == 'var' \
+            else _tape_key(ctx, node[1])
+        if not _key_current(ctx, key):
+            return None
+        alts = [('param', index[pname])
+                for pname in _origin_labels(ctx, key)
+                if pname in index]
+        # 等式成分内の書かない大域スロットも代替端点になる。
+        stack, seen = [key], {key}
+        while stack:
+            cur = stack.pop()
+            if cur[0] in ('global', 'gtape') \
+                    and not writable(cur):
+                ep = ('global', cur)
+                if ep not in alts:
+                    alts.append(ep)
+            for nb in ctx.alias.get(cur, ()):
+                if nb not in seen and _key_current(ctx, nb):
+                    seen.add(nb)
+                    stack.append(nb)
+        if not alts:
+            return None
+        alts.sort(key=repr)
+        poss = tuple(sorted(
+            tuple(ty if ep == alt else free for ep in alts)
+            + (ty,)
+            for alt in alts for ty in _ALL_TYPES
+            for free in _ALL_TYPES)) \
+            if len(alts) == 2 else None
+        if poss is not None:
+            # 代替端点が2つの場合、他方は自由 (枝違いコピーで
+            # 使われなかった側の型は最終値に影響しない)。
+            return tuple(alts), poss
+        if len(alts) > 2:
+            # 代替が3つ以上は可能性が膨らむため対象外 (残FAIL)。
+            return None
+        return tuple(alts), tuple((ty, ty) for ty in _ALL_TYPES)
+    if kind == 'un' and len(node) == 3:
+        inner = _expr_type_possibilities(ctx, node[2], index,
+                                         writable)
+        if inner is None:
+            return None
+        if node[1] == '!':
+            return _combine_poss(
+                [inner],
+                lambda r: 'bool' if r[0] == 'bool' else None)
+        return _combine_poss(
+            [inner],
+            lambda r: r[0] if r[0] != 'bool' else None)
+    if kind in ('and', 'or') and len(node) == 3:
+        parts = [_expr_type_possibilities(ctx, node[i], index,
+                                          writable)
+                 for i in (1, 2)]
+        if any(p is None for p in parts):
+            return None
+        return _combine_poss(
+            parts,
+            lambda r: 'bool' if r == ('bool', 'bool') else None)
+    if kind == 'bin' and len(node) == 4:
+        parts = [_expr_type_possibilities(ctx, node[i], index,
+                                          writable)
+                 for i in (2, 3)]
+        if any(p is None for p in parts):
+            return None
+        op = node[1]
+        if op in ('+', '-'):
+            return _combine_poss(
+                parts,
+                lambda r: r[0] if r[0] == r[1]
+                and r[0] != 'bool' else None)
+        if op in _COMPARE_OPS:
+            return _combine_poss(
+                parts,
+                lambda r: 'bool' if r[0] == r[1] else None)
+        if op in ('&', '|', '^', '<<', '>>'):
+            return _combine_poss(
+                parts,
+                lambda r: 'int' if r == ('int', 'int') else None)
+        if op in ('*', '/', '%'):
+            return _combine_poss(
+                parts, lambda r: _arith_result(op, r[0], r[1]))
+        return None
+    if kind == 'cast' and len(node) == 3 \
+            and node[1] in _CAST_LEGACY_TYPES:
+        in_ty, out_ty = _CAST_LEGACY_TYPES[node[1]]
+        inner = _expr_type_possibilities(ctx, node[2], index,
+                                         writable)
+        if inner is None:
+            return (), ((out_ty,),)
+        return _combine_poss(
+            [inner],
+            lambda r: out_ty if r[0] == in_ty else None)
+    if kind == 'cast2' and len(node) in (3, 4) \
+            and node[1] in _SCALAR_TYPES:
+        target = node[1]
+        ity = node[3] if len(node) == 4 else \
+            ('funits' if target == 'px' else 'px')
+        inner = _expr_type_possibilities(ctx, node[2], index,
+                                         writable)
+        if inner is None:
+            return (), ((target,),)
+        return _combine_poss(
+            [inner],
+            lambda r: target if r[0] == ity else None)
+    if kind == 'hcall' and len(node) == 3 \
+            and isinstance(node[2], list):
+        name, args = node[1], node[2]
+        if name in _HCALL_ARITH and len(args) == 2:
+            parts = [_expr_type_possibilities(ctx, a, index,
+                                              writable)
+                     for a in args]
+            if any(p is None for p in parts):
+                return None
+            op = _HCALL_ARITH[name]
+            return _combine_poss(
+                parts, lambda r: _arith_result(op, r[0], r[1]))
+        if name == 'mod_mul_div' and len(args) == 3:
+            parts = [_expr_type_possibilities(ctx, a, index,
+                                              writable)
+                     for a in args]
+            if any(p is None for p in parts):
+                return None
+            return _combine_poss(
+                parts,
+                lambda r: r[0] if r[0] != 'bool'
+                and r[1:] == ('int', 'int') else None)
+        if name == 'lerp32' and len(args) == 4:
+            parts = [_expr_type_possibilities(ctx, a, index,
+                                              writable)
+                     for a in args]
+            if any(p is None for p in parts):
+                return None
+            return _combine_poss(
+                parts,
+                lambda r: r[0] if r[0] == r[1]
+                and r[0] != 'bool'
+                and r[2:] == ('int', 'int') else None)
+        return None
+    return None
+
+
+def _must_value_constraint(ctx, values, dst_ep, index, writable):
+    """必須値集合から (端点列, 可能性列) の選言制約を作る。
+
+    dst_ep は最終値の端点 (大域キー端点または ('return',))。
+    各経路の値の可能性の和集合を取り、その経路で使われない
+    端点は自由とする。追跡できない値が1つでもあれば None
+    (制約を作らない)。自明な制約・大きすぎる制約も None。"""
+    parts = []
+    eps: list = []
+    for value in values:
+        part = _expr_type_possibilities(ctx, value, index,
+                                        writable)
+        if part is None:
+            return None
+        parts.append(part)
+        for ep in part[0]:
+            if ep not in eps:
+                eps.append(ep)
+    if dst_ep in eps:
+        return None
+    eps.append(dst_ep)
+    if len(eps) > 6:
+        return None
+    poss = set()
+    for part_eps, part_poss in parts:
+        free_eps = [ep for ep in eps[:-1] if ep not in part_eps]
+        # 自由端点の型は全組合せ (端点数上限で抑える)。
+        free_assigns = [()]
+        for _ep in free_eps:
+            free_assigns = [a + (ty,) for a in free_assigns
+                            for ty in _ALL_TYPES]
+            if len(free_assigns) > 625:
+                return None
+        for p in part_poss:
+            assign = dict(zip(part_eps, p))
+            for free in free_assigns:
+                merged = dict(assign)
+                merged.update(zip(free_eps, free))
+                poss.add(tuple(merged[ep] for ep in eps[:-1])
+                         + (p[-1],))
+                if len(poss) > 4096:
+                    return None
+    if not poss or len(poss) >= 5 ** len(eps):
+        return None
+    # 端点順は既存選言シグネチャと同じ正規形へ揃える。
+    order = sorted(
+        range(len(eps)),
+        key=lambda i: (0, eps[i][1]) if eps[i][0] == 'param'
+        else (1, 0) if eps[i][0] == 'return'
+        else (2, str(eps[i][1])))
+    endpoints = tuple(eps[i] for i in order)
+    projected = tuple(sorted(
+        {tuple(p[i] for i in order) for p in poss}))
+    return endpoints, projected
+
+
 def _seeded_alias(pairs, writes):
     alias: dict = {}
     if 'ALL' in writes:
@@ -3065,6 +3485,31 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                     sig_constraints.append(
                         (tuple(endpoints),
                          tuple(sorted(projected))))
+                # compiler8: 全経路で最終値が定まる大域書込み
+                # (算術値・枝違いの値を含む) と複数 return の
+                # 値違いを、最終値端点を含む選言制約として
+                # 追加する。片枝のみ・上書き・ループ内書込みは
+                # _must_write_values が保証しないため対象外。
+                for dst in all_gkeys:
+                    if not writable(dst):
+                        continue
+                    values = _must_write_values(
+                        fn['body'], dst, fn_writes,
+                        globals_declared, global_tapes)
+                    if values is None:
+                        continue
+                    constraint = _must_value_constraint(
+                        ctx, values, ('global', dst), index,
+                        writable)
+                    if constraint is not None:
+                        sig_constraints.append(constraint)
+                return_values = _must_return_values(fn['body'])
+                if return_values is not None:
+                    constraint = _must_value_constraint(
+                        ctx, return_values, ('return',), index,
+                        writable)
+                    if constraint is not None:
+                        sig_constraints.append(constraint)
             sig_constraints = tuple(sorted(
                 set(sig_constraints), key=repr))
             if sig_constraints:
@@ -3181,7 +3626,14 @@ def _prep_call_anchored_types(name, ann_param_types, ann_return_types,
                      "型可能性と両立しない", code='TH104')
             for j, ep in enumerate(eps):
                 tys = {p[j] for p in kept}
-                if len(tys) == 1:
+                # compiler8: 注釈剪定の前から一意だった端点型
+                # (cast 結果・ビット演算戻り int 等) は注釈に
+                # 依存しない本体推論であり、制約が注釈アンカーに
+                # 触れていても生値境界へは伝播させない。注釈
+                # (または注釈依存で確定した端点) による剪定で
+                # 初めて一意になった型だけを確定する。
+                if len(tys) == 1 \
+                        and len({p[j] for p in poss}) > 1:
                     changed |= set_type(ep, next(iter(tys)))
     return {ep: root_type[find(ep)] for ep in list(parent)
             if find(ep) in root_type}
@@ -3269,6 +3721,62 @@ def _prep_call_annotation_dependent_types(
     return out
 
 
+def _strict_type_scan(program):
+    """strict_types=True の注釈必須化走査 (compiler8)。
+
+    _validate_program の通常検証 (形・注釈値・推論検査) を通過した
+    Program に対してだけ呼ぶ。欠けている注釈は TH104 とする:
+    decl の型、非ゼロ lit の型 (lit 0 はゼロ多相で免除)、
+    tape/top_tapes の要素型、関数の param_types 全要素と
+    return_type、cast2 の入力型。単位を検査できない raw /
+    raw_rs も TH104 とする。これで注釈もアンカーも無い単位
+    不一致は、少なくとも「注釈が無い」こと自体で止まる。"""
+    def missing(what):
+        _bad(f"strict_types: {what} に型注釈が無い", code='TH104')
+
+    def walk(node, where):
+        if isinstance(node, list):
+            for x in node:
+                walk(x, where)
+            return
+        if not isinstance(node, tuple) or not node:
+            return
+        kind = node[0]
+        if kind == 'decl' and len(node) in (3, 4):
+            if len(node) == 3 or node[3] is None:
+                missing(f"{where} decl {node[1]!r}")
+        elif kind == 'lit' and len(node) in (2, 3):
+            if node[1] != 0 and (len(node) == 2 or node[2] is None):
+                missing(f"{where} lit {node[1]!r}")
+        elif kind == 'tape' and len(node) in (3, 4):
+            if len(node) == 3 or node[3] is None:
+                missing(f"{where} tape {node[1]!r} 要素型")
+        elif kind == 'cast2' and len(node) in (3, 4):
+            if len(node) == 3 or node[3] is None:
+                missing(f"{where} cast2 入力型")
+        elif kind in ('raw', 'raw_rs'):
+            _bad(f"strict_types: {where} {kind} は単位を検査"
+                 "できないため使えない", code='TH104')
+        for x in node[1:]:
+            walk(x, where)
+
+    walk(program.prep_stmts, "prep_stmts")
+    for name, fn in program.functions.items():
+        params = fn.get('params') or []
+        param_types = fn.get('param_types')
+        if param_types is None or len(param_types) != len(params) \
+                or any(t is None for t in param_types):
+            missing(f"関数 {name!r} param_types")
+        if fn.get('return_type') is None:
+            missing(f"関数 {name!r} return_type")
+        walk(fn.get('body') or [], f"関数 {name!r}")
+    for entry in program.top_tapes:
+        if len(entry) == 2 or entry[2] is None:
+            missing(f"top_tapes {entry[0]!r} 要素型")
+    for gi, gp in enumerate(program.glyphs):
+        walk(gp.scalar_stmts, f"glyphs[{gi}] scalar_stmts")
+
+
 def _validate_program(program, num_glyphs):
     """直接 Program API 入力の型・整合検証。計画段より前に呼ぶ。"""
     if not isinstance(program, Program):
@@ -3277,13 +3785,15 @@ def _validate_program(program, num_glyphs):
         program,
         ('glyphs', 'cvt', 'functions', 'prep_call', 'max_stack',
          'uses_stab', 'stab_shift', 'prep_stmts', 'top_tapes',
-         'metrics', 'kerning', 'warnings'),
+         'metrics', 'kerning', 'warnings', 'strict_types'),
         "program")
     if not _is_int(program.max_stack) \
             or not (1 <= program.max_stack <= 256):
         _bad(f"max_stack {program.max_stack!r} は 1..256 の整数でなければならない")
     if not isinstance(program.uses_stab, bool):
         _bad(f"uses_stab {program.uses_stab!r} は bool でなければならない")
+    if not isinstance(program.strict_types, bool):
+        _bad(f"strict_types {program.strict_types!r} は bool でなければならない")
     _check_seq(program.cvt, "cvt")
     for v in program.cvt:
         if not _is_int(v):
@@ -3649,6 +4159,8 @@ def _validate_program(program, num_glyphs):
     _validate_stab_shift(program.stab_shift)
     if program.stab_shift is not None and not program.glyphs:
         _bad("stab_shift の適用先グリフがない")
+    if program.strict_types:
+        _strict_type_scan(program)
 
 
 def _strip_type_annotations(node):
@@ -4417,9 +4929,8 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     ループ＋共有ヘルパ (schrage/signed_mod/lerp32) 形へ揃えた
     ため、両プロファイルで同じ推定式を使う。Modify 実コストは
     reports/round3-k06.md の INSCNT 実測で係数を検証し、
-    round7 で振幅依存 (軸コストは |amp|=32 の3650から
-    bitlenあたり約8、2^27超は加速して低下。旧一律3650は
-    |amp|=2^31-2 で断片を約42%過大推定していた) と例外選択
+    round7 で振幅依存 (軸コストは bitlenあたり約8、2^27超は
+    加速して低下) と例外選択
     (単点区間6・範囲区間11/区間/点。旧一律20は多区間で
     約10%過大) を再検証・是正した
     (fullpath.stab_all_estimate と同値であることは
@@ -4433,16 +4944,21 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     推定/実測比は 0.87..1.23 から 0.96..1.10 へ縮小
     したが、未標本 r_t での数%の見逃しは残り得る。
     ホスト時刻最悪ケースは r_t~k/2 ではなく
-    r_t=k/3..0.45k 付近である (round8 実測)。
+    r_t=k/3..0.45k 付近である (round8 実測)。compiler8 で
+    偶奇生成を signed_mod(u,2) 長除算からビット落とし＋
+    tdiv_pos 高速パス半分へ替え、軸コストを |amp|=32 で
+    3650 -> 2700、振幅0/巨大で 2450 -> 1520 へ再当てはめ
+    した (Standalone 実測完走 Discrete 138 -> 184 点等。
+    reports/compiler8-unintegrated.md)。
     exc_intervals は
     (lo, hi, amp, mask) の列で mask は None/0(X)/1(Y)。
     推定は stab 断片単独で、既存ヒント・整列・when・compute・
     IUP は含まない。無警告は完走保証ではない。"""
     def axis_cost(amp):
         if amp == 0 or abs(amp) >= 2147483647:
-            return 2450
+            return 1520
         bl = abs(amp).bit_length()
-        return (3650 - 8 * (bl - 6)
+        return (2700 - 8 * (bl - 6)
                 - 52 * max(0, bl - 27) ** 2)
     continuous = stepping == 'Continuous' and interval >= 2
     fields = 2 if continuous else 1
@@ -4652,9 +5168,30 @@ def _stab_code_inner(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
                B('%', B('-', V(uvar), L(1)),
                  B('+', V('__aa'), L(1))))]),
             scope, None)
-        out += comp.S(('if', B('==', B('%', V(uvar), L(2)), L(1)),
-                       [('assign', dst, ('un', '-', V(dst)))], None),
-                      scope, None)
+        # u 偶奇は signed_mod(u, 2) で取らない: u > 33,554,431
+        # (RNG 状態のほぼ全て) で tdiv_pos の31段長除算になり、
+        # 軸・フィールドあたり3回の長除算の1つを占めていた。
+        # ビット30..25を比較・減算で落とす (__aa は |amp| の
+        # 使用後で空き) と __aa = u mod 2^25 <= 33,554,431 と
+        # なり、偶奇は u と一致し、半分は tdiv_pos の DIV
+        # 高速パスで取れる。u in [1, 2^31-2] の全てで厳密、
+        # 意味論不変 (fullpath._stab_fragment と同形、
+        # compiler8)。
+        out += comp.S(('assign', '__aa', V(uvar)), scope, None)
+        for _bit in range(30, 24, -1):
+            out += comp.S(
+                ('if', B('>=', V('__aa'), L(1 << _bit)),
+                 [('assign', '__aa',
+                   B('-', V('__aa'), L(1 << _bit)))], None),
+                scope, None)
+        out += comp.S(
+            ('if', B('==',
+                     B('-', V('__aa'),
+                       B('*', L(2),
+                         B('/', V('__aa'), L(2)))),
+                     L(1)),
+             [('assign', dst, ('un', '-', V(dst)))], None),
+            scope, None)
         out += comp.S(('if', B('<', V(ampvar), L(0)),
                        [('assign', dst, ('un', '-', V(dst)))], None),
                       scope, None)

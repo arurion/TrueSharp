@@ -60,3 +60,20 @@ adjudication (125 pairs, 0 confirmed contradictions; round12 test
 CJK/variable-font verification (Sazanami glyf success; CFF CJK and
 variable fonts TH070 safe stop). Still an unfrozen draft: not GA,
 not frozen, not complete. UNINTEGRATED 3 and residual FAIL remain.
+
+## Update 2026-12-19 compiler round 6 (compiler8)
+
+Snapshot ZIP SHA-256
+`fe7d32fecec1e5a9244c750a1c1a10b2be8b5b6efec57c1d027070d228d798aa`
+(293 entries, manifest 292/292, ELF 0). CJK Modify performance
+(CPU 11-12s -> 4.0-4.2s, output SHA identical), UNINTEGRATED 3
+advanced but still FAIL (strict_types opt-in, stab completion
+boundary Discrete P=184, compile_entry_unified), K05 must-write/
+must-return disjunctions, K04 censored cumulative 20,619 glyphs
+with 0 signature changes, extraction input validation TH070,
+docs (tutorial/cli-reference/examples/development; ZIP/repo only,
+not in wheel allowlist), Lean tables regenerated with 6 new
+ambiguous pairs adjudicated (overflow residual 1685/891; Lean
+compilation not verified in the integration environment).
+Acceptance PASS 31 / FAIL 0 of 31. Still an unfrozen draft:
+not GA, not frozen, not complete.

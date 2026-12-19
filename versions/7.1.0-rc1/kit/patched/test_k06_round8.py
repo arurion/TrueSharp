@@ -161,17 +161,17 @@ case('leak249+stab-peak258-th102',
      f'codes={r.codes} peak={r.resource.get("peak")}')
 
 # --- TH238 coefficient: unit values ---
-case('est-k33m-29-no-warn',
-     stab_all_estimate(29, 'Continuous', 33554432, 32) == 927600
+case('est-k33m-35-no-warn',
+     stab_all_estimate(35, 'Continuous', 33554432, 32) == 984200
      <= STAB_ALL_INS_CAP)
-case('est-k33m-32-warn',
-     stab_all_estimate(32, 'Continuous', 33554432, 32) == 1022400
+case('est-k33m-36-warn',
+     stab_all_estimate(36, 'Continuous', 33554432, 32) == 1012000
      > STAB_ALL_INS_CAP)
-case('est-kbig-19-warn',
-     stab_all_estimate(19, 'Continuous', 1000000007, 32) == 1030436
+case('est-kbig-20-warn',
+     stab_all_estimate(20, 'Continuous', 1000000007, 32) == 1008080
      > STAB_ALL_INS_CAP)
-case('est-k10-unchanged',
-     stab_all_estimate(52, 'Continuous', 10, 32) == 968000)
+case('est-k10-compiler8-axis',
+     stab_all_estimate(52, 'Continuous', 10, 32) == 770400)
 # continuity at k = 2^25: no bitlen jump
 e_below = stab_all_estimate(16, 'Continuous', 33554431, 32)
 e_at = stab_all_estimate(16, 'Continuous', 33554432, 32)

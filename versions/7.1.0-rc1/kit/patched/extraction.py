@@ -110,6 +110,49 @@ class InapplicableSelector(ExtractionError):
     code = 'TH014'
 
 
+class MalformedOutline(ExtractionError):
+    # compiler8 (K04): 輪郭入力の形式不正。仕様3.6.1の入力座標は
+    # 整数であり、float/Fraction/文字列座標や点形式の崩れは
+    # 生の TypeError や float 丸めによる黙った結果変化ではなく
+    # TH070 (輪郭入力スキーマ違反) で止める。
+    code = 'TH070'
+
+
+def _validate_contours(contours):
+    """公開抽出APIの輪郭入力形式を検証する (compiler8、K04)。
+
+    contours は輪郭の列、各輪郭は点の列、各点は (x, y[, on]) で
+    x/y は bool でない整数、on は 0/1/bool とする。整数でない
+    座標は曲線片の float 表現で丸められ厳密判定の前提を壊す
+    ため受理しない。形式が正しい入力の抽出結果は不変。"""
+    if not isinstance(contours, (list, tuple)):
+        raise MalformedOutline(
+            f'MalformedOutline contours {contours!r} is not a '
+            'list of contours')
+    for ci, contour in enumerate(contours):
+        if not isinstance(contour, (list, tuple)):
+            raise MalformedOutline(
+                f'MalformedOutline contour {ci} {contour!r} is '
+                'not a list of points')
+        for pi, q in enumerate(contour):
+            if not isinstance(q, (list, tuple)) \
+                    or len(q) not in (2, 3):
+                raise MalformedOutline(
+                    f'MalformedOutline point {ci}[{pi}] {q!r} '
+                    'is not (x, y[, on_curve])')
+            for coord in q[:2]:
+                if not isinstance(coord, int) \
+                        or isinstance(coord, bool):
+                    raise MalformedOutline(
+                        f'MalformedOutline point {ci}[{pi}] '
+                        f'coordinate {coord!r} is not an integer')
+            if len(q) == 3 and q[2] not in (0, 1, True, False):
+                raise MalformedOutline(
+                    f'MalformedOutline point {ci}[{pi}] on-curve '
+                    f'flag {q[2]!r} is not 0/1')
+    return contours
+
+
 def _norm(contours):
     return tuple(tuple((q[0], q[1], _on_curve(q)) for q in c)
                  for c in contours)
@@ -2831,6 +2874,7 @@ def material_coverage(contours, a, b, axis):
     values, so sampling each subinterval midpoint is exact for
     polygonal contours.  Curved outlines (any off-curve vertex) are
     evaluated on the true quadratic outline by _coverage_curve."""
+    _validate_contours(contours)
     lo = Fraction(max(a['lo'], b['lo'])); hi = Fraction(min(a['hi'], b['hi']))
     if hi <= lo:
         return Fraction(0)
@@ -3091,6 +3135,7 @@ def _extract_cached(contours, axis):
 
 def extract_stems(contours):
     """Vertical pairs (see _extract_stems_uncached); cached."""
+    _validate_contours(contours)
     return _extract_cached(contours, 'X')
 
 
@@ -3179,6 +3224,7 @@ def _extract_bars_uncached(contours):
 
 def extract_bars(contours):
     """Horizontal pairs (see _extract_bars_uncached); cached."""
+    _validate_contours(contours)
     return _extract_cached(contours, 'Y')
 
 
@@ -3191,6 +3237,7 @@ def sel_bar(contours, which, pos=(1, 1), member=None):
         raise InapplicableSelector(
             f'InapplicableSelectorMethod HorizontalBar.{which}.{member} '
             f'at {pos}')
+    _validate_contours(contours)
     ys = [q[1] for c in contours for q in c]
     if not ys:
         raise UndefinedSelector(
@@ -3253,6 +3300,7 @@ def baseline_cap_pts(contours, name, cap_ref=None, band=20):
     head.yMax of that glyph plus the auto-synthesized .notdef
     (ymax 1400, spec 5.2.5/5.2.6); fullpath passes the font-wide
     reference explicitly."""
+    _validate_contours(contours)
     if name == 'Baseline':
         y0 = Fraction(0)
     elif cap_ref is not None:
@@ -3282,6 +3330,7 @@ def extreme(contours, ci, which):
     if which not in ('Top', 'Bottom', 'Left', 'Right'):
         raise InapplicableSelector(
             f'InapplicableSelectorMethod Contour[{ci}].Extremes.{which}')
+    _validate_contours(contours)
     if not isinstance(ci, int) or isinstance(ci, bool) \
             or not 0 <= ci < len(contours):
         err = UndefinedSelector(
@@ -3386,6 +3435,7 @@ def curve_extreme(contours, ci, which):
     if which not in ('Top', 'Bottom', 'Left', 'Right'):
         raise InapplicableSelector(
             f'InapplicableSelectorMethod curve_extreme {which!r}')
+    _validate_contours(contours)
     if not isinstance(ci, int) or isinstance(ci, bool) \
             or not 0 <= ci < len(contours):
         err = UndefinedSelector(

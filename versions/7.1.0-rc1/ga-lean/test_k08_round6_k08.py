@@ -66,20 +66,23 @@ main = open(MAIN, encoding="utf-8").read()
 # compiler-7 edit added the auto-remove opt-in paragraph
 # at 453 (521 -> 524); candidate pairs still unchanged,
 # eligible must +1 (the reporting duty), snapshots follow.
+# Compiler8: strict_types paragraph adds two must clauses
+# at 463/464 (524 -> 526); candidate pairs unchanged by
+# identity (verified vs compiler7 spec), snapshots follow.
 n_subj = sum(1 for c in clauses if c["subject_mask"])
 n_multi = sum(1 for c in clauses
               if bin(c["subject_mask"]).count("1") > 1)
 n_cond_facet = sum(1 for c in clauses if c["cond_mask"])
 n_cond_nums = sum(1 for c in clauses if c["cond_nums"])
-check("subject classified 442/524 (multi-hit 317, unclassified 82)",
-      (n_subj, n_multi) == (442, 317),
+check("subject classified 444/526 (multi-hit 319, unclassified 82)",
+      (n_subj, n_multi) == (444, 319),
       f"classified={n_subj} multi={n_multi}")
-check("condition-facet classified 91, cond-span numerals 81",
-      (n_cond_facet, n_cond_nums) == (91, 81),
+check("condition-facet classified 91, cond-span numerals 83",
+      (n_cond_facet, n_cond_nums) == (91, 83),
       f"facet={n_cond_facet} nums={n_cond_nums}")
-check("conditional but facet-unknown 73/164 (lexicon limit)",
+check("conditional but facet-unknown 75/166 (lexicon limit)",
       sum(1 for c in clauses
-          if c["has_cond"] and not c["cond_mask"]) == 73)
+          if c["has_cond"] and not c["cond_mask"]) == 75)
 check("code-less eligible 362 (must 225 / mustNot 137)",
       len(analysis["eligible"]) == 362
       and analysis["n_must"] == 225
