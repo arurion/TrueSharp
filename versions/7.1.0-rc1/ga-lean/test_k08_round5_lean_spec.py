@@ -167,11 +167,16 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # append lemmas; reports/compiler21-k08.md) and
 # 920 -> 927 in compiler23 (theorem +3 / def +4:
 # gated-surface slice predicates, pair lists and
-# non-vacuity; reports/compiler23-k08.md).
-check("header declaration snapshot 310/519/54/43/1 = 927 matches",
-      decl == {"theorem": 310, "def": 519, "inductive": 54,
+# non-vacuity; reports/compiler23-k08.md) and
+# 927 -> 938 in compiler24 (theorem +6 / def +5:
+# gated shared-backtick slice predicate, live lists,
+# chunked pair-list proof and non-vacuity; the two
+# synthetic witnesses are private defs and not counted
+# by the anchored ^def count; reports/compiler24-k08.md).
+check("header declaration snapshot 316/524/54/43/1 = 938 matches",
+      decl == {"theorem": 316, "def": 524, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "310/519/54/43/1 = 927" in head, str(decl))
+      and "316/524/54/43/1 = 938" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

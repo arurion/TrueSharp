@@ -338,6 +338,40 @@ Compiler round 23 extension outside candidate generation
   separate enumerated list, not merged into the surface
   channels.
 
+Compiler round 24 extension outside candidate generation
+(reports/compiler24-k08.md):
+- The gated shared-backtick category itself (main 841,
+  ambiguous 0 in the compiler22 partition) is enumerated
+  in Lean as gatedObjCandidatePairs and adjudicated
+  (confirmed contradictions 0 in that slice).  A pair is
+  in the slice iff it is a live (non-mention,
+  non-historical) must x mustNot pair sharing a backtick
+  object token, sharing no thEmit code, with at least
+  one coded side (thEmit or thMention non-empty).  That
+  is exactly the partition category: a both-code-less
+  pair sharing a backtick token is in the specific /
+  generic channels (the shared token has eligible df
+  >= 2), the surface / overflow channels require no
+  shared backtick token, and thEmit-sharing pairs are
+  the separate th_emit category.  The ambiguous side is
+  empty by construction, not by omission: the strong /
+  weak-generic / rare channels partition every shared
+  backtick token (specific/generic/rare) whatever the
+  clause side's coding, so no ambiguous pair is gated
+  out on a shared backtick token.  Membership uses no
+  df threshold: df movement only moves a shared token
+  between the specific/generic/rare dictionaries, and
+  the predicate checks all three.  Candidate generation
+  itself is unchanged: these pairs are a separate
+  enumerated list, not merged into the code-less
+  channels.  The remaining outside categories (gated
+  shared-surface residual main 6696 / ambiguous 982,
+  share-nothing same-section / different-section pairs,
+  bare marker-less duties, ambiguous forms inside
+  marked segments, may/should pairings) and the
+  compiler22 same-line slice's Lean enumeration remain
+  UNADJUDICATED / not done.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -1106,6 +1140,85 @@ def gated_surface_analysis(clauses, amb, analysis):
     return dict(main_pairs=main_pairs, amb_pairs=amb_pairs)
 
 
+def gated_obj_analysis(clauses, amb, amb_channel):
+    """Compiler24 slice: the gated shared-backtick
+    category of the compiler22 outside partition (main
+    841 / ambiguous 0), enumerated in Lean as
+    gatedObjCandidatePairs and adjudicated in
+    reports/compiler24-k08.md.
+
+    Main pairs are live (non-mention, non-historical)
+    must x mustNot pairs sharing a backtick object
+    token, sharing no thEmit code, with at least one
+    coded side (thEmit or thMention non-empty).  On the
+    real clause table that is exactly the partition
+    category gated_shared_obj: a both-code-less pair
+    sharing a backtick token lands in the specific /
+    generic channels (shared token eligible df >= 2),
+    the surface / overflow channels require no shared
+    backtick token, and thEmit-sharing pairs are the
+    separate th_emit category, which takes precedence
+    in the partition.  The test cross-checks this
+    equivalence against outside_same_line_analysis
+    pair-for-pair.  Membership uses no df threshold:
+    specific/generic/rare partition every backtick
+    token, so df movement cannot drop a pair from the
+    slice (it only moves the shared token between
+    dictionaries; the Lean predicate checks all three).
+
+    Ambiguous pairs are computed the same way against
+    the existing ambiguous channels (amb_channel: the
+    set of (segment, clause) pairs already enumerated
+    there): opposite modality, shared backtick token,
+    no shared thEmit code, not in a channel.  The
+    result is empty on the real table by construction
+    (strong / weak-generic / rare partition every
+    shared backtick token), not hard-coded empty; the
+    synthetic controls in the compiler24 test show the
+    definition fires when a pair is outside the
+    channels.  The rest of the outside partition stays
+    UNADJUDICATED."""
+    def live(c):
+        return not c["mention"] and not c["historical"]
+
+    def coded(c):
+        return bool(c["th_emit"] or c["th_mention"])
+
+    main_pairs = []
+    musts = [i for i, c in enumerate(clauses)
+             if live(c) and c["modality"] == "must"]
+    mustnots = [i for i, c in enumerate(clauses)
+                if live(c) and c["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            x, y = clauses[a], clauses[b]
+            if not (coded(x) or coded(y)):
+                continue
+            if set(x["th_emit"]) & set(y["th_emit"]):
+                continue
+            shared = sorted(x["obj_tokens"]
+                            & y["obj_tokens"])
+            if shared:
+                main_pairs.append((a, b, shared))
+    amb_pairs = []
+    for ai, a in enumerate(amb):
+        if a["historical"]:
+            continue
+        opp = AMB_OPPOSITE[a["amb_name"]]
+        for ci, c in enumerate(clauses):
+            if c["modality"] != opp or not live(c):
+                continue
+            if (ai, ci) in amb_channel:
+                continue
+            if set(a["th_emit"]) & set(c["th_emit"]):
+                continue
+            shared = sorted(a["obj_tokens"]
+                            & c["obj_tokens"])
+            if shared:
+                amb_pairs.append((ai, ci, shared))
+    return dict(main_pairs=main_pairs, amb_pairs=amb_pairs)
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -1402,6 +1515,32 @@ def generate(spec_text):
         f"({a}, {b})" for a, b, _t in gated["main_pairs"]) + "]"
     amb_gated_pairs_lean = "[" + ", ".join(
         f"({a}, {b})" for a, b, _t in gated["amb_pairs"]) + "]"
+    # Compiler24 gated shared-backtick slice (main 841 /
+    # ambiguous 0): enumerated in Lean as
+    # gatedObjCandidatePairs; the clause rows carry the
+    # specific/generic/rare token lists, thEmit/thMention
+    # and mention/historical flags the predicate needs.
+    amb_channel = set()
+    for rows in (amb_analysis["strong"],
+                 amb_analysis["weak_generic_pairs"],
+                 amb_analysis["rare_pairs"],
+                 amb_analysis["weak_surface_pairs"],
+                 amb_analysis["overflow_pairs"]):
+        amb_channel |= {(a, b) for a, b, *_t in rows}
+    gated_obj = gated_obj_analysis(clauses, amb,
+                                   amb_channel)
+    # The slice definition must reproduce the compiler22
+    # partition category exactly; fail loudly if a future
+    # channel change breaks the equivalence instead of
+    # silently enumerating a different set.
+    assert len(gated_obj["main_pairs"]) == outside[
+        "main_partition"].get("gated_shared_obj", 0), (
+        len(gated_obj["main_pairs"]),
+        outside["main_partition"])
+    assert len(gated_obj["amb_pairs"]) == outside[
+        "amb_partition"].get("gated_shared_obj", 0), (
+        len(gated_obj["amb_pairs"]),
+        outside["amb_partition"])
     amb_counts = {name: sum(1 for a in amb
                             if a["amb_name"] == name)
                   for name, _p in AMB_MARKERS}
@@ -1685,6 +1824,23 @@ def generate(spec_text):
         "      (fun b => (a.idx, b.idx)))",
         subset_chunks(list(range(len(amb))),
                       amb_analysis["overflow_subset_pairs"]))
+    # Compiler24: the gated-obj pair list (841 pairs) is
+    # proved with the same chunked form as the overflow
+    # subset, split by live must clause, so no single
+    # decide carries the whole 325 x 179 filter.
+    live_must_ids = [
+        i for i, c in enumerate(clauses)
+        if not c["mention"] and not c["historical"]
+        and c["modality"] == "must"]
+    gated_obj_block = subset_block(
+        "gatedObjPairsFor", "SClause", "liveMusts",
+        "gatedObjCandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      gatedObjConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(live_must_ids,
+                      gated_obj["main_pairs"]))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -1919,15 +2075,30 @@ def generate(spec_text):
    contradictions 0 in that slice).  The slice is
    df-boundary dependent like the surface channel: a
    shared token crossing df {SURFACE_DF_MAX} -> {SURFACE_DF_MAX + 1} moves the
-   pair into the gated residual.  The rest of the gated
+   pair into the gated residual.  Compiler round 24
+   enumerates the gated shared-backtick category itself
+   as gatedObjCandidatePairs (main=
+   {len(gated_obj['main_pairs'])}, ambiguous=
+   {len(gated_obj['amb_pairs'])}): live must x mustNot
+   sharing a backtick token, no shared thEmit code, at
+   least one coded side (both-code-less sharing pairs
+   are in the specific/generic channels; the ambiguous
+   backtick channels partition every shared token, so
+   that side is empty), adjudicated in compiler round
+   24 (reports/compiler24-k08.md; confirmed
+   contradictions 0 in that slice).  Membership uses
+   no df threshold, as specific/generic/rare partition
+   every backtick token.  The rest of the gated
    shared-surface category (main=
    {outside['main_partition'].get('gated_shared_surface', 0) - len(gated['main_pairs'])},
    ambiguous=
    {outside['amb_partition'].get('gated_shared_surface', 0) - len(gated['amb_pairs'])}),
-   every other outside category above, plain marker-less
-   する/とする duties, ambiguous forms inside marked
-   segments and may/should pairings remain an
-   UNADJUDICATED residual outside candidate generation.
+   share-nothing same-section / different-section
+   pairs, plain marker-less する/とする duties,
+   ambiguous forms inside marked segments and
+   may/should pairings remain an
+   UNADJUDICATED residual outside candidate
+   generation.
    Mechanical classification groups pairs for
    adjudication; it prunes nothing and decides nothing.
    Subject/condition lexicons and limits are stated in the
@@ -2332,6 +2503,89 @@ theorem gatedSurfaceCandidatePairs_eq :
     gatedSurfaceCandidatePairs = {gated_pairs_lean} := by
   decide
 
+/-- Compiler round 24 gated shared-backtick slice: the
+    gated_shared_obj category of the compiler22 outside
+    partition.  A live (non-mention, non-historical)
+    must clause and mustNot clause sharing a backtick
+    object token (specific, generic or rare dictionary;
+    the three partition every backtick token, so
+    membership has no df boundary), sharing no thEmit
+    code, with at least one coded side (`thEmit` or
+    `thMention` non-empty).  The coded-side gate is
+    exactly what drops these pairs from candidate
+    generation: a both-code-less pair sharing a
+    backtick token is in `codelessCandidatePairs` /
+    `genericCandidatePairs`, and thEmit-sharing pairs
+    are the separate th_emit category.  The ambiguous
+    side of the category is empty by construction (the
+    strong / weak-generic / rare ambiguous channels
+    partition every shared backtick token), counted in
+    the header, so there is no ambiguous list.
+    Enumerated separately, not merged into the code-less
+    channels; adjudicated in reports/compiler24-k08.md.
+    The rest of the outside partition stays
+    UNADJUDICATED, counted in the header.  A candidate
+    is not a contradiction, and absence of candidates
+    would not prove absence of contradiction. -/
+def gatedObjConflictPair (a b : SClause) : Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && (!a.thEmit.isEmpty || !a.thMention.isEmpty
+        || !b.thEmit.isEmpty || !b.thMention.isEmpty)
+    && (a.specificObjTokens.any
+          (fun t => t ∈ b.specificObjTokens)
+        || a.genericObjTokens.any
+          (fun t => t ∈ b.genericObjTokens)
+        || a.rareObjTokens.any
+          (fun t => t ∈ b.rareObjTokens))
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+def liveMusts : List SClause :=
+  clausesS.filter (fun c => !c.mention && !c.historical
+    && c.modality == .must)
+
+def liveMustNots : List SClause :=
+  clausesS.filter (fun c => !c.mention && !c.historical
+    && c.modality == .mustNot)
+
+/-- Compiler24 chunked pair-list proof, as for the
+    overflow subset below (chunks split by live must
+    clause; chunking changes only the proof form). -/
+{gated_obj_block}
+
+private def synthGatedObjDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [],
+   [7], "", 0, 0, 0, [], [0], [], [], 0, 0, 1⟩
+
+private def synthGatedObjProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [],
+   [8], "", 0, 0, 0, [], [0], [], [], 0, 0, 1⟩
+
+/-- Non-vacuity and gate disjointness of the compiler24
+    gated-obj predicate: a coded-side pair sharing a
+    backtick token fires it and not the code-less
+    predicate; the same sharing pair with both sides
+    code-less is in the code-less channel and does not
+    fire it; sharing a thEmit code moves the pair to
+    the th_emit category and does not fire it;
+    same-modality pairs do not fire. -/
+theorem gated_obj_nonvacuous :
+    gatedObjConflictPair synthGatedObjDuty
+        synthGatedObjProhib = true ∧
+    codelessConflictPair synthGatedObjDuty
+        synthGatedObjProhib = false ∧
+    gatedObjConflictPair synthCodelessDuty
+        synthCodelessProhib = false ∧
+    codelessConflictPair synthCodelessDuty
+        synthCodelessProhib = true ∧
+    gatedObjConflictPair
+        {{ synthGatedObjDuty with thEmit := [9] }}
+        {{ synthGatedObjProhib with thEmit := [9] }}
+      = false ∧
+    gatedObjConflictPair synthGatedObjDuty
+        synthGatedObjDuty = false := by
+  decide
 
 /-- Round 11 overflow signal: at least two shared overflow
     tokens (clearing the lowest set bit leaves a bit). -/
@@ -2909,7 +3163,9 @@ end TrueSharp
                  len(analysis["surface_overflow_tokens"]),
                  band_tokens=len(analysis["surface_band_tokens"]),
                  boundary=analysis["boundary"],
-                 amb_boundary=amb_analysis["boundary"])
+                 amb_boundary=amb_analysis["boundary"],
+                 gated_obj=len(gated_obj["main_pairs"]),
+                 amb_gated_obj=len(gated_obj["amb_pairs"]))
     return src, stats
 
 
@@ -2945,7 +3201,9 @@ def main():
               f"{st['overflow_adjudicated']}/"
               f"{st['amb_overflow_adjudicated']} "
               f"overflowResidual={st['overflow_residual']}/"
-              f"{st['amb_overflow_residual']})")
+              f"{st['amb_overflow_residual']} "
+              f"gatedObj={st['gated_obj']}/"
+              f"{st['amb_gated_obj']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -2983,6 +3241,7 @@ def main():
           f"{st['amb_overflow_adjudicated']} "
           f"overflowResidual={st['overflow_residual']}/"
           f"{st['amb_overflow_residual']} "
+          f"gatedObj={st['gated_obj']}/{st['amb_gated_obj']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "
