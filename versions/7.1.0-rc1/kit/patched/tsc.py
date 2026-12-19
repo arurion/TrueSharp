@@ -113,7 +113,49 @@ def _wrap32(v):
     return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
 
 
-def _fold_fixed(b, vals):
+# Round-state setters whose mode is a plain grid rounding
+# (compiler31).  SROUND/S45ROUND (0x76/0x77) set a super-
+# rounding mode whose period/phase/threshold this analysis
+# does not track, so they reset the known mode to unknown.
+_ROUND_MODES = {0x18: 'RTG', 0x19: 'RTHG', 0x3D: 'RTDG',
+                0x7C: 'RUTG', 0x7D: 'RDTG', 0x7A: 'ROFF'}
+
+
+def _round_value(mode, v):
+    """Round F26Dot6 v under a plain round mode, or None.
+
+    None when the mode is unknown (entry state, SROUND /
+    S45ROUND) or v is an exact tie between two grid values
+    (RTG: v mod 64 == 32, RTHG: v mod 64 == 0, RTDG:
+    v mod 32 == 16): the tie direction is not fixed by the
+    instruction-set prose, so a tie count stays unknown
+    rather than assuming one VM's convention.  Non-tie
+    nearest-grid results and the directed modes (RUTG
+    ceiling, RDTG floor, ROFF identity) are mathematically
+    unique.  The result wraps to signed 32 bits like every
+    stack value.
+    """
+    if mode == 'RTG':
+        if v % 64 == 32: return None
+        r = ((v + 32) // 64) * 64
+    elif mode == 'RTHG':
+        if v % 64 == 0: return None
+        r = (v // 64) * 64 + 32
+    elif mode == 'RTDG':
+        if v % 32 == 16: return None
+        r = ((v + 16) // 32) * 32
+    elif mode == 'RUTG':
+        r = -((-v) // 64) * 64
+    elif mode == 'RDTG':
+        r = (v // 64) * 64
+    elif mode == 'ROFF':
+        r = v
+    else:
+        return None
+    return _wrap32(r)
+
+
+def _fold_fixed(b, vals, round_mode=None):
     """Exact constant fold for count determination, or None.
 
     vals are popped top-first.  Only operations whose VM result
@@ -124,9 +166,17 @@ def _fold_fixed(b, vals):
     divisible by a for DIV -- and the intermediate product
     fits in signed 32 bits, so no rounding or intermediate
     overflow convention can change the value (compiler30).
-    A non-exact MUL/DIV count stays unknown (MayLeakAsm), as
-    do ODD/EVEN and ROUND/NROUND (round state / unspecified
-    rounding), whose results are not exact integer arithmetic.
+    A non-exact MUL/DIV count stays unknown (MayLeakAsm).
+    ODD/EVEN round their operand under the round_state
+    before testing parity (compiler31): they fold only when
+    the caller proves the mode from an in-column setter
+    (RTG/RTHG/RTDG/RUTG/RDTG/ROFF) and the value is not a
+    rounding tie (see _round_value); the entry mode is never
+    assumed.  ROUND/NROUND stay unknown even under a proven
+    mode: both add an engine-characteristic compensation
+    (distance type gray/black/white) whose amount the
+    instruction-set prose does not fix, so no flag value is
+    proven compensation-free here.
     """
     if any(v is None for v in vals):
         return None
@@ -152,6 +202,12 @@ def _fold_fixed(b, vals):
         return r
     if len(vals) == 1:
         a = vals[0]
+        if b in (0x56, 0x57):            # ODD / EVEN
+            r = _round_value(round_mode, a)
+            if r is None:
+                return None
+            odd = (r >> 6) & 1
+            return int(odd if b == 0x56 else not odd)
         return {0x5C: int(not a), 0x64: _wrap32(abs(a)),
                 0x65: _wrap32(-a), 0x66: (a >> 6) << 6,
                 0x67: -((-a >> 6) << 6)}.get(b)
@@ -188,7 +244,12 @@ def _raw_may_leak_state(code, entry_loop=None):
     stack = []       # int constants or None, bottom..top
     loop = entry_loop if isinstance(entry_loop, int) \
         and entry_loop >= 1 else None
-    # frames: [entry_stack, entry_loop, then_stack|None, then_loop]
+    # Round mode proven by an in-column setter, else None
+    # (compiler31; the entry mode is not assumed, for the
+    # same reason the entry loop is not).
+    round_mode = None
+    # frames: [entry_stack, entry_loop, entry_round,
+    #          then_stack|None, then_loop, then_round]
     frames = []
     i, n = 0, len(code)
     while i < n:
@@ -219,21 +280,29 @@ def _raw_may_leak_state(code, entry_loop=None):
         elif b == 0x58:                    # IF
             if not stack: return True, None
             stack.pop()
-            frames.append([list(stack), loop, None, None])
+            frames.append([list(stack), loop, round_mode,
+                           None, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][2] is not None: return True, None
-            frames[-1][2] = list(stack); frames[-1][3] = loop
+            if not frames or frames[-1][3] is not None: return True, None
+            frames[-1][3] = list(stack); frames[-1][4] = loop
+            frames[-1][5] = round_mode
             stack = list(frames[-1][0]); loop = frames[-1][1]
+            round_mode = frames[-1][2]
         elif b == 0x59:                    # EIF
             if not frames: return True, None
-            entry, entry_loop, then, then_loop = frames.pop()
+            entry, entry_loop, entry_round, then, then_loop, \
+                then_round = frames.pop()
             other = then if then is not None else entry
             other_loop = then_loop if then is not None \
                 else entry_loop
+            other_round = then_round if then is not None \
+                else entry_round
             if len(other) != len(stack): return True, None
             stack = [x if x == y else None
                      for x, y in zip(other, stack)]
             loop = other_loop if other_loop == loop else None
+            round_mode = other_round \
+                if other_round == round_mode else None
         elif b == 0x17:                    # SLOOP
             if not stack: return True, None
             v = stack.pop()
@@ -277,7 +346,12 @@ def _raw_may_leak_state(code, entry_loop=None):
             pops, pushes = _RAW_FIXED[b]
             if len(stack) < pops: return True, None
             vals = [stack.pop() for _ in range(pops)]
-            result = _fold_fixed(b, vals) if pushes == 1 else None
+            result = _fold_fixed(b, vals, round_mode) \
+                if pushes == 1 else None
+            if b in _ROUND_MODES:
+                round_mode = _ROUND_MODES[b]
+            elif b in (0x76, 0x77):        # SROUND / S45ROUND
+                round_mode = None
             stack.extend([result] * pushes)
         else:
             return True, None
@@ -297,6 +371,59 @@ def _ast_nodes(node):
         for x in node:
             yield from _ast_nodes(x)
 
+# Statement / node kinds whose generated scalar code never
+# writes the loop register (compiler31).  Scalar codegen
+# (tsc.Comp, generate._GenComp, fullpath._FullComp) emits no
+# SLOOP/SZP/loop-consumer for these; the only calls it can
+# emit are the shared scalar helpers (binop / cast lowering
+# and 'hcall' to a known helper), whose bodies are built
+# from scalar arithmetic only (vthelpers: no raw, no loop
+# consumer/setter; tz_* likewise).  A user-function 'call'
+# is excluded: the callee may contain raw that leaves any
+# loop value, and standalone/modify generation has no fn
+# exit GS restore to pin it back (only fullpath direct-asm
+# fns restore, and this derivation is shared).  'raw',
+# geometry 'shift'/'dyn_shift' (SLOOP batches), 'tape'
+# declarations (init placement is context-level) and every
+# unknown kind are excluded, so an unrecognised statement
+# breaks the carry chain instead of being assumed inert.
+_LOOP_PRESERVING_STMTS = frozenset(
+    ('decl', 'assign', 'twrite', 'tcompound', 'exprpop',
+     'if', 'while', 'for'))
+_LOOP_PRESERVING_NODES = frozenset(
+    ('decl', 'assign', 'twrite', 'tcompound', 'exprpop',
+     'if', 'while', 'for', 'break', 'continue', 'return',
+     'returnvoid', 'lit', 'var', 'un', 'bin', 'and', 'or',
+     'tread', 'cast', 'cast2', 'ppem', 'rcvt', 'hcall'))
+
+
+def _stmt_preserves_loop(st):
+    """True if st is a scalar statement that provably leaves
+    the loop register unchanged on every path that reaches
+    the following statement (compiler31).  Control structure
+    is allowed: scalar branch/loop code does not write the
+    register, so the value is the same whichever path runs,
+    and a nested 'return' only means the following statement
+    is reached on the non-returning paths.  A top-level
+    'return'/'returnvoid' is not in the statement whitelist
+    and breaks the chain (reachability of what follows is
+    not analysed here)."""
+    if not isinstance(st, tuple) or not st \
+            or st[0] not in _LOOP_PRESERVING_STMTS:
+        return False
+    for node in _ast_nodes(st):
+        if not node or node[0] not in _LOOP_PRESERVING_NODES:
+            return False
+        if node[0] == 'hcall':
+            name = node[1] if len(node) >= 2 else None
+            if name not in H.fns and not (
+                    isinstance(name, str)
+                    and name.startswith('tz_')
+                    and name[3:].isdigit()):
+                return False
+    return True
+
+
 def may_leak_fns(functions):
     """Names of user functions that are MayLeakAsm (transitive).
 
@@ -308,10 +435,16 @@ def may_leak_fns(functions):
     proven exit loop of one into the entry of the next (no
     generated code intervenes between adjacent raw statements,
     so the register value is exactly the preceding column's
-    exit value).  Any intervening statement, and any nested
-    raw (inside if/while/...), breaks the chain: its entry
-    loop is unknown again.  The fn-entry loop is not assumed
-    to be 1 (standalone generation has no entry GS restore).
+    exit value).  Compiler31: the carry also crosses an
+    intervening top-level scalar statement that provably
+    leaves the loop register unchanged (_stmt_preserves_loop:
+    decl/assign/tape-write/expr-pop and control structure
+    over scalar expressions, with no user call, raw, geometry
+    shift or unknown node inside).  Any other intervening
+    statement, and any nested raw (inside if/while/...),
+    breaks the chain: its entry loop is unknown again.  The
+    fn-entry loop is not assumed to be 1 (standalone
+    generation has no entry GS restore).
     """
     direct, calls = set(), {}
     for name, fn in (functions or {}).items():
@@ -331,7 +464,7 @@ def may_leak_fns(functions):
                         entry_loop = None
                     else:
                         entry_loop = exit_loop
-                else:
+                elif not _stmt_preserves_loop(st):
                     entry_loop = None
         for node in _ast_nodes(body or []):
             if not node or id(node) in judged:

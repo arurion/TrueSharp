@@ -176,9 +176,13 @@ def main() -> int:
             ('連続raw均衡', [sloop2, shp2], frozenset()),
             ('連続raw深度不足', [sloop2, shp1],
              frozenset({'f'})),
-            ('介在文で連鎖切断',
+            # compiler31 で期待変更: loop 不変な介在スカラー文
+            # (decl) は連鎖を切らなくなったため均衡形は
+            # 非 MayLeak。旧期待 frozenset({'f'}) は
+            # compiler30 時点の過剰近似を固定していた。
+            ('介在decl均衡',
              [sloop2, ("decl", "x", ("lit", 1)), shp2],
-             frozenset({'f'})),
+             frozenset()),
             ('先頭raw入口未知', [shp1], frozenset({'f'})),
             ('消費後loop1持越し',
              [sloop2, shp2, shp1], frozenset())]:

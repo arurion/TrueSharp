@@ -179,7 +179,35 @@ def _ml_wrap32(v):
     return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
 
 
-def _ml_fold_fixed(b, vals):
+# tsc._ROUND_MODES / tsc._round_value の複写 (compiler31)。
+_ML_ROUND_MODES = {0x18: 'RTG', 0x19: 'RTHG', 0x3D: 'RTDG',
+                   0x7C: 'RUTG', 0x7D: 'RDTG', 0x7A: 'ROFF'}
+
+
+def _ml_round_value(mode, v):
+    """tsc._round_value の複写: 平坦な丸めモードでの丸め値、
+    モード未知・同点 (tie) では None。"""
+    if mode == 'RTG':
+        if v % 64 == 32: return None
+        r = ((v + 32) // 64) * 64
+    elif mode == 'RTHG':
+        if v % 64 == 0: return None
+        r = (v // 64) * 64 + 32
+    elif mode == 'RTDG':
+        if v % 32 == 16: return None
+        r = ((v + 16) // 32) * 32
+    elif mode == 'RUTG':
+        r = -((-v) // 64) * 64
+    elif mode == 'RDTG':
+        r = (v // 64) * 64
+    elif mode == 'ROFF':
+        r = v
+    else:
+        return None
+    return _ml_wrap32(r)
+
+
+def _ml_fold_fixed(b, vals, round_mode=None):
     """Exact constant fold for count determination, or None.
 
     vals are popped top-first.  Only operations whose VM result
@@ -188,8 +216,13 @@ def _ml_fold_fixed(b, vals):
     64, resp. (c*64) divisible by a) and the intermediate
     product fits in signed 32 bits, so the implementation-
     defined F26Dot6 rounding cannot change the value
-    (compiler30; tsc._fold_fixed の複写)。非 exact な MUL/DIV・
-    ODD/EVEN・ROUND/NROUND 由来の個数は未知のまま MayLeakAsm。
+    (compiler30; tsc._fold_fixed の複写)。ODD/EVEN は列内
+    setter で証明できた平坦モード (RTG/RTHG/RTDG/RUTG/
+    RDTG/ROFF) の下で同点でない場合のみ畳み込む
+    (compiler31)。非 exact な MUL/DIV・モード未証明/
+    SROUND/S45ROUND 下/同点の ODD/EVEN・エンジン補償量が
+    固定されない ROUND/NROUND 由来の個数は未知のまま
+    MayLeakAsm。
     """
     if any(v is None for v in vals):
         return None
@@ -215,6 +248,12 @@ def _ml_fold_fixed(b, vals):
         return r
     if len(vals) == 1:
         a = vals[0]
+        if b in (0x56, 0x57):            # ODD / EVEN
+            r = _ml_round_value(round_mode, a)
+            if r is None:
+                return None
+            odd = (r >> 6) & 1
+            return int(odd if b == 0x56 else not odd)
         return {0x5C: int(not a), 0x64: _ml_wrap32(abs(a)),
                 0x65: _ml_wrap32(-a), 0x66: (a >> 6) << 6,
                 0x67: -((-a >> 6) << 6)}.get(b)
@@ -244,7 +283,11 @@ def _raw_may_leak_state(code, entry_loop=None):
     stack = []       # int constants or None, bottom..top
     loop = entry_loop if isinstance(entry_loop, int) \
         and entry_loop >= 1 else None
-    # frames: [entry_stack, entry_loop, then_stack|None, then_loop]
+    # 列内 setter で証明できた丸めモード (compiler31、
+    # tsc._raw_may_leak_state 複写)。入口モードは仮定しない。
+    round_mode = None
+    # frames: [entry_stack, entry_loop, entry_round,
+    #          then_stack|None, then_loop, then_round]
     frames = []
     i, n = 0, len(code)
     while i < n:
@@ -275,21 +318,29 @@ def _raw_may_leak_state(code, entry_loop=None):
         elif b == 0x58:                    # IF
             if not stack: return True, None
             stack.pop()
-            frames.append([list(stack), loop, None, None])
+            frames.append([list(stack), loop, round_mode,
+                           None, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][2] is not None: return True, None
-            frames[-1][2] = list(stack); frames[-1][3] = loop
+            if not frames or frames[-1][3] is not None: return True, None
+            frames[-1][3] = list(stack); frames[-1][4] = loop
+            frames[-1][5] = round_mode
             stack = list(frames[-1][0]); loop = frames[-1][1]
+            round_mode = frames[-1][2]
         elif b == 0x59:                    # EIF
             if not frames: return True, None
-            entry, entry_loop, then, then_loop = frames.pop()
+            entry, entry_loop, entry_round, then, then_loop, \
+                then_round = frames.pop()
             other = then if then is not None else entry
             other_loop = then_loop if then is not None \
                 else entry_loop
+            other_round = then_round if then is not None \
+                else entry_round
             if len(other) != len(stack): return True, None
             stack = [x if x == y else None
                      for x, y in zip(other, stack)]
             loop = other_loop if other_loop == loop else None
+            round_mode = other_round \
+                if other_round == round_mode else None
         elif b == 0x17:                    # SLOOP
             if not stack: return True, None
             v = stack.pop()
@@ -333,7 +384,12 @@ def _raw_may_leak_state(code, entry_loop=None):
             pops, pushes = _MAY_LEAK_FIXED[b]
             if len(stack) < pops: return True, None
             vals = [stack.pop() for _ in range(pops)]
-            result = _ml_fold_fixed(b, vals) if pushes == 1 else None
+            result = _ml_fold_fixed(b, vals, round_mode) \
+                if pushes == 1 else None
+            if b in _ML_ROUND_MODES:
+                round_mode = _ML_ROUND_MODES[b]
+            elif b in (0x76, 0x77):        # SROUND / S45ROUND
+                round_mode = None
             stack.extend([result] * pushes)
         else:
             return True, None
@@ -345,6 +401,43 @@ def _raw_may_leak_state(code, entry_loop=None):
 def _raw_may_leak(code) -> bool:
     """入口 loop 未知での MayLeak 判定 (tsc.raw_may_leak 複写)。"""
     return _raw_may_leak_state(code)[0]
+
+
+# tsc._stmt_preserves_loop の複写 (compiler31)。共有ヘルパ名は
+# vthelpers.fns のキー (kit へ依存しないため列挙で複写する。
+# ヘルパ追加時は tsc 側と同時にここへ足すこと。足し忘れは
+# 連鎖切断 = 保守側にだけ倒れる)。
+_ML_LOOP_PRESERVING_STMTS = frozenset(
+    ('decl', 'assign', 'twrite', 'tcompound', 'exprpop',
+     'if', 'while', 'for'))
+_ML_LOOP_PRESERVING_NODES = frozenset(
+    ('decl', 'assign', 'twrite', 'tcompound', 'exprpop',
+     'if', 'while', 'for', 'break', 'continue', 'return',
+     'returnvoid', 'lit', 'var', 'un', 'bin', 'and', 'or',
+     'tread', 'cast', 'cast2', 'ppem', 'rcvt', 'hcall'))
+_ML_HELPERS = frozenset(
+    ('tdiv_pos', 'signed_tdiv', 'signed_mod', 'mod_mul_div',
+     'lerp32', 'schrage', 'bitop', 'shl', 'ashr', 'cast_px',
+     'cast_funits', 'ashr_spec', 'shl5'))
+
+
+def _ml_stmt_preserves_loop(st) -> bool:
+    """tsc._stmt_preserves_loop の複写: loop レジスタを
+    変えないことが証明できるスカラー文か。"""
+    if not isinstance(st, tuple) or not st \
+            or st[0] not in _ML_LOOP_PRESERVING_STMTS:
+        return False
+    for node in _walk(st):
+        if not node or node[0] not in _ML_LOOP_PRESERVING_NODES:
+            return False
+        if node[0] == 'hcall':
+            name = node[1] if len(node) >= 2 else None
+            if name not in _ML_HELPERS and not (
+                    isinstance(name, str)
+                    and name.startswith('tz_')
+                    and name[3:].isdigit()):
+                return False
+    return True
 
 
 def _derive_may_leak_fns(functions) -> frozenset:
@@ -362,10 +455,12 @@ def _derive_may_leak_fns(functions) -> frozenset:
     for name, fn in (functions or {}).items():
         body = fn.get('body') if isinstance(fn, dict) else fn
         calls[name] = set()
-        # compiler30 (tsc.may_leak_fns 複写): トップレベルで
-        # 連続する raw 文の間では証明済み出口 loop を次文の
-        # 入口へ持ち越す。介在文・入れ子 raw で連鎖は切れ、
-        # 入口 loop は未知に戻る。関数入口 loop=1 は仮定しない。
+        # compiler30/31 (tsc.may_leak_fns 複写): トップレベル
+        # raw 文の間では証明済み出口 loop を次文の入口へ持ち
+        # 越す。loop 不変と証明できる介在スカラー文
+        # (_ml_stmt_preserves_loop) は連鎖を切らない。その他
+        # の介在文・入れ子 raw で連鎖は切れ、入口 loop は
+        # 未知に戻る。関数入口 loop=1 は仮定しない。
         judged = set()
         if isinstance(body, list):
             entry_loop = None
@@ -380,7 +475,7 @@ def _derive_may_leak_fns(functions) -> frozenset:
                         entry_loop = None
                     else:
                         entry_loop = exit_loop
-                else:
+                elif not _ml_stmt_preserves_loop(st):
                     entry_loop = None
         for node in _walk(body or []):
             if not node or id(node) in judged:
@@ -1473,22 +1568,43 @@ def analyze_raw_access(code: bytes) -> list:
             if pushes == 1 and pops == 2 and all(
                     isinstance(v, int) for v in vals):
                 a, b = vals[0], vals[1]     # a=最上位, b=その下
+                # compiler31: MUL/DIV は数学的 exact かつ中間積
+                # 32bit内の場合のみ畳み込む (compiler30 の
+                # MayLeak 側と統一)。従来の切り捨て畳み込みは
+                # 非 exact 個数/スロットを確定扱いし、別 VM の
+                # 丸めで WS[] スロットを取り違え得た。ADD/SUB
+                # は32bitラップへ統一する。
                 try:
-                    result = {
-                        0x60: b + a, 0x61: b - a, 0x63: (b * a) >> 6,
-                        0x62: int((b << 6) / a) if a else None,
-                        0x54: int(b == a), 0x55: int(b != a),
-                        0x50: int(b < a), 0x51: int(b <= a),
-                        0x52: int(b > a), 0x53: int(b >= a),
-                        0x5A: int(bool(b) and bool(a)),
-                        0x5B: int(bool(b) or bool(a)),
-                        0x8B: max(b, a), 0x8C: min(b, a),
-                    }.get(opc)
+                    if opc == 0x63:
+                        p = b * a
+                        result = p // 64 if p % 64 == 0 \
+                            and abs(p) <= 2 ** 31 - 1 else None
+                    elif opc == 0x62:
+                        result = (b * 64) // a if a \
+                            and (b * 64) % a == 0 \
+                            and abs(b * 64) <= 2 ** 31 - 1 \
+                            else None
+                    else:
+                        result = {
+                            0x60: _ml_wrap32(b + a),
+                            0x61: _ml_wrap32(b - a),
+                            0x54: int(b == a), 0x55: int(b != a),
+                            0x50: int(b < a), 0x51: int(b <= a),
+                            0x52: int(b > a), 0x53: int(b >= a),
+                            0x5A: int(bool(b) and bool(a)),
+                            0x5B: int(bool(b) or bool(a)),
+                            0x8B: max(b, a), 0x8C: min(b, a),
+                        }.get(opc)
                 except Exception:  # noqa: BLE001
                     result = None
             elif pushes == 1 and pops == 1 and isinstance(vals[0], int):
-                result = {0x5C: int(not vals[0]), 0x65: -vals[0],
-                          0x64: abs(vals[0])}.get(opc)
+                # ODD/EVEN/ROUND/NROUND は丸めモード/補償依存
+                # のため畳み込まない (従来どおり未知)。
+                result = {0x5C: int(not vals[0]),
+                          0x65: _ml_wrap32(-vals[0]),
+                          0x64: _ml_wrap32(abs(vals[0])),
+                          0x66: (vals[0] >> 6) << 6,
+                          0x67: -((-vals[0] >> 6) << 6)}.get(opc)
             stack.extend([result] * pushes)
     return writes
 

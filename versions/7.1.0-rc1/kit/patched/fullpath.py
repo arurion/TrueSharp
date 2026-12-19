@@ -6437,7 +6437,7 @@ class Compiler:
     _ASM_STATE_UNKNOWN = (None, (None, None, None))
 
     def _asm_gap_transition(self, gap, state, asm_fns,
-                            allow_control=0):
+                            skip=frozenset()):
         """Loop/ZP state after the non-asm tokens between two
         asm blocks (compiler30).  Scalar statements, geometry
         statements (Phase 2/4/5, never interleaved into the
@@ -6448,9 +6448,12 @@ class Compiler:
         glyph and a call to a direct-asm fn both re-issue
         SZPS 1 / SLOOP 1 (Shift reset column, fn entry/exit GS
         restore), resetting the state.  A return, or a control
-        structure in the gap beyond the allow_control structure
-        headers being entered, makes the state unknown: which
-        branch ran is not tracked here."""
+        structure in the gap other than the structure headers
+        at the skip positions (indices into gap; compiler31
+        replaced the former allow_control count, which could
+        excuse an unrelated complete structure that happened
+        to precede the entered one), makes the state unknown:
+        which branch ran is not tracked here."""
         if gap is None:
             return self._ASM_STATE_UNKNOWN
         for idx, tok in enumerate(gap):
@@ -6459,8 +6462,7 @@ class Compiler:
                 return self._ASM_STATE_UNKNOWN
             if text in ('if', 'while', 'for', 'else', 'when',
                         'stab', 'compose'):
-                if allow_control > 0:
-                    allow_control -= 1
+                if idx in skip:
                     continue
                 return self._ASM_STATE_UNKNOWN
             prev = gap[idx - 1].text if idx else None
@@ -6473,9 +6475,78 @@ class Compiler:
                 state = self._ASM_STATE_INIT
         return state
 
+    @staticmethod
+    def _asm_join_state(a, b):
+        """Componentwise join of two proven branch-exit states
+        (compiler31): a component carries only when both
+        branches prove the same value; otherwise it is
+        unknown.  Sound for a two-path merge (if/else, or
+        if/skip); loop bodies use full equality instead (see
+        _asm_block_entry)."""
+        loop = a[0] if a[0] == b[0] else None
+        zp = tuple(x if x == y else None
+                   for x, y in zip(a[1], b[1]))
+        return (loop, zp)
+
+    @staticmethod
+    def _asm_structure_span(body, element):
+        """(brace_index, end_index) of a structure path element
+        (kind, keyword_index), end just past the closing
+        brace, or None if not found."""
+        _kind, idx = element
+        depth = 0
+        j = idx + 1
+        while j < len(body):
+            text = body[j].text
+            if text == '(':
+                depth += 1
+            elif text == ')':
+                depth -= 1
+            elif text == '{' and depth == 0:
+                end = _brace_span(body, j)
+                return (j, end) if end is not None else None
+            j += 1
+        return None
+
+    @classmethod
+    def _asm_corresponding_if(cls, body, else_element):
+        """The ('if', index) element whose then-branch the
+        given else element follows, or None."""
+        idx = else_element[1]
+        if idx < 1 or body[idx - 1].text != '}':
+            return None
+        depth = 0
+        j = idx - 1
+        while j >= 0:
+            if body[j].text == '}':
+                depth += 1
+            elif body[j].text == '{':
+                depth -= 1
+                if depth == 0:
+                    break
+            j -= 1
+        if j < 1:
+            return None
+        k = j - 1
+        if body[k].text == ')':
+            depth = 0
+            while k >= 0:
+                if body[k].text == ')':
+                    depth += 1
+                elif body[k].text == '(':
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k -= 1
+            k -= 1
+        if k < 0 or body[k].text != 'if':
+            return None
+        return ('if', k)
+
     def _asm_block_entry(self, rkey, body, path, span, asm_fns):
         """Proven loop/ZP entry state for one asm block, from
-        the preceding block in the same context (compiler30).
+        the preceding block in the same context (compiler30,
+        join refinement compiler31).
 
         Formerly every block was analysed from loop=1/ZP=[1,1,1]
         regardless of what a preceding block left behind, so
@@ -6484,39 +6555,172 @@ class Compiler:
         runtime, the balanced 2-point form was TH115, and a
         preceding SZP2=0 was forgotten for twilight accounting.
         Rules (conservative; unproven is unknown, never assumed
-        1): same structure path carries the exit state through
-        the gap transition; entering a nested structure carries
-        it through the header gap and records the entry state;
-        an else sibling re-enters from the recorded structure
-        entry state; leaving a structure (merge) and every
-        other path change is unknown, because branch exits are
-        not joined here."""
+        1), by path change from the preceding block:
+        - same path: exit state through the gap transition;
+        - entering structures: the entry state of each is the
+          state after its header (condition evaluation included,
+          intra-branch tokens excluded) and is recorded; the
+          block entry then crosses the intra-branch gap;
+        - an else sibling re-enters from the recorded if entry
+          (compiler31: the former recording included the
+          then-branch tokens before its first asm block, so a
+          Shift / asm-fn call there contaminated the else entry
+          with a reset the else path never executed -- an
+          else SHP 1-point form under a proven loop=2 was
+          accepted and the balanced 2-point form was TH115);
+        - leaving an if (merge) joins the then exit with the
+          else exit, or with the entry state when there is no
+          else (skip path), componentwise; an else branch
+          without asm blocks contributes its entry state
+          crossed over its inner tokens, and likewise a
+          then branch without asm blocks when the first block
+          is in the else;
+        - leaving a while/for carries the entry state only
+          when the branch exit equals it exactly (fixed point;
+          otherwise later iterations start from a state the
+          block analysis did not prove);
+        - leaving when/stab/compose, else-if chains, and every
+          other unproven transition are unknown.  A structure
+          containing no asm block at all still breaks the chain
+          (its conditional Shift / asm-fn call is not joined).
+        """
         rec = self._asm_state.get(rkey)
-        if rec is None:
-            if path:
-                self._asm_state[rkey] = {
-                    'state': self._ASM_STATE_UNKNOWN,
-                    'path': path, 'span': span, 'body': body,
-                    'entry': {path[:-1]: self._ASM_STATE_INIT}}
-            return self._ASM_STATE_INIT
+        first = rec is None
+        if first:
+            rec = {'state': self._ASM_STATE_UNKNOWN, 'path': (),
+                   'span': (0, 0), 'body': body,
+                   'entry': {}, 'then_exit': {}}
+            self._asm_state[rkey] = rec
+        rec.setdefault('entry', {})
+        rec.setdefault('then_exit', {})
+        if rec['body'] is not body or rec['span'][1] > span[0]:
+            return self._ASM_STATE_UNKNOWN
         prev_path = rec['path']
-        gap = None
-        if rec['body'] is body and rec['span'][1] <= span[0]:
-            gap = body[rec['span'][1]:span[0]]
-        if path == prev_path:
+        state = self._ASM_STATE_INIT if first else rec['state']
+        cursor = rec['span'][1]
+        common = 0
+        while common < len(prev_path) and common < len(path) \
+                and prev_path[common] == path[common]:
+            common += 1
+        exited = prev_path[common:]
+        entered = path[common:]
+
+        def transition(upto, st, skip_at=None):
+            skip = frozenset()
+            if skip_at is not None and cursor <= skip_at < upto:
+                skip = frozenset((skip_at - cursor,))
             return self._asm_gap_transition(
-                gap, rec['state'], asm_fns)
-        if prev_path == path[:len(prev_path)]:
-            entry = self._asm_gap_transition(
-                gap, rec['state'], asm_fns,
-                allow_control=len(path) - len(prev_path))
-            rec['entry'][path[:-1]] = entry
-            return entry
-        if path and prev_path and path[:-1] == prev_path[:-1] \
-                and path[-1][0] == 'else':
-            return rec['entry'].get(
-                path[:-1], self._ASM_STATE_UNKNOWN)
-        return self._ASM_STATE_UNKNOWN
+                body[cursor:upto], st, asm_fns, skip)
+
+        # An else entered directly from its then branch records
+        # the then exit instead of merging yet.
+        else_target = None
+        if entered and entered[0][0] == 'else' and exited \
+                and exited[0][0] == 'if':
+            sp = self._asm_structure_span(body, exited[0])
+            if sp is not None and sp[1] == entered[0][1]:
+                else_target = exited[0]
+        merge_list = exited[1:] if else_target else exited
+        for element in reversed(merge_list):
+            sp = self._asm_structure_span(body, element)
+            if sp is None:
+                return self._ASM_STATE_UNKNOWN
+            brace, end = sp
+            kind = element[0]
+            if kind == 'if' and end < len(body) \
+                    and body[end].text == 'else':
+                # Else branch exists but holds no asm block
+                # before this one (else-if / nested-in-else
+                # forms have the entered structure inside the
+                # else span and stay unknown).
+                else_sp = self._asm_structure_span(
+                    body, ('else', end))
+                if else_sp is None or (entered
+                        and end < entered[0][1] < else_sp[1]):
+                    return self._ASM_STATE_UNKNOWN
+                then_exit = transition(end - 1, state)
+                entry_state = rec['entry'].get(
+                    element, self._ASM_STATE_UNKNOWN)
+                else_exit = self._asm_gap_transition(
+                    body[else_sp[0] + 1:else_sp[1] - 1],
+                    entry_state, asm_fns)
+                state = self._asm_join_state(then_exit, else_exit)
+                cursor = else_sp[1]
+            elif kind == 'else':
+                if_element = self._asm_corresponding_if(
+                    body, element)
+                else_exit = transition(end - 1, state)
+                then_exit = rec['then_exit'].get(
+                    if_element, self._ASM_STATE_UNKNOWN) \
+                    if if_element is not None \
+                    else self._ASM_STATE_UNKNOWN
+                state = self._asm_join_state(then_exit, else_exit)
+                cursor = end
+            elif kind in ('if', 'while', 'for'):
+                branch_exit = transition(end - 1, state)
+                entry_state = rec['entry'].get(
+                    element, self._ASM_STATE_UNKNOWN)
+                if kind == 'if':
+                    state = self._asm_join_state(
+                        entry_state, branch_exit)
+                else:
+                    state = entry_state \
+                        if branch_exit == entry_state \
+                        else self._ASM_STATE_UNKNOWN
+                cursor = end
+            else:
+                return self._ASM_STATE_UNKNOWN
+        if else_target is not None:
+            sp = self._asm_structure_span(body, else_target)
+            if sp is None:
+                return self._ASM_STATE_UNKNOWN
+            rec['then_exit'][else_target] = transition(
+                sp[1] - 1, state)
+            state = rec['entry'].get(
+                else_target, self._ASM_STATE_UNKNOWN)
+            cursor = sp[1]
+        for depth, element in enumerate(entered):
+            sp = self._asm_structure_span(body, element)
+            if sp is None:
+                return self._ASM_STATE_UNKNOWN
+            brace, end = sp
+            if element[0] == 'else' and depth == 0 \
+                    and else_target is None:
+                # First asm block is in the else branch; the
+                # then branch held none.  Record the if entry
+                # and the then exit crossed over its tokens.
+                if_element = self._asm_corresponding_if(
+                    body, element)
+                if if_element is None:
+                    return self._ASM_STATE_UNKNOWN
+                if_sp = self._asm_structure_span(body, if_element)
+                if if_sp is None:
+                    return self._ASM_STATE_UNKNOWN
+                entry_state = transition(
+                    if_sp[0] + 1, state, skip_at=if_element[1])
+                rec['entry'][if_element] = entry_state
+                rec['then_exit'][if_element] = \
+                    self._asm_gap_transition(
+                        body[if_sp[0] + 1:if_sp[1] - 1],
+                        entry_state, asm_fns)
+                rec['entry'][element] = entry_state
+                state = entry_state
+                cursor = brace + 1
+                continue
+            entry_state = transition(
+                brace + 1, state, skip_at=element[1])
+            rec['entry'][element] = entry_state
+            state = entry_state
+            cursor = brace + 1
+        if first:
+            # Nothing before the first asm block in a context
+            # can move loop/ZP away from the initial state
+            # (scalar code does not write them, geometry
+            # SLOOP batches are consumed, Shift / asm-fn calls
+            # reset to it), so the entry is INIT even when the
+            # recorded structure entries above are unknown.
+            return self._ASM_STATE_INIT
+        return transition(span[0], state)
 
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
@@ -6965,8 +7169,42 @@ class Compiler:
                 return None
         return out
 
+    # Plain round-state setters (compiler31, matching
+    # tsc._ROUND_MODES): ODD/EVEN fold only under a mode
+    # proven by an in-block setter and a non-tie operand.
+    # SROUND/S45ROUND reset the known mode to unknown;
+    # ROUND/NROUND never fold (engine compensation amount
+    # is not fixed by the instruction-set prose).  The block
+    # entry mode is not tracked across blocks, so it starts
+    # unknown here even though the context entry is RTG.
+    _ASM_ROUND_MODES = {'RTG': 'RTG', 'RTHG': 'RTHG',
+                        'RTDG': 'RTDG', 'RUTG': 'RUTG',
+                        'RDTG': 'RDTG', 'ROFF': 'ROFF'}
+
+    @staticmethod
+    def _asm_round_value(mode, v):
+        # tsc._round_value と同一規則 (同点は None)。
+        if mode == 'RTG':
+            if v % 64 == 32: return None
+            r = ((v + 32) // 64) * 64
+        elif mode == 'RTHG':
+            if v % 64 == 0: return None
+            r = (v // 64) * 64 + 32
+        elif mode == 'RTDG':
+            if v % 32 == 16: return None
+            r = ((v + 16) // 32) * 32
+        elif mode == 'RUTG':
+            r = -((-v) // 64) * 64
+        elif mode == 'RDTG':
+            r = (v // 64) * 64
+        elif mode == 'ROFF':
+            r = v
+        else:
+            return None
+        return ((r + 2 ** 31) % 2 ** 32) - 2 ** 31
+
     def _asm_analyze(self, instrs, stack, loop_const, accesses=None,
-                     unknown=None, zstate=None):
+                     unknown=None, zstate=None, rstate=None):
         """Abstract interpretation over [(name,args)].
 
         Stack elements are int constants or None (unknown).
@@ -6997,6 +7235,9 @@ class Compiler:
         # zstate['zone0'] collects required twilight point counts
         # (referenced Zone 0 point index + 1).
         zp = zstate['zp'] if zstate is not None else [1, 1, 1]
+        # Proven round mode within this block (compiler31);
+        # rstate['mode'] carries it in/out like zstate['zp'].
+        round_mode = rstate['mode'] if rstate is not None else None
 
         def zone0_ref(zone, point):
             # compiler30: an unknown zone register (dynamic SZP
@@ -7071,10 +7312,16 @@ class Compiler:
                 z2 = {'zp': list(zp),
                       'zone0': zstate['zone0']} \
                     if zstate is not None else None
+                r1 = {'mode': round_mode}
+                r2 = {'mode': round_mode}
                 s1, l1, k1, u1, p1 = self._asm_analyze(
-                    then, stack, loop_const, accesses, unknown, z1)
+                    then, stack, loop_const, accesses, unknown, z1,
+                    r1)
                 s2, l2, k2, u2, p2 = self._asm_analyze(
-                    els, stack, loop_const, accesses, unknown, z2)
+                    els, stack, loop_const, accesses, unknown, z2,
+                    r2)
+                round_mode = r1['mode'] \
+                    if r1['mode'] == r2['mode'] else None
                 if zstate is not None:
                     for q in range(3):
                         zp[q] = z1['zp'][q] \
@@ -7194,6 +7441,10 @@ class Compiler:
                     zp[0] = zp[1] = zp[2] = v
                 else:
                     zp[int(name[-1])] = v
+            if name in self._ASM_ROUND_MODES:
+                round_mode = self._ASM_ROUND_MODES[name]
+            elif name in ('SROUND', 'S45ROUND'):
+                round_mode = None
             # Single-point instructions and their zone register:
             # MDAP/MIAP/UTP use ZP0, MDRP/MIRP/MSIRP use ZP1.
             # Two-operand forms stack [point, cvt/distance], so
@@ -7258,17 +7509,30 @@ class Compiler:
                         # fold; compiler30 splits by pops so
                         # NOT/NEG/ABS/FLOOR/CEILING fold as in
                         # tsc._fold_fixed.)
-                        result = {
-                            'NOT': int(not a),
-                            'NEG': wrap32(-a), 'ABS': wrap32(abs(a)),
-                            'FLOOR': (a >> 6) << 6,
-                            'CEILING': -((-a >> 6) << 6),
-                        }.get(name)
+                        if name in ('ODD', 'EVEN'):
+                            # compiler31: fold only under a
+                            # proven in-block round mode with
+                            # a non-tie operand (tsc と同一)。
+                            rv = self._asm_round_value(
+                                round_mode, a)
+                            result = None if rv is None else int(
+                                ((rv >> 6) & 1) if name == 'ODD'
+                                else not ((rv >> 6) & 1))
+                        else:
+                            result = {
+                                'NOT': int(not a),
+                                'NEG': wrap32(-a),
+                                'ABS': wrap32(abs(a)),
+                                'FLOOR': (a >> 6) << 6,
+                                'CEILING': -((-a >> 6) << 6),
+                            }.get(name)
                 except Exception:
                     result = None
             for _ in range(pushes):
                 push(result)
             peak = max(peak, len(stack))
+        if rstate is not None:
+            rstate['mode'] = round_mode
         return stack, loop_const, known, under, peak
 
     def _asm_stack_effect(self, toks, accesses=None, unknown=None,

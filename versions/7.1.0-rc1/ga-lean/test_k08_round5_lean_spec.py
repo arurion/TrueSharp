@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:19000]  # widened round 12, compiler21/27/28
+head = main[:22000]  # widened round 12, compiler21/27/28
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -187,11 +187,13 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # df 12..16 slice; reports/compiler29-k08.md) and
 # 993 -> 1009 in compiler30 (theorem +9 / def +7:
 # gated band4-surface df 17..18 slice;
-# reports/compiler30-k08.md).
-check("header declaration snapshot 357/554/54/43/1 = 1009 matches",
-      decl == {"theorem": 357, "def": 554, "inductive": 54,
+# reports/compiler30-k08.md) and 1009 -> 1025 in
+# compiler31 (theorem +9 / def +7: gated band5-surface
+# df 19..38 slice; reports/compiler31-k08.md).
+check("header declaration snapshot 366/561/54/43/1 = 1025 matches",
+      decl == {"theorem": 366, "def": 561, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "357/554/54/43/1 = 1009" in head, str(decl))
+      and "366/561/54/43/1 = 1025" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

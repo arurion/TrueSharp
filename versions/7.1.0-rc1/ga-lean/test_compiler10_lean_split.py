@@ -122,15 +122,22 @@ def main():
     # paragraph extended, main 14963 -> 15422 lines;
     # reports/compiler30-k08.md.  Pins follow measured
     # values; no expectation is loosened.
-    assert report["main_lines"] == 15422, report["main_lines"]
+    # compiler31 K08: gated-surface df 19..38 band tier
+    # (main 432 / amb 17) enumerated in Lean (chunked
+    # pair-list proofs) + adjudicated; semantic decls
+    # 224 -> 244, private 52 -> 56, main header
+    # paragraph extended, main 15422 -> 15930 lines;
+    # reports/compiler31-k08.md.  Pins follow measured
+    # values; no expectation is loosened.
+    assert report["main_lines"] == 15930, report["main_lines"]
     assert report["main_sha256"] == (
-        "b3ec028d2189b8ccdf48bcb49b5128cb80c2c1803b27cede3d1a4dbf6c98f02f")
+        "03028029bc57675b90117b2cb4a873076103ca85c21429c218ec7a697636b9e0")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {
-        "pre": 899, "normative71": 46, "semantic71": 224}
+        "pre": 899, "normative71": 46, "semantic71": 244}
     assert report["private_counts"] == {
-        "pre": 83, "normative71": 25, "semantic71": 52}
+        "pre": 83, "normative71": 25, "semantic71": 56}
     assert report["subname_counts"] == {
         "pre": 474, "normative71": 19, "semantic71": 47}
     assert not any(report["parse_errors"].values())
@@ -150,7 +157,7 @@ def main():
             assert text.startswith("set_option ") and \
                 text.endswith(" in"), (piece, text)
     assert [len(report["globals"][p])
-            for p in ("pre", "normative71", "semantic71")] == [1, 1, 80]
+            for p in ("pre", "normative71", "semantic71")] == [1, 1, 88]
     assert report["attributes"] == {
         "pre": {}, "normative71": {}, "semantic71": {}}
     # deriving only DecidableEq / Repr / BEq on own-piece types
@@ -170,7 +177,7 @@ def main():
     assert report["level_name_counts"] == {
         "TrueSharp (body)": 686,
         "TrueSharp.NormativeLaw71": 46,
-        "TrueSharp.NormativeSemantic71": 224}
+        "TrueSharp.NormativeSemantic71": 244}
     assert all(not v for v in report["shadow_candidates"].values()), \
         report["shadow_candidates"]
 
@@ -204,10 +211,10 @@ def main():
 
     # skeleton holds every declaration exactly once
     skel = c.skeleton(c.parse(_main))
-    assert skel.count(" : Unit := ()") == 899 + 46 + 224 + 474 + 19 + 47
+    assert skel.count(" : Unit := ()") == 899 + 46 + 244 + 474 + 19 + 47
 
     print("PASS compiler10 lean split cohabitation checks "
-          "(decls 899+46+224, collisions 0, shadow candidates 0)")
+          "(decls 899+46+244, collisions 0, shadow candidates 0)")
     return 0
 
 

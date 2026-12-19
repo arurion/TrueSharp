@@ -3263,10 +3263,20 @@ def _raw_may_write_uncached(code: bytes):
                 elif opc == 0x61:
                     const = wrap(a[0] - b[0])
                 elif opc == 0x63:
-                    const = wrap((a[0] * b[0]) >> 6)
+                    # compiler31: MUL/DIV は数学的 exact かつ
+                    # 中間積32bit内の場合のみ定数とする
+                    # (compiler30 の MayLeak 側と統一)。従来の
+                    # 切り捨て畳み込みは非 exact 値を確定扱い
+                    # し、WS[] スロット/最終値の取り違えに
+                    # なり得た。
+                    prod = a[0] * b[0]
+                    const = prod // 64 if prod % 64 == 0 \
+                        and abs(prod) <= 2 ** 31 - 1 else None
                 elif opc == 0x62:
-                    const = wrap(int((a[0] << 6) / b[0])) \
-                        if b[0] else None
+                    const = (a[0] * 64) // b[0] if b[0] \
+                        and (a[0] * 64) % b[0] == 0 \
+                        and abs(a[0] * 64) <= 2 ** 31 - 1 \
+                        else None
                 elif opc == 0x8B:
                     const = max(a[0], b[0])
                 elif opc == 0x8C:
@@ -3299,11 +3309,12 @@ def _raw_may_write_uncached(code: bytes):
             v = vals[0]
             const = None
             if v[0] is not None:
-                if opc == 0x56:
-                    const = int(bool(v[0] & 1))
-                elif opc == 0x57:
-                    const = int(not v[0] & 1)
-                elif opc == 0x5C:
+                # compiler31: ODD/EVEN は round_state で丸めて
+                # から偶奇判定するため、定数は未知とする
+                # (型 bool は下で証明できる)。従来の LSB 判定
+                # はどの丸めモードとも一致しなかった。
+                # ROUND/NROUND も従来どおり未知。
+                if opc == 0x5C:
                     const = int(not v[0])
                 elif opc == 0x64:
                     const = wrap(abs(v[0]))

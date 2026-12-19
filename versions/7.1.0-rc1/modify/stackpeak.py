@@ -54,9 +54,11 @@
      int API はその場合 UNBOUNDED_PEAK を返す (申告上限との
      比較で必ず超過になる値)。
 
-定数畳み込みは ADD/SUB/MUL/DIV・比較・論理・NEG/ABS/NOT・
-MIN/MAX・FLOOR/CEILING・ODD/EVEN のみ行う (ジャンプオフセット・
-fid・SLOOP 数の解決用)。それ以外の生成値は不明として扱う。
+定数畳み込みは ADD/SUB・比較・論理・NEG/ABS/NOT・
+MIN/MAX・FLOOR/CEILING と、数学的 exact な MUL/DIV のみ行う
+(ジャンプオフセット・fid・SLOOP 数の解決用。compiler31:
+非 exact MUL/DIV・ODD/EVEN・ROUND/NROUND は丸め依存のため
+畳み込まない)。それ以外の生成値は不明として扱う。
 
 注意 (主張範囲): 本推定は上記の仮定の下での上限であり、実機
 (FreeType 等) の実測や仕様適合の証明ではない。警告が残る場合は
@@ -560,13 +562,19 @@ def _fold_binary(opcode: int, a, b):
         return _wrap32(a + b)
     if opcode == 0x61:
         return _wrap32(a - b)
-    if opcode == 0x63:
-        return _wrap32(a * b)
+    if opcode == 0x63:                      # MUL: 26.6 固定小数
+        # compiler31: 数学的 exact かつ中間積32bit内の場合
+        # のみ畳み込む (compiler30 の MayLeak 側と統一)。
+        # 従来は >>6 が無く a*b そのものを返していた。
+        prod = a * b
+        if prod % 64 == 0 and abs(prod) <= 2 ** 31 - 1:
+            return prod // 64
+        return None
     if opcode == 0x62:                      # DIV: 26.6 固定小数
-        if b == 0:
-            return None
-        q = abs(a * 64) // abs(b)
-        return _wrap32(q if (a < 0) == (b < 0) else -q)
+        if b and (a * 64) % b == 0 \
+                and abs(a * 64) <= 2 ** 31 - 1:
+            return (a * 64) // b
+        return None
     if opcode == 0x50:
         return int(a < b)
     if opcode == 0x51:
@@ -599,10 +607,11 @@ def _fold_unary(opcode: int, a):
         return abs(a) if a != -0x80000000 else None
     if opcode == 0x5C:
         return int(not a)
-    if opcode == 0x56:                      # ODD: 26.6 の整数部
-        return int((a >> 6) & 1)
-    if opcode == 0x57:
-        return int(not ((a >> 6) & 1))
+    if opcode in (0x56, 0x57):
+        # compiler31: ODD/EVEN は round_state で丸めてから
+        # 偶奇判定するため未知とする (従来の整数部判定は
+        # ROFF 下でしか一致しなかった)。
+        return None
     if opcode == 0x66:                      # FLOOR (64 単位)
         return a & ~63
     if opcode == 0x67:                      # CEILING
