@@ -44,14 +44,14 @@ UNINTEGRATED 3件ほか既知の残FAILは未解消のまま。
    観点から今回は入れていない（残FAIL）。
 5. **実フォント拡大**: DejaVuSans-Bold / DejaVuSerif /
    DejaVuSansMono / LiberationSerif / LiberationMono /
-   NotoSans-Regular で Modify 実測。serif 系2書体は
+   NotoSans-Regular・斜体2書体で Modify 実測。H グリフの無い NotoSansArabic は TH071 安全停止。serif 系2書体は
    `VerticalPair.Leftmost` が真に曖昧で TH067 の安全停止
    （正しい挙動）となり、Extremes ベースのソースでは成功する
    ことを固定した。
 
 ## テスト（分母は各スイートのみ、受け入れ31件へ合算しない）
 
-- 新規 `test_compiler4.py` 28/28 PASS
+- 新規 `test_compiler4.py` 31/31 PASS
 - `test_cli.py` 60/60、`test_outline_cli.py` 38/38
 - `modify/test_modify.py` 74/74、
   `modify/test_compiler2_replace.py` 42/42、

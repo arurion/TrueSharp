@@ -150,6 +150,8 @@ name = ".notdef"
             "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
             "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
             "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Oblique.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
         ]
         for font in fonts:
             name = Path(font).name
@@ -180,6 +182,16 @@ name = ".notdef"
                 check(f"real font modify {name}",
                       rc == 0 and out_f.is_file() and checksum_ok(out_f),
                       f"rc={rc} {se[:160]}")
+
+    # Non-Latin font without an H glyph: TH071 safe stop.
+    arabic = "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf"
+    if Path(arabic).is_file():
+        rc, so, se = run([str(ROOT / "examples/hint-H.tsharp"), "--no-config", "--input-font",
+                          arabic, "--check"])
+        check("real font without H -> TH071",
+              rc == 1 and "TH071" in se, f"rc={rc} {se[:120]}")
+    else:
+        check("real font without H -> TH071", False, "font missing")
 
     # --- retained FDEF ID range proof (replace widening + guard) ---
     sys.path.insert(0, str(ROOT / "modify"))
