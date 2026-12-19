@@ -958,3 +958,55 @@ GA・凍結・完了宣言ではない。
   受け入れ PASS 31 / FAIL 0 / 全31件。分母は各スイートのみ）。
   UNINTEGRATED 3件ほか残FAILは解消していない。
   GA・凍結・完了宣言ではない。
+
+## コンパイラ第七弾（2026-12-19、sdist docs同梱分）
+
+報告は `reports/compiler9-sdist-docs.md`（統合報告は別途）。
+第六弾 D の残FAIL「sdist 同梱 README の docs リンク切れ」へ
+対処し、`MANIFEST.in` へ `docs/` 4件・`examples/README.md`
+に加え、リンク先として必要だった `STATUS.md` も追加した
+（第六弾節の「MANIFEST.in には入れない判断」は本節で
+上書き）。wheel allowlist（`setup.py`）は無変更で、wheel は
+実行物のみの方針を維持する。新規 `test_compiler9_sdist.py`
+14/14: sdist 実ビルド、tar 内で同梱確認、README/docs/
+examples-README の相対リンク51件全てが sdist 内で解決、
+展開した sdist からオフラインで wheel 再構築でき docs が
+wheel に混入しないことを機械照合した。回帰 test_cli 60/60。
+ただし現行 sdist そのものの別 venv インストール実測、
+リンクのアンカー先妥当性は未検証。UNINTEGRATED 3件ほか
+残FAILは不変。GA・凍結・完了宣言ではない。
+
+## コンパイラ第七弾（2026-12-19、フォント保存高速化分）
+
+報告は `reports/compiler9-save-perf.md`（統合報告は別途）。
+Sazanami Gothic Modify全量の保存経路をプロファイルし
+（支配項は全グリフ展開+再コンパイル、副次項は
+`font.save(reorderTables=False)` の再配置パスによる
+チェックサム重複と open_input 3回のチェックサム再計算）、
+出力バイト不変の高速化3件を実装した: 命令なし単純グリフの
+高速展開・再コンパイル（状態・バイト列とも従来と同一、
+対象外は従来経路）、テーブル順保持保存の1パス化、
+入力チェックサムの内容アドレスキャッシュ。全量CPU
+4.0–4.2s → 2.3–2.6s、ベンチ5ケース出力SHA-256一致。
+新規 `modify/test_compiler9_save_perf.py` 34/34
+（Sazanami・DejaVu 全グリフ照合、パイプラインSHA照合3件）。
+生 glyf 保持は意味論的には同等で更に速いが、出力バイト列が
+変わるため未実装とし、仕様裁定とセットの将来案として報告に
+記録した。性能保証はしない。UNINTEGRATED 3件ほか残FAILは
+不変。GA・凍結・完了宣言ではない。
+
+## コンパイラ第七弾（2026-12-19、統合）
+
+統合報告は `reports/compiler9.md`。3系統: Lean実コンパイル
+（公式Lean 4.22.0取得、生成表2件＋本体部10,243行は警告なし
+exit 0。ただし本体全体13,134行の単一ファイルは本環境OOMで
+未完であり、分割では同居時の相互作用は未検証）、sdist docs
+同梱（MANIFEST.inへdocs・examples/README・STATUS追加、
+リンク51件解決、test_compiler9_sdist 14/14。現行sdistの
+別venv実測は未実施）、保存高速化（バイト不変3件でSazanami
+全量CPU 4.0–4.2s→2.3–2.6s、出力SHA一致、
+test_compiler9_save_perf 34/34。生glyf保持はバイト列変更の
+ため仕様裁定待ちで未実装）。統合回帰は全てexit 0
+（受け入れ PASS 31 / FAIL 0 / 全31件、分母は各スイートのみ）。
+UNINTEGRATED 3件ほか残FAILは解消していない。
+GA・凍結・完了宣言ではない。

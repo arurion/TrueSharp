@@ -17,10 +17,12 @@ HarfBuzz/OTS 受理はテスト側で検証する。
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 import struct
 import sys
 import tempfile
+import types
 from array import array
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -28,6 +30,7 @@ from pathlib import Path
 
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import ttProgram
+from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 
 # --- 診断 -----------------------------------------------------------------
 
@@ -282,6 +285,29 @@ def checksum_mismatches(data: bytes) -> list[str]:
     return mismatched
 
 
+# compiler9 保存高速化: Modify パイプラインは同一入力を
+# source / generate / modify_file で3回 open_input し、そのたびに
+# 全テーブルチェックサムを再計算していた (Sazanami 7.7MB で
+# 1回約0.06秒CPU)。内容アドレス (長さ + SHA-256) を鍵に不一致
+# 一覧だけをキャッシュする。内容が変われば鍵が変わるため陳腐化
+# はなく、許可判定 (allow_checksum_mismatch) は呼び出しごとに
+# 従来どおり行う。構造破損の TH070 はキャッシュせず毎回送出する。
+# 上限4件の FIFO で、大きな入力を保持しない (値はタグ一覧のみ)。
+_CHECKSUM_MISMATCH_CACHE: dict[tuple[int, str], list[str]] = {}
+
+
+def _checksum_mismatches_cached(data: bytes) -> list[str]:
+    key = (len(data), hashlib.sha256(data).hexdigest())
+    hit = _CHECKSUM_MISMATCH_CACHE.get(key)
+    if hit is not None:
+        return list(hit)
+    mismatched = checksum_mismatches(data)
+    if len(_CHECKSUM_MISMATCH_CACHE) >= 4:
+        _CHECKSUM_MISMATCH_CACHE.pop(next(iter(_CHECKSUM_MISMATCH_CACHE)))
+    _CHECKSUM_MISMATCH_CACHE[key] = list(mismatched)
+    return mismatched
+
+
 def _parse_zero_contour_raw(gid: int, raw: bytes) -> bytes | None:
     """輪郭数0単純グリフの生 glyf データから埋め込み命令列を取り出す。
 
@@ -421,7 +447,7 @@ def open_input(path: str | Path,
         raise ModifyError(TH070, f"未知の sfnt バージョン: {sfnt!r}")
     # ディレクトリ/テーブルチェックサム検証 (§1.4)。不一致は TH070。
     # 明示許可がある場合のみ、構造が読めることを後段で確認しつつ継続する。
-    mismatched = checksum_mismatches(data)
+    mismatched = _checksum_mismatches_cached(data)
     if mismatched and not allow_checksum_mismatch:
         raise ModifyError(
             TH070,
@@ -627,6 +653,224 @@ def _raw_glyph_instructions(glyph):
     if instr_len < 0:
         return None
     return raw[pos + 2:pos + 2 + instr_len]
+
+
+# --- compiler9: 単純グリフの高速展開・再コンパイル (結果不変) ----------
+#
+# Modify 全量の残支配項は、apply_modify の maxSize 走査による
+# 全グリフ展開と、保存時の fontTools 全グリフ再コンパイルである
+# (Sazanami 13,584グリフで展開約1.6秒 + 保存約2.1秒CPU。
+# reports/compiler9-save-perf.md)。生 glyf をそのまま保持すれば
+# 速いが出力バイト列が変わる (再コンパイル結果と異なるグリフが
+# 11,396/13,525件、compiler8) ため採用しない。代わりに、
+# 命令列を持たない単純グリフに限り、展開後の状態
+# (coordinates / flags / endPtsOfContours / program / ヘッダ) と
+# 再コンパイル結果が fontTools の Glyph.expand /
+# Glyph.compileCoordinates と同一になる高速経路を使う。
+# 複合・var複合・輪郭数0・命令あり・切断形・フラグ過剰形は
+# すべて従来経路へ落とし、結果・診断・例外は不変とする。
+# 唯一の差は、末尾に4バイト以上の余分なデータを持つグリフで
+# fontTools が出す "too much glyph data" 警告ログを高速経路では
+# 出さないこと (出力バイト列はどちらも余分を落とす)。
+
+_FLAG_KEEP_TABLE = bytes(i & 0xC1 for i in range(256))  # keepFlags
+# フラグ -> 座標デルタの struct 書式文字 (x: short=B, same=無し,
+# それ以外=h。y も同様)。translate 後に \0 を除去する。
+_X_FMT_TABLE = bytes(0x42 if i & 0x02 else 0x68 if not i & 0x10 else 0
+                     for i in range(256))
+_Y_FMT_TABLE = bytes(0x42 if i & 0x04 else 0x68 if not i & 0x20 else 0
+                     for i in range(256))
+
+
+def _fast_expand_simple_glyph(glyph) -> bool:
+    """命令なし単純グリフを fontTools expand と同一状態へ展開する。
+
+    対象外・解釈不能な形では何も変更せず False を返し、呼び出し側
+    が従来の glyf[name] 展開へ落とす。成功時は
+    glyph._ts_fast_expanded を立て、保存時の高速コンパイル対象に
+    する (modify_file が compileCoordinates を差し替える)。
+    """
+    raw = glyph.__dict__.get("data")
+    if not raw or len(raw) < 12:
+        return False
+    n_contours, x_min, y_min, x_max, y_max = struct.unpack_from(
+        ">hhhhh", raw, 0)
+    if n_contours <= 0:
+        return False
+    pos = 10 + 2 * n_contours
+    if pos + 2 > len(raw):
+        return False
+    end_pts = list(struct.unpack_from(f">{n_contours}H", raw, 10))
+    # 命令ありは program の再符号化 (getBytecode) の同一性を
+    # 別途証明しないため従来経路へ。符号付きで負になる長さ
+    # (32,768以上) も fontTools の解釈に委ねる。
+    if struct.unpack_from(">h", raw, pos)[0] != 0:
+        return False
+    pos += 2
+    n_coords = end_pts[-1] + 1
+    flags = bytearray()
+    try:
+        while len(flags) < n_coords:
+            flag = raw[pos]
+            pos += 1
+            if flag & 0x08:  # flagRepeat
+                repeat = raw[pos] + 1
+                pos += 1
+                flags += bytes((flag,)) * repeat
+            else:
+                flags.append(flag)
+    except IndexError:
+        return False
+    if len(flags) != n_coords:
+        return False  # フラグ過剰 (従来経路の assert 診断へ)
+    x_fmt = b">" + bytes(flags).translate(_X_FMT_TABLE).replace(b"\0", b"")
+    y_fmt = b">" + bytes(flags).translate(_Y_FMT_TABLE).replace(b"\0", b"")
+    x_len = struct.calcsize(x_fmt)
+    y_len = struct.calcsize(y_fmt)
+    if pos + x_len + y_len > len(raw):
+        return False  # 切断形 (従来経路の例外へ)
+    x_vals = struct.unpack_from(x_fmt, raw, pos)
+    y_vals = struct.unpack_from(y_fmt, raw, pos + x_len)
+    # fontTools decompileCoordinates と同一: 符号付け -> 絶対座標化。
+    coords = array("d", bytes(16 * n_coords))
+    x_index = y_index = 0
+    abs_x = abs_y = 0
+    for i, flag in enumerate(flags):
+        if flag & 0x02:        # flagXShort
+            v = x_vals[x_index]
+            x_index += 1
+            abs_x += v if flag & 0x10 else -v
+        elif not flag & 0x10:  # not flagXsame: int16 デルタ
+            abs_x += x_vals[x_index]
+            x_index += 1
+        if flag & 0x04:        # flagYShort
+            v = y_vals[y_index]
+            y_index += 1
+            abs_y += v if flag & 0x20 else -v
+        elif not flag & 0x20:  # not flagYsame
+            abs_y += y_vals[y_index]
+            y_index += 1
+        coords[2 * i] = abs_x
+        coords[2 * i + 1] = abs_y
+    # ここまで成功してから初めて glyph を変更する。
+    glyph.numberOfContours = n_contours
+    glyph.xMin = x_min
+    glyph.yMin = y_min
+    glyph.xMax = x_max
+    glyph.yMax = y_max
+    glyph.endPtsOfContours = end_pts
+    program = ttProgram.Program()
+    program.fromBytecode(b"")
+    glyph.program = program
+    coordinates = GlyphCoordinates()
+    coordinates._a = coords
+    glyph.coordinates = coordinates
+    glyph.flags = bytearray(bytes(flags).translate(_FLAG_KEEP_TABLE))
+    del glyph.data
+    glyph._ts_fast_expanded = True
+    return True
+
+
+def _fast_compile_coordinates(glyph) -> bytes:
+    """Glyph.compileCoordinates と同一バイト列を返す高速版。
+
+    対象は _fast_expand_simple_glyph で展開した命令なし単純
+    グリフのみ (modify_file がインスタンスへ差し替える)。
+    前提が崩れていたら従来実装へ落とす。座標の丸めは
+    fontTools の toInt (otRound = floor(v + 0.5)) と同一で、
+    デルタ符号化は compileDeltasGreedy の貪欲規則そのもの。
+    """
+    program = getattr(glyph, "program", None)
+    coordinates = getattr(glyph, "coordinates", None)
+    flags = getattr(glyph, "flags", None)
+    end_pts = getattr(glyph, "endPtsOfContours", None)
+    if (program is None or program.getBytecode()
+            or not isinstance(coordinates, GlyphCoordinates)
+            or not isinstance(flags, (bytes, bytearray))
+            or len(flags) != len(coordinates)
+            or not end_pts
+            or any(not 0 <= e <= 0xFFFF for e in end_pts)):
+        return Glyph.compileCoordinates(glyph)
+    coords = coordinates._a
+    compressed_flags = bytearray()
+    compressed_xs = bytearray()
+    compressed_ys = bytearray()
+    last_flag = None
+    repeat = 0
+    prev_x = prev_y = 0
+    floor = math.floor
+    for i, flag in enumerate(flags):
+        x = floor(coords[2 * i] + 0.5)
+        y = floor(coords[2 * i + 1] + 0.5)
+        dx = x - prev_x
+        dy = y - prev_y
+        prev_x = x
+        prev_y = y
+        if dx == 0:
+            flag |= 0x10
+        elif -255 <= dx <= 255:
+            flag |= 0x02
+            if dx > 0:
+                flag |= 0x10
+                compressed_xs.append(dx)
+            else:
+                compressed_xs.append(-dx)
+        else:
+            compressed_xs += struct.pack(">h", dx)
+        if dy == 0:
+            flag |= 0x20
+        elif -255 <= dy <= 255:
+            flag |= 0x04
+            if dy > 0:
+                flag |= 0x20
+                compressed_ys.append(dy)
+            else:
+                compressed_ys.append(-dy)
+        else:
+            compressed_ys += struct.pack(">h", dy)
+        if flag == last_flag and repeat != 255:
+            repeat += 1
+            if repeat == 1:
+                compressed_flags.append(flag)
+            else:
+                compressed_flags[-2] = flag | 0x08
+                compressed_flags[-1] = repeat
+        else:
+            repeat = 0
+            compressed_flags.append(flag)
+        last_flag = flag
+    return (struct.pack(f">{len(end_pts)}H", *end_pts)
+            + b"\0\0"  # instructionLength = 0
+            + bytes(compressed_flags)
+            + bytes(compressed_xs)
+            + bytes(compressed_ys))
+
+
+def _expand_glyph(glyf, name):
+    """glyf[name] と同一の展開済みグリフを返す (高速経路優先)。"""
+    glyph = glyf.glyphs[name]
+    if _fast_expand_simple_glyph(glyph):
+        return glyph
+    return glyf[name]
+
+
+def _install_fast_glyph_compile(font: TTFont) -> int:
+    """高速展開したグリフへ高速 compileCoordinates を差し替える。
+
+    splice (命令長32,768以上) や輪郭数0保持のようなインスタンス
+    上書きが既にあるグリフには触らない。差し替えた件数を返す。
+    """
+    if "glyf" not in font:
+        return 0
+    installed = 0
+    for glyph in font["glyf"].glyphs.values():
+        if (getattr(glyph, "_ts_fast_expanded", False)
+                and "compile" not in glyph.__dict__
+                and "compileCoordinates" not in glyph.__dict__):
+            glyph.compileCoordinates = types.MethodType(
+                _fast_compile_coordinates, glyph)
+            installed += 1
+    return installed
 
 
 def has_existing_instructions(font: TTFont, exclude_gids: set[int]) -> bool:
@@ -1640,7 +1884,7 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
             # 明らかに矛盾する場合のみ保守的に更新する。
             rsbs = []
             for n in order:
-                g = glyf[n]
+                g = _expand_glyph(glyf, n)
                 if hasattr(g, "xMin") and hasattr(g, "xMax"):
                     adv, lsb = hmtx.metrics[n]
                     rsbs.append(adv - lsb - (g.xMax - g.xMin))
@@ -1679,7 +1923,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # program は数えない (数えると maxSize が膨らむ)。
     max_instr = 0
     for name in order:
-        g = glyf[name]
+        # compiler9: 全グリフ展開は保存時の再コンパイルと対で
+        # 支配項のため、命令なし単純グリフは同一状態になる
+        # 高速展開を使う (対象外は従来展開。結果不変)。
+        g = _expand_glyph(glyf, name)
         if hasattr(g, "program") and (
                 g.numberOfContours != 0
                 or hasattr(g, "_ts_zero_contour_raw")):
@@ -1688,6 +1935,67 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
 
 
 # --- 原子的出力 (B15) -------------------------------------------------------
+
+def _save_font_preserving_table_order(font: TTFont, path) -> bool:
+    """font.save(reorderTables=False) と同一バイト列を1パスで書く。
+
+    compiler9: fontTools の save(reorderTables=False) は、まず
+    依存順で全テーブルを書き、次に reorderFontTables で元の
+    テーブル順へ並べ替えてもう一度書くため、全テーブルの
+    チェックサム計算とコピーが2回走る (Sazanami では再配置
+    パスだけで約0.10秒CPU)。ここではテーブルデータを依存順に
+    コンパイル (loca が glyf コンパイル後の locations を使う等の
+    副作用順序は _writeTable と同一) してから、元のテーブル順
+    (新規テーブルは sortedTagList の規則) で SFNTWriter へ
+    1回だけ書く。writer・チェックサム・checkSumAdjustment は
+    fontTools のものを使うため、最終バイト列は従来と同一になる
+    (テストで SHA-256 照合)。前提が崩れる場合 (flavor あり・
+    reader なし・recalcTimestamp・依存閉包がタグ集合と不一致・
+    fontTools 内部 API 不在) は何も書かず False を返し、呼び出し
+    側が従来の font.save へ落とす。
+    """
+    if font.reader is None or font.flavor or font.recalcTimestamp:
+        return False
+    try:
+        from fontTools.ttLib import getTableClass
+        from fontTools.ttLib.sfnt import SFNTWriter
+        from fontTools.ttLib.ttFont import sortedTagList
+    except Exception:
+        return False
+    tags = [tag for tag in font.keys() if tag != "GlyphOrder"]
+    # 依存閉包がタグ集合と一致するか、コンパイル前に確認する。
+    # 存在しない依存先 (glyf の fvar 等) は _writeTable と同様に
+    # 済みとして扱い、コンパイル対象には入れない。
+    closure: list[str] = []
+    done: set[str] = set()
+
+    def walk(tag):
+        if tag in done:
+            return
+        for master in getTableClass(tag).dependencies:
+            if master not in done:
+                if master in font:
+                    walk(master)
+                else:
+                    done.add(master)
+        done.add(tag)
+        closure.append(tag)
+
+    for tag in tags:
+        walk(tag)
+    if set(closure) != set(tags):
+        return False
+    data: dict[str, bytes] = {}
+    for tag in closure:
+        data[tag] = font.getTableData(tag)
+    with open(path, "wb") as stream:
+        writer = SFNTWriter(stream, len(tags), font.sfntVersion,
+                            font.flavor, font.flavorData)
+        for tag in sortedTagList(tags, list(font.reader.keys())):
+            writer[tag] = data[tag]
+        writer.close()
+    return True
+
 
 def modify_file(input_path: str | Path, output_path: str | Path,
                 config: ModifyConfig, payload: Payload) -> Plan:
@@ -1718,8 +2026,12 @@ def modify_file(input_path: str | Path, output_path: str | Path,
     fd, tmp = tempfile.mkstemp(dir=str(out.parent), suffix=".tmp.ttf")
     os.close(fd)
     try:
+        # compiler9: 高速展開したグリフの再コンパイルと、
+        # テーブル順保持保存の1パス化 (どちらも出力バイト不変)。
         # recalcTimestamp=False: head.created/modified を保持 (B13)
-        font.save(tmp, reorderTables=False)
+        _install_fast_glyph_compile(font)
+        if not _save_font_preserving_table_order(font, tmp):
+            font.save(tmp, reorderTables=False)
         os.replace(tmp, out)
     except BaseException:
         if os.path.exists(tmp):

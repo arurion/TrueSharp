@@ -1,12 +1,22 @@
 # sdist contents: exactly what setup.py needs to rebuild the wheel,
-# plus the CLI test for reference.  Everything else in the working
-# tree (ELF binaries, kit/tools, ga-lean, logs, reports, generated
-# files) stays out.  Keep in sync with the allowlist in setup.py.
-include pyproject.toml setup.py README.md MANIFEST.in
+# plus the CLI test for reference, plus the user docs (docs/,
+# examples/README.md) and STATUS.md so that every relative link in
+# the bundled README/docs resolves inside the sdist.  Docs/STATUS
+# are sdist-only: the wheel allowlist in setup.py stays
+# runtime-files-only and is NOT widened by this file.  Everything
+# else in the working tree (ELF binaries, kit/tools, ga-lean, logs,
+# reports, generated files) stays out.  Keep the runtime part in
+# sync with the allowlist in setup.py; link integrity is checked
+# mechanically by test_compiler9_sdist.py.
+include pyproject.toml setup.py README.md MANIFEST.in STATUS.md
 include truesharp.py test_cli.py test_outline_cli.py test_compiler4.py
+include test_compiler9_sdist.py
 include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
 include spec/truesharp-spec-7.1.0-rc1-draft.md
+include docs/tutorial.md docs/cli-reference.md docs/examples.md
+include docs/development.md
+include examples/README.md
 include examples/compute.trs examples/hello.tsharp examples/hint-H.tsharp
 include examples/outline-H.json examples/standalone-H.tsharp
 include examples/truesharp.toml.example

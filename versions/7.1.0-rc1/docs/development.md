@@ -98,11 +98,12 @@ GA/Lean 対応検査が必要になれば K08 で 7.1 入力に対して
 作業場レイアウトを単一の真実とし、ビルド時に明示 allowlist
 （CLI 本体・`diag_catalog.py`・`cli_config.py`・
 `outline_input.py`・kit/patched 閉包・modify・spec・examples）
-だけを相対レイアウト保存で staging します。ELF・テスト・
-ログは同梱しません。`docs/` と `examples/README.md` は
-現行 allowlist の対象外です（作業場／ZIP 側の文書であり、
-wheel には入りません。入れる場合は allowlist と
-`MANIFEST.in` の両方へ追加し、別 venv 実測をやり直すこと）。
+だけを相対レイアウト保存で staging します。ELF・ログは
+wheel に同梱しません。`docs/`・`examples/README.md`・
+`STATUS.md` は sdist（`MANIFEST.in`）にだけ同梱し、wheel
+allowlist には入れません（wheel は実行物のみ、という方針は
+維持。同梱 README／docs の相対リンクが sdist 内で全て解決
+することは `test_compiler9_sdist.py` が機械照合します）。
 
 editable install（`pip install -e .`）は対応済みで、同じ
 allowlist を `packaging/truesharp/` へ symlink（不可なら
