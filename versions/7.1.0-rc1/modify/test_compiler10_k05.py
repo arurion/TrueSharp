@@ -234,10 +234,13 @@ def main() -> int:
     expect_ok("局所算術ガード: x=p*q; g=x, f(px,int)・g px",
               fn_g([D('x', BIN('*', V('p'), V('q'))),
                     A('g', V('x')), ('returnvoid',)], [PX, INT]))
-    expect_ok("残FAIL: 再代入のある局所算術結果は未追跡",
-              fn_g([D('x', BIN('*', V('p'), V('q'))),
-                    A('g', V('x')), A('x', ('rcvt', 0)),
-                    ('returnvoid',)], [FU, INT]))
+    # compiler11 で到達定義により閉じたため TH104 期待へ追随
+    # (書込み後の再代入は書込み時点の定義に影響しない)。
+    expect_error("再代入のある局所算術結果 (compiler11)",
+                 "TH104",
+                 fn_g([D('x', BIN('*', V('p'), V('q'))),
+                       A('g', V('x')), A('x', ('rcvt', 0)),
+                       ('returnvoid',)], [FU, INT]))
 
     def transitive(f_body, h_body, use=USE_PX, pre=None,
                    post=None):

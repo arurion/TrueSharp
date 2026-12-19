@@ -152,14 +152,24 @@ def build_sdist(tmp: Path):
                 "examples/outline-H.json"):
         check(f"sdist contains {rel}", rel in members)
     # Dependencies live in pyproject.toml; pip regenerates wheel
-    # metadata from it at install time (the legacy `setup.py
-    # sdist` PKG-INFO carries no Requires-Dist lines, so do not
-    # look for them there -- recorded in the detail only).
-    check("sdist pyproject.toml declares fonttools>=4.46",
-          '"fonttools>=4.46"' in pyproject,
+    # metadata from it at install time.  The sdist PKG-INFO must
+    # also carry them as Requires-Dist lines (setup.py patches
+    # them into the release tree; setuptools alone writes none --
+    # see reports/compiler11-pkginfo.md and the full metadata
+    # verification in test_compiler11_pkginfo.py).
+    requires_dist = [line for line in pkg_info.splitlines()
+                     if line.startswith("Requires-Dist:")]
+    check("sdist pyproject.toml declares fonttools>=4.46 and "
+          "PKG-INFO carries Requires-Dist",
+          '"fonttools>=4.46"' in pyproject
+          and len(requires_dist) == 2
+          and any("fonttools" in line and ">=4.46" in line
+                  for line in requires_dist)
+          and any("tomli" in line and ">=2.0" in line
+                  and "python_version" in line
+                  for line in requires_dist),
           "PKG-INFO Requires-Dist lines: "
-          + str(sum(1 for line in pkg_info.splitlines()
-                    if line.startswith("Requires-Dist"))))
+          + "; ".join(requires_dist))
     return sdist
 
 

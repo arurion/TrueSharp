@@ -32,10 +32,28 @@ picked up live.  Those staged links/copies are generated files:
 they are gitignored and must not be committed or bundled.  Note a
 plain copy fallback does NOT track later edits; re-run the editable
 install after editing in that case.
+
+sdist metadata: setuptools (measured 68.1.2, both the legacy
+``setup.py sdist`` path and PEP 517 ``build_sdist``) writes the
+sdist ``PKG-INFO`` without any ``Requires-Dist`` lines, even though
+pyproject.toml declares dependencies; only the wheel conversion
+adds them to wheel ``METADATA``.  Tools that read the sdist
+``PKG-INFO`` alone therefore cannot see the dependencies.  The
+``sdist`` command below patches ``Requires-Dist`` into the release
+tree's ``PKG-INFO`` (top-level and egg-info copy) from the
+distribution's own install/extras requirements -- pyproject.toml
+stays the single source of truth, nothing is duplicated here.
+The patch is idempotent: entries setuptools already emitted (in
+any equivalent spelling) are not repeated, so a future setuptools
+that writes them natively needs no change here.  Only the sdist
+release tree is touched; the working-tree egg-info and wheel
+metadata generation are unchanged.  Verified by
+test_compiler11_pkginfo.py.
 Private use only; do not upload to a public index.
 """
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -43,6 +61,7 @@ from setuptools import setup
 from setuptools.command.build_py import build_py
 from setuptools.command.develop import develop
 from setuptools.command.editable_wheel import editable_wheel
+from setuptools.command.sdist import sdist
 
 ROOT = Path(__file__).resolve().parent
 
@@ -116,6 +135,161 @@ class StagingDevelop(develop):
         super().run()
 
 
+def _parse_requirement(text: str):
+    """PEP 508 parse via setuptools' vendored packaging, or None."""
+    try:
+        from setuptools.extern.packaging.requirements import (
+            Requirement,
+        )
+    except Exception:
+        return None
+    try:
+        return Requirement(text)
+    except Exception:
+        return None
+
+
+def _requires_dist_key(text: str):
+    """Canonical identity of a Requires-Dist value, for dedupe.
+
+    Equivalent spellings (``fonttools>=4.46`` vs
+    ``fonttools >=4.46``, marker quote style) map to one key, so
+    entries a future setuptools emits natively are recognised and
+    not duplicated by the sdist patch below.
+    """
+    req = _parse_requirement(text)
+    if req is None:
+        return ("raw", text.strip())
+    return (
+        re.sub(r"[-_.]+", "-", req.name).lower(),
+        tuple(sorted(req.extras)),
+        str(req.specifier),
+        req.url or "",
+        str(req.marker) if req.marker else "",
+    )
+
+
+def _format_requires_dist(requirement: str, marker: str | None) -> str:
+    """One Requires-Dist value, spelled as wheel METADATA spells it."""
+    req = _parse_requirement(requirement)
+    if req is None:
+        text = requirement.strip()
+        if marker and ";" not in text:
+            text += f" ; {marker}"
+        elif marker:
+            base, _, own = text.partition(";")
+            text = f"{base.strip()} ; ({own.strip()}) and ({marker})"
+        return text
+    extras = (f"[{','.join(sorted(req.extras))}]"
+              if req.extras else "")
+    text = f"{req.name}{extras}"
+    if req.url:
+        text += f" @ {req.url}"
+    elif req.specifier:
+        text += f" {req.specifier}"
+    markers = [str(req.marker)] if req.marker else []
+    if marker:
+        markers.append(marker)
+    if markers:
+        joined = " and ".join(
+            f"({m})" if len(markers) > 1 else m for m in markers)
+        text += f" ; {joined}"
+    return text
+
+
+def _desired_requires_dist(dist) -> list[str]:
+    """Requires-Dist values implied by the distribution itself.
+
+    ``install_requires`` holds the unconditional requirements.
+    setuptools moves marker-carrying ones (here
+    ``tomli>=2.0; python_version < "3.11"``) into
+    ``extras_require`` under a ``":<condition>"`` key, and real
+    extras under ``"<extra>"`` / ``"<extra>:<condition>"`` keys;
+    all three shapes are unfolded back into markers, mirroring
+    what the wheel conversion does from requires.txt.  Duplicates
+    across representations collapse to one entry.
+    """
+    desired: list[str] = []
+    seen = set()
+
+    def add(requirement: str, marker: str | None = None) -> None:
+        text = _format_requires_dist(requirement, marker)
+        key = _requires_dist_key(text)
+        if key not in seen:
+            seen.add(key)
+            desired.append(text)
+
+    for requirement in dist.install_requires or []:
+        add(requirement)
+    for extra in sorted(dist.extras_require or {}):
+        name, _, condition = extra.partition(":")
+        markers = []
+        if condition:
+            markers.append(condition)
+        if name:
+            normalized = re.sub(r"[-_.]+", "-", name).lower()
+            markers.append(f'extra == "{normalized}"')
+        marker = " and ".join(
+            f"({m})" if len(markers) > 1 else m
+            for m in markers) or None
+        for requirement in dist.extras_require[extra]:
+            add(requirement, marker)
+    return desired
+
+
+def _patch_pkg_info(path: Path, desired: list[str]) -> None:
+    """Insert missing Requires-Dist lines into a PKG-INFO header."""
+    if not desired or not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8")
+    if "\r\n\r\n" in text:
+        header, _, body = text.partition("\r\n\r\n")
+        header = header.replace("\r\n", "\n")
+        body = body.replace("\r\n", "\n")
+        separator = "\n\n"
+    else:
+        header, separator, body = text.partition("\n\n")
+    existing = {
+        _requires_dist_key(line.split(":", 1)[1].strip())
+        for line in header.splitlines()
+        if line.lower().startswith("requires-dist:")
+    }
+    missing = [d for d in desired
+               if _requires_dist_key(d) not in existing]
+    if not missing:
+        return
+    lines = header.splitlines()
+    lines.extend(f"Requires-Dist: {d}" for d in missing)
+    patched = "\n".join(lines) + "\n"
+    if separator:
+        patched += "\n" + body
+    # The release tree may hard-link the working-tree egg-info;
+    # unlink first so patching never mutates the source tree.
+    path.unlink()
+    path.write_text(patched, encoding="utf-8")
+
+
+class RequiresDistSdist(sdist):
+    """sdist whose PKG-INFO carries Requires-Dist (see docstring)."""
+
+    def make_release_tree(self, base_dir, files) -> None:
+        super().make_release_tree(base_dir, files)
+        if self.dry_run:
+            return
+        desired = _desired_requires_dist(self.distribution)
+        base = Path(base_dir)
+        _patch_pkg_info(base / "PKG-INFO", desired)
+        egg_info = self.get_finalized_command("egg_info").egg_info
+        if egg_info:
+            rel = Path(egg_info)
+            # Only the in-tree egg-info copy is patched; an
+            # absolute or escaping --egg-base points at the
+            # source tree and must not be rewritten.
+            if not rel.is_absolute() and ".." not in rel.parts:
+                _patch_pkg_info(base / rel / "PKG-INFO", desired)
+
+
 setup(cmdclass={"build_py": StagingBuildPy,
                 "editable_wheel": StagingEditableWheel,
-                "develop": StagingDevelop})
+                "develop": StagingDevelop,
+                "sdist": RequiresDistSdist})
