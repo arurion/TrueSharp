@@ -9,8 +9,9 @@
 射影制約列で追跡する。未知書込みを入力とする代替は入力型を
 自由として評価し、型が確定する後続書込みを追跡する。枝違い
 算術結果の戻り値に対する遅延制約射影の誤拒否も修正する。
-未知書込みが残る最終値・作業量上限を超える代替7条件書込み・
-prep_call 生値境界は残FAILとして意図的受理を明示する。
+未知書込みが残る最終値・prep_call 生値境界は残FAILとして
+意図的受理を明示する (代替7条件書込みは compiler13 の
+射影弱化で追跡できるようになり期待を追随した)。
 生成バイト列は不変 (代表5件の payload ハッシュを compiler12
 開始時点の値で固定)。
 
@@ -294,8 +295,13 @@ def main() -> int:
               fn_g([('if', COND, [('raw', b'\x00')],
                      [A('g', MUL)]), ('returnvoid',)],
                    [FU, INT], use=USE_FR))
-    expect_ok("残FAIL: 代替7条件書込み (作業量上限)",
-              altn(7, USE_FR, cond_g=True))
+    # compiler13 追随: 代替7条件書込みは上限超過選言の
+    # 射影弱化 (和集合の端点部分集合への射影と最大6端点の
+    # 選択射影制約) で追跡できるようになったため、旧残FAIL
+    # の意図的受理期待を TH104 期待へ改める。
+    expect_error("代替7条件書込み: 呼出前px・g frames "
+                 "(compiler13 で追跡)",
+                 "TH104", altn(7, USE_FR, cond_g=True))
     expect_ok("残FAIL: prep_call 生値境界の再代入局所",
               base(prep_stmts=[D0('g')],
                    functions={'f': {'params': ['p', 'q'],

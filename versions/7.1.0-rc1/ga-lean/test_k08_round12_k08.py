@@ -74,6 +74,13 @@ next band (adjudicated in test_compiler12_k08.py), and 30
 single-token df>=11 pairs join the UNADJUDICATED residual
 (891 -> 922); main pairs and the section-only set are
 unchanged by identity (reports/compiler12.md).
+Compiler13 integration: the 5.7.6.4 projection-weakening
+edit rewrites amb 62's limitation wording only; no new
+pair anywhere, main/section-only sets identical, amb
+overflow 1148 -> 1147 and residual 922 -> 921 (df-9 pair
+(62, 110) leaves as amb 62 loses the at-least word;
+(62, 497) stays in the subset).  See
+reports/compiler13.md.
 
 Candidate generation + adjudication, NOT a proof of
 absence of contradiction.  No GA/freeze/completion claim.
@@ -162,12 +169,12 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2301 / amb 1148, subset 616 / 226, "
-      "section-only 137 / 58, residual 1685 / 922",
+check("overflow main 2301 / amb 1147, subset 616 / 226, "
+      "section-only 137 / 58, residual 1685 / 921",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2301, 1148, 616, 226, 137, 58)
+       len(msec), len(asec)) == (2301, 1147, 616, 226, 137, 58)
       and len(mo) - len(msub) == 1685
-      and len(ao) - len(asub) == 922)
+      and len(ao) - len(asub) == 921)
 check("section-only classification snapshot main",
       classify(msec, clauses, clauses)["cond"]
       == [sum(1 for a, b, _t in msec
@@ -227,7 +234,7 @@ check("subset is exactly the signal pairs; residual is "
               and amb[a]["line"] != clauses[b]["line"]
               and amb[a]["sec_idx"] != clauses[b]["sec_idx"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1685, 922))
+      and (len(mres), len(ares)) == (1685, 921))
 check("round11 subset is the band/multi/line part "
       "(479 / 168) and disjoint from section-only",
       sum(1 for a, b, t in msub
@@ -589,7 +596,7 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      f"absorbed; overflow residual 1685/922 "
+      f"absorbed; overflow residual 1685/921 "
       f"unadjudicated; absence of contradiction "
       f"unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

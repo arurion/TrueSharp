@@ -143,6 +143,15 @@ def classify(pairs):
 # Amb surface overflow grows 1114 -> 1148 (all amb 62 pairs;
 # adjudicated in the round-11 / compiler12 tests or joining
 # the UNADJUDICATED residual, see reports/compiler12.md).
+# Compiler13 integration: the 5.7.6.4 projection-weakening
+# edit rewrites amb 62's limitation wording only (clauses
+# 526 / amb 66 unchanged; integration also changes the
+# parenthetical full stop to a comma so the segment is not
+# truncated at extraction).  No new pair in any channel;
+# amb 62 loses the at-least word, so amb overflow drops
+# 1148 -> 1147 (the df-9 pair amb 62 x clause 110 leaves;
+# (62, 497) stays in the subset on its remaining shared
+# words).  See reports/compiler13.md.
 check("weak-generic 355 (18 amb groups, 102 main), "
       "weak-surface 196 (43 groups, 137 main), rare 18",
       len(wg) == 355 and len(ws) == 196 and len(rare) == 18
@@ -250,10 +259,10 @@ check("weak-surface pairs share no backtick token/thEmit "
           for a, c in chan["ws"]))
 
 # --- overflow + boundary counts --------------------------------
-check("surface overflow counted (main 2301 / amb 1148), "
+check("surface overflow counted (main 2301 / amb 1147), "
       "not enumerated",
       analysis["surface_overflow"] == 2301
-      and amb_an["surface_overflow"] == 1148)
+      and amb_an["surface_overflow"] == 1147)
 check("boundary-dependent pairs main 22/0/102, "
       "amb 15/10/51",
       analysis["boundary"] == {"specific": 22, "generic": 0,

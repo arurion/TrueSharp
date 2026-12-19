@@ -28,12 +28,27 @@ pins below follow the integrated spec; the band extension
 is still test-layer only (generator SURFACE_BAND_DF_MAX
 stays 8), so the regenerated Lean header counts 1685/922.
 
+Compiler13 integration (reports/compiler13.md): the K05
+5.7.6.4 projection-weakening edit rewrites amb 62's
+limitation wording (a parenthetical full stop is changed
+to a comma at integration so the segment is not truncated
+at extraction).  Mechanical pair diff against the
+compiler12-integrated spec: no new pair in any channel,
+main pairs identical; amb 62 loses the at-least word, so
+the df-9 pair (amb 62 x clause 110) leaves this band
+(58 -> 57 pairs, 13 -> 12 amb groups; its group-62 entry
+below is removed, the pair no longer exists) and
+(62, 497) stays in the signal subset on its remaining
+shared words.  Residual is now main 1685 / ambiguous 921
+and the regenerated header counts 1685/921.  Confirmed
+contradictions in the moved pairs: 0 (none new).
+
 Scope limits, stated plainly:
 
 - This is a test-layer adjudication only.  The generator
   (extract_semantic71.py) is NOT edited here, so the
-  generated header still counts these 136/58 pairs inside
-  its 1685/922 UNADJUDICATED residual.  Folding the band extension into
+  generated header still counts these 136/57 pairs inside
+  its 1685/921 UNADJUDICATED residual.  Folding the band extension into
   the generator (regeneration, re-sync, pin updates in the
   round 9-12 tests and the GA report) is integration work;
   until then the header count and this test disagree by
@@ -45,7 +60,7 @@ Scope limits, stated plainly:
 - The df boundary dependence is not removed, it moves:
   df-10 pairs (main 57 / amb 24) leave this slice if their
   token gains one more clause, and df-9 pairs (main 79 /
-  amb 34) would enter the round-11 signal subset if their
+  amb 33) would enter the round-11 signal subset if their
   token loses one.  Adjudication coverage is asserted on
   the recomputed slice, so a spec edit that moves a pair
   across either boundary fails here and forces an explicit
@@ -125,11 +140,11 @@ mrest = [(a, b, t) for a, b, t in mres
 arest = [(a, b, t) for a, b, t in ares
          if (a, b) not in {(x, y) for x, y, _t in anext}]
 
-check("residual 1685/922, next band df9-10 136/58, "
+check("residual 1685/921, next band df9-10 136/57, "
       "remaining 1549/864",
       (len(mres), len(ares), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 922, 136, 58, 1549, 864))
+      == (1685, 921, 136, 57, 1549, 864))
 check("next band is exactly the df 9/10 residual pairs; "
       "rest is single token df>=11, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (9, 10)
@@ -149,13 +164,13 @@ check("next band disjoint from round11/12 signal subset",
       and not ({(a, b) for a, b, _t in anext}
                & {(a, b) for a, b, _t
                   in amb_an["overflow_subset_pairs"]}))
-check("df split main 79/57, amb 34/24 (df9/df10 boundary "
+check("df split main 79/57, amb 33/24 (df9/df10 boundary "
       "dependence counts)",
       (sum(sdf[t[0]] == 9 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 10 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 9 for _a, _b, t in anext),
        sum(sdf[t[0]] == 10 for _a, _b, t in anext))
-      == (79, 57, 34, 24))
+      == (79, 57, 33, 24))
 check("next-band tokens main/amb snapshot",
       collections.Counter(t[0] for _a, _b, t in mnext)
       == {"K:バイト": 21, "K:プロファイル": 14,
@@ -166,30 +181,30 @@ check("next-band tokens main/amb snapshot",
       and collections.Counter(t[0] for _a, _b, t in anext)
       == {"K:バイト": 17, "J:変更": 14, "J:理由": 12,
           "J:候補": 4, "K:プロファイル": 4,
-          "A:Storage": 3, "J:以上": 3, "J:既存": 1})
-check("next-band groups main 37 mustNot / amb 13, "
-      "cond classes main [89,44,3,0] amb [31,26,1,0]",
+          "A:Storage": 3, "J:以上": 2, "J:既存": 1})
+check("next-band groups main 37 mustNot / amb 12, "
+      "cond classes main [89,44,3,0] amb [31,26,0,0]",
       len({b for _a, b, _t in mnext}) == 37
-      and len({a for a, _b, _t in anext}) == 13
+      and len({a for a, _b, _t in anext}) == 12
       and [sum(ex.cond_overlap_class(clauses[a], clauses[b])
                == k for a, b, _t in mnext)
            for k in range(4)] == [89, 44, 3, 0]
       and [sum(ex.cond_overlap_class(amb[a], clauses[b])
                == k for a, b, _t in anext)
-           for k in range(4)] == [31, 26, 1, 0])
+           for k in range(4)] == [31, 26, 0, 0])
 check("amb kinds next band",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in anext)
       == {"ambPermit": 34, "ambShould": 11,
-          "ambProhib": 11, "ambDuty": 2})
+          "ambProhib": 10, "ambDuty": 2})
 
 # The generated Lean header still counts this slice inside
 # its residual; pin the known gap (integration folds the
 # band extension into the generator, this test does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/922 residual "
+check("lean header still counts 1685/921 residual "
       "(test-layer slice not yet folded into generator)",
-      "1685" in lean_head and "922" in lean_head
+      "1685" in lean_head and "921" in lean_head
       and "UNADJUDICATED" in lean_head)
 
 # --- main next-band adjudication (136 pairs, 37 groups) --------
@@ -349,7 +364,7 @@ MAIN_ADJ = {
           "only the result word, different actions", {}),
 }
 
-# --- amb next-band adjudication (58 pairs, 13 groups) ----------
+# --- amb next-band adjudication (57 pairs, 12 groups) ----------
 AMB_ADJ = {
     13: ("saturation is no excuse to permit statically "
          "checkable out-of-range; ambiguous-input and "
@@ -403,12 +418,9 @@ AMB_ADJ = {
     65: ("BMP ascending declaration recommended against "
          "the Format 4 byte limit; same four bans as 37, "
          "different actions", {}),
-    62: ("compiler12 integration: direct-API type-check "
-         "limitation list, non-claim of exhaustiveness "
-         "(amb 62 segment expanded by the 5.7.6.4 edit); "
-         "scanline material-identity coverage threshold "
-         "(clause 110) shares only the at-least word, "
-         "different action", {}),
+    # compiler13 integration: group 62 removed -- amb 62
+    # no longer contains the at-least word, so its only
+    # df9-10 pair (62 x clause 110) no longer exists.
 }
 
 
@@ -445,12 +457,12 @@ check("main next band: every pair adjudicated exactly "
       main_ok and sum(main_cats.values()) == 136,
       f"cats={dict(main_cats)}")
 check("amb next band: every pair adjudicated exactly "
-      "once (58 pairs, 13 groups)",
-      amb_ok and sum(amb_cats.values()) == 58,
+      "once (57 pairs, 12 groups)",
+      amb_ok and sum(amb_cats.values()) == 57,
       f"cats={dict(amb_cats)}")
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 11, "S": 2, "D": 123}
-      and amb_cats == {"C": 8, "D": 50},
+      and amb_cats == {"C": 8, "D": 49},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # Negative controls: the coverage check itself must reject
@@ -469,11 +481,11 @@ check("negative controls: dropped pair and out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; next band df9-10 main 136/amb 58 "
+      "absorbed; next band df9-10 main 136/amb 57 "
       "adjudicated at test layer, confirmed contradictions "
       "0 in this slice; remaining overflow residual "
       "1549/864 unadjudicated; generated Lean header still "
-      "counts 1685/922 until integration folds the band "
+      "counts 1685/921 until integration folds the band "
       "extension in; absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

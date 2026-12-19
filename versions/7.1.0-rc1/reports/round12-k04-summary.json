@@ -4,24 +4,24 @@
    "population_contour_glyphs": 6893,
    "round11_measured": 1373,
    "round11_unmeasured": 5520,
-   "round12_records": 1651,
+   "round12_records": 2978,
    "categories": {
-    "same": 1651
+    "same": 2978
    },
-   "resolved": 1651,
+   "resolved": 2978,
    "different": 0,
    "unknown": 0,
-   "censored_by_budget_unstarted": 3869,
-   "censored_total": 3869,
-   "exposed_both_versions_run": 1651,
-   "exposed_edges": 35690,
-   "multi_exposed_edges": 26509,
-   "cpu_cur_s": 420.5,
-   "cpu_old_s": 417.2,
-   "cpu_screen_s": 34.6,
+   "censored_by_budget_unstarted": 2542,
+   "censored_total": 2542,
+   "exposed_both_versions_run": 2978,
+   "exposed_edges": 63657,
+   "multi_exposed_edges": 47272,
+   "cpu_cur_s": 730.9,
+   "cpu_old_s": 722.1,
+   "cpu_screen_s": 61.6,
    "bins_resolved": {
-    "100-199": 751,
-    "200-399": 751,
+    "100-199": 1690,
+    "200-399": 1139,
     "50-99": 149
    },
    "max_cur_cpu_s": 1.434
@@ -30,39 +30,39 @@
    "population_contour_glyphs": 13525,
    "round11_measured": 1662,
    "round11_unmeasured": 11863,
-   "round12_records": 4408,
+   "round12_records": 8215,
    "categories": {
-    "dup_censored_source_unmeasured": 55,
+    "dup_censored_source_unmeasured": 110,
     "dup_resolved": 244,
-    "identical_by_alpha0_or_no_curve_edge": 162,
-    "same": 3947
+    "identical_by_alpha0_or_no_curve_edge": 167,
+    "same": 7694
    },
-   "resolved": 4353,
+   "resolved": 8105,
    "different": 0,
    "unknown": 0,
-   "censored_by_budget_unstarted": 7455,
-   "censored_total": 7510,
-   "exposed_both_versions_run": 3947,
-   "exposed_edges": 51255,
-   "multi_exposed_edges": 915,
-   "cpu_cur_s": 471.6,
-   "cpu_old_s": 486.5,
-   "cpu_screen_s": 42.6,
+   "censored_by_budget_unstarted": 3648,
+   "censored_total": 3758,
+   "exposed_both_versions_run": 7694,
+   "exposed_edges": 107816,
+   "multi_exposed_edges": 1120,
+   "cpu_cur_s": 984.7,
+   "cpu_old_s": 1005.3,
+   "cpu_screen_s": 90.6,
    "bins_resolved": {
     "0-19": 155,
-    "100-199": 1506,
+    "100-199": 3382,
     "20-49": 1159,
-    "50-99": 1533
+    "50-99": 3409
    },
    "max_cur_cpu_s": 1.255
   }
  },
  "total": {
   "round11_unmeasured": 17383,
-  "resolved": 6004,
+  "resolved": 11083,
   "different": 0,
   "unknown": 0,
-  "censored_total": 11379,
-  "exposed_both_versions_run": 5598
+  "censored_total": 6300,
+  "exposed_both_versions_run": 10672
  }
 }

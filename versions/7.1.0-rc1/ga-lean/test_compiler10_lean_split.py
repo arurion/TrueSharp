@@ -30,14 +30,15 @@ import check_lean_split as c  # noqa: E402
 def main():
     report, parsed, _main = c.analyse()
 
-    # compiler12 integration: generated tables regenerated/synced
-    # after the 5.7.6.4 fixed-point/projection spec edit (main still
-    # 13136 lines, clauses 526; amb overflow +34, all amb 62,
-    # adjudicated/residual per reports/compiler12.md);
+    # compiler13 integration: generated tables regenerated/synced
+    # after the 5.7.6.4 projection-weakening spec edit (main still
+    # 13136 lines, clauses 526; no new K08 pair, amb overflow
+    # 1148 -> 1147 / residual 922 -> 921, all amb 62, per
+    # reports/compiler13.md);
     # pin follows the current file identity only.
     assert report["main_lines"] == 13136, report["main_lines"]
     assert report["main_sha256"] == (
-        "8012f915afc41e6731f97705d7c88414776dee9324d11c52e812cccfefef29b7")
+        "05b382a2918dc946debcf49af33300abcc3542262846950a1dce14f9650c6da4")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

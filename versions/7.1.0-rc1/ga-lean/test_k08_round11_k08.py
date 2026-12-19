@@ -115,6 +115,16 @@ ao = amb_an["overflow_pairs"]
 # join the UNADJUDICATED residual (891 -> 922 after the
 # round-12 section signal); main pairs unchanged by identity
 # (reports/compiler12.md).
+# Compiler13 integration: the 5.7.6.4 projection-weakening
+# edit rewrites amb 62's limitation wording only (clauses
+# 526 / amb 66 unchanged; a parenthetical full stop is
+# changed to a comma at integration so the segment is not
+# truncated).  No new pair anywhere and main pairs are
+# identical; amb 62 loses the at-least word, so amb
+# overflow 1148 -> 1147 (df-9 pair (62, 110) leaves the
+# residual, 922 -> 921 after round 12; (62, 497) stays in
+# this subset, shared words 3 -> 2, min-df band 9-10 ->
+# 11-15).  Pins below follow; see reports/compiler13.md.
 # This test pins the round-11 subset (479/168) and its
 # adjudication below, so filter the section-only pairs
 # out; they are not dropped from adjudication, they moved
@@ -174,12 +184,12 @@ def df_band(toks):
 
 
 # --- whole-overflow mechanical classification ------------------
-check("overflow main 2301 / amb 1148, subset 479 / 168, "
-      "residual 1822 / 980",
+check("overflow main 2301 / amb 1147, subset 479 / 168, "
+      "residual 1822 / 979",
       (len(mo), len(ao), len(msub), len(asub))
-      == (2301, 1148, 479, 168)
+      == (2301, 1147, 479, 168)
       and len(mo) - len(msub) == 1822
-      and len(ao) - len(asub) == 980)
+      and len(ao) - len(asub) == 979)
 check("main overflow classification snapshot",
       classify(mo, clauses, clauses) == dict(
           n=2301, cond=[990, 637, 657, 17], distinct_left=207,
@@ -191,12 +201,12 @@ check("main overflow classification snapshot",
       str(classify(mo, clauses, clauses)))
 check("amb overflow classification snapshot",
       classify(ao, amb, clauses) == dict(
-          n=1148, cond=[312, 194, 453, 189], distinct_left=50,
+          n=1147, cond=[312, 194, 452, 189], distinct_left=50,
           distinct_right=289, same_section=93, same_line=12,
           subject_overlap=517, primary_same=225,
-          shared_counts={1: 1074, 2: 69, 3: 5},
+          shared_counts={1: 1073, 2: 70, 3: 4},
           tokenless={(True, True): 227, (True, False): 344,
-                     (False, True): 577}),
+                     (False, True): 576}),
       str(classify(ao, amb, clauses)))
 check("main subset classification snapshot",
       classify(msub, clauses, clauses) == dict(
@@ -212,7 +222,7 @@ check("amb subset classification snapshot",
           n=168, cond=[70, 53, 34, 11], distinct_left=38,
           distinct_right=107, same_section=35, same_line=12,
           subject_overlap=82, primary_same=34,
-          shared_counts={1: 94, 2: 69, 3: 5},
+          shared_counts={1: 94, 2: 70, 3: 4},
           tokenless={(True, True): 47, (True, False): 35,
                      (False, True): 86}),
       str(classify(asub, amb, clauses)))
@@ -221,7 +231,7 @@ check("df bands main/amb",
       == {"6-8": 260, "9-10": 247, "11-15": 343,
           "16-25": 375, "26-52": 207, "54": 261, "68": 608}
       and collections.Counter(df_band(t) for _a, _b, t in ao)
-      == {"6-8": 112, "9-10": 92, "11-15": 119,
+      == {"6-8": 112, "9-10": 90, "11-15": 120,
           "16-25": 55, "54": 173, "68": 597})
 check("dominant generic surface words: only-case / "
       "only-glyph / subset-of-both main 608/261/869, "
@@ -250,7 +260,7 @@ check("signal combos main/amb",
 check("amb kinds overflow/subset",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in ao)
-      == {"ambProhib": 676, "ambPermit": 319,
+      == {"ambProhib": 675, "ambPermit": 319,
           "ambShould": 88, "ambDuty": 65}
       and collections.Counter(amb[a]["amb_name"]
                               for a, _b, _t in asub)
@@ -277,7 +287,7 @@ check("subset is exactly the signal pairs; residual is "
       and all(len(t) == 1 and sdf[t[0]] >= 9
               and amb[a]["line"] != clauses[b]["line"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1822, 980))
+      and (len(mres), len(ares)) == (1822, 979))
 check("subset disjoint from earlier channels",
       not ({(a, b) for a, b, _t in msub}
            & {(a, b) for a, b, _t in analysis["pairs"]})
@@ -921,9 +931,9 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; round11 residual 1822/980 of which "
+      "absorbed; round11 residual 1822/979 of which "
       "same-section 137/58 adjudicated in round12, "
-      "remaining 1685/922 unadjudicated; "
+      "remaining 1685/921 unadjudicated; "
       "absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

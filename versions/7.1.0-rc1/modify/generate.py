@@ -1542,19 +1542,24 @@ def _evaluate_constraints(ctx: _AstCtx, what):
             for cid, vars_, poss in ctx.constraints:
                 if not all(_key_current(ctx, k) for k in vars_):
                     continue        # stale な束縛は落とす
-                poss = [p for p in poss
-                        if all(_slot_type(ctx, k) is None
-                               or _slot_type(ctx, k) == t
-                               for k, t in zip(vars_, p))]
+                slot_tys = [_slot_type(ctx, k) for k in vars_]
+                if any(ty is not None for ty in slot_tys):
+                    poss = [p for p in poss
+                            if all(ty is None or ty == t
+                                   for ty, t in zip(slot_tys, p))]
                 if not poss:
                     _bad(f"{what} 乗除剰余の型可能性が尽きた "
                          f"({[k[1] if k[0] != 'expr' else '式結果' for k in vars_]})",
                          code='TH104')
                 kept.append([cid, vars_, poss])
+                type_sets = [set() for _ in vars_]
+                for p in poss:
+                    for i, t in enumerate(p):
+                        type_sets[i].add(t)
                 for i, key in enumerate(vars_):
-                    types = {p[i] for p in poss}
+                    types = type_sets[i]
                     if len(types) == 1 \
-                            and _slot_type(ctx, key) is None:
+                            and slot_tys[i] is None:
                         _refine_slot(ctx, key, next(iter(types)),
                                      what)
                         changed = True
@@ -3319,49 +3324,6 @@ def _return_alternatives(body, sig_constraints, forbidden):
     return tuple(sorted(alts, key=repr)), nodes
 
 
-def _combine_poss(parts, result_fn):
-    """部分式の可能性集合を結合する。
-
-    parts は (端点列, 可能性列) の列で、可能性は端点型に
-    部分結果型を末尾へ付けたタプル。result_fn は部分結果型の
-    タプルから全体結果型 (不認可なら None) を返す。戻り値は
-    (端点列, 可能性列) で可能性の末尾が全体結果型。端点が
-    重なる部分同士は型が一致する組合せだけを残す。"""
-    eps: list = []
-    assigns = [({}, ())]
-    for part_eps, part_poss in parts:
-        for ep in part_eps:
-            if ep not in eps:
-                eps.append(ep)
-        nxt = []
-        for assign, results in assigns:
-            for poss in part_poss:
-                merged = dict(assign)
-                ok = True
-                for ep, ty in zip(part_eps, poss):
-                    if merged.setdefault(ep, ty) != ty:
-                        ok = False
-                        break
-                if ok:
-                    nxt.append((merged, results + (poss[-1],)))
-                    # compiler12: 代替端点5つの part (可能性
-                    # 10,505件) まで扱うため上限を広げる代わり、
-                    # 結合途中で早期に打ち切って作業量を抑える。
-                    if len(nxt) > 16384:
-                        return None
-        assigns = nxt
-    poss = set()
-    for assign, results in assigns:
-        result = result_fn(results)
-        if result is None:
-            continue
-        poss.add(tuple(assign[ep] for ep in eps) + (result,))
-    # 可能性が空の場合は上限超過 (None) と区別する: その
-    # 代替・可能性タプルは端点型のどの割当てでも起こらない
-    # ため、和集合・シグネチャ代入では単に落ちる。
-    return tuple(eps), tuple(sorted(poss))
-
-
 def _free_part():
     """端点と無関係に任意の型であり得る part (弱める方向)。"""
     return (), tuple((ty,) for ty in _ALL_TYPES)
@@ -3372,13 +3334,330 @@ def _is_free_part(part) -> bool:
         and len(part[1]) >= len(_ALL_TYPES)
 
 
+def _endpoint_order_key(ep):
+    """端点の正規順序 (仮引数・戻り値・呼出前大域・大域)。
+
+    compiler13: 集合反復順や代替 id の割当てで射影候補の
+    選択が揺れないよう、端点列はこの順序へ揃える。"""
+    if ep[0] == 'param':
+        return (0, ep[1], '')
+    if ep[0] == 'return':
+        return (1, 0, '')
+    if ep[0] == 'preglobal':
+        return (2, 0, str(ep[1]))
+    if ep[0] == 'global':
+        return (3, 0, str(ep[1]))
+    return (4, 0, repr(ep))
+
+
+# compiler13 (K05): 上限超過選言の射影弱化。可能性集合が
+# 端点数・可能性数・作業量の上限を超える場合、自由 part や
+# None へ潰して関係を全て捨てる代わりに、端点部分集合への
+# 射影 (落とした端点は自由) へ弱める。射影は元の可能性集合
+# の上位集合であり、後続の結合・和集合・シグネチャ代入でも
+# 上位集合のまま伝播するため、誤拒否しない方向の近似である。
+# 残す端点は、各代替 part へ少なくとも1つ触れる被覆と、
+# part を丸ごと残す候補とを比べ、射影後の可能性密度
+# (可能性数 / 全組合せ数) が最小のものを選ぶ。
+def _project_part(part, keep):
+    """part を keep 端点へ射影する (落とした端点は自由)。"""
+    eps, poss = part
+    keep_set = set(keep)
+    idx = [i for i, ep in enumerate(eps) if ep in keep_set]
+    if len(idx) == len(eps):
+        return part
+    if not idx:
+        return (), tuple(sorted({(p[-1],) for p in poss}))
+    from operator import itemgetter
+    getter = itemgetter(*idx, len(eps))
+    return tuple(eps[i] for i in idx), \
+        tuple(sorted({getter(p) for p in poss}))
+
+
+def _part_density(part) -> float:
+    if not part[1]:
+        return 0.0
+    return len(part[1]) / 5 ** (len(part[0]) + 1)
+
+
+def _projected_union(parts, keep):
+    """parts の和集合を keep 端点へ射影した part。
+
+    各 part を先に射影してから自由端点を展開するため、元の
+    和集合を構築せずに済む。自明 (全組合せ) なら自由 part。"""
+    from itertools import product
+    keep = tuple(keep)
+    limit = 5 ** (len(keep) + 1)
+    poss: set = set()
+    seen: set = set()
+    for part in parts:
+        if not part[1]:
+            continue
+        proj = _project_part(part, keep)
+        if proj in seen:
+            continue
+        seen.add(proj)
+        present = [(keep.index(ep), i)
+                   for i, ep in enumerate(proj[0])]
+        free_pos = [i for i, ep in enumerate(keep)
+                    if ep not in proj[0]]
+        free_assigns = list(product(_ALL_TYPES,
+                                     repeat=len(free_pos)))
+        for p in proj[1]:
+            row = [None] * (len(keep) + 1)
+            row[-1] = p[-1]
+            for i, j in present:
+                row[i] = p[j]
+            for free in free_assigns:
+                for i, ty in zip(free_pos, free):
+                    row[i] = ty
+                poss.add(tuple(row))
+                if len(poss) >= limit:
+                    return _free_part()
+    if not poss:
+        return (), ()
+    if len(poss) >= limit:
+        return _free_part()
+    return keep, tuple(sorted(poss))
+
+
+def _keep_candidates(parts, eps, max_keep):
+    """残す端点部分集合の候補列 (被覆貪欲・頻度・part 丸ごと)。
+
+    被覆貪欲は、まだ触れていない part へ触れる端点を、
+    part を完成させる端点より優先する: 代替ごとに少なく
+    とも1端点を残す横断集合は、共通端点が無い枝違いでも
+    結果型を制限し得るためである。"""
+    eps = list(eps)
+    max_keep = min(max_keep, len(eps))
+    if max_keep <= 0:
+        return [()]
+    weights = [1.0 - _part_density(part) if part[1] else 0.0
+               for part in parts]
+    freq = {ep: 0.0 for ep in eps}
+    for (part_eps, _poss), w in zip(parts, weights):
+        for ep in part_eps:
+            if ep in freq:
+                freq[ep] += w / max(1, len(part_eps))
+    order = {ep: i for i, ep in enumerate(eps)}
+
+    def coverage_greedy(seed=()):
+        keep = list(dict.fromkeys(
+            ep for ep in seed if ep in freq))[:max_keep]
+        while len(keep) < max_keep:
+            keep_set = set(keep)
+            best = None
+            best_key = None
+            for ep in eps:
+                if ep in keep_set:
+                    continue
+                gain = 0.0
+                for (part_eps, _poss), w in zip(parts, weights):
+                    if ep not in part_eps or not w:
+                        continue
+                    hit = keep_set.intersection(part_eps)
+                    if not hit:
+                        gain += w
+                    elif hit | {ep} >= set(part_eps):
+                        gain += 0.5 * w
+                    else:
+                        gain += 0.25 * w
+                key = (gain, freq[ep], -order[ep])
+                if best_key is None or key > best_key:
+                    best, best_key = ep, key
+            keep.append(best)
+        return tuple(ep for ep in eps if ep in set(keep))
+
+    candidates: list = []
+
+    def add(keep):
+        keep = tuple(ep for ep in eps if ep in set(keep))
+        if keep and keep not in candidates:
+            candidates.append(keep)
+
+    add(coverage_greedy())
+    add(tuple(sorted(eps,
+                     key=lambda ep: (-freq[ep], order[ep])
+                     )[:max_keep]))
+    for part_eps, _poss in parts:
+        if len(candidates) >= 14:
+            break
+        add(coverage_greedy(part_eps[:max_keep]))
+    return candidates
+
+
+_PROJECTED_UNION_CACHE: dict = {}
+
+
+def _best_projected_union(parts, eps, max_keep=5):
+    """上限超過した和集合の射影弱化 (密度最小の候補)。
+
+    推論ラウンドを跨いで同じ part 群が再評価されるため、
+    結果を小さなキャッシュへ保持する (part は不変タプル)。"""
+    parts = [p for p in parts if p[1]]
+    if not parts:
+        return (), ()
+    if len(eps) <= max_keep:
+        return _projected_union(parts, tuple(eps))
+    cache_key = (tuple(parts), tuple(eps), max_keep)
+    hit = _PROJECTED_UNION_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    candidates = _keep_candidates(parts, eps, max_keep)
+    total_poss = sum(len(p[1]) for p in parts)
+    # 候補評価は射影後の展開行数が支配的であり、part 数と
+    # 保持端点数から見積もって評価候補数を絞る (被覆貪欲と
+    # 頻度候補は常に対象に残す)。
+    expand_est = len(parts) * 5 ** (max_keep + 1)
+    if total_poss > 30000 or len(parts) > 24 \
+            or expand_est > 90000:
+        candidates = candidates[:3]
+    elif total_poss > 8000 or expand_est > 45000:
+        candidates = candidates[:6]
+    best = None
+    best_key = None
+    for keep in candidates:
+        part = _projected_union(parts, keep)
+        if _is_free_part(part):
+            continue
+        key = (_part_density(part), -len(part[0]))
+        if best_key is None or key < best_key:
+            best, best_key = part, key
+    result = best if best is not None else _free_part()
+    if len(_PROJECTED_UNION_CACHE) >= 128:
+        _PROJECTED_UNION_CACHE.clear()
+    _PROJECTED_UNION_CACHE[cache_key] = result
+    return result
+
+
+def _combine_poss_inner(parts, result_fn, work_cap=600000,
+                        result_eq=False):
+    """結合の本体。共有端点でハッシュ結合し作業量を抑える。
+
+    result_eq の場合は部分結果型が全て一致する組合せだけを
+    残す (結果一致結合の途中剪定であり、最終結果は同じ)。"""
+    all_eps = sorted(
+        {ep for part_eps, _poss in parts for ep in part_eps},
+        key=_endpoint_order_key)
+    eps: list = []
+    assigns = [((), ())]
+    work = 0
+    for part_eps, part_poss in parts:
+        shared_old = [eps.index(ep) for ep in part_eps
+                      if ep in eps]
+        shared_new = [i for i, ep in enumerate(part_eps)
+                      if ep in eps]
+        groups: dict = {}
+        for poss in part_poss:
+            key = tuple(poss[j] for j in shared_new)
+            groups.setdefault(key, []).append(poss)
+        new_eps = [ep for ep in all_eps
+                   if ep in eps or ep in part_eps]
+        old_pos = [new_eps.index(ep) for ep in eps]
+        part_pos = [new_eps.index(ep) for ep in part_eps]
+        nxt = []
+        seen: set = set()
+        for vals, results in assigns:
+            key = tuple(vals[i] for i in shared_old)
+            for poss in groups.get(key, ()):
+                work += 1
+                if work > work_cap:
+                    return None
+                if result_eq and results \
+                        and poss[-1] != results[0]:
+                    continue
+                row = [None] * len(new_eps)
+                for i, ty in zip(old_pos, vals):
+                    row[i] = ty
+                for i, ty in zip(part_pos, poss):
+                    row[i] = ty
+                new_results = results + (poss[-1],)
+                dedup_key = (tuple(row), new_results)
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
+                nxt.append(dedup_key)
+                # compiler12: 代替端点5つの part (可能性
+                # 10,505件) まで扱うため上限を広げる代わり、
+                # 結合途中で早期に打ち切って作業量を抑える。
+                if len(nxt) > 16384:
+                    return None
+        assigns = nxt
+        eps = new_eps
+        if not assigns:
+            break
+    poss = set()
+    for vals, results in assigns:
+        result = result_fn(results)
+        if result is None:
+            continue
+        poss.add(vals + (result,))
+    # 可能性が空の場合は上限超過 (None) と区別する: その
+    # 代替・可能性タプルは端点型のどの割当てでも起こらない
+    # ため、和集合・シグネチャ代入では単に落ちる。
+    return tuple(eps), tuple(sorted(poss))
+
+
+def _combine_poss(parts, result_fn, result_eq=False):
+    """部分式の可能性集合を結合する。
+
+    parts は (端点列, 可能性列) の列で、可能性は端点型に
+    部分結果型を末尾へ付けたタプル。result_fn は部分結果型の
+    タプルから全体結果型 (不認可なら None) を返す。戻り値は
+    (端点列, 可能性列) で可能性の末尾が全体結果型。端点が
+    重なる部分同士は型が一致する組合せだけを残す。
+    compiler13: 可能性数・作業量の上限を超える場合は None
+    へ潰さず、入力 part を端点部分集合へ射影してから結合
+    した弱い part を返す (射影は上位集合への弱化であり、
+    結合後も元の結合結果の射影の上位集合になる)。"""
+    eps = sorted(
+        {ep for part_eps, _poss in parts for ep in part_eps},
+        key=_endpoint_order_key)
+    if not eps:
+        return _free_part()
+    total_poss = sum(len(p[1]) for p in parts)
+    # 大きな多 part 結合 (選言制約列の連言等) は厳密結合を
+    # 試す前に射影弱化へ倒す: 厳密結合は上限超過で捨てられ
+    # ることが多く、その作業が支配的になるためである。
+    if len(parts) < 3 or (len(eps) <= 6
+                          and total_poss <= 12000):
+        part = _combine_poss_inner(parts, result_fn,
+                                   result_eq=result_eq)
+        if part is not None:
+            return part
+    for max_keep in (5, 4, 3, 2, 1):
+        if max_keep >= len(eps):
+            continue
+        candidates = _keep_candidates(parts, eps, max_keep)
+        if total_poss > 8000:
+            candidates = candidates[:2]
+        else:
+            candidates = candidates[:6]
+        best = None
+        best_key = None
+        for keep in candidates:
+            combined = _combine_poss_inner(
+                [_project_part(p, keep) for p in parts],
+                result_fn, work_cap=250000,
+                result_eq=result_eq)
+            if combined is None or _is_free_part(combined):
+                continue
+            key = (_part_density(combined), -len(combined[0]))
+            if best_key is None or key < best_key:
+                best, best_key = combined, key
+        if best is not None:
+            return best
+    return _free_part()
+
+
 def _union_parts(parts):
-    """part 群の和集合 (代替のいずれか)。上限超過は自由 part。
+    """part 群の和集合 (代替のいずれか)。
 
     自由 part を含む和集合は端点と無関係に任意型になるため
-    自由 part へ潰す。可能性・作業量の上限を超える場合も
-    制約を作らない方向 (自由 part) へ倒す。可能性が空の part
-    (起こらない代替・不動点反復の底) は和集合から落ちる。"""
+    自由 part へ潰す。可能性が空の part (起こらない代替・
+    不動点反復の底) は和集合から落ちる。compiler13:
+    端点数・可能性数・作業量の上限を超える場合は自由 part
+    へ潰さず、端点部分集合への射影和集合へ弱める。"""
     parts = [p for p in parts if p is not None and p[1]]
     if not parts:
         return (), ()
@@ -3388,18 +3667,17 @@ def _union_parts(parts):
     for part in parts:
         if part not in uniq:
             uniq.append(part)
-    eps: list = []
-    for part_eps, _poss in uniq:
-        for ep in part_eps:
-            if ep not in eps:
-                eps.append(ep)
+    uniq.sort(key=lambda part: (part[0], part[1]))
+    eps = sorted(
+        {ep for part_eps, _poss in uniq for ep in part_eps},
+        key=_endpoint_order_key)
     if len(eps) > 7:
-        return _free_part()
+        return _best_projected_union(uniq, eps)
     work = 0
     for part_eps, part_poss in uniq:
         work += len(part_poss) * 5 ** (len(eps) - len(part_eps))
         if work > 200000:
-            return _free_part()
+            return _best_projected_union(uniq, eps)
     from itertools import product
     poss: set = set()
     for part_eps, part_poss in uniq:
@@ -3411,7 +3689,7 @@ def _union_parts(parts):
                 list(range(len(eps))):
             poss.update(part_poss)
             if len(poss) > 16384:
-                return _free_part()
+                return _best_projected_union(uniq, eps)
             continue
         free_assigns = list(product(_ALL_TYPES,
                                      repeat=len(free_pos)))
@@ -3425,7 +3703,7 @@ def _union_parts(parts):
                     row[i] = ty
                 poss.add(tuple(row))
                 if len(poss) > 16384:
-                    return _free_part()
+                    return _best_projected_union(uniq, eps)
     if not poss or len(poss) >= 5 ** (len(eps) + 1):
         return _free_part()
     return tuple(eps), tuple(sorted(poss))
@@ -3710,14 +3988,133 @@ def _endpoint_alts_part(ctx, key, index, writable):
     return part if part is not None else _free_part()
 
 
+_JOIN_PARTS_CACHE: dict = {}
+
+
 def _join_parts(parts):
-    """全 part の結果型が一致する結合。"""
+    """全 part の結果型が一致する結合。
+
+    推論ラウンドを跨いで同じ part 群が再結合されるため、
+    結果を小さなキャッシュへ保持する。"""
     if not parts:
         return None
     if len(parts) == 1:
         return parts[0]
-    return _combine_poss(
-        parts, lambda r: r[0] if len(set(r)) == 1 else None)
+    cache_key = tuple(parts)
+    hit = _JOIN_PARTS_CACHE.get(cache_key)
+    if hit is not None:
+        return hit
+    result = _combine_poss(
+        parts, lambda r: r[0] if len(set(r)) == 1 else None,
+        result_eq=True)
+    if len(_JOIN_PARTS_CACHE) >= 32:
+        _JOIN_PARTS_CACHE.clear()
+    _JOIN_PARTS_CACHE[cache_key] = result
+    return result
+
+
+def _joined_part(joined, eps, cap=16384):
+    """結合済み行集合 {(割当て項目列, 結果型)} を part へ。
+
+    compiler13: 展開後の可能性数が上限を超える場合は None
+    へ潰さず、割当てに頻出する端点部分集合へ射影してから
+    展開する (落とした端点は自由になる弱化)。"""
+    from itertools import product
+    eps = tuple(eps)
+    scores = {ep: 0 for ep in eps}
+    for items, _result in joined:
+        for ep, _ty in items:
+            if ep in scores:
+                scores[ep] += 1
+    ranked = sorted(eps, key=lambda ep: -scores[ep])
+    keep_sizes = []
+    if len(eps) <= 7:
+        keep_sizes.append(len(eps))
+    keep_sizes += [k for k in (5, 4, 3, 2, 1, 0)
+                   if k < len(eps)]
+    for max_keep in keep_sizes:
+        keep_set = set(ranked[:max_keep])
+        keep = tuple(ep for ep in eps if ep in keep_set)
+        poss: set = set()
+        overflow = False
+        free_cache: dict = {}
+        for items, result in joined:
+            assign = {ep: ty for ep, ty in items
+                      if ep in keep_set}
+            free_pos = tuple(
+                i for i, ep in enumerate(keep)
+                if ep not in assign)
+            free_assigns = free_cache.get(free_pos)
+            if free_assigns is None:
+                free_assigns = free_cache[free_pos] = list(
+                    product(_ALL_TYPES, repeat=len(free_pos)))
+            row = [assign.get(ep) for ep in keep] + [result]
+            for free in free_assigns:
+                for i, ty in zip(free_pos, free):
+                    row[i] = ty
+                poss.add(tuple(row))
+                if len(poss) > cap:
+                    overflow = True
+                    break
+            if overflow:
+                break
+        if overflow:
+            continue
+        if not poss:
+            return (), ()
+        if len(poss) >= 5 ** (len(keep) + 1):
+            return _free_part()
+        return keep, tuple(sorted(poss))
+    return _free_part()
+
+
+
+def _join_simple_endpoint_parts(endpoint_parts, poss, result_i):
+    """端点 part が単純な場合の関係結合 (compiler13)。
+
+    各端点 part の端点が最大1つの場合、制約行ごとに
+    _combine_poss を呼ぶ代わりに、要求型ごとの選択肢を
+    直接結合する。戻り値は (joined, eps) で、複雑な part
+    がある場合は None (従来経路へ戻す)。"""
+    if any(len(part_eps) > 1
+           for part_eps, _poss in endpoint_parts):
+        return None
+    options = []
+    eps: list = []
+    for part_eps, part_poss in endpoint_parts:
+        by_req: dict = {}
+        for row in part_poss:
+            by_req.setdefault(row[-1], [])
+            choice = row[0] if part_eps else None
+            if choice not in by_req[row[-1]]:
+                by_req[row[-1]].append(choice)
+        ep = part_eps[0] if part_eps else None
+        if ep is not None and ep not in eps:
+            eps.append(ep)
+        options.append((ep, by_req))
+    joined: set = set()
+    for row in poss:
+        assigns = [{}]
+        for (ep, by_req), required in zip(options, row):
+            choices = by_req.get(required)
+            if not choices:
+                assigns = []
+                break
+            if ep is None:
+                continue
+            nxt = []
+            for assign in assigns:
+                for ty in choices:
+                    if assign.get(ep, ty) != ty:
+                        continue
+                    nxt.append({**assign, ep: ty})
+            assigns = nxt
+            if not assigns:
+                break
+        for assign in assigns:
+            joined.add((tuple(sorted(assign.items())),
+                        row[result_i]))
+    return joined, eps
 
 
 def _local_constraint_part(ctx, key, index, writable,
@@ -3746,7 +4143,7 @@ def _local_constraint_part(ctx, key, index, writable,
                 stack.append(nb)
     parts = []
     for _cid, vars_, poss in ctx.constraints:
-        if not targets.intersection(vars_) or len(poss) > 2048:
+        if not targets.intersection(vars_):
             continue
         var_parts = [
             ((), tuple((ty,) for ty in _ALL_TYPES))
@@ -3755,6 +4152,28 @@ def _local_constraint_part(ctx, key, index, writable,
             for var in vars_]
         key_i = next(i for i, var in enumerate(vars_)
                      if var in targets)
+        if len(poss) > 2048:
+            # compiler13: 大きな遅延制約は対象変数と端点へ
+            # 結び付く変数だけへ射影してから処理する
+            # (落とした変数は存在量化する弱化)。
+            keep_idx = [key_i] + [
+                i for i in range(len(vars_))
+                if i != key_i
+                and not _is_free_part(var_parts[i])][:4]
+            if len(keep_idx) < len(vars_):
+                poss = sorted({
+                    tuple(row[i] for i in keep_idx)
+                    for row in poss})
+                vars_ = tuple(vars_[i] for i in keep_idx)
+                var_parts = [var_parts[i] for i in keep_idx]
+                key_i = keep_idx.index(key_i)
+        simple = _join_simple_endpoint_parts(
+            var_parts, poss, key_i)
+        if simple is not None:
+            joined, eps = simple
+            if joined:
+                parts.append(_joined_part(joined, eps))
+            continue
         eps: list = []
         joined: set = set()
         for poss_tuple in poss:
@@ -3781,25 +4200,13 @@ def _local_constraint_part(ctx, key, index, writable,
                 joined.add((tuple(sorted(assign.items())), p[-1]))
         if not joined:
             continue
-        poss_out = set()
-        for items, result in joined:
-            assign = dict(items)
-            free = [ep for ep in eps if ep not in assign]
-            assigns = [assign]
-            for ep in free:
-                assigns = [dict(a, **{ep: ty}) for a in assigns
-                           for ty in _ALL_TYPES]
-                if len(assigns) > 4096:
-                    return None
-            for a in assigns:
-                poss_out.add(tuple(a[ep] for ep in eps)
-                             + (result,))
-            if len(poss_out) > 4096:
-                return None
-        parts.append((tuple(eps), tuple(sorted(poss_out))))
+        parts.append(_joined_part(joined, eps))
     if not parts:
         return None
     return _join_parts(parts)
+
+
+_SIG_SUBST_CACHE: dict = {}
 
 
 def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
@@ -3818,8 +4225,6 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
         return None
     parts = []
     for endpoints, poss in constraints:
-        if len(poss) > 16384:
-            return None
         endpoint_parts = []
         for ep in endpoints:
             if ep == result_ep:
@@ -3851,7 +4256,43 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
                 # 関係を主張できない端点は存在量化する。
                 endpoint_parts.append(
                     ((), tuple((ty,) for ty in _ALL_TYPES)))
+        if len(poss) > 16384:
+            # compiler13: 大きな被呼出側制約は最終値端点と
+            # 実引数等へ結び付く端点だけへ射影してから代入
+            # する (落とした端点は存在量化する弱化)。
+            keep_idx = [endpoints.index(result_ep)] + [
+                i for i, ep in enumerate(endpoints)
+                if ep != result_ep
+                and not _is_free_part(endpoint_parts[i])][:5]
+            if len(keep_idx) < len(endpoints):
+                poss = sorted({
+                    tuple(row[i] for i in keep_idx)
+                    for row in poss})
+                endpoints = tuple(
+                    endpoints[i] for i in keep_idx)
+                endpoint_parts = [
+                    endpoint_parts[i] for i in keep_idx]
         result_i = endpoints.index(result_ep)
+        subst_key = (endpoints, poss, tuple(endpoint_parts),
+                     result_ep)
+        subst_hit = _SIG_SUBST_CACHE.get(subst_key)
+        if subst_hit is not None:
+            if not subst_hit[1]:
+                return (), ()
+            parts.append(subst_hit)
+            continue
+        simple = _join_simple_endpoint_parts(
+            endpoint_parts, poss, result_i)
+        if simple is not None:
+            joined, eps = simple
+            if not joined:
+                return (), ()
+            subst_part = _joined_part(joined, eps)
+            if len(_SIG_SUBST_CACHE) >= 64:
+                _SIG_SUBST_CACHE.clear()
+            _SIG_SUBST_CACHE[subst_key] = subst_part
+            parts.append(subst_part)
+            continue
         eps: list = []
         joined: set = set()
         filtered_cache: dict = {}
@@ -3888,22 +4329,11 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
             # 実引数 part が空 (不動点反復の底・起こらない
             # 代替) なら結果も空であり、和集合では落ちる。
             return (), ()
-        poss_out = set()
-        for items, result in joined:
-            assign = dict(items)
-            free = [ep for ep in eps if ep not in assign]
-            assigns = [assign]
-            for ep in free:
-                assigns = [dict(a, **{ep: ty}) for a in assigns
-                           for ty in _ALL_TYPES]
-                if len(assigns) > 16384:
-                    return None
-            for a in assigns:
-                poss_out.add(tuple(a[ep] for ep in eps)
-                             + (result,))
-            if len(poss_out) > 16384:
-                return None
-        parts.append((tuple(eps), tuple(sorted(poss_out))))
+        subst_part = _joined_part(joined, eps)
+        if len(_SIG_SUBST_CACHE) >= 64:
+            _SIG_SUBST_CACHE.clear()
+        _SIG_SUBST_CACHE[subst_key] = subst_part
+        parts.append(subst_part)
     return _join_parts(parts)
 
 
@@ -4317,7 +4747,7 @@ def _def_read_part(ctx, node, defs, index, writable, sig,
         _def_alt_part(ctx, alt, defs, index, writable, sig,
                       forbidden, dst_gkey, self_part,
                       assign_counts, depth, def_active)
-        for alt in entry[2]])
+        for alt in sorted(entry[2], key=repr)])
     if use_cache and not defs.get('cycle_approx'):
         cache[cache_key] = part
     return part
@@ -4385,7 +4815,7 @@ def _def_alt_part(ctx, alt, defs, index, writable, sig, forbidden,
                 _def_alt_part(ctx, p, defs, index, writable, sig,
                               forbidden, dst_gkey, self_part,
                               assign_counts, depth, active)
-                for p in prev])
+                for p in sorted(prev, key=repr)])
 
         if site['kind'] in ('scalar', 'twrite'):
             part = expr_part(site['value'])
@@ -4464,6 +4894,9 @@ def _def_alt_part(ctx, alt, defs, index, writable, sig, forbidden,
     return part
 
 
+_FINAL_SELECTED_CACHE: dict = {}
+
+
 def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                              writable, sig, forbidden,
                              assign_counts, defs=None):
@@ -4477,10 +4910,13 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
 
     端点数が6以下で可能性が上限内なら従来どおり単一制約を
     返す。端点7つ以上・可能性超過の場合は、最終値端点を含む
-    端点部分集合 (最大5端点) への射影制約の列を返す。各射影は
-    元の選言の弱化であり、その連言も弱化であるため誤拒否
-    しない (代替端点5つ以上の算術書込み等を部分的に追跡
-    する)。作業量の上限を超える場合は部分集合を小さくする。
+    端点部分集合への射影制約の列を返す。各射影は元の選言の
+    弱化であり、その連言も弱化であるため誤拒否しない
+    (代替端点5つ以上の算術書込み等を部分的に追跡する)。
+    compiler13: 全部分集合の構築が作業量上限を超える場合は
+    部分集合を小さくする代わりに、最大6端点の部分集合を
+    代替 part の被覆で順位付けし、構築予算内で密度の小さい
+    射影制約を選んで返す (代替6つ以上の条件書込み等)。
 
     不動点代替 ('fix', テンプレート集合, 基礎代替) は、基礎
     part からテンプレート変換の適用と和集合を単調反復して
@@ -4571,7 +5007,7 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                 # しない場合は自由 part へ倒す。
                 for _ in range(64):
                     grown = [part]
-                    for template in alt[1]:
+                    for template in sorted(alt[1], key=repr):
                         applied = part
                         for desc in reversed(template):
                             applied = apply_descriptor(
@@ -4614,6 +5050,8 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
         return []
     if any(_is_free_part(part) for part in parts):
         return []       # 自由代替を含む和集合は自明
+    parts.sort(key=lambda part: (part[0], part[1]))
+    eps = sorted(eps, key=_endpoint_order_key)
     eps.append(dst_ep)
 
     def build(subset, poss_cap):
@@ -4639,13 +5077,14 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                 if len(poss) > poss_cap:
                     return None
                 continue
+            free_assigns = list(product(
+                _ALL_TYPES, repeat=len(free_pos)))
             for base in bases:
                 row = [None] * len(subset)
                 row[-1] = base[-1]
                 for (i, _j), ty in zip(present, base):
                     row[i] = ty
-                for free in product(_ALL_TYPES,
-                                    repeat=len(free_pos)):
+                for free in free_assigns:
                     for i, ty in zip(free_pos, free):
                         row[i] = ty
                     poss.add(tuple(row))
@@ -4664,8 +5103,11 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
             if subset[i][0] == 'preglobal'
             else (3, str(subset[i][1])))
         endpoints = tuple(subset[i] for i in order)
-        projected = tuple(sorted(
-            {tuple(p[i] for i in order) for p in poss}))
+        if order == list(range(len(subset))):
+            projected = tuple(sorted(poss))
+        else:
+            projected = tuple(sorted(
+                {tuple(p[i] for i in order) for p in poss}))
         return endpoints, projected
 
     if len(eps) <= 6:
@@ -4696,31 +5138,115 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                 out.append(list(combo) + [dst_ep])
         return out
 
-    # 作業量見積り: 部分集合数 × 可能性総数 × 自由端点展開。
-    # 上限を超える場合は部分集合を小さくし、それでも超える
-    # 場合は制約を作らない。
+    def trivial_subset(subset):
+        # 部分集合の端点をどれも含まず結果型が全型に及ぶ
+        # 代替がある射影は自明になるため構築しない
+        # (呼出前値代替を含む部分集合で呼出前端点を
+        # 含まないもの等)。
+        return any(
+            not set(part_eps) & set(subset[:-1])
+            and len(result_types) >= len(_ALL_TYPES)
+            for (part_eps, _poss), result_types
+            in zip(parts, part_result_types))
+
+    def subset_score(subset):
+        """代替 part の被覆による部分集合の順位付け。"""
+        chosen = set(subset[:-1])
+        score = 0.0
+        for (part_eps, _poss), result_types in zip(
+                parts, part_result_types):
+            inter = len(chosen.intersection(part_eps))
+            if part_eps and inter == len(part_eps):
+                score += 2.0
+            elif inter:
+                score += inter / len(part_eps)
+            elif len(result_types) < len(_ALL_TYPES):
+                score += 0.1
+        return round(score, 9)
+
+    def selected_constraints():
+        """最大6端点の射影制約を予算内で選ぶ (compiler13)。
+
+
+        全部分集合を構築する作業量が上限を超える形では、
+        部分集合を小さくすると代替の横断集合を落として
+        自明化する場合があるため、被覆順位の高い最大6端点
+        部分集合から構築し、可能性密度の小さい制約を
+        連言として返す。各射影は元の選言の弱化である。
+        推論ラウンドを跨ぐ再構築を避けるため、part 群と
+        最終値端点をキーに結果をキャッシュする。"""
+        cache_key = (tuple(parts), dst_ep)
+        hit = _FINAL_SELECTED_CACHE.get(cache_key)
+        if hit is not None:
+            return list(hit)
+        candidates: list = []
+        seen: set = set()
+
+        def add_candidate(subset):
+            key = frozenset(subset)
+            if len(subset) <= 6 and key not in seen \
+                    and not trivial_subset(subset):
+                seen.add(key)
+                candidates.append(subset)
+
+        if len(rest) <= 10:
+            for extra in (4, 3):
+                for subset in subsets(extra):
+                    add_candidate(subset)
+        else:
+            for keep_size, with_pre in (
+                    (4, True), (5, False), (3, True),
+                    (4, False)):
+                for keep in _keep_candidates(
+                        parts, rest, keep_size)[:8]:
+                    add_candidate(
+                        list(keep)
+                        + (pre if with_pre and pre else [])
+                        + [dst_ep])
+        candidates.sort(
+            key=lambda subset: (-subset_score(subset),
+                                -len(subset)))
+        built_list = []
+        scan = 0
+        for subset in candidates[:6]:
+            scan += total_poss + 5 ** len(subset)
+            if scan > 350000 and built_list:
+                break
+            built = build(subset, 16384)
+            if built is not None and built not in built_list:
+                built_list.append(built)
+        built_list.sort(
+            key=lambda c: len(c[1]) / 5 ** len(c[0]))
+        selected = []
+        rows = 0
+        for built in built_list:
+            if selected and (len(selected) >= 3
+                             or rows + len(built[1]) > 24576):
+                continue
+            selected.append(built)
+            rows += len(built[1])
+        if len(_FINAL_SELECTED_CACHE) >= 32:
+            _FINAL_SELECTED_CACHE.clear()
+        _FINAL_SELECTED_CACHE[cache_key] = tuple(selected)
+        return selected
+
+    # 作業量見積り: 部分集合数 × (可能性走査 + 射影行数)。
+    # 上限内なら最大5端点の全部分集合を従来どおり返し、
+    # 超える場合は最大6端点の選択射影へ切り替える。
     for extra in (3, 2, 1, 0):
         subs = [subset for subset in subsets(extra)
                 if len(subset) <= 5
-                # 部分集合の端点をどれも含まず結果型が全型に
-                # 及ぶ代替がある射影は自明になるため構築しない
-                # (呼出前値代替を含む部分集合で呼出前端点を
-                # 含まないもの等)。
-                and not any(
-                    not set(part_eps) & set(subset[:-1])
-                    and len(result_types) >= len(_ALL_TYPES)
-                    for (part_eps, _poss), result_types
-                    in zip(parts, part_result_types))]
+                and not trivial_subset(subset)]
         if not subs:
             continue
-        # 作業量見積り: 部分集合数 × (可能性走査 + 射影行数)。
-        # 代替6つ以上の大きな選言では部分集合を小さくし、
-        # 構築・適用コストの膨張を抑える (残FAILとして残る
-        # 形がある)。
         work = len(subs) * (
             max(total_poss, 1)
             + 10 * 5 ** max(len(subset) for subset in subs))
         if work > 600000:
+            if extra == 3:
+                selected = selected_constraints()
+                if selected:
+                    return selected
             continue
         constraints = []
         for subset in subs:
@@ -4729,7 +5255,7 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                 constraints.append(built)
         if constraints:
             return constraints
-    return []
+    return selected_constraints()
 
 
 
