@@ -331,13 +331,17 @@ def main() -> int:
              f'unsafe(AllowStackGlitch) '
              f'{{ asm {{ PUSHB[1] 0, 1; SHP[1]; }} }} '
              f'{ALIGN} }}', []),
-            ('制御介在未知TH115',
+            # compiler32: asm無し制御介在は枝内トークンの
+            # 条件付き遷移を両枝分評価して合流するため、
+            # scalarのみのif介在ではloop=2が持ち越され
+            # 均衡形が受理される (旧期待TH115を追随)。
+            ('制御介在scalar合流受理',
              f'glyph("A") {{ unsafe(AllowStackGlitch) '
              f'{{ asm {{ PUSHB[0] 2; SLOOP[]; }} }} '
              f'compute {{ var cnt: int = 1; if (cnt == 1) '
              f'{{ cnt = 2; }} }} unsafe(AllowStackGlitch) '
              f'{{ asm {{ PUSHB[1] 0, 1; SHP[1]; }} }} '
-             f'{ALIGN} }}', ['TH115']),
+             f'{ALIGN} }}', []),
             ('fn文脈持越し均衡',
              f'fpgm {{ fn f() -> int {{ '
              f'unsafe(AllowStackGlitch) '

@@ -260,7 +260,8 @@ def _ml_fold_fixed(b, vals, round_mode=None):
     return None
 
 
-def _raw_may_leak_state(code, entry_loop=None):
+def _raw_may_leak_state(code, entry_loop=None,
+                        entry_round=None):
     """tsc._raw_may_leak_state の複写 (上記同期注記参照)。
 
     (may_leak, exit_loop) を返す。定数スタック (int または未知
@@ -279,13 +280,15 @@ def _raw_may_leak_state(code, entry_loop=None):
     exit_loop は may_leak が False の場合のみ意味を持つ。
     """
     if not isinstance(code, (bytes, bytearray)):
-        return True, None
+        return True, None, None
     stack = []       # int constants or None, bottom..top
     loop = entry_loop if isinstance(entry_loop, int) \
         and entry_loop >= 1 else None
-    # 列内 setter で証明できた丸めモード (compiler31、
-    # tsc._raw_may_leak_state 複写)。入口モードは仮定しない。
-    round_mode = None
+    # 列内 setter または前列から証明できた丸めモード
+    # (compiler31/32、tsc._raw_may_leak_state 複写)。
+    # 関数入口モードは仮定しない。
+    round_mode = entry_round \
+        if entry_round in _ML_ROUND_MODES.values() else None
     # frames: [entry_stack, entry_loop, entry_round,
     #          then_stack|None, then_loop, then_round]
     frames = []
@@ -294,21 +297,21 @@ def _raw_may_leak_state(code, entry_loop=None):
         b = code[i]; i += 1
         if 0xB0 <= b <= 0xB7:
             k = b - 0xB0 + 1
-            if i + k > n: return True, None
+            if i + k > n: return True, None, None
             stack.extend(code[i:i + k]); i += k
         elif 0xB8 <= b <= 0xBF:
             k = b - 0xB8 + 1
-            if i + 2 * k > n: return True, None
+            if i + 2 * k > n: return True, None, None
             for j in range(k):
                 stack.append(int.from_bytes(
                     code[i + 2 * j:i + 2 * j + 2], 'big',
                     signed=True))
             i += 2 * k
         elif b in (0x40, 0x41):
-            if i >= n: return True, None
+            if i >= n: return True, None, None
             k = code[i]; i += 1
             w = 1 if b == 0x40 else 2
-            if i + w * k > n: return True, None
+            if i + w * k > n: return True, None, None
             for j in range(k):
                 stack.append(code[i + j] if w == 1 else
                              int.from_bytes(
@@ -316,18 +319,18 @@ def _raw_may_leak_state(code, entry_loop=None):
                                  'big', signed=True))
             i += w * k
         elif b == 0x58:                    # IF
-            if not stack: return True, None
+            if not stack: return True, None, None
             stack.pop()
             frames.append([list(stack), loop, round_mode,
                            None, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][3] is not None: return True, None
+            if not frames or frames[-1][3] is not None: return True, None, None
             frames[-1][3] = list(stack); frames[-1][4] = loop
             frames[-1][5] = round_mode
             stack = list(frames[-1][0]); loop = frames[-1][1]
             round_mode = frames[-1][2]
         elif b == 0x59:                    # EIF
-            if not frames: return True, None
+            if not frames: return True, None, None
             entry, entry_loop, entry_round, then, then_loop, \
                 then_round = frames.pop()
             other = then if then is not None else entry
@@ -335,54 +338,54 @@ def _raw_may_leak_state(code, entry_loop=None):
                 else entry_loop
             other_round = then_round if then is not None \
                 else entry_round
-            if len(other) != len(stack): return True, None
+            if len(other) != len(stack): return True, None, None
             stack = [x if x == y else None
                      for x, y in zip(other, stack)]
             loop = other_loop if other_loop == loop else None
             round_mode = other_round \
                 if other_round == round_mode else None
         elif b == 0x17:                    # SLOOP
-            if not stack: return True, None
+            if not stack: return True, None, None
             v = stack.pop()
             loop = v if isinstance(v, int) and v >= 1 else None
         elif b in _ML_LOOP_POPS:
-            if loop is None: return True, None
+            if loop is None: return True, None, None
             pops = loop + _ML_LOOP_POPS[b]
-            if len(stack) < pops: return True, None
+            if len(stack) < pops: return True, None, None
             del stack[len(stack) - pops:]
             loop = 1
         elif b in _ML_DELTA_OPS:
-            if not stack: return True, None
+            if not stack: return True, None, None
             v = stack.pop()
             if not isinstance(v, int) or v < 0 \
                     or len(stack) < 2 * v:
-                return True, None
+                return True, None, None
             del stack[len(stack) - 2 * v:]
         elif b == 0x20:                    # DUP
-            if not stack: return True, None
+            if not stack: return True, None, None
             stack.append(stack[-1])
         elif b == 0x23:                    # SWAP
-            if len(stack) < 2: return True, None
+            if len(stack) < 2: return True, None, None
             stack[-1], stack[-2] = stack[-2], stack[-1]
         elif b == 0x24:                    # DEPTH (caller depth)
             stack.append(None)
         elif b in (0x25, 0x26):            # CINDEX / MINDEX
-            if not stack: return True, None
+            if not stack: return True, None, None
             idx = stack.pop()
             if not isinstance(idx, int) \
                     or not 1 <= idx <= len(stack):
-                return True, None
+                return True, None, None
             if b == 0x25:
                 stack.append(stack[-idx])
             else:
                 stack.append(stack.pop(-idx))
         elif b == 0x8A:                    # ROLL
-            if len(stack) < 3: return True, None
+            if len(stack) < 3: return True, None, None
             a, c, d = stack.pop(), stack.pop(), stack.pop()
             stack.extend([c, a, d])
         elif b in _MAY_LEAK_FIXED:
             pops, pushes = _MAY_LEAK_FIXED[b]
-            if len(stack) < pops: return True, None
+            if len(stack) < pops: return True, None, None
             vals = [stack.pop() for _ in range(pops)]
             result = _ml_fold_fixed(b, vals, round_mode) \
                 if pushes == 1 else None
@@ -392,8 +395,9 @@ def _raw_may_leak_state(code, entry_loop=None):
                 round_mode = None
             stack.extend([result] * pushes)
         else:
-            return True, None
-    return bool(frames) or bool(stack), loop
+            return True, None, None
+    return bool(frames) or bool(stack), loop, \
+        round_mode
 
 
 
@@ -455,28 +459,35 @@ def _derive_may_leak_fns(functions) -> frozenset:
     for name, fn in (functions or {}).items():
         body = fn.get('body') if isinstance(fn, dict) else fn
         calls[name] = set()
-        # compiler30/31 (tsc.may_leak_fns 複写): トップレベル
-        # raw 文の間では証明済み出口 loop を次文の入口へ持ち
-        # 越す。loop 不変と証明できる介在スカラー文
+        # compiler30/31/32 (tsc.may_leak_fns 複写): トップ
+        # レベル raw 文の間では証明済み出口 loop と出口
+        # 丸めモードを次文の入口へ持ち越す。loop/丸め不変
+        # と証明できる介在スカラー文
         # (_ml_stmt_preserves_loop) は連鎖を切らない。その他
-        # の介在文・入れ子 raw で連鎖は切れ、入口 loop は
-        # 未知に戻る。関数入口 loop=1 は仮定しない。
+        # の介在文・入れ子 raw で連鎖は切れ、入口 loop・
+        # 入口丸めモードは未知に戻る。関数入口 loop=1・
+        # 入口丸めモードは仮定しない。
         judged = set()
         if isinstance(body, list):
             entry_loop = None
+            entry_round = None
             for st in body:
                 if isinstance(st, tuple) and len(st) >= 2 \
                         and st[0] == 'raw':
-                    leak, exit_loop = _raw_may_leak_state(
-                        st[1], entry_loop)
+                    leak, exit_loop, exit_round = \
+                        _raw_may_leak_state(
+                            st[1], entry_loop, entry_round)
                     judged.add(id(st))
                     if leak:
                         direct.add(name)
                         entry_loop = None
+                        entry_round = None
                     else:
                         entry_loop = exit_loop
+                        entry_round = exit_round
                 elif not _ml_stmt_preserves_loop(st):
                     entry_loop = None
+                    entry_round = None
         for node in _walk(body or []):
             if not node or id(node) in judged:
                 continue

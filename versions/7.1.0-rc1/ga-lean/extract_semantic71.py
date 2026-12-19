@@ -560,6 +560,53 @@ Compiler round 31 extension outside candidate generation
   unchanged: these pairs are separate enumerated
   lists, not merged into the overflow channel.
 
+Compiler round 32 extension outside candidate generation
+(reports/compiler32-k08.md):
+- The next tier is the both-backticked sub-tier of the
+  df 39..54 band tier of the gated shared-surface
+  residual left by compiler31: pairs sharing a
+  df 39..54 surface token (on the current spec the
+  single token K:グリフ, df 54; J:場合, df 68, is the
+  only dictionary token above 54), sharing no df 2..38
+  surface token, no backtick token and no thEmit code,
+  with BOTH sides backticked (main 403 / ambiguous
+  303).  Alternatives measured on the compiler31
+  residual (main 3521 / ambiguous 677): the whole
+  df 39..54 glyph band is main 738 / ambiguous 303
+  (the token-less-side remainder, main 335 /
+  ambiguous 0, stays in the residual; on the
+  ambiguous side every glyph-band pair is already
+  both-backticked, the token-less remainder being the
+  ambiguous overflow channel), the df 39..68 case
+  band is main 2800 / ambiguous 578, and the
+  eligible-df 0..1 layer (all shared tokens of
+  eligible df 0..1) is main 721 / ambiguous 99
+  (df 0 only 671/74, the rest 50/25).  The eligible
+  layer is not taken here: the Lean rows carry no
+  df 0..1 surface dictionary (1981 such tokens occur
+  in clauses/segments), so enumerating it needs a
+  representation change (new dictionary and row
+  field), not a mask; the both-backticked glyph
+  sub-tier is mask-only, follows the compiler23
+  token-less-gate split, and is close to the
+  established one-round scale.  Enumerated in Lean
+  as gatedBand6SurfaceCandidatePairs /
+  ambGatedBand6SurfaceCandidatePairs and adjudicated
+  (confirmed contradictions 0 in that slice).
+  Membership is df-boundary dependent at the lower
+  band edge (df 38 -> 39 enters from the df 19..38
+  tier) and at the upper edge (df 54 -> 55 leaves
+  for the remaining gated residual, main 3118 /
+  ambiguous 374, now exactly the pairs sharing no
+  df 2..38 dictionary token and not both-backticked
+  sharing a df 39..54 token), which stays
+  UNADJUDICATED, as do share-nothing same-section /
+  different-section pairs, bare marker-less duties,
+  ambiguous forms inside marked segments and
+  may/should pairings.  Candidate generation itself
+  is unchanged: these pairs are separate enumerated
+  lists, not merged into the overflow channel.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -701,6 +748,10 @@ SURFACE_BAND4_DF_MAX = 18
 # Compiler31: next band tier (df 19..38) of the gated
 # shared-surface residual.
 SURFACE_BAND5_DF_MAX = 38
+# Compiler32: next band tier (df 39..54) of the gated
+# shared-surface residual; only its both-backticked
+# sub-tier is adjudicated in compiler32.
+SURFACE_BAND6_DF_MAX = 54
 # Compiler21: adjudicated extension of the signal subset,
 # exactly the compiler12-20 test-layer slices: (adjband)
 # a shared overflow token of df 9..38, (adjword) a shared
@@ -2022,6 +2073,112 @@ def gated_band5_surface_analysis(clauses, amb, analysis):
     return dict(main_pairs=main_pairs, amb_pairs=amb_pairs)
 
 
+def gated_band6_surface_analysis(clauses, amb, analysis):
+    """Compiler32 slice: the both-backticked sub-tier
+    of the df 39..54 band tier of the gated
+    shared-surface residual left by compiler31
+    (main 403 / ambiguous 303), enumerated in Lean as
+    gatedBand6SurfaceCandidatePairs /
+    ambGatedBand6SurfaceCandidatePairs and adjudicated
+    in reports/compiler32-k08.md.  On the current spec
+    the df 39..54 band dictionary
+    (analysis["surface_band6_tokens"]) is the single
+    token K:グリフ (df 54); J:場合 (df 68) is the only
+    dictionary token above 54.
+
+    Main pairs are live (non-mention, non-historical)
+    must x mustNot pairs sharing a df 39..54 surface
+    token, sharing no df 2..38 surface token, no
+    backtick object token and no thEmit code, with
+    BOTH sides backticked.  That gate is the
+    compiler23 token-less-gate split applied to this
+    band: a both-code-less pair with a token-less
+    side sharing only df > 5 tokens is in the
+    overflow channel, a coded pair with a token-less
+    side sharing a df 39..54 token (main 335) stays
+    in the gated residual for a later slice, a pair
+    sharing a df 2..38 token is in a surface channel
+    or an earlier gated slice, a pair sharing a
+    backtick token is in a backtick channel or the
+    compiler24 gated-obj category, and thEmit-sharing
+    pairs are the separate th_emit category.  So the
+    slice is exactly the both-backticked part of the
+    compiler31 gated residual sharing a df 39..54
+    token; the test cross-checks that equivalence
+    pair-for-pair against the partition, and the
+    split arithmetic df 39..54 band main 738 =
+    slice 403 + token-less-side remainder 335,
+    ambiguous 303 = slice 303 + remainder 0.
+
+    Ambiguous pairs are non-historical segment x live
+    opposite-modality clause, both sides backticked,
+    sharing a df 39..54 token and no df 2..38 token,
+    backtick token or thEmit code.  As in the earlier
+    band tiers the token-less remainder is the
+    ambiguous overflow channel whatever the clause
+    side's coding, so on the current spec the
+    ambiguous slice is the whole ambiguous
+    df 39..54 band tier.
+
+    Membership is df-boundary dependent at both band
+    edges (df 38 -> 39 enters, df 54 -> 55 leaves
+    for the remaining residual).  The rest of the
+    outside partition stays UNADJUDICATED."""
+    def live(c):
+        return not c["mention"] and not c["historical"]
+
+    surface = set(analysis["surface"])
+    band = set(analysis["surface_band_tokens"])
+    band2 = set(analysis["surface_band2_tokens"])
+    band3 = set(analysis["surface_band3_tokens"])
+    band4 = set(analysis["surface_band4_tokens"])
+    band5 = set(analysis["surface_band5_tokens"])
+    band6 = set(analysis["surface_band6_tokens"])
+    lower = surface | band | band2 | band3 | band4 | band5
+    main_pairs = []
+    musts = [i for i, c in enumerate(clauses)
+             if live(c) and c["modality"] == "must"]
+    mustnots = [i for i, c in enumerate(clauses)
+                if live(c) and c["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            x, y = clauses[a], clauses[b]
+            if not (x["obj_tokens"] and y["obj_tokens"]):
+                continue
+            if x["obj_tokens"] & y["obj_tokens"]:
+                continue
+            if set(x["th_emit"]) & set(y["th_emit"]):
+                continue
+            shared = x["surface_tokens"] \
+                & y["surface_tokens"]
+            if shared & lower:
+                continue
+            shared_band6 = sorted(shared & band6)
+            if shared_band6:
+                main_pairs.append((a, b, shared_band6))
+    amb_pairs = []
+    for ai, a in enumerate(amb):
+        if a["historical"] or not a["obj_tokens"]:
+            continue
+        opp = AMB_OPPOSITE[a["amb_name"]]
+        for ci, c in enumerate(clauses):
+            if c["modality"] != opp or not live(c) \
+                    or not c["obj_tokens"]:
+                continue
+            if a["obj_tokens"] & c["obj_tokens"]:
+                continue
+            if set(a["th_emit"]) & set(c["th_emit"]):
+                continue
+            shared = a["surface_tokens"] \
+                & c["surface_tokens"]
+            if shared & lower:
+                continue
+            shared_band6 = sorted(shared & band6)
+            if shared_band6:
+                amb_pairs.append((ai, ci, shared_band6))
+    return dict(main_pairs=main_pairs, amb_pairs=amb_pairs)
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -2116,6 +2273,12 @@ def codeless_analysis(clauses):
         t for t, n in sdf.items()
         if SURFACE_BAND4_DF_MAX < n
         <= SURFACE_BAND5_DF_MAX)
+    # Compiler32: next band tier (df 39..54) inside the
+    # overflow dictionary, for the gated band6 masks.
+    surface_band6_tokens = sorted(
+        t for t, n in sdf.items()
+        if SURFACE_BAND5_DF_MAX < n
+        <= SURFACE_BAND6_DF_MAX)
     spec_id = {t: i for i, t in enumerate(specific)}
     gen_id = {t: i for i, t in enumerate(generic)}
     surf_id = {t: i for i, t in enumerate(surface)}
@@ -2224,6 +2387,7 @@ def codeless_analysis(clauses):
                 surface_band3_tokens=surface_band3_tokens,
                 surface_band4_tokens=surface_band4_tokens,
                 surface_band5_tokens=surface_band5_tokens,
+                surface_band6_tokens=surface_band6_tokens,
                 overflow_pairs=overflow_pairs,
                 overflow_signal_pairs=overflow_signal_pairs,
                 overflow_adjudicated_pairs=
@@ -2444,6 +2608,23 @@ def generate(spec_text):
     # thEmit/thMention the predicates need.
     gated_band5 = gated_band5_surface_analysis(
         clauses, amb, analysis)
+    # Compiler32: the both-backticked sub-tier of the
+    # df 39..54 band tier of the remaining gated
+    # shared-surface residual (main 403 / ambiguous
+    # 303, the single band token being K:グリフ
+    # df 54): enumerated in Lean as
+    # gatedBand6SurfaceCandidatePairs /
+    # ambGatedBand6SurfaceCandidatePairs; the clause
+    # rows carry the surface mask, the overflow mask
+    # (with surfaceBandMask / surfaceBand2Mask /
+    # surfaceBand3Mask / surfaceBand4Mask /
+    # surfaceBand5Mask / surfaceBand6Mask marking the
+    # band tiers inside it), the specific/generic/rare
+    # token lists and thEmit/thMention the predicates
+    # need.  The token-less-side remainder of the band
+    # (main 335 / ambiguous 0) stays in the residual.
+    gated_band6 = gated_band6_surface_analysis(
+        clauses, amb, analysis)
     amb_counts = {name: sum(1 for a in amb
                             if a["amb_name"] == name)
                   for name, _p in AMB_MARKERS}
@@ -2519,6 +2700,9 @@ def generate(spec_text):
     band5_mask = sum(
         1 << over_id[t]
         for t in analysis["surface_band5_tokens"])
+    band6_mask = sum(
+        1 << over_id[t]
+        for t in analysis["surface_band6_tokens"])
     # Compiler21 adjudicated-extension mask: overflow
     # tokens of df 9..38 plus the two adjudicated words.
     adjudicated_mask = sum(
@@ -2902,6 +3086,30 @@ def generate(spec_text):
         "      (fun b => (a.idx, b.idx)))",
         subset_chunks(list(range(len(amb))),
                       gated_band5["amb_pairs"]))
+    # Compiler32: the gated band6-surface pair lists
+    # (main 403 / ambiguous 303) use the same chunked
+    # form, split by live must clause / ambiguous
+    # segment respectively.
+    gated_band6_block = subset_block(
+        "gatedBand6SurfacePairsFor", "SClause", "liveMusts",
+        "gatedBand6SurfaceCandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      gatedBand6SurfaceConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(live_must_ids,
+                      gated_band6["main_pairs"]))
+    amb_gated_band6_block = subset_block(
+        "ambGatedBand6SurfacePairsFor", "AClause",
+        "ambClausesS",
+        "ambGatedBand6SurfaceCandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambGatedBand6SurfaceConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(list(range(len(amb))),
+                      gated_band6["amb_pairs"]))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -3261,12 +3469,40 @@ def generate(spec_text):
    df-boundary dependent at both band edges: a shared
    token crossing df {SURFACE_BAND4_DF_MAX} -> {SURFACE_BAND4_DF_MAX + 1} enters it from the
    df {SURFACE_BAND3_DF_MAX + 1}..{SURFACE_BAND4_DF_MAX} tier and crossing df {SURFACE_BAND5_DF_MAX} -> {SURFACE_BAND5_DF_MAX + 1} leaves it
-   for the gated residual.  The rest of the gated
+   for the gated residual.  Compiler round 32
+   enumerates the both-backticked sub-tier of the
+   df {SURFACE_BAND5_DF_MAX + 1}..{SURFACE_BAND6_DF_MAX} band tier of that residual as
+   gatedBand6SurfaceCandidatePairs (main=
+   {len(gated_band6['main_pairs'])}) and
+   ambGatedBand6SurfaceCandidatePairs (ambiguous=
+   {len(gated_band6['amb_pairs'])}): sharing a df {SURFACE_BAND5_DF_MAX + 1}..{SURFACE_BAND6_DF_MAX} surface
+   token (on the current spec the single token
+   K:グリフ, df 54; J:場合, df 68, is the only
+   dictionary token above {SURFACE_BAND6_DF_MAX}), no df 2..{SURFACE_BAND5_DF_MAX} surface
+   token, backtick token or thEmit code, with BOTH
+   sides backticked.  The whole df {SURFACE_BAND5_DF_MAX + 1}..{SURFACE_BAND6_DF_MAX} band tier
+   is main 738 / ambiguous 303; its token-less-side
+   remainder (main 335 / ambiguous 0, the ambiguous
+   token-less remainder being the ambiguous overflow
+   channel) stays in the gated residual, as does the
+   eligible-df 0..1 layer (main 721 / ambiguous 99;
+   the Lean rows carry no df 0..1 surface dictionary,
+   so that layer needs a representation change, not
+   a mask) and the df 68 case-word band (main 2800 /
+   ambiguous 578 sharing J:場合).  Adjudicated in
+   compiler round 32 (reports/compiler32-k08.md;
+   confirmed contradictions 0 in that slice).  The
+   slice is df-boundary dependent at both band
+   edges: a shared token crossing df {SURFACE_BAND5_DF_MAX} -> {SURFACE_BAND5_DF_MAX + 1}
+   enters it from the df {SURFACE_BAND4_DF_MAX + 1}..{SURFACE_BAND5_DF_MAX} tier and
+   crossing df {SURFACE_BAND6_DF_MAX} -> {SURFACE_BAND6_DF_MAX + 1} leaves it for the
+   gated residual.  The rest of the gated
    shared-surface category (main=
-   {outside['main_partition'].get('gated_shared_surface', 0) - len(gated['main_pairs']) - len(gated_coded['main_pairs']) - len(gated_band['main_pairs']) - len(gated_band2['main_pairs']) - len(gated_band3['main_pairs']) - len(gated_band4['main_pairs']) - len(gated_band5['main_pairs'])},
+   {outside['main_partition'].get('gated_shared_surface', 0) - len(gated['main_pairs']) - len(gated_coded['main_pairs']) - len(gated_band['main_pairs']) - len(gated_band2['main_pairs']) - len(gated_band3['main_pairs']) - len(gated_band4['main_pairs']) - len(gated_band5['main_pairs']) - len(gated_band6['main_pairs'])},
    ambiguous=
-   {outside['amb_partition'].get('gated_shared_surface', 0) - len(gated['amb_pairs']) - len(gated_coded['amb_pairs']) - len(gated_band['amb_pairs']) - len(gated_band2['amb_pairs']) - len(gated_band3['amb_pairs']) - len(gated_band4['amb_pairs']) - len(gated_band5['amb_pairs'])}; now exactly the pairs sharing no
-   df 2..{SURFACE_BAND5_DF_MAX} dictionary token, only df > {SURFACE_BAND5_DF_MAX} and/or
+   {outside['amb_partition'].get('gated_shared_surface', 0) - len(gated['amb_pairs']) - len(gated_coded['amb_pairs']) - len(gated_band['amb_pairs']) - len(gated_band2['amb_pairs']) - len(gated_band3['amb_pairs']) - len(gated_band4['amb_pairs']) - len(gated_band5['amb_pairs']) - len(gated_band6['amb_pairs'])}; now exactly the pairs sharing no
+   df 2..{SURFACE_BAND5_DF_MAX} dictionary token and not both-backticked
+   sharing a df {SURFACE_BAND5_DF_MAX + 1}..{SURFACE_BAND6_DF_MAX} token, only df > {SURFACE_BAND5_DF_MAX} and/or
    eligible-df 0..1 surface tokens),
    share-nothing same-section / different-section
    pairs, plain marker-less する/とする duties,
@@ -3405,7 +3641,9 @@ def surfaceTokenNames : List String := {surface_lean}
     `surfaceBand4Mask` marks the next band tier (df
     {SURFACE_BAND3_DF_MAX + 1}..{SURFACE_BAND4_DF_MAX}) inside it, compiler31
     `surfaceBand5Mask` marks the next band tier (df
-    {SURFACE_BAND4_DF_MAX + 1}..{SURFACE_BAND5_DF_MAX}) inside it, and compiler21
+    {SURFACE_BAND4_DF_MAX + 1}..{SURFACE_BAND5_DF_MAX}) inside it, compiler32
+    `surfaceBand6Mask` marks the next band tier (df
+    {SURFACE_BAND5_DF_MAX + 1}..{SURFACE_BAND6_DF_MAX}) inside it, and compiler21
     `surfaceAdjudicatedOverflowMask` marks the adjudicated
     extension tier (df {SURFACE_BAND_DF_MAX + 1}..{SURFACE_ADJUDICATED_BAND_DF_MAX} band plus the
     glyph/case word tokens adjudicated in compiler
@@ -3421,6 +3659,8 @@ def surfaceBand3Mask : Nat := {band3_mask}
 def surfaceBand4Mask : Nat := {band4_mask}
 
 def surfaceBand5Mask : Nat := {band5_mask}
+
+def surfaceBand6Mask : Nat := {band6_mask}
 
 def surfaceAdjudicatedOverflowMask : Nat := {adjudicated_mask}
 
@@ -4253,6 +4493,89 @@ private def synthGatedBand5SurfaceProhib : SClause :=
    [], "", 0, 0, 0, [], [], [], [], 0,
    surfaceBand5Mask, 0⟩
 
+/-- Compiler round 32 gated band6-surface slice: the
+    both-backticked sub-tier of the df 39..54 band
+    tier of the gated shared-surface residual left by
+    compiler round 31 (on the current spec the band
+    dictionary is the single token K:グリフ, df 54,
+    marked by `surfaceBand6Mask`; J:場合, df 68, is
+    the only dictionary token above 54).  A live
+    (non-mention, non-historical) must clause and
+    mustNot clause sharing a df 39..54 surface token,
+    no df 2..38 surface token, backtick object token
+    (specific, generic or rare dictionary) or thEmit
+    code, with BOTH sides backticked.  The
+    token-less-side remainder of the band (main 335)
+    stays in the gated residual: a both-code-less
+    token-less-side pair sharing only df > 5 tokens
+    is in the overflow channel, and a coded
+    token-less-side pair is a later slice; a pair
+    sharing a df 2..5 token is in
+    `surfaceCandidatePairs`, `gatedSurfaceCandidatePairs`
+    or `gatedCodedSurfaceCandidatePairs`, a pair
+    sharing a df 6..8 / 9..11 / 12..16 / 17..18 /
+    19..38 token is in the corresponding gated band
+    slice, a pair sharing a backtick token is in a
+    backtick channel or `gatedObjCandidatePairs`, and
+    thEmit-sharing pairs are the separate th_emit
+    category.  Enumerated separately, not merged
+    into the overflow channel; adjudicated in
+    reports/compiler32-k08.md.  The rest of the gated
+    shared-surface category (now exactly the pairs
+    sharing no df 2..38 dictionary token and not
+    both-backticked sharing a df 39..54 token) stays
+    UNADJUDICATED, counted in the header.  A
+    candidate is not a contradiction, and absence of
+    candidates would not prove absence of
+    contradiction. -/
+def gatedBand6SurfaceConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.objTokenCount != 0 && b.objTokenCount != 0
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBandMask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand2Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand3Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand4Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand5Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand6Mask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any
+        (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler32 chunked pair-list proof, as for the
+    gated-obj list above (chunks split by live must
+    clause; chunking changes only the proof form). -/
+{gated_band6_block}
+
+private def synthGatedBand6SurfaceDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [],
+   [7], "", 0, 0, 0, [], [], [], [], 0,
+   surfaceBand6Mask, 1⟩
+
+private def synthGatedBand6SurfaceProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [],
+   [], "", 0, 0, 0, [], [], [], [], 0,
+   surfaceBand6Mask, 1⟩
+
 /-- Round 11 overflow signal: at least two shared overflow
     tokens (clearing the lowest set bit leaves a bit). -/
 def overflowHasTwoBits (n : Nat) : Bool :=
@@ -4809,6 +5132,175 @@ theorem gated_band5_surface_nonvacuous :
     gatedBand5SurfaceConflictPair
         synthGatedBand5SurfaceDuty
         synthGatedBand5SurfaceDuty = false := by
+  decide
+
+
+/-- Non-vacuity and gate disjointness of the compiler32
+    gated band6-surface predicate: a both-backticked
+    pair sharing a df 39..54 band token (and no
+    df 2..38 token) fires it and not the surface,
+    gated-surface, gated coded-surface, gated
+    band-surface, gated band2-surface, gated
+    band3-surface, gated band4-surface, gated
+    band5-surface or overflow subset predicates; a
+    coded token-less-side sharing pair does not fire
+    it (the token-less-side remainder of the band
+    stays in the residual), and the same sharing pair
+    with both sides code-less and token-less is in
+    the overflow subset (adjword signal) and does
+    not fire it; both sides code-less but backticked
+    fires it again (the gate is the backtick
+    presence, not a coded side); sharing a df 2..5
+    token, a df 6..8 token, a df 9..11 token, a
+    df 12..16 token, a df 17..18 token, a df 19..38
+    token, a thEmit code or a rare backtick token
+    moves the pair out of the slice; same-modality
+    pairs do not fire. -/
+theorem gated_band6_surface_nonvacuous :
+    gatedBand6SurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = true ∧
+    surfaceConflictPair synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedSurfaceConflictPair synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedCodedSurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBandSurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBand2SurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBand3SurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBand4SurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBand5SurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    surfaceOverflowSubsetConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          objTokenCount := 0 }}
+        synthGatedBand6SurfaceProhib = false ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          thMention := [], objTokenCount := 0 }}
+        {{ synthGatedBand6SurfaceProhib with
+          objTokenCount := 0 }} = false ∧
+    surfaceOverflowSubsetConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          thMention := [], objTokenCount := 0 }}
+        {{ synthGatedBand6SurfaceProhib with
+          objTokenCount := 0 }} = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          thMention := [] }}
+        synthGatedBand6SurfaceProhib = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceTokenMask := 1 }} = false ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+      = false ∧
+    gatedBandSurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+      = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+      = false ∧
+    gatedBand2SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+      = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+      = false ∧
+    gatedBand3SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+      = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+      = false ∧
+    gatedBand4SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+      = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+      = false ∧
+    gatedBand5SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+        {{ synthGatedBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+      = true ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          thEmit := [9] }}
+        {{ synthGatedBand6SurfaceProhib with
+          thEmit := [9] }} = false ∧
+    gatedBand6SurfaceConflictPair
+        {{ synthGatedBand6SurfaceDuty with
+          rareObjTokens := [0] }}
+        {{ synthGatedBand6SurfaceProhib with
+          rareObjTokens := [0] }} = false ∧
+    gatedBand6SurfaceConflictPair
+        synthGatedBand6SurfaceDuty
+        synthGatedBand6SurfaceDuty = false := by
   decide
 
 
@@ -5392,6 +5884,74 @@ private def synthBand5SurfaceProhib : SClause :=
    [], "", 0, 0, 0, [], [], [], [], 0,
    surfaceBand5Mask, 1⟩
 
+/-- Compiler round 32 gated band6-surface slice,
+    ambiguous side: the both-backticked sub-tier of
+    the df 39..54 band tier of the gated
+    shared-surface residual left by compiler round
+    31 (on the current spec the band dictionary is
+    the single token K:グリフ, df 54, marked by
+    `surfaceBand6Mask`).  Opposite modality, BOTH
+    sides carrying a backtick object token, sharing
+    a df 39..54 surface token and no df 2..38
+    surface token, specific/generic/rare backtick
+    token or thEmit code.  The token-less remainder
+    is the ambiguous overflow channel whatever the
+    clause side's coding (that channel has no
+    coded-side gate), so on the current spec this is
+    the whole ambiguous df 39..54 band tier.
+    Enumerated separately, not merged into the
+    ambiguous overflow channel; adjudicated in
+    reports/compiler32-k08.md.  The rest of the
+    gated shared-surface category stays
+    UNADJUDICATED, counted in the header.  A
+    candidate is not a contradiction, and absence of
+    candidates would not prove absence of
+    contradiction. -/
+def ambGatedBand6SurfaceConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.objTokenCount != 0 && b.objTokenCount != 0
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBandMask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand2Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand3Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand4Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand5Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand6Mask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler32 chunked pair-list proof, as for the
+    ambiguous overflow subset below (chunks split by
+    ambiguous segment). -/
+{amb_gated_band6_block}
+
+private def synthAmbGatedBand6Surface : AClause :=
+  ⟨0, none, 0, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 0, surfaceBand6Mask, 1⟩
+
+private def synthBand6SurfaceProhib : SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [],
+   [], "", 0, 0, 0, [], [], [], [], 0,
+   surfaceBand6Mask, 1⟩
+
 /-- Round 11 ambiguous overflow-subset candidate
     predicate: opposite modality, at least one token-less
     side, sharing only df > 5 surface tokens (no df 2..5
@@ -5844,6 +6404,150 @@ theorem amb_gated_band5_surface_nonvacuous :
 
 
 
+/-- Non-vacuity and gate disjointness of the compiler32
+    ambiguous gated band6-surface predicate: a
+    both-backticked pair sharing a df 39..54 band
+    token (and no df 2..38 token) fires it and not
+    the weak-surface, gated-surface, gated
+    band-surface, gated band2-surface, gated
+    band3-surface, gated band4-surface, gated
+    band5-surface or ambiguous overflow subset
+    predicates; making the segment token-less moves
+    it to the ambiguous overflow subset (adjword
+    signal) and out of this slice, even with a coded
+    segment side; sharing a df 2..5 token, a df 6..8
+    token, a df 9..11 token, a df 12..16 token, a
+    df 17..18 token, a df 19..38 token or a thEmit
+    code moves the pair out of the slice. -/
+theorem amb_gated_band6_surface_nonvacuous :
+    ambGatedBand6SurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = true ∧
+    ambWeakSurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedSurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedBandSurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedBand2SurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedBand3SurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedBand4SurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedBand5SurfaceConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambSurfaceOverflowSubsetConflictPair
+        synthAmbGatedBand6Surface
+        synthBand6SurfaceProhib = false ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          objTokenCount := 0, thMention := [7] }}
+        synthBand6SurfaceProhib = false ∧
+    ambSurfaceOverflowSubsetConflictPair
+        {{ synthAmbGatedBand6Surface with
+          objTokenCount := 0, thMention := [7] }}
+        synthBand6SurfaceProhib = true ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceTokenMask := 1 }}
+        {{ synthBand6SurfaceProhib with
+          surfaceTokenMask := 1 }} = false ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+      = false ∧
+    ambGatedBandSurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand6Mask }}
+      = true ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+      = false ∧
+    ambGatedBand2SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand6Mask }}
+      = true ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+      = false ∧
+    ambGatedBand3SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand6Mask }}
+      = true ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+      = false ∧
+    ambGatedBand4SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand6Mask }}
+      = true ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+      = false ∧
+    ambGatedBand5SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+        {{ synthBand6SurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand6Mask }}
+      = true ∧
+    ambGatedBand6SurfaceConflictPair
+        {{ synthAmbGatedBand6Surface with
+          thEmit := [9] }}
+        {{ synthBand6SurfaceProhib with
+          thEmit := [9] }} = false := by
+  decide
+
+
 private def synthAmbWeakGeneric : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [0], [], 0, 0, 1⟩
@@ -6046,7 +6750,11 @@ end TrueSharp
                  gated_band5=len(
                      gated_band5["main_pairs"]),
                  amb_gated_band5=len(
-                     gated_band5["amb_pairs"]))
+                     gated_band5["amb_pairs"]),
+                 gated_band6=len(
+                     gated_band6["main_pairs"]),
+                 amb_gated_band6=len(
+                     gated_band6["amb_pairs"]))
     return src, stats
 
 
@@ -6096,7 +6804,9 @@ def main():
               f"gatedBand4Surface={st['gated_band4']}/"
               f"{st['amb_gated_band4']} "
               f"gatedBand5Surface={st['gated_band5']}/"
-              f"{st['amb_gated_band5']})")
+              f"{st['amb_gated_band5']} "
+              f"gatedBand6Surface={st['gated_band6']}/"
+              f"{st['amb_gated_band6']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -6147,6 +6857,8 @@ def main():
           f"{st['amb_gated_band4']} "
           f"gatedBand5Surface={st['gated_band5']}/"
           f"{st['amb_gated_band5']} "
+          f"gatedBand6Surface={st['gated_band6']}/"
+          f"{st['amb_gated_band6']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

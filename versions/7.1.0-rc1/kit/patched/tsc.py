@@ -214,8 +214,9 @@ def _fold_fixed(b, vals, round_mode=None):
     return None
 
 
-def _raw_may_leak_state(code, entry_loop=None):
-    """(may_leak, exit_loop) for a raw asm byte column.
+def _raw_may_leak_state(code, entry_loop=None,
+                        entry_round=None):
+    """(may_leak, exit_loop, exit_round) for a raw column.
 
     Abstract interpretation over a constant stack (int or None
     for unknown) plus the loop register.  The entry loop value
@@ -236,18 +237,25 @@ def _raw_may_leak_state(code, entry_loop=None):
     provably balanced and self-contained (final depth 0, never
     popping below the column's own pushes, branch depths
     matched) is MayLeakAsm.  exit_loop is the proven loop
-    value at column exit (int >= 1) or None; it is meaningful
-    only when may_leak is False.
+    value at column exit (int >= 1) or None and exit_round
+    the proven plain round mode at column exit or None
+    (compiler32: may_leak_fns carries both across raw
+    statements; the entry round mode is unknown unless the
+    caller proves it from a preceding column, exactly like
+    the entry loop); both are meaningful only when
+    may_leak is False.
     """
     if not isinstance(code, (bytes, bytearray)):
-        return True, None
+        return True, None, None
     stack = []       # int constants or None, bottom..top
     loop = entry_loop if isinstance(entry_loop, int) \
         and entry_loop >= 1 else None
-    # Round mode proven by an in-column setter, else None
-    # (compiler31; the entry mode is not assumed, for the
-    # same reason the entry loop is not).
-    round_mode = None
+    # Round mode proven by an in-column setter or by the
+    # caller's preceding column, else None (compiler31/32;
+    # the fn-entry mode is not assumed, for the same reason
+    # the entry loop is not).
+    round_mode = entry_round \
+        if entry_round in _ROUND_MODES.values() else None
     # frames: [entry_stack, entry_loop, entry_round,
     #          then_stack|None, then_loop, then_round]
     frames = []
@@ -256,21 +264,21 @@ def _raw_may_leak_state(code, entry_loop=None):
         b = code[i]; i += 1
         if 0xB0 <= b <= 0xB7:
             k = b - 0xB0 + 1
-            if i + k > n: return True, None
+            if i + k > n: return True, None, None
             stack.extend(code[i:i + k]); i += k
         elif 0xB8 <= b <= 0xBF:
             k = b - 0xB8 + 1
-            if i + 2 * k > n: return True, None
+            if i + 2 * k > n: return True, None, None
             for j in range(k):
                 stack.append(int.from_bytes(
                     code[i + 2 * j:i + 2 * j + 2], 'big',
                     signed=True))
             i += 2 * k
         elif b in (0x40, 0x41):
-            if i >= n: return True, None
+            if i >= n: return True, None, None
             k = code[i]; i += 1
             w = 1 if b == 0x40 else 2
-            if i + w * k > n: return True, None
+            if i + w * k > n: return True, None, None
             for j in range(k):
                 stack.append(code[i + j] if w == 1 else
                              int.from_bytes(
@@ -278,18 +286,18 @@ def _raw_may_leak_state(code, entry_loop=None):
                                  'big', signed=True))
             i += w * k
         elif b == 0x58:                    # IF
-            if not stack: return True, None
+            if not stack: return True, None, None
             stack.pop()
             frames.append([list(stack), loop, round_mode,
                            None, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][3] is not None: return True, None
+            if not frames or frames[-1][3] is not None: return True, None, None
             frames[-1][3] = list(stack); frames[-1][4] = loop
             frames[-1][5] = round_mode
             stack = list(frames[-1][0]); loop = frames[-1][1]
             round_mode = frames[-1][2]
         elif b == 0x59:                    # EIF
-            if not frames: return True, None
+            if not frames: return True, None, None
             entry, entry_loop, entry_round, then, then_loop, \
                 then_round = frames.pop()
             other = then if then is not None else entry
@@ -297,54 +305,54 @@ def _raw_may_leak_state(code, entry_loop=None):
                 else entry_loop
             other_round = then_round if then is not None \
                 else entry_round
-            if len(other) != len(stack): return True, None
+            if len(other) != len(stack): return True, None, None
             stack = [x if x == y else None
                      for x, y in zip(other, stack)]
             loop = other_loop if other_loop == loop else None
             round_mode = other_round \
                 if other_round == round_mode else None
         elif b == 0x17:                    # SLOOP
-            if not stack: return True, None
+            if not stack: return True, None, None
             v = stack.pop()
             loop = v if isinstance(v, int) and v >= 1 else None
         elif b in _LOOP_POPS:
-            if loop is None: return True, None
+            if loop is None: return True, None, None
             pops = loop + _LOOP_POPS[b]
-            if len(stack) < pops: return True, None
+            if len(stack) < pops: return True, None, None
             del stack[len(stack) - pops:]
             loop = 1
         elif b in _DELTA_OPS:
-            if not stack: return True, None
+            if not stack: return True, None, None
             v = stack.pop()
             if not isinstance(v, int) or v < 0 \
                     or len(stack) < 2 * v:
-                return True, None
+                return True, None, None
             del stack[len(stack) - 2 * v:]
         elif b == 0x20:                    # DUP
-            if not stack: return True, None
+            if not stack: return True, None, None
             stack.append(stack[-1])
         elif b == 0x23:                    # SWAP
-            if len(stack) < 2: return True, None
+            if len(stack) < 2: return True, None, None
             stack[-1], stack[-2] = stack[-2], stack[-1]
         elif b == 0x24:                    # DEPTH (caller depth)
             stack.append(None)
         elif b in (0x25, 0x26):            # CINDEX / MINDEX
-            if not stack: return True, None
+            if not stack: return True, None, None
             idx = stack.pop()
             if not isinstance(idx, int) \
                     or not 1 <= idx <= len(stack):
-                return True, None
+                return True, None, None
             if b == 0x25:
                 stack.append(stack[-idx])
             else:
                 stack.append(stack.pop(-idx))
         elif b == 0x8A:                    # ROLL
-            if len(stack) < 3: return True, None
+            if len(stack) < 3: return True, None, None
             a, c, d = stack.pop(), stack.pop(), stack.pop()
             stack.extend([c, a, d])
         elif b in _RAW_FIXED:
             pops, pushes = _RAW_FIXED[b]
-            if len(stack) < pops: return True, None
+            if len(stack) < pops: return True, None, None
             vals = [stack.pop() for _ in range(pops)]
             result = _fold_fixed(b, vals, round_mode) \
                 if pushes == 1 else None
@@ -354,8 +362,9 @@ def _raw_may_leak_state(code, entry_loop=None):
                 round_mode = None
             stack.extend([result] * pushes)
         else:
-            return True, None
-    return bool(frames) or bool(stack), loop
+            return True, None, None
+    return bool(frames) or bool(stack), loop, \
+        round_mode
 
 def raw_may_leak(code):
     """True if a raw asm byte column may leak or reset the stack,
@@ -444,7 +453,14 @@ def may_leak_fns(functions):
     statement, and any nested raw (inside if/while/...),
     breaks the chain: its entry loop is unknown again.  The
     fn-entry loop is not assumed to be 1 (standalone
-    generation has no entry GS restore).
+    generation has no entry GS restore).  Compiler32: the
+    proven exit round mode carries on the same chain (the
+    loop-preserving scalar statements and shared helpers
+    issue no round setter either, and a geometry shift or
+    user call breaks the chain for both components), so an
+    ODD/EVEN count in a later raw column folds under a
+    setter proven in an earlier column.  SROUND/S45ROUND
+    still unknown the mode; ROUND/NROUND still never fold.
     """
     direct, calls = set(), {}
     for name, fn in (functions or {}).items():
@@ -453,19 +469,24 @@ def may_leak_fns(functions):
         judged = set()
         if isinstance(body, list):
             entry_loop = None
+            entry_round = None
             for st in body:
                 if isinstance(st, tuple) and len(st) >= 2 \
                         and st[0] == 'raw':
-                    leak, exit_loop = _raw_may_leak_state(
-                        st[1], entry_loop)
+                    leak, exit_loop, exit_round = \
+                        _raw_may_leak_state(
+                            st[1], entry_loop, entry_round)
                     judged.add(id(st))
                     if leak:
                         direct.add(name)
                         entry_loop = None
+                        entry_round = None
                     else:
                         entry_loop = exit_loop
+                        entry_round = exit_round
                 elif not _stmt_preserves_loop(st):
                     entry_loop = None
+                    entry_round = None
         for node in _ast_nodes(body or []):
             if not node or id(node) in judged:
                 continue
