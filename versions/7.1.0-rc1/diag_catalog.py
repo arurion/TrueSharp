@@ -236,8 +236,11 @@ def contextual_hint(code: str, line_text: str = "",
     if code == "TH073" and detail:
         if "孤立" in detail or "参照" in detail:
             return ("replace で孤立する参照が残っています。"
-                    "[[modify.glyphs]] に対象グリフを列挙して"
-                    "命令除去を明示するか、keep-append に"
+                    "--list-references で参照グリフ全件と "
+                    "[[modify.glyphs]] へ貼れる対象リストを"
+                    "出力して命令除去を明示するか、"
+                    "--auto-remove-referencing-glyphs で自動除去を"
+                    "明示オプトインするか、keep-append に"
                     "戻してください。")
         if "対象リスト" in detail:
             return ("[[modify.glyphs]] へ宣言グリフを追加するか、"

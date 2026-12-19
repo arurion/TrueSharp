@@ -15,6 +15,41 @@ def make(path,glyphs,advances,lsbs=None,kern=None,hint_prog=None,prep_code=None,
     """glyphs: list of (name, codepoint or None, [contours as point lists]) ; GID0 = .notdef auto per spec 5.2.5.
     advances/lsbs are the completed metrics (spec 5.2.2) aligned with
     glyphs; lsbs=None falls back to bbox xmin per glyph."""
+    # post format 2.0 names are latin-1 Pascal strings: a CJK
+    # char-literal glyph name (e.g. glyph("漢")) cannot be stored
+    # as-is and used to fail synthesis, surfacing as a spurious
+    # TH111. Map such names to uniXXXX/uXXXXX (single char) or an
+    # ASCII-folded form, keeping hint_prog/kern keys consistent.
+    def _post_safe(name, cp):
+        try:
+            name.encode('latin-1')
+            if len(name) <= 63:
+                return name
+        except (UnicodeEncodeError, AttributeError):
+            pass
+        if cp is not None and len(name) == 1:
+            return ('uni%04X' % cp) if cp <= 0xFFFF else ('u%05X' % cp)
+        folded = ''.join(
+            ch if ord(ch) < 128 else '_%04X' % ord(ch) for ch in name)
+        return folded[:63] or 'glyph'
+    _rename = {}
+    _used = {'.notdef'}
+    _glyphs = []
+    for _name, _cp, _ct in glyphs:
+        _safe = _post_safe(_name, _cp)
+        _base, _i = _safe, 1
+        while _safe in _used:
+            _i += 1
+            _safe = '%s.%d' % (_base, _i)
+        _used.add(_safe)
+        _rename[_name] = _safe
+        _glyphs.append((_safe, _cp, _ct))
+    glyphs = _glyphs
+    if hint_prog:
+        hint_prog = {_rename.get(k, k): v for k, v in hint_prog.items()}
+    if kern:
+        kern = {(_rename.get(a, a), _rename.get(b, b)): v
+                for (a, b), v in kern.items()}
     notdef=[[(100,0),(100,1400),(924,1400),(924,0)][::-1][::-1],[(164,64),(860,64),(860,1336),(164,1336)]]
     # outer clockwise: (100,0)->(100,1400)->(924,1400)->(924,0) is clockwise in y-up; inner counter-clockwise
     allg=[('.notdef',None,notdef)]+glyphs

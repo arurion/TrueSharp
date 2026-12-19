@@ -457,7 +457,11 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
         # TH032/TH069 が仕様の約束である (compiler4 実フォント
         # 棚卸し: _font_contours が空輪郭に写すため TH004 が
         # 先行していた)。宣言グリフの実体で振り替える。
-        if d.code == 'TH004' and getattr(d, 'glyph', None) is not None \
+        # Contour[i] on a composite also surfaces as TH108 (the
+        # composite has no direct contours); spec 5.7.5.2 requires
+        # TH032 for any geometric operation on a composite glyph.
+        if d.code in ('TH004', 'TH108') \
+                and getattr(d, 'glyph', None) is not None \
                 and d.glyph < len(comp.glyphs):
             gname = comp.glyphs[d.glyph][0]
             try:
@@ -470,7 +474,8 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
                     'TH032',
                     f"複合グリフ {real!r} への幾何操作は不可 "
                     "(コンポーネント側グリフへ指定すること)")
-            if glyph is not None and glyph.numberOfContours == 0:
+            if glyph is not None and glyph.numberOfContours == 0 \
+                    and d.code == 'TH004':
                 raise gen.GenerateError(
                     mp.TH069,
                     f"輪郭数0グリフ {real!r} への幾何操作は不可")
@@ -889,9 +894,16 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
                 'exceptions': exceptions,
                 'inject': bool(info.get('inject', False)),
             }
+        # unsafe(IgnoreDof) は宣言単位で DoF 検証 (TH002) を免除する
+        # (仕様5.3)。fullpath 側の診断免除と生成側の輪郭別 DoF 判定を
+        # 一致させるため、フラグを GlyphProgram へ伝播する。多輪郭
+        # CJK グリフでは全輪郭アンカーか本免除が必須になる。
+        _flags = comp.glyph_flags[gi] \
+            if gi < len(getattr(comp, 'glyph_flags', [])) else set()
         glyphs.append(gen.GlyphProgram(
             unicode_cp=_name_to_cp(font, gname), ops=ops, stab=stab,
-            scalar_stmts=scalar_stmts))
+            scalar_stmts=scalar_stmts,
+            ignore_dof='IgnoreDof' in _flags))
     # 大域 tape の要素型 (K05 round4: top_tape_decls の elem)
     _top_elem = {}
     for _decl in getattr(comp, 'top_tape_decls', ()):

@@ -20,6 +20,12 @@ mode   = "keep-append"    # keep-append | replace
 stab_host_time = "forbid" # forbid | relocate
 # allow_checksum_mismatch = false
 # selector_band = 20      # Baseline/CapHeight band half-width (funits)
+# auto_remove_referencing_glyphs = false
+#   replace only, explicit opt-in: remove existing instructions of
+#   glyphs referencing replaced fpgm/cvt/Storage (reported in the
+#   summary). Without it, TH073 lists every referencing glyph;
+#   --list-references prints the full list plus a pasteable
+#   [[modify.glyphs]] target list and writes no output.
 
 # Per-component mode overrides (spec 5.7.2; gasp: keep | replace,
 # others: keep | replace | keep-append). Omit to follow mode.

@@ -79,20 +79,20 @@ main = open(MAIN, encoding="utf-8").read()
 
 # --- lexicon promotion snapshots -------------------------------
 mods = collections.Counter(c["modality"] for c in clauses)
-check("clauses 519 (must 323 / mustNot 181 / may 8 / "
+check("clauses 524 (must 324 / mustNot 181 / may 12 / "
       "should 6 / shouldNot 1)",
-      len(clauses) == 519 and mods == {
-          "must": 323, "mustNot": 181, "may": 8,
+      len(clauses) == 524 and mods == {
+          "must": 324, "mustNot": 181, "may": 12,
           "should": 6, "shouldNot": 1}, str(dict(mods)))
 check("diagnostic candidates 16 codes (10 + 9/19/32/41/64/104)",
       ex.candidates(clauses) == [4, 9, 19, 25, 32, 41, 64, 67,
                                  68, 74, 104, 111, 112, 113,
                                  116, 203],
       str(ex.candidates(clauses)))
-check("pair channels specific 65 / generic 241 / surface 291",
+check("pair channels specific 65 / generic 241 / surface 292",
       len(analysis["pairs"]) == 65
       and len(analysis["generic_pairs"]) == 241
-      and len(analysis["surface_pairs"]) == 291)
+      and len(analysis["surface_pairs"]) == 292)
 check("promoted forms are single mustNot markers",
       [m for _s, _e, m, _t in
        ex.markers_in("同座標頂点同士を引き裂いてはならない")]
@@ -109,10 +109,10 @@ check("promoted forms are single mustNot markers",
 
 # --- ambiguous inventory snapshots -----------------------------
 amb_counts = collections.Counter(a["amb_name"] for a in amb)
-check("ambClausesS 62 (ambProhib 18 / ambPermit 32 / "
+check("ambClausesS 64 (ambProhib 20 / ambPermit 32 / "
       "ambDuty 5 / ambShould 7), none historical",
-      len(amb) == 62 and amb_counts == {
-          "ambProhib": 18, "ambPermit": 32,
+      len(amb) == 64 and amb_counts == {
+          "ambProhib": 20, "ambPermit": 32,
           "ambDuty": 5, "ambShould": 7}
       and not any(a["historical"] for a in amb),
       str(dict(amb_counts)))
@@ -121,11 +121,11 @@ check("ambiguous forms in marked segments 22 / in 1.2 0 "
       amb_in_marked == 22 and amb_in_mention == 0)
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
-check("strong amb pairs 65, weak generic 218 / "
-      "surface 169 (enumerated+adjudicated round 10)",
-      len(amb_an["strong"]) == 65
-      and amb_an["weak_generic"] == 218
-      and amb_an["weak_surface"] == 169,
+check("strong amb pairs 75, weak generic 317 / "
+      "surface 171 (enumerated+adjudicated round 10)",
+      len(amb_an["strong"]) == 75
+      and amb_an["weak_generic"] == 317
+      and amb_an["weak_surface"] == 171,
       f"strong={len(amb_an['strong'])}")
 check("strong pairs share specific token or thEmit code, "
       "opposite modality",
@@ -175,7 +175,17 @@ check("ambKindNames + ambConflictPair in lean, no sorry",
 
 # --- strong-pair adjudication (round 9) ------------------------
 # Human adjudication of all 65 strong ambiguous pairs,
-# grouped by amb clause (17 groups).  None is a confirmed
+# grouped by amb clause (17 groups); compiler round 7
+# (reports/compiler7-k08.md) adds amb 53 (the keep-append
+# retained-FDEF-ID overlap / unprovable-ID TH073 fragment
+# of 5.7.6.1(i), classified ambProhib via 証明できない):
+# 10 new strong pairs sharing FDEF, adjudicated in the
+# new group below (75 pairs, 18 groups).  Clause indices
+# >= 451 remapped +2, amb indices >= 53 remapped +1.  A
+# parallel compiler-7 edit added amb 54 (partial-removal
+# ban) and clauses at 453 (keys/named remapped again);
+# strong pairs unchanged.
+# None is a confirmed
 # contradiction; absence is not proven.  Several amb
 # segments are not deontic at all on reading (inability
 # statement, definition, note recommendation); that is
@@ -244,8 +254,18 @@ AMB_ADJ = {
          "name, different actions", {}),
     52: ("uninterpretable embedded instructions are TH070, "
          "not silently dropped; unsupported-profile TH070 "
-         "emit duty is complementary", {"C": [505]}),
-    61: ("BMP ascending declaration recommended (7.2); "
+         "emit duty is complementary", {"C": [510]}),
+    53: ("compiler7: keep-append retained prep/glyph FDEF "
+         "proven ID overlapping the new function range, or "
+         "unprovable ID while new functions exist, is "
+         "TH073; new-function ID assignment duty is "
+         "complementary (it defines the range the retained "
+         "ID must not overlap), rest share only FDEF "
+         "(Dead exclusion, call depth, stack peak, frame "
+         "address, PushConst32 CALL, asm state leak, "
+         "FreeType jump limit), different actions",
+         {"C": [360]}),
+    63: ("BMP ascending declaration recommended (7.2); "
          "U+FFFF idRangeOffset reservation is a different "
          "action", {}),
 }
@@ -267,10 +287,10 @@ for ai, mains in by_amb.items():
         cats[cat] += len(lst)
     cats["D"] += len(mains) - len(named)
 check("amb strong: every pair adjudicated exactly once "
-      "(65 pairs, 17 amb groups)",
-      ok and sum(cats.values()) == 65, f"cats={dict(cats)}")
+      "(75 pairs, 18 amb groups)",
+      ok and sum(cats.values()) == 75, f"cats={dict(cats)}")
 check("amb adjudication categories C/S/D snapshot",
-      cats == {"C": 9, "S": 2, "D": 54}, str(cats))
+      cats == {"C": 10, "S": 2, "D": 63}, str(cats))
 
 # --- synthetic injection non-vacuity (python mirror) -----------
 synth_spec = """## 1.1 Synthetic

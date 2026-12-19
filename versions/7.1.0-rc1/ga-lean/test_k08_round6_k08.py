@@ -59,23 +59,30 @@ main = open(MAIN, encoding="utf-8").read()
 # clause indices; EXPECTED_PAIRS/ADJUDICATED below were
 # remapped by clause identity (pair set unchanged, verified)
 # and snapshots follow the new counts (reports/round9-k08.md).
+# Compiler round 7 (reports/compiler7-k08.md): two may
+# clauses (519 -> 521) added after clause 450; candidate
+# pairs (all <= 446) unchanged, classification snapshots
+# follow (subject +1, condition facet +1).  A parallel
+# compiler-7 edit added the auto-remove opt-in paragraph
+# at 453 (521 -> 524); candidate pairs still unchanged,
+# eligible must +1 (the reporting duty), snapshots follow.
 n_subj = sum(1 for c in clauses if c["subject_mask"])
 n_multi = sum(1 for c in clauses
               if bin(c["subject_mask"]).count("1") > 1)
 n_cond_facet = sum(1 for c in clauses if c["cond_mask"])
 n_cond_nums = sum(1 for c in clauses if c["cond_nums"])
-check("subject classified 438/519 (multi-hit 314, unclassified 81)",
-      (n_subj, n_multi) == (438, 314),
+check("subject classified 442/524 (multi-hit 317, unclassified 82)",
+      (n_subj, n_multi) == (442, 317),
       f"classified={n_subj} multi={n_multi}")
-check("condition-facet classified 90, cond-span numerals 80",
-      (n_cond_facet, n_cond_nums) == (90, 80),
+check("condition-facet classified 91, cond-span numerals 81",
+      (n_cond_facet, n_cond_nums) == (91, 81),
       f"facet={n_cond_facet} nums={n_cond_nums}")
-check("conditional but facet-unknown 70/160 (lexicon limit)",
+check("conditional but facet-unknown 73/164 (lexicon limit)",
       sum(1 for c in clauses
-          if c["has_cond"] and not c["cond_mask"]) == 70)
-check("code-less eligible 361 (must 224 / mustNot 137)",
-      len(analysis["eligible"]) == 361
-      and analysis["n_must"] == 224
+          if c["has_cond"] and not c["cond_mask"]) == 73)
+check("code-less eligible 362 (must 225 / mustNot 137)",
+      len(analysis["eligible"]) == 362
+      and analysis["n_must"] == 225
       and analysis["n_mustnot"] == 137)
 check("specific tokens 112, generic-only pairs 241 "
       "(round 7: enumerated + adjudicated; round 9: +16 vs "

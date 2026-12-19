@@ -183,28 +183,34 @@ for m in row_re.finditer(lean.split("\ndef clausesS :")[0]):
 # lexicon promotion of the general てはならない/てはならず
 # and continuative 禁止され、 (mustNot+27, reports/
 # round9-k08.md); candidate set grew by 6 codes, adjudicated
-# below.
-check("clause count snapshot 519", len(clauses) == 519,
+# below.  519 -> 521 in compiler round 7 (reports/
+# compiler7-k08.md): two may clauses for the replace static
+# proof (accept only if all conditions hold / unreachable
+# references may still be TH073); candidate set unchanged.
+# A parallel compiler-7 spec edit then added the
+# auto-remove opt-in paragraph (521 -> 524: may+2/must+1,
+# inserted at 453); candidate set still unchanged.
+check("clause count snapshot 524", len(clauses) == 524,
       f"reparse={len(clauses)}")
 check("lean rows == independent reparse (ordered, all fields)",
       lean_rows == clauses,
       f"lean={len(lean_rows)} reparse={len(clauses)}")
 check("spec SHA embedded in lean header", sha in lean, sha)
 mods = collections.Counter(c[2] for c in clauses)
-check("modality counts must323/mustNot181/may8/should6/shouldNot1",
-      mods == {"must": 323, "mustNot": 181, "may": 8,
+check("modality counts must324/mustNot181/may12/should6/shouldNot1",
+      mods == {"must": 324, "mustNot": 181, "may": 12,
                "should": 6, "shouldNot": 1}, str(dict(mods)))
 kinds = collections.Counter(c[3] for c in clauses)
-check("marker kinds en190/ja-only99/bilingual230",
-      kinds == {0: 190, 1: 99, 2: 230}, str(dict(kinds)))
+check("marker kinds en190/ja-only104/bilingual230",
+      kinds == {0: 190, 1: 104, 2: 230}, str(dict(kinds)))
 check("mention=5 historical=1",
       sum(c[4] for c in clauses) == 5
       and sum(c[5] for c in clauses) == 1)
 # round8: 73 -> 72; the TH238 clause rewording (worst r_t
 # re-measurement) dropped its explicit actor (clause 383).
 # Snapshot follow-up only; candidate sets are unchanged.
-check("explicit actor only 72/519 (implicit majority)",
-      sum(1 for c in clauses if c[7]) == 72)
+check("explicit actor only 73/524 (implicit majority)",
+      sum(1 for c in clauses if c[7]) == 73)
 check("every excerpt verbatim substring of cited line",
       all(c[10] in spec_lines[c[1] - 1] for c in clauses))
 check("no sorry/axiom/native_decide in semantic lean",

@@ -32,7 +32,7 @@
 - CFF／CFF2 輪郭（sfnt バージョン `OTTO`、または `CFF `／`CFF2` テーブルを持つもの）
 - フォントコレクション（`ttcf`）
 - WOFF／WOFF2（`wOFF`／`wOF2`）
-- 可変フォント（`fvar` テーブルを持つもの。`gvar` の有無によらない）
+- 可変フォント（`fvar` テーブルを持つもの。`gvar` の有無によらない）。`fvar` が無くてもバリエーションテーブル（`gvar`／`cvar`／`avar`／`HVAR`／`VVAR`／`MVAR`、または `GDEF` の Item Variation Store）を持つものは、軸定義なしでは意味を持たず保持出力が壊れたフォントになるため同様に `TH070` とする（`STAT` のみは静的フォントにも正当に存在するため対象外）
 - カラー／SVG グリフを主たる描画手段とするフォント（`COLR`、`CBDT`、`sbix`、`SVG ` テーブルの保持自体は §5 の保持規則に従うが、それらのグリフへの True# 幾何操作は対象外）
 
 ### 1.3 診断コード割当
@@ -64,6 +64,7 @@ input  = "input.ttf"
 output = "output.ttf"
 mode   = "keep-append"        # "replace" | "keep-append"
 stab_host_time = "forbid"     # "forbid" | "relocate"（§7.4）
+auto_remove_referencing_glyphs = false  # true の場合のみ参照グリフを自動除去（§6.1）
 allow_checksum_mismatch = false  # true の場合のみ、チェックサム不一致でも構造が読めれば継続（§1.4）
 
 # コンポーネント別上書き（省略時は mode に従う。gasp のみ既定 keep）
@@ -163,6 +164,8 @@ TrueType の Phantom Points（グリフ末尾の4点）は、Modify Profile に�
 **孤立参照の禁止**: `fpgm` または `cvt ` を置換する場合、保持される既存命令（非対象グリフ命令、keep 指定の `prep` 等）が旧 FDEF 番号・旧 CVT インデックスを参照し得る。静的走査で参照の無さを証明できない場合は `TH073` で診断して停止しなければならない（MUST）。利用者は、参照する全グリフを対象に含めるか、Keep＋Append モードを使うことで回避する。黙って旧参照を壊してはならない（MUST NOT）。
 
 **静的証明の範囲（7.1.0-rc1 で確定）**: 保持コードとは出力に残る既存命令列の全部をいう。すなわち keep／keep-append の `fpgm`・`prep`（keep-append の対象グリフでは旧命令列が前置として残る）、`glyph_instr = replace` の非対象グリフ、keep／keep-append の全グリフ、および輪郭数0グリフ埋め込み命令である。保持コードは PUSH オペランドを実デコードして読み飛ばす走査で検査し（オペランド値が opcode 値と一致しても参照とはみなさない）、次を全て満たす場合に限り受理してよい。(i) `fpgm` 置換時、保持コードに `CALL`／`LOOPCALL` が無く、保持される `fpgm` 自身の外の `FDEF` は、ジャンプ／`IDEF` の無い命令列で直前 `PUSH` の最終オペランドとして ID が確定し、かつ新規関数範囲の外にある場合に限り受理してよい（範囲内・証明不能は`TH073`。`maxFunctionDefs` は保持確定最大 ID+1 以上とする）。同様に `fpgm` keep-append 時も、保持 `prep`／グリフ内 `FDEF` の確定 ID が新規関数範囲 `[BaseFDEF, BaseFDEF+新規関数数)` と重なる場合、および新規関数があるのに ID を証明できない場合は `TH073`としてよい（無言の上書き防止）。(ii) `cvt ` 置換時、保持コードに CVT 参照命令（`RCVT`／`WCVTP`／`WCVTF`／`MIAP`／`MIRP`／`DELTAC1`〜`DELTAC3`）が無い。保持される `fpgm` 本体内の CVT 参照も含む。(iii) Storage 割当が 0 へ戻る場合（`fpgm`／`prep`／`glyph_instr` が全て replace で、既存 `maxStorage > 0` か新規割当・`stab` がある場合）、保持コードに `WS`／`RS` が無い（旧スロットは新規割当と重なり、`maxStorage` も縮み得る）。(iv) 保持コードに `IDEF`（opcode 再定義）・`DEBUG`・`GETVARIATION`・予約 opcode・切断した PUSH オペランド・対応しない `FDEF`／`ENDF` が無く、`WE_HAVE_INSTRUCTIONS` フラグだけあって命令列が読めない複合グリフが無い。到達可能性は解析せず、到達不能コード内の参照でも `TH073` としてよい（保守的）。`prep` 置換に伴う Graphics State・初期化副作用への依存は孤立参照ではなく replace 指定自体の意味論であり、本証明の範囲外である。
+
+**参照列挙と自動除去の明示オプトイン（7.1.0-rc1）**: 孤立参照で`TH073` とする場合、実装は原因保持コード（参照グリフ、保持 `prep`／`fpgm`）を全件列挙して診断へ添付してよい。設定 `auto_remove_referencing_glyphs = true` が明示された場合に限り、原因が全て `glyph_instr = replace` の非対象グリフであるとき、それらを空操作対象として自動追加し既存命令を除去してよい（除去したグリフは報告しなければならない）。保持 `prep`／`fpgm` 等グリフ除去で解消できない原因が混ざる場合は部分除去せず `TH073` とする。参照命令自体の書き換え（旧 FDEF 番号・旧 CVT インデックス・旧 Storage スロットの付け替え）は行わない。既定は列挙のみで自動除去しない。
 
 ### 6.2 Keep＋Append モード
 

@@ -34,6 +34,31 @@ extract_semantic71.py (reports/round12-k04k08.md):
   pairs so a regeneration that drops one fails and
   forces an explicit recorded removal.
 
+Compiler round 7 (reports/compiler7-k08.md): spec edits
+(extensions .tsharp/.trs, replace static proof, FDEF
+range) added two may clauses after clause 450 and one
+ambProhib fragment (amb 53, keep-append retained-FDEF-ID
+overlap / unprovable-ID TH073).  Main overflow/subset/
+section-only pair sets are unchanged by identity (clause
+indices >= 451 remapped +2 in MAIN_ADJ); amb overflow
+grows 1018 -> 1058 and the subset 202 -> 209, all 40
+new pairs involving amb 53: 7 band/multi pairs join the
+round-11 subset (adjudicated in test_k08_round11_k08.py),
+33 single-token df>=9 different-line/different-section
+pairs join the UNADJUDICATED residual (816 -> 849), and
+the section-only set is unchanged by identity (amb
+indices >= 53 remapped +1 in AMB_ADJ).  The other new
+amb-53 pairs (strong 10, weak-generic 45, weak-surface
+2) are adjudicated in the round-9/10 tests.  A parallel
+compiler-7 edit then added amb 54 (partial-removal ban)
+and the auto-remove duty 455: main overflow 2283 ->
+2301 (18 residual pairs vs 455, subset/section-only
+unchanged by identity), amb overflow 1058 -> 1099 and
+subset 209 -> 214 (amb-54 multi 3 in the round-11
+subset, section-only 2 adjudicated below, residual
++36; residual totals 1685/885).  Keys/named remapped
+again (amb >= 54 +1, clause >= 453 +3).
+
 Candidate generation + adjudication, NOT a proof of
 absence of contradiction.  No GA/freeze/completion claim.
 
@@ -121,12 +146,12 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2283 / amb 1018, subset 616 / 202, "
-      "section-only 137 / 56, residual 1667 / 816",
+check("overflow main 2301 / amb 1099, subset 616 / 214, "
+      "section-only 137 / 58, residual 1685 / 885",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2283, 1018, 616, 202, 137, 56)
-      and len(mo) - len(msub) == 1667
-      and len(ao) - len(asub) == 816)
+       len(msec), len(asec)) == (2301, 1099, 616, 214, 137, 58)
+      and len(mo) - len(msub) == 1685
+      and len(ao) - len(asub) == 885)
 check("section-only classification snapshot main",
       classify(msec, clauses, clauses)["cond"]
       == [sum(1 for a, b, _t in msec
@@ -143,11 +168,11 @@ check("section-only classification snapshot main",
            classify(msec, clauses, clauses).items()
            if k != "shared_tokens"}))
 check("section-only classification snapshot amb",
-      classify(asec, amb, clauses)["distinct_left"] == 15
-      and classify(asec, amb, clauses)["same_section"] == 56
+      classify(asec, amb, clauses)["distinct_left"] == 16
+      and classify(asec, amb, clauses)["same_section"] == 58
       and classify(asec, amb, clauses)["same_line"] == 0
       and classify(asec, amb, clauses)["subject_overlap"]
-      == 20,
+      == 22,
       str({k: v for k, v in
            classify(asec, amb, clauses).items()
            if k != "shared_tokens"}))
@@ -161,7 +186,7 @@ check("section-only shared tokens are single df>=9, "
           ("J:候補辺", 9)]
       and collections.Counter(t[0] for _a, _b, t in asec)
       .most_common(2)
-      == [("J:場合", 25), ("J:候補", 13)])
+      == [("J:場合", 27), ("J:候補", 13)])
 
 
 def residual(pairs, subset):
@@ -186,15 +211,15 @@ check("subset is exactly the signal pairs; residual is "
               and amb[a]["line"] != clauses[b]["line"]
               and amb[a]["sec_idx"] != clauses[b]["sec_idx"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1667, 816))
+      and (len(mres), len(ares)) == (1685, 885))
 check("round11 subset is the band/multi/line part "
-      "(479 / 146) and disjoint from section-only",
+      "(479 / 156) and disjoint from section-only",
       sum(1 for a, b, t in msub
           if set(signal(a, b, t, clauses, clauses))
           - {"section"}) == 479
       and sum(1 for a, b, t in asub
               if set(signal(a, b, t, amb, clauses))
-              - {"section"}) == 146)
+              - {"section"}) == 156)
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -386,14 +411,14 @@ MAIN_ADJ = {
     417: ("allocation must not overlap other locals/"
           "scratch/tape; displacement derivation duty "
           "different action", {}),
-    459: ("existing code reference targets must not "
+    464: ("existing code reference targets must not "
           "change; Keep+Append allocation-base duty "
-          "complementary", {"C": [458]}),
-    460: ("duplicate marker row of 459; same "
-          "adjudication", {"C": [458]}),
+          "complementary", {"C": [463]}),
+    465: ("duplicate marker row of 464; same "
+          "adjudication", {"C": [463]}),
 }
 
-# --- amb section-only adjudication (56 pairs, 15 groups) -------
+# --- amb section-only adjudication (58 pairs, 16 groups) -------
 AMB_ADJ = {
     16: ("pair-formation definition (overlap >= 1/2, "
          "positive facing distance); tie/no-extra-key, "
@@ -445,7 +470,13 @@ AMB_ADJ = {
     45: ("component placement/bbox/flag encoding "
          "definition; implicit contour-access "
          "prohibition complementary", {"C": [376]}),
-    61: ("recommendation of BMP-ascending declaration "
+    54: ("compiler7: causes not removable by glyph "
+         "removal mixed in means no partial removal, "
+         "TH073; the same-section isolated-reference "
+         "duty (unprovable absence of reference is "
+         "TH073, duplicate marker rows) is complementary",
+         {"C": [447, 448]}),
+    63: ("recommendation of BMP-ascending declaration "
          "for large fonts, not a duty; no-broken/partial-"
          "output prohibition different action", {}),
 }
@@ -478,7 +509,7 @@ def adjudicate(name, pairs, table, total, key):
 main_cats = adjudicate("main section-only subset", msec,
                        MAIN_ADJ, 137, lambda a, b: b)
 amb_cats = adjudicate("amb section-only subset", asec,
-                      AMB_ADJ, 56, lambda a, b: a)
+                      AMB_ADJ, 58, lambda a, b: a)
 print(f"adjudication categories main={dict(main_cats)} "
       f"amb={dict(amb_cats)} (confirmed contradictions 0)")
 
@@ -542,7 +573,7 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      f"absorbed; overflow residual 1667/816 "
+      f"absorbed; overflow residual 1685/885 "
       f"unadjudicated; absence of contradiction "
       f"unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

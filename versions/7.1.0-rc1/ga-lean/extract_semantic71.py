@@ -221,6 +221,19 @@ Round 12 extension (reports/round12-k04k08.md):
   leaves it), so the surface side is still not
   df-independent.
 
+Compiler round 7 re-adjudication (reports/compiler7-k08.md):
+- Spec edits since round 12 (extensions .tsharp/.trs,
+  replace static proof, FDEF range, auto-remove opt-in)
+  added may/must clauses and two ambProhib fragments
+  (keep-append retained-FDEF-ID overlap TH073; partial-
+  removal ban).  Every new candidate pair in the
+  enumerated channels was adjudicated in the round-7/9/
+  10/11/12 tests (confirmed contradictions 0); new
+  single-token df >= 9 different-line/different-section
+  overflow pairs joined the UNADJUDICATED residual.
+  Adjudication tables were remapped by clause identity
+  for the index shifts; no pair was silently dropped.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -1258,7 +1271,9 @@ def generate(spec_text):
    {len(analysis['overflow_subset_pairs'])}) and
    ambSurfaceOverflowSubsetCandidatePairs (ambiguous=
    {len(amb_analysis['overflow_subset_pairs'])}), all
-   adjudicated (reports/round11-k08.md).  The remaining
+   adjudicated (reports/round11-k08.md,
+   reports/round12-k04k08.md; compiler round 7 new pairs
+   adjudicated in reports/compiler7-k08.md).  The remaining
    overflow pairs (main=
    {analysis['surface_overflow'] - len(analysis['overflow_subset_pairs'])},
    ambiguous=

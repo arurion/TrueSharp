@@ -20,6 +20,9 @@ CLI-level extensions documented in README.md):
     stab_host_time = "forbid"   # forbid | relocate
     allow_checksum_mismatch = false
     selector_band = 20          # non-negative integer (funits)
+    auto_remove_referencing_glyphs = false
+                                # replace: opt-in removal of glyphs
+                                # referencing replaced fpgm/cvt/Storage
 
     [modify.components]         # per-component mode overrides
     fpgm = "keep-append"        # keep | replace | keep-append
@@ -64,6 +67,7 @@ _TOP_KEYS = {"profile", "output", "outline_json", "outline_font",
              "format", "check", "quiet", "verbose"}
 _MODIFY_KEYS = {"input", "output", "mode", "stab_host_time",
                 "allow_checksum_mismatch", "selector_band",
+                "auto_remove_referencing_glyphs",
                 "components", "glyphs"}
 _COMPONENT_VALUES = {
     "fpgm": ("keep", "replace", "keep-append"),
@@ -236,6 +240,10 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             modify["allow_checksum_mismatch"] = _bool(
                 path, "modify.allow_checksum_mismatch",
                 section["allow_checksum_mismatch"])
+        if "auto_remove_referencing_glyphs" in section:
+            modify["auto_remove_referencing_glyphs"] = _bool(
+                path, "modify.auto_remove_referencing_glyphs",
+                section["auto_remove_referencing_glyphs"])
         if "selector_band" in section:
             value = section["selector_band"]
             if isinstance(value, bool) or not isinstance(value, int) \
@@ -294,6 +302,9 @@ def merge(args, cfg: dict, cli_format) -> tuple[str, dict]:
         modify.get("allow_checksum_mismatch"), False)
     args.selector_band = pick(args.selector_band,
                               modify.get("selector_band"), None)
+    args.auto_remove_referencing_glyphs = pick(
+        getattr(args, "auto_remove_referencing_glyphs", None),
+        modify.get("auto_remove_referencing_glyphs"), False)
 
     cli_input = args.input_font
     if args.profile == "auto":

@@ -87,8 +87,19 @@ mo = analysis["overflow_pairs"]
 ao = amb_an["overflow_pairs"]
 # Round 12 added a fourth (section) signal to the subset
 # (616/202; reports/round12-k04k08.md, adjudicated in
-# test_k08_round12_k08.py).  This test pins the round-11
-# subset (band/multi/line only, 479/146) and its
+# test_k08_round12_k08.py).  Compiler round 7 (reports/
+# compiler7-k08.md): new amb 53 adds 40 overflow pairs,
+# 7 of them in this band/multi/line subset (153), the
+# other 33 single-token df>=9 different-line pairs join
+# the residual below; main pairs unchanged by identity.
+# Clause indices >= 451 remapped +2, amb >= 53 remapped
+# +1 in the adjudication tables.  A parallel compiler-7
+# edit added amb 54 (partial-removal ban: overflow +38,
+# subset +3 multi pairs adjudicated below, residual +35)
+# and the auto-remove duty 455 (main overflow +18 and
+# amb overflow +3, all residual); keys/named remapped
+# again (amb >= 54 +1, clause >= 453 +3).  This test
+# pins the round-11 subset (479/156) and its
 # adjudication below, so filter the section-only pairs
 # out; they are not dropped from adjudication, they moved
 # to the round-12 test.
@@ -142,34 +153,34 @@ def df_band(toks):
     m = min(sdf[t] for t in toks)
     return ("6-8" if m <= 8 else "9-10" if m <= 10
             else "11-15" if m <= 15 else "16-25" if m <= 25
-            else "26-52" if m <= 52 else "53" if m == 53
-            else "67")
+            else "26-52" if m <= 52 else "54" if m == 54
+            else "68")
 
 
 # --- whole-overflow mechanical classification ------------------
-check("overflow main 2283 / amb 1018, subset 479 / 146, "
-      "residual 1804 / 872",
+check("overflow main 2301 / amb 1099, subset 479 / 156, "
+      "residual 1822 / 943",
       (len(mo), len(ao), len(msub), len(asub))
-      == (2283, 1018, 479, 146)
-      and len(mo) - len(msub) == 1804
-      and len(ao) - len(asub) == 872)
+      == (2301, 1099, 479, 156)
+      and len(mo) - len(msub) == 1822
+      and len(ao) - len(asub) == 943)
 check("main overflow classification snapshot",
       classify(mo, clauses, clauses) == dict(
-          n=2283, cond=[990, 630, 646, 17], distinct_left=206,
+          n=2301, cond=[990, 637, 657, 17], distinct_left=207,
           distinct_right=116, same_section=231, same_line=29,
-          subject_overlap=1033, primary_same=386,
-          shared_counts={1: 2038, 2: 230, 3: 11, 4: 4},
+          subject_overlap=1043, primary_same=393,
+          shared_counts={1: 2056, 2: 230, 3: 11, 4: 4},
           tokenless={(True, True): 718, (True, False): 369,
-                     (False, True): 1196}),
+                     (False, True): 1214}),
       str(classify(mo, clauses, clauses)))
 check("amb overflow classification snapshot",
       classify(ao, amb, clauses) == dict(
-          n=1018, cond=[312, 166, 380, 160], distinct_left=47,
-          distinct_right=281, same_section=91, same_line=12,
-          subject_overlap=442, primary_same=197,
-          shared_counts={1: 954, 2: 60, 3: 4},
-          tokenless={(True, True): 227, (True, False): 335,
-                     (False, True): 456}),
+          n=1099, cond=[312, 182, 423, 182], distinct_left=49,
+          distinct_right=283, same_section=93, same_line=12,
+          subject_overlap=498, primary_same=223,
+          shared_counts={1: 1029, 2: 66, 3: 4},
+          tokenless={(True, True): 227, (True, False): 338,
+                     (False, True): 534}),
       str(classify(ao, amb, clauses)))
 check("main subset classification snapshot",
       classify(msub, clauses, clauses) == dict(
@@ -182,23 +193,23 @@ check("main subset classification snapshot",
       str(classify(msub, clauses, clauses)))
 check("amb subset classification snapshot",
       classify(asub, amb, clauses) == dict(
-          n=146, cond=[70, 41, 29, 6], distinct_left=35,
+          n=156, cond=[70, 45, 32, 9], distinct_left=37,
           distinct_right=99, same_section=35, same_line=12,
-          subject_overlap=66, primary_same=27,
-          shared_counts={1: 82, 2: 60, 3: 4},
+          subject_overlap=75, primary_same=32,
+          shared_counts={1: 86, 2: 66, 3: 4},
           tokenless={(True, True): 47, (True, False): 35,
-                     (False, True): 64}),
+                     (False, True): 74}),
       str(classify(asub, amb, clauses)))
 check("df bands main/amb",
       collections.Counter(df_band(t) for _a, _b, t in mo)
       == {"6-8": 260, "9-10": 247, "11-15": 343,
-          "16-25": 375, "26-52": 207, "53": 254, "67": 597}
+          "16-25": 375, "26-52": 207, "54": 261, "68": 608}
       and collections.Counter(df_band(t) for _a, _b, t in ao)
-      == {"6-8": 99, "9-10": 90, "11-15": 111,
-          "16-25": 55, "53": 157, "67": 506})
+      == {"6-8": 103, "9-10": 90, "11-15": 113,
+          "16-25": 55, "54": 173, "68": 565})
 check("dominant generic surface words: only-case / "
-      "only-glyph / subset-of-both main 597/254/851, "
-      "amb 506/153/663; residual 596/253/849, 504/153/657",
+      "only-glyph / subset-of-both main 608/261/869, "
+      "amb 565/163/738; residual 607/260/867, 563/163/726",
       (sum(t == ["J:場合"] for _a, _b, t in mo),
        sum(t == ["K:グリフ"] for _a, _b, t in mo),
        sum(set(t) <= {"J:場合", "K:グリフ"}
@@ -207,7 +218,7 @@ check("dominant generic surface words: only-case / "
        sum(t == ["K:グリフ"] for _a, _b, t in ao),
        sum(set(t) <= {"J:場合", "K:グリフ"}
            for _a, _b, t in ao))
-      == (597, 254, 851, 506, 153, 663))
+      == (608, 261, 869, 565, 163, 738))
 check("signal combos main/amb",
       collections.Counter(signal(a, b, t, clauses, clauses)
                           for a, b, t in msub)
@@ -217,17 +228,17 @@ check("signal combos main/amb",
           ("multi", "line"): 3}
       and collections.Counter(signal(a, b, t, amb, clauses)
                               for a, b, t in asub)
-      == {("band",): 72, ("multi",): 37,
+      == {("band",): 76, ("multi",): 43,
           ("band", "multi"): 25, ("line",): 10,
           ("band", "multi", "line"): 2})
 check("amb kinds overflow/subset",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in ao)
-      == {"ambProhib": 546, "ambPermit": 319,
+      == {"ambProhib": 627, "ambPermit": 319,
           "ambShould": 88, "ambDuty": 65}
       and collections.Counter(amb[a]["amb_name"]
                               for a, _b, _t in asub)
-      == {"ambProhib": 66, "ambPermit": 60,
+      == {"ambProhib": 76, "ambPermit": 60,
           "ambDuty": 14, "ambShould": 6})
 
 # --- subset/residual partition, independently recomputed -------
@@ -250,7 +261,7 @@ check("subset is exactly the signal pairs; residual is "
       and all(len(t) == 1 and sdf[t[0]] >= 9
               and amb[a]["line"] != clauses[b]["line"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1804, 872))
+      and (len(mres), len(ares)) == (1822, 943))
 check("subset disjoint from earlier channels",
       not ({(a, b) for a, b, _t in msub}
            & {(a, b) for a, b, _t in analysis["pairs"]})
@@ -270,15 +281,15 @@ check("subset disjoint from earlier channels",
                   in amb_an["weak_surface_pairs"]})
       and not ({(a, b) for a, b, _t in asub}
                & {(a, b) for a, b, _t in amb_an["rare_pairs"]}))
-check("overflow dictionary 153 tokens, band tier 81 "
-      "(df6/7/8 = 39/23/19)",
-      len(analysis["surface_overflow_tokens"]) == 153
-      and len(analysis["surface_band_tokens"]) == 81
+check("overflow dictionary 154 tokens, band tier 82 "
+      "(df6/7/8 = 40/23/19)",
+      len(analysis["surface_overflow_tokens"]) == 154
+      and len(analysis["surface_band_tokens"]) == 82
       and collections.Counter(
           sdf[t] for t in analysis["surface_band_tokens"])
-      == {6: 39, 7: 23, 8: 19})
+      == {6: 40, 7: 23, 8: 19})
 check("band-only boundary dependence main 88 at df6 / "
-      "77 at df8, amb 39 / 24",
+      "77 at df8, amb 39 / 28",
       (sum(signal(a, b, t, clauses, clauses) == ("band",)
            and min(sdf[x] for x in t) == 6
            for a, b, t in msub),
@@ -290,7 +301,7 @@ check("band-only boundary dependence main 88 at df6 / "
            for a, b, t in asub),
        sum(signal(a, b, t, amb, clauses) == ("band",)
            and min(sdf[x] for x in t) == 8
-           for a, b, t in asub)) == (88, 77, 39, 24))
+           for a, b, t in asub)) == (88, 77, 39, 28))
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -436,7 +447,7 @@ MAIN_ADJ = {
           "selector name; merge/result-matching/edge-"
           "definition/determinism duties are complementary, "
           "確定/検証/セレクタ surface duties different "
-          "actions", {"C": [117, 118, 132, 160, 501]}),
+          "actions", {"C": [117, 118, 132, 160, 506]}),
     139: ("curve_extreme is part of the single extraction "
           "API; result-matching, same-rule and extraction-"
           "rule duties are complementary, rest different "
@@ -512,7 +523,7 @@ MAIN_ADJ = {
     229: ("optional choices must not change judgements; "
           "helper-length cap and canonical storage "
           "judgement are complementary, helper-placement "
-          "duties different actions", {"C": [242, 461]}),
+          "duties different actions", {"C": [242, 466]}),
     231: ("smaller generation does not accept an "
           "over-limit program; INSTCTRL duty shares only "
           "guarantee/byte words, different action", {}),
@@ -594,9 +605,9 @@ MAIN_ADJ = {
     427: ("unsupported input must not silently become a "
           "broken font; verify-before-finalize is "
           "complementary, output duties different actions",
-          {"C": [485]}),
+          {"C": [490]}),
     428: ("duplicate marker row of 427; same adjudication",
-          {"C": [485]}),
+          {"C": [490]}),
     443: ("metadata must not be overwritten with "
           "Standalone fixed values; diagnose-unspecified "
           "Modify input is complementary", {"C": [221]}),
@@ -604,58 +615,58 @@ MAIN_ADJ = {
           {"C": [221]}),
     446: ("Phantom Points excluded from Modify extraction; "
           "selector/Modify duties different actions", {}),
-    452: ("direct-API functions are all output, Dead "
+    457: ("direct-API functions are all output, Dead "
           "exclusion does not apply; source/function duties "
           "different actions", {}),
-    457: ("annotations must not change generated bytes; "
+    462: ("annotations must not change generated bytes; "
           "phase-skip duty shares only generation/byte "
           "words, different action", {}),
-    459: ("existing code references must not change; GS "
+    464: ("existing code references must not change; GS "
           "initialization before entry does not change "
-          "references, complementary", {"C": [462, 463]}),
-    460: ("duplicate marker row of 459; same adjudication",
-          {"C": [462, 463]}),
-    471: ("relocation target allocated at the head, no "
+          "references, complementary", {"C": [467, 468]}),
+    465: ("duplicate marker row of 461; same adjudication",
+          {"C": [467, 468]}),
+    476: ("relocation target allocated at the head, no "
           "overlap; head-word duties different actions", {}),
-    478: ("zero-contour generated payload is not saved/"
+    483: ("zero-contour generated payload is not saved/"
           "counted, embedded existing instructions are; "
           "preserving unchanged glyphs is complementary, "
           "keep/instruction duties different actions",
           {"C": [445]}),
-    480: ("input file is read-only; temp-file output with "
+    485: ("input file is read-only; temp-file output with "
           "atomic rename is complementary, CLI duty "
-          "different action", {"C": [482]}),
-    481: ("duplicate marker row of 480; same adjudication",
-          {"C": [482]}),
-    483: ("on failure delete the temp file, leave no "
+          "different action", {"C": [487]}),
+    486: ("duplicate marker row of 482; same adjudication",
+          {"C": [487]}),
+    488: ("on failure delete the temp file, leave no "
           "partial output; temp-file-plus-rename is "
           "complementary, leak/CLI duties different "
-          "actions", {"C": [482]}),
-    484: ("duplicate marker row of 483; same adjudication",
-          {"C": [482]}),
-    489: ("ambiguous extraction must not silently pick by "
+          "actions", {"C": [487]}),
+    489: ("duplicate marker row of 485; same adjudication",
+          {"C": [487]}),
+    494: ("ambiguous extraction must not silently pick by "
           "heuristic; speedup only on result match is "
           "complementary", {"C": [132]}),
-    493: ("fatal errors generate no output; output duties "
+    498: ("fatal errors generate no output; output duties "
           "different actions", {}),
-    497: ("registry/text mismatch must not be frozen; "
+    502: ("registry/text mismatch must not be frozen; "
           "edge-definition and Modify-unsupported duties "
           "share only rc64/64, different actions", {}),
-    499: ("runtime truncation is not normal completion; "
+    504: ("runtime truncation is not normal completion; "
           "result/race/result duties different actions", {}),
-    500: ("infinite loops and over-limit are not success; "
+    505: ("infinite loops and over-limit are not success; "
           "loop duties (worklist, merge, for-scope, helper) "
           "different actions", {}),
-    503: ("curve material judgement is exact; considering "
+    508: ("curve material judgement is exact; considering "
           "every critical position exactly is "
           "complementary", {"C": [112]}),
-    506: ("unsupported features must not generate broken/"
+    511: ("unsupported features must not generate broken/"
           "partial fonts; maintaining 5.2 as Standalone is "
           "scope-disjoint, font/glyph generation duties "
           "different actions", {"S": [418]}),
 }
 
-# --- amb subset adjudication (146 pairs, 35 amb groups) --------
+# --- amb subset adjudication (156 pairs, 37 amb groups) --------
 AMB_ADJ = {
     0: ("single leading BOM permitted; relocation-head and "
         "file duties different actions", {}),
@@ -732,7 +743,7 @@ AMB_ADJ = {
          "unfixable from DoF (inability rationale); "
          "ambiguous-extraction TH067 is complementary, "
          "確定/一意 duties different actions",
-         {"C": [502]}),
+         {"C": [507]}),
     41: ("non-simultaneously-active function chains may "
          "share frame slots; candidate-edge sharing and "
          "TH-priority duties different actions", {}),
@@ -751,18 +762,33 @@ AMB_ADJ = {
     51: ("target glyph specifiable by gid/name/unicode, "
          "singly or combined; tape-type specification ban "
          "different action", {}),
-    53: ("only legal pure-computation instructions may be "
+    53: ("compiler7: keep-append retained prep/glyph FDEF "
+         "proven ID overlapping the new function range, or "
+         "unprovable ID while new functions exist, is "
+         "TH073; duties share only 確定/場合+グリフ "
+         "(extraction determinism, kerning/duplicate-"
+         "unicode diagnostics, zero-contour payload "
+         "TH069, type-check scope, output verification, "
+         "static resource diagnosis), different actions",
+         {}),
+    54: ("compiler7: causes not removable by glyph "
+         "removal mixed in means no partial removal, "
+         "TH073; duties share only 場合+グリフ "
+         "(kerning/duplicate-unicode diagnostics, "
+         "zero-contour payload TH069), different actions",
+         {}),
+    55: ("only legal pure-computation instructions may be "
          "added to composite glyphs; geometry/access bans "
          "are complementary, placement and zero-contour "
          "bans scope-disjoint",
-         {"C": [376, 382, 383], "S": [304, 478]}),
-    54: ("Modify fpgm=replace example is TH073 unless "
+         {"C": [376, 382, 383], "S": [304, 483]}),
+    56: ("Modify fpgm=replace example is TH073 unless "
          "reference proof exists; case/glyph diagnostic "
          "duties different actions", {}),
-    59: ("existing CALL unknown MayLeakAsm stopped at "
+    61: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; verification/helper/Standalone/offset "
          "duties different actions", {}),
-    61: ("BMP ascending declaration recommended for large "
+    63: ("BMP ascending declaration recommended for large "
          "fonts; source duties different actions", {}),
 }
 
@@ -794,10 +820,10 @@ def adjudicate(name, pairs, table, total, key):
 main_cats = adjudicate("main overflow subset", msub,
                        MAIN_ADJ, 479, lambda a, b: b)
 amb_cats = adjudicate("amb overflow subset", asub,
-                      AMB_ADJ, 146, lambda a, b: a)
+                      AMB_ADJ, 156, lambda a, b: a)
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 96, "S": 8, "D": 375}
-      and amb_cats == {"C": 19, "S": 8, "D": 119},
+      and amb_cats == {"C": 19, "S": 8, "D": 129},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # --- synthetic df migration: subset boundary is df-dependent ---
@@ -867,9 +893,9 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; round11 residual 1804/872 of which "
-      "same-section 137/56 adjudicated in round12, "
-      "remaining 1667/816 unadjudicated; "
+      "absorbed; round11 residual 1822/943 of which "
+      "same-section 137/58 adjudicated in round12, "
+      "remaining 1685/885 unadjudicated; "
       "absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

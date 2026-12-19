@@ -886,3 +886,26 @@ PASS 31 / FAIL 0 / 全31件。ただし
 動き 13/18 PASS（FAIL 5件、新規ペア裁定未実施）であり、
 合格とは主張しない。UNINTEGRATED 3件ほか残FAILは不変。
 GA・凍結・完了宣言ではない。
+
+## コンパイラ第五弾（2026-12-19、K08裁定・参照列挙・CJK/可変）
+
+統合報告は `reports/compiler7.md`。
+
+- K08: 新規表層ペア125件を全件裁定（確定矛盾0件）し
+  `ga-lean/test_k08_round12_k08.py` は 13/18 → 18/18 PASS。
+  オーバーフロー残件 本体1,685・曖昧形885ペアは未裁定で、
+  義務矛盾の不在は依然未証明。
+- 参照: 孤立参照の全件列挙、TH073具体策スニペット、
+  `--list-references`、明示オプトインの自動除去
+  （`auto_remove_referencing_glyphs`、既定False）を実装。
+  参照命令自体の自動書き換えは未実装（健全性証明不能）。
+  新規 `test_compiler5_refs.py` 25/25。
+- CJK/可変: Sazanami Gothic実在で漢・日・鬱の全量Modify成功
+  （Extremes方式）。Noto CJK TTCと実在可変フォントはTH070安全停止。
+  fvar除去派生の穴（gvar等残存でOTS拒否出力を出していた）を
+  TH070化。CFF/可変へのヒント付与は未対応。
+  新規 `test_compiler5_fonts.py` 26/26。
+- 統合回帰は全てexit 0（test_cli 60/60、test_compiler4 34/34、
+  modify/test_modify 74/74、受け入れ PASS 31 / FAIL 0 / 全31件ほか。
+  分母は各スイートのみ）。UNINTEGRATED 3件ほか残FAILは不変。
+  GA・凍結・完了宣言ではない。

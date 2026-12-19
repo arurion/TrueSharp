@@ -7,8 +7,10 @@ True# コンパイラ本体は含まない。生成コードは Payload とし�
 対応: B01-B15 の入出力・保持・オフセット・原子性まわり (gasp replace 含む)。
 Replace 時の孤立参照は、保持される既存命令を実デコードして置換対象
 (fpgm/cvt、割当が 0 へ戻る場合の Storage) への参照が無いことを証明
-できた範囲だけ受理し、証明できない場合は TH073 で止める
-(_check_orphan_references、仕様5.7.6.1)。
+できた範囲だけ受理し、証明できない場合は原因保持コードを全件列挙
+して TH073 で止める (_check_orphan_references、仕様5.7.6.1)。
+参照グリフの自動除去は auto_remove_referencing_glyphs の明示
+オプトイン時のみ行い、参照命令自体の書き換えは行わない。
 未対応: True# ソースのコンパイル、セレクタ抽出。
 HarfBuzz/OTS 受理はテスト側で検証する。
 """
@@ -29,10 +31,17 @@ from fontTools.ttLib.tables import ttProgram
 # --- 診断 -----------------------------------------------------------------
 
 class ModifyError(Exception):
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, references=None,
+                 target_gids=None):
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
+        # 孤立参照 TH073 の場合のみ: 参照保持コードの全件列挙
+        # (list_orphan_references と同形式の dict リスト) と、
+        # その時点の対象 gid 一覧。CLI の具体策・JSON・
+        # --list-references が使う。それ以外は None。
+        self.references = references
+        self.target_gids = target_gids
 
 TH069 = "TH069"  # EmptyGlyphSideEffectDisallowed (輪郭数0単純グリフへの命令)
 TH070 = "TH070"  # UnsupportedFontProfile
@@ -61,7 +70,14 @@ assert len(GS_INIT) == 42
 
 REQUIRED_TABLES = ["head", "maxp", "hhea", "hmtx", "cmap", "glyf", "loca", "post"]
 SUPPORTED_SFNT = {"\x00\x01\x00\x00", "true", "typ1"}
-UNSUPPORTED_TAGS = {"CFF ", "CFF2", "fvar"}
+# fvar に加え、fvar 無しで残ったバリエーションテーブル
+# (gvar/cvar/avar/HVAR/VVAR/MVAR) も TH070 で止める。これらは
+# fvar の軸定義なしでは意味を持たず、保持したまま出力すると
+# OTS が Item Variation Store 等で拒否する壊れたフォントになる
+# (実在 VF から fvar のみ除去した派生入力で実測、compiler7)。
+# STAT は静的フォントにも正当に存在するため対象外。
+UNSUPPORTED_TAGS = ("CFF ", "CFF2", "fvar", "gvar", "cvar", "avar",
+                    "HVAR", "VVAR", "MVAR")
 
 
 @dataclass
@@ -94,6 +110,10 @@ class Payload:
     # metrics: gid -> (advance, lsb)。kerning: [(左gid, 右gid, 値funits)]
     metrics: dict[int, tuple[int, int]] = field(default_factory=dict)
     kerning: list[tuple[int, int, int]] = field(default_factory=list)
+    # auto_remove_referencing_glyphs 明示オプトイン時に make_plan が
+    # 空操作対象として自動追加した参照グリフ gid (compiler7)。
+    # 既定 (オプトインなし) では常に空。
+    auto_removed_gids: list[int] = field(default_factory=list)
 
 
 
@@ -150,6 +170,14 @@ class ModifyConfig:
     # 無い指定グリフは空操作の対象になる (replace では命令除去、
     # keep-append では無操作)。重複は除去する (5.7.3-6)。
     glyphs: list = field(default_factory=list)
+    # Replace 時の参照グリフ自動除去の明示オプトイン (compiler7)。
+    # True の場合のみ、孤立参照の原因が全て glyph_instr=replace の
+    # 非対象グリフであるときに限り、それらを空操作対象 (既存命令
+    # 除去) として自動追加する。保持 prep/fpgm の参照等、グリフ
+    # 除去で解消できない参照が1件でもあれば従来どおり TH073 で
+    # 止め、部分的な自動除去はしない。参照命令自体の書き換えは
+    # 行わない。既定 False (列挙は診断・list_orphan_references)。
+    auto_remove_referencing_glyphs: bool = False
 
     def component_mode(self, name: str) -> str:
         if name in self.components:
@@ -395,6 +423,29 @@ def open_input(path: str | Path,
     for tag in UNSUPPORTED_TAGS:
         if tag in font:
             raise ModifyError(TH070, f"{tag.strip()} テーブルを持つフォントは非対応")
+    # GDEF の Item Variation Store も fvar 軸なしでは無効で、保持
+    # 出力は OTS に拒否される (上記バリエーションテーブルと同根)。
+    # lazy フォントの GDEF を展開するとバイト保持 (B04/B14) が
+    # 壊れるため、生バイト列のヘッダだけを見る: version 1.3 の
+    # ItemVarStore offset32 は先頭14バイト目にある。
+    if "GDEF" in font:
+        num_tables = struct.unpack(">H", data[4:6])[0]
+        for i in range(num_tables):
+            entry = 12 + 16 * i
+            if data[entry:entry + 4] != b"GDEF":
+                continue
+            _cs, offset, length = struct.unpack(
+                ">III", data[entry + 4:entry + 16])
+            raw = data[offset:offset + length]
+            if len(raw) >= 18:
+                version = struct.unpack(">I", raw[:4])[0]
+                var_store_off = struct.unpack(">I", raw[14:18])[0]
+                if version >= 0x00010003 and var_store_off:
+                    raise ModifyError(
+                        TH070,
+                        "GDEF Item Variation Store を持つフォントは"
+                        "非対応")
+            break
     for tag in REQUIRED_TABLES:
         if tag not in font:
             raise ModifyError(TH070, f"必須テーブル {tag} がない")
@@ -567,8 +618,24 @@ _OP_NAMES = {0x2A: "LOOPCALL", 0x2B: "CALL", 0x2C: "FDEF", 0x2D: "ENDF",
 
 def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
                          fpgm_replaced: bool, cvt_replaced: bool,
-                         storage_reset: bool) -> str | None:
-    """保持命令列1つを走査し、孤立参照・証明不能の理由を返す (無ければ None)。"""
+                         storage_reset: bool) -> list[tuple[str, str]]:
+    """保持命令列1つを走査し、(カテゴリ, 理由) の一覧を返す。
+
+    カテゴリは "fpgm" / "cvt" / "storage" / "unprovable" で、
+    カテゴリごとに最初の理由だけを残す (compiler7: 参照グリフの
+    全件列挙のため、最初の1件で打ち切らない)。ただし証明不能
+    opcode (IDEF 等) 以後は命令の意味自体が確定しないため、その
+    命令列の走査はそこで止める。除去可否の判定には影響しない
+    (グリフ命令列ごと除去すれば全て消える)。
+    """
+    reasons: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(category: str, reason: str) -> None:
+        if category not in seen:
+            seen.add(category)
+            reasons.append((category, reason))
+
     i = 0
     fdef_depth = 0
     while i < len(bc):
@@ -578,27 +645,37 @@ def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
         if 0xB0 <= op <= 0xB7:                    # PUSHB[n]
             n = op - 0xAF
             if i + n > len(bc):
-                return f"{label}: PUSHB オペランドが切断している"
+                add("unprovable",
+                    f"{label}: PUSHB オペランドが切断している")
+                return reasons
             i += n
             continue
         if 0xB8 <= op <= 0xBF:                    # PUSHW[n]
             n = op - 0xB7
             if i + 2 * n > len(bc):
-                return f"{label}: PUSHW オペランドが切断している"
+                add("unprovable",
+                    f"{label}: PUSHW オペランドが切断している")
+                return reasons
             i += 2 * n
             continue
         if op in (0x40, 0x41):                    # NPUSHB / NPUSHW
             if i >= len(bc):
-                return f"{label}: NPUSH の要素数が切断している"
+                add("unprovable",
+                    f"{label}: NPUSH の要素数が切断している")
+                return reasons
             n = bc[i] * (1 if op == 0x40 else 2)
             i += 1
             if i + n > len(bc):
-                return f"{label}: NPUSH オペランドが切断している"
+                add("unprovable",
+                    f"{label}: NPUSH オペランドが切断している")
+                return reasons
             i += n
             continue
         if op in _UNPROVABLE_OPS:
             name = _OP_NAMES.get(op, f"予約 opcode 0x{op:02X}")
-            return f"{label}: {name} を含むため参照の無さを証明できない"
+            add("unprovable",
+                f"{label}: {name} を含むため参照の無さを証明できない")
+            return reasons
         if op == 0x2C:                            # FDEF
             # 保持 prep/glyph 内 FDEF の衝突判定は ID 範囲証明
             # (_retained_fdef_ids) が別途行う。ここでは対応だけ見る。
@@ -606,23 +683,26 @@ def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
             continue
         if op == 0x2D:                            # ENDF
             if fdef_depth == 0:
-                return f"{label}: 対応する FDEF のない ENDF がある"
-            fdef_depth -= 1
+                add("unprovable",
+                    f"{label}: 対応する FDEF のない ENDF がある")
+            else:
+                fdef_depth -= 1
             continue
         if fpgm_replaced and op in _FDEF_REF_OPS:
-            return (f"{label}: {_OP_NAMES[op]} が置換される旧 fpgm の"
-                    "関数を参照し得る")
+            add("fpgm",
+                f"{label}: {_OP_NAMES[op]} が置換される旧 fpgm の"
+                "関数を参照し得る")
         if cvt_replaced and op in _CVT_REF_OPS:
             name = "MIRP" if op >= 0xE0 else _OP_NAMES[op]
-            return (f"{label}: {name} が置換される旧 cvt を"
-                    "参照し得る")
+            add("cvt",
+                f"{label}: {name} が置換される旧 cvt を参照し得る")
         if storage_reset and op in _STORAGE_REF_OPS:
-            return (f"{label}: {_OP_NAMES[op]} が割当の戻る Storage を"
-                    "参照し得る")
+            add("storage",
+                f"{label}: {_OP_NAMES[op]} が割当の戻る Storage を"
+                "参照し得る")
     if fdef_depth:
-        return f"{label}: FDEF が ENDF で閉じていない"
-    return None
-
+        add("unprovable", f"{label}: FDEF が ENDF で閉じていない")
+    return reasons
 
 _JUMP_OPS = {0x1C, 0x78, 0x79}                  # JMPR, JROT, JROF
 
@@ -697,19 +777,20 @@ def _retained_fdef_ids(label: str, bc: bytes):
 
 def _retained_chunks(font: TTFont, modes: dict[str, str],
                      targets: set[int]):
-    """出力に残る既存命令列を (label, bytecode, is_fpgm) で列挙する。
+    """出力に残る既存命令列を (label, bytecode, is_fpgm, gid, name)
+    で列挙する。fpgm/prep は gid/name とも None。
 
     命令列が読めないのに保持される形 (WE_HAVE_INSTRUCTIONS フラグのみ)
-    は (label, None, False) として証明不能に倒す。
+    は bytecode=None として証明不能に倒す。
     """
     if modes["fpgm"] != "replace" and "fpgm" in font:
         bc = font["fpgm"].program.getBytecode()
         if bc:
-            yield ("fpgm", bc, True)
+            yield ("fpgm", bc, True, None, None)
     if modes["prep"] != "replace" and "prep" in font:
         bc = font["prep"].program.getBytecode()
         if bc:
-            yield ("prep", bc, False)
+            yield ("prep", bc, False, None, None)
     order = font.getGlyphOrder()
     glyf = font["glyf"]
     embedded = _embedded_zero_contour(font)
@@ -718,24 +799,37 @@ def _retained_chunks(font: TTFont, modes: dict[str, str],
             continue  # 対象グリフの旧命令は破棄される
         if gid in embedded:
             yield (f"glyph {name!r} (gid={gid}, 輪郭数0埋め込み)",
-                   embedded[gid][12:], False)
+                   embedded[gid][12:], False, gid, name)
             continue
         glyph = glyf[name]
         bc = glyph.program.getBytecode() \
             if hasattr(glyph, "program") else b""
         if bc:
-            yield (f"glyph {name!r} (gid={gid})", bc, False)
+            yield (f"glyph {name!r} (gid={gid})", bc, False, gid, name)
         elif glyph.isComposite() and glyph.components and any(
                 c.flags & 0x0100 for c in glyph.components):
-            yield (f"glyph {name!r} (gid={gid})", None, False)
+            yield (f"glyph {name!r} (gid={gid})", None, False, gid, name)
 
 
-def _check_orphan_references(font: TTFont, plan: "Plan",
-                             payload: Payload) -> None:
-    """Replace 時の孤立参照を静的証明し、証明できなければ TH073。
+def _collect_orphan_references(font: TTFont, plan: "Plan",
+                               payload: Payload):
+    """孤立参照・FDEF 衝突の原因保持コードを全件列挙する (compiler7)。
 
-    fpgm/cvt のいずれも置換せず Storage 割当も戻らない場合は、
-    保持コードの参照先が全て残るため検査自体が不要である。
+    戻り値 (references, fdef_maxima):
+    - references: 原因保持コードごとの dict
+      {kind: "glyph"|"prep"|"fpgm", gid, name, label,
+       categories: ["fpgm"|"cvt"|"storage"|"fdef"|"unprovable"],
+       reasons: [str], removable: bool}。
+      removable は glyph_instr=replace のグリフであり、空操作
+      対象として追加すればその命令列ごと除去できる場合のみ True。
+      保持 prep/fpgm や keep/keep-append のグリフは除去では
+      解消できないため False。
+    - fdef_maxima: [(gid|None, 確定最大FDEF ID)]。自動除去された
+      グリフ分を maxFunctionDefs 算定から外すために使う。
+
+    判定範囲は従来の _check_orphan_references と同一であり、
+    最初の1件で止めず全件集める点だけが違う。参照の無い保持
+    グリフは列挙しない (誤除去防止)。到達可能性は解析しない。
     """
     modes = plan.modes
     fpgm_replaced = modes["fpgm"] == "replace"
@@ -749,53 +843,143 @@ def _check_orphan_references(font: TTFont, plan: "Plan",
             for c in ("fpgm", "prep", "glyph_instr"))
         and (font["maxp"].maxStorage > 0 or payload.new_storage > 0
              or payload.uses_stab))
+    scan_active = fpgm_replaced or cvt_replaced or storage_reset
     targets = set(payload.glyph_instr.keys())
     # 保持 prep/glyph 内 FDEF の衝突ガード (compiler4): 新規関数
     # 範囲 [lo, lo+new_functions) と重なる確定ID、または証明不能
-    # FDEF (new_functions>0 の場合) は TH073。範囲外の確定IDは
-    # 受理し、maxFunctionDefs へ反映する。fpgm 自身の FDEF は
-    # BaseFDEF 算定の対象でありここでは見ない。
+    # FDEF (new_functions>0、fpgm 置換時は新規関数が無くても) は
+    # 原因として列挙する。範囲外の確定IDは受理し、maxFunctionDefs
+    # へ反映する。fpgm 自身の FDEF は BaseFDEF 算定の対象であり
+    # ここでは見ない。
     lo = plan.base_fdef if modes["fpgm"] == "keep-append" else 0
     hi = lo + payload.new_functions
-    retained_max = -1
-    for label, bc, is_fpgm in _retained_chunks(font, modes, targets):
-        if is_fpgm or bc is None:
+    references: list[dict] = []
+    fdef_maxima: list[tuple[int | None, int]] = []
+    for label, bc, is_fpgm, gid, name in _retained_chunks(
+            font, modes, targets):
+        found: list[tuple[str, str]] = []
+        if not is_fpgm and bc is not None:
+            ids, error = _retained_fdef_ids(label, bc)
+            if error is not None:
+                if payload.new_functions > 0 or fpgm_replaced:
+                    found.append(
+                        ("fdef", "保持 FDEF の衝突を証明できない: "
+                                 + error))
+            else:
+                if ids:
+                    fdef_maxima.append((gid, max(ids)))
+                colliding = [fid for fid in ids if lo <= fid < hi]
+                if colliding:
+                    found.append(
+                        ("fdef",
+                         f"保持 FDEF が新規関数範囲と衝突する: {label}: "
+                         f"FDEF ID {colliding[0]} が [{lo}, {hi}) 内 "
+                         "(対象に含めて除去するか、関数追加をやめること)"))
+        if scan_active:
+            if bc is None:
+                found.append(
+                    ("unprovable",
+                     f"{label}: WE_HAVE_INSTRUCTIONS があるが"
+                     "命令列が読めないため証明できない"))
+            else:
+                found.extend(_scan_retained_chunk(
+                    label, bc, is_fpgm=is_fpgm,
+                    fpgm_replaced=fpgm_replaced,
+                    cvt_replaced=cvt_replaced,
+                    storage_reset=storage_reset))
+        if not found:
             continue
-        ids, error = _retained_fdef_ids(label, bc)
-        if error is not None:
-            # fpgm 置換時は maxFunctionDefs を確定できないため
-            # 新規関数が無くても証明不能 FDEF は止める。
-            if payload.new_functions > 0 or fpgm_replaced:
-                raise ModifyError(
-                    TH073, "保持 FDEF の衝突を証明できない: " + error)
-            continue
-        for fid in ids:
-            retained_max = max(retained_max, fid)
-            if lo <= fid < hi:
-                raise ModifyError(
-                    TH073,
-                    f"保持 FDEF が新規関数範囲と衝突する: {label}: "
-                    f"FDEF ID {fid} が [{lo}, {hi}) 内 "
-                    "(対象に含めて除去するか、関数追加をやめること)")
-    payload.retained_max_fdef = retained_max
-    if not (fpgm_replaced or cvt_replaced or storage_reset):
-        return
-    for label, bc, is_fpgm in _retained_chunks(font, modes, targets):
-        if bc is None:
-            reason = (f"{label}: WE_HAVE_INSTRUCTIONS があるが"
-                      "命令列が読めないため証明できない")
+        kind = "fpgm" if is_fpgm else ("prep" if gid is None
+                                       else "glyph")
+        references.append({
+            "kind": kind,
+            "gid": gid,
+            "name": name,
+            "label": label,
+            "categories": [c for c, _r in found],
+            "reasons": [r for _c, r in found],
+            "removable": kind == "glyph"
+                         and modes["glyph_instr"] == "replace",
+        })
+    return references, fdef_maxima
+
+
+def list_orphan_references(font: TTFont, config: ModifyConfig,
+                           payload: Payload | None = None) -> list[dict]:
+    """Replace 時の孤立参照原因を全件列挙する公開 API (compiler7)。
+
+    payload 省略時は対象グリフなし・新規資源なしとして列挙する
+    (Storage 割当リセット判定は既存 maxStorage のみで決まる)。
+    実際の生成では対象・新規関数数等で結果が変わるため、正確な
+    列挙は生成時の payload を渡すか、TH073 の references 属性 /
+    CLI --list-references を使うこと。フォントは変更しない。
+    """
+    if payload is None:
+        payload = Payload()
+    plan = plan_bases(font, config, payload.uses_stab)
+    references, _maxima = _collect_orphan_references(font, plan, payload)
+    return references
+
+
+def glyphs_config_snippet(gids) -> str:
+    """[[modify.glyphs]] へ貼れる対象指定スニペット (gid 指定)。"""
+    lines: list[str] = []
+    for gid in sorted(set(gids)):
+        lines.append("[[modify.glyphs]]")
+        lines.append(f"gid = {gid}")
+    return "\n".join(lines)
+
+
+def _check_orphan_references(font: TTFont, plan: "Plan",
+                             payload: Payload,
+                             auto_remove: bool = False) -> None:
+    """Replace 時の孤立参照を静的証明し、証明できなければ TH073。
+
+    原因保持コードは全件列挙し、TH073 の references 属性へ付ける
+    (compiler7)。auto_remove (明示オプトイン) の場合に限り、
+    原因が全て除去可能な参照グリフであるときにそれらを空操作
+    対象として payload へ自動追加し、payload.auto_removed_gids
+    へ記録する。解消できない原因 (保持 prep/fpgm、keep 系の
+    グリフ等) が混ざる場合は部分除去せず TH073 で止める。
+    参照命令自体の書き換えは行わない。
+    """
+    references, fdef_maxima = _collect_orphan_references(
+        font, plan, payload)
+    if references:
+        removable = [r["gid"] for r in references if r["removable"]]
+        unfixable = [r for r in references if not r["removable"]]
+        if auto_remove and not unfixable:
+            for gid in removable:
+                payload.glyph_instr.setdefault(gid, b"")
+            payload.auto_removed_gids = sorted(
+                set(payload.auto_removed_gids) | set(removable))
         else:
-            reason = _scan_retained_chunk(
-                label, bc, is_fpgm=is_fpgm,
-                fpgm_replaced=fpgm_replaced, cvt_replaced=cvt_replaced,
-                storage_reset=storage_reset)
-        if reason is not None:
+            first = references[0]["reasons"][0]
+            glyph_refs = [r for r in references if r["kind"] == "glyph"]
+            detail = f"全{len(references)}件"
+            if glyph_refs:
+                detail += f"、参照グリフ{len(glyph_refs)}件"
+            others = [r["kind"] for r in references
+                      if r["kind"] != "glyph"]
+            if others:
+                detail += "、保持" + "/".join(sorted(set(others)))
+            hint = (" (参照する全グリフを対象に含めるか、"
+                    "Keep+Append を使うこと)")
+            if auto_remove and unfixable:
+                hint = (" (自動除去では解消できない保持コードが"
+                        "含まれるため自動除去は行っていない。"
+                        "参照する全グリフを対象に含めるか、"
+                        "Keep+Append を使うこと)")
             raise ModifyError(
                 TH073,
-                "Replace 時の孤立参照を証明できない: " + reason
-                + " (参照する全グリフを対象に含めるか、"
-                  "Keep+Append を使うこと)")
-
+                "Replace 時の孤立参照を証明できない: " + first
+                + f" ({detail})" + hint,
+                references=references,
+                target_gids=sorted(payload.glyph_instr.keys()))
+    removed = set(payload.auto_removed_gids)
+    payload.retained_max_fdef = max(
+        [fid for gid, fid in fdef_maxima if gid not in removed],
+        default=-1)
 
 # --- 計画 (B10, B12) --------------------------------------------------------
 
@@ -966,8 +1150,12 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
 
     # Replace 時の孤立参照 (B08/仕様5.7.6.1): 保持コードを実デコード
     # して置換対象への参照が無いことを証明できた範囲だけ受理し、
-    # 証明できない場合は TH073 で止める (_check_orphan_references)。
-    _check_orphan_references(font, plan, payload)
+    # 証明できない場合は原因全件を列挙して TH073 で止める。
+    # auto_remove_referencing_glyphs 明示オプトイン時のみ、除去
+    # 可能な参照グリフを空操作対象として自動追加する (compiler7)。
+    _check_orphan_references(
+        font, plan, payload,
+        auto_remove=config.auto_remove_referencing_glyphs)
 
     return plan
 

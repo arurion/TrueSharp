@@ -49,3 +49,14 @@ was not touched by this import (frozen ZIP SHA-256
 re-verified). Every imported file matches `MANIFEST.sha256`
 (268/268); ELF binaries, generated fonts, and `__pycache__` were
 excluded from the package itself.
+
+## Update 2026-12-19 compiler round 5
+
+Snapshot ZIP SHA-256
+`9772a7f68535f4813454f5c8cf76e0167e09b8d8f9125b74c06ee360cfffd95b`
+(280 entries, manifest 279/279, ELF 0). K08 new surface-pair
+adjudication (125 pairs, 0 confirmed contradictions; round12 test
+18/18), orphan-reference listing / opt-in auto-removal, and
+CJK/variable-font verification (Sazanami glyf success; CFF CJK and
+variable fonts TH070 safe stop). Still an unfrozen draft: not GA,
+not frozen, not complete. UNINTEGRATED 3 and residual FAIL remain.

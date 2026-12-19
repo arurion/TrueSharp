@@ -98,7 +98,17 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
   宣言の無い指定は空操作対象（replace では既存命令の明示除去、
   keep-append/keep では無操作）。真偽値フラグは `--no-check` 等で
   設定の true を上書きでき、`--selector-band none` で設定値を
-  既定へ戻せる。
+  既定へ戻せる。replace で孤立参照が残る場合、TH073 は原因保持
+  コード（参照グリフ・保持 prep/fpgm）を全件列挙し（JSON では
+  `references` と貼り付け可能な `glyphs_snippet`）、
+  `--list-references` で全件＋`[[modify.glyphs]]` 対象リストだけを
+  出力できる（出力ファイルなし、参照が残れば exit 1）。
+  `--auto-remove-referencing-glyphs`（設定
+  `modify.auto_remove_referencing_glyphs`）を明示した場合に限り、
+  原因が全て glyph_instr=replace の参照グリフであるときにそれらを
+  空操作対象として自動除去し、除去 gid を報告する。保持 prep/fpgm
+  の参照は解消できず、その場合は部分除去せず TH073。参照命令
+  自体の書き換えは行わない。
   例は `examples/truesharp.toml.example`。読み取りは標準
   `tomllib`（Python 3.11+）または `tomli` バックポート
   （Python 3.10向けに条件付き依存として宣言）で行う。

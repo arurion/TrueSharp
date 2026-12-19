@@ -53,8 +53,71 @@ def _catalog() -> diag_catalog.Catalog:
         ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md")
 
 
+def _glyphs_snippet(gids) -> str:
+    lines = []
+    for gid in sorted(set(gids)):
+        lines.append("[[modify.glyphs]]")
+        lines.append(f"gid = {gid}")
+    return "\n".join(lines)
+
+
+def _references_hint(references, target_gids) -> str:
+    """Concrete next step for an orphan-reference TH073 (compiler7)."""
+    glyph_refs = [r for r in references if r.get("kind") == "glyph"]
+    removable = [r["gid"] for r in references if r.get("removable")]
+    unfixable = [r for r in references if not r.get("removable")]
+    head = (f"参照保持コード全{len(references)}件"
+            f"（参照グリフ{len(glyph_refs)}件）")
+    if unfixable:
+        kinds = "/".join(sorted({r["kind"] for r in unfixable}))
+        head += (f"。うち{len(unfixable)}件（{kinds}）はグリフ除去では"
+                 "解消できません（保持 prep/fpgm のモード変更か"
+                 "keep-append が必要）")
+    snippet_gids = sorted(set(target_gids or []) | set(removable))
+    if removable and len(snippet_gids) <= 20:
+        return (head + "。次の対象リスト（宣言グリフ＋参照グリフ）を"
+                "設定へ貼ると参照グリフの命令除去を明示できます:\n"
+                + _glyphs_snippet(snippet_gids)
+                + "\nまたは --auto-remove-referencing-glyphs で"
+                  "自動除去を明示オプトインできます"
+                  "（glyph_instr=replace 時のみ）。")
+    return (head + "。--list-references で全件と "
+            "[[modify.glyphs]] へ貼れる対象リスト"
+            "（宣言グリフ＋参照グリフ）を出力できます。"
+            "自動除去を明示するなら "
+            "--auto-remove-referencing-glyphs"
+            "（glyph_instr=replace 時のみ、保持 prep/fpgm の参照は"
+            "解消しません）。")
+
+
+def _print_reference_listing(references, target_gids) -> None:
+    """--list-references text output: every cause + pasteable list."""
+    print(f"orphan references: {len(references)} retained chunk(s) "
+          "would reference replaced fpgm/cvt/Storage or collide "
+          "with new FDEFs")
+    for r in references:
+        cats = ",".join(r.get("categories") or [])
+        removable = "removable" if r.get("removable") else "not-removable"
+        print(f"- {r['label']} [{cats}] ({removable})")
+        for reason in r.get("reasons") or []:
+            print(f"    {reason}")
+    removable = [r["gid"] for r in references if r.get("removable")]
+    if removable:
+        print("# paste into truesharp.toml (declared targets + "
+              "referencing glyphs; listed glyphs without a source "
+              "declaration become explicit instruction removal "
+              "under replace):")
+        print(_glyphs_snippet(list(target_gids or []) + removable))
+    if any(not r.get("removable") for r in references):
+        print("# note: not-removable chunks (retained prep/fpgm or "
+              "keep/keep-append glyphs) are not fixed by the list "
+              "above; change their component mode or use "
+              "keep-append.")
+
+
 def _explain(catalog, code: str, line_text: str = "",
-             detail: str = "") -> list[str]:
+             detail: str = "", references=None,
+             target_gids=None) -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -62,6 +125,10 @@ def _explain(catalog, code: str, line_text: str = "",
         lines.append(f"  説明: {info['message']}")
     if info["hint"]:
         lines.append(f"  修正提案: {info['hint']}")
+    if references:
+        lines.append("  具体策: "
+                     + _references_hint(references, target_gids))
+        return lines
     ctx = diag_catalog.contextual_hint(code, line_text, detail)
     if ctx:
         lines.append(f"  具体策: {ctx}")
@@ -70,7 +137,8 @@ def _explain(catalog, code: str, line_text: str = "",
 
 def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line=None, column=None, detail=None,
-                line_text: str = "") -> dict:
+                line_text: str = "", references=None,
+                target_gids=None) -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -82,6 +150,16 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
     entry["hint"] = info["hint"] or None
     if detail:
         entry["detail"] = detail
+    if references:
+        entry["references"] = references
+        entry["reference_count"] = len(references)
+        entry["target_gids"] = list(target_gids or [])
+        removable = [r["gid"] for r in references if r.get("removable")]
+        entry["glyphs_snippet"] = _glyphs_snippet(
+            list(target_gids or []) + removable)
+        entry["context_hint"] = _references_hint(
+            references, target_gids)
+        return entry
     ctx = diag_catalog.contextual_hint(code, line_text, detail or "")
     if ctx:
         entry["context_hint"] = ctx
@@ -206,6 +284,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--stab-host-time", choices=("forbid", "relocate"),
                    help="Modify: Storage[0]/stab host-time coexistence "
                         "(default: forbid)")
+    p.add_argument("--auto-remove-referencing-glyphs",
+                   action=argparse.BooleanOptionalAction, default=None,
+                   help="Modify replace: explicitly opt in to removing "
+                        "existing instructions of every glyph that "
+                        "references replaced fpgm/cvt/Storage (only "
+                        "when glyph_instr=replace and no retained "
+                        "prep/fpgm reference blocks it; removed gids "
+                        "are reported). Default: off (TH073 listing)")
+    p.add_argument("--list-references", action="store_true",
+                   help="Modify: write no output; list every retained "
+                        "chunk that would orphan under replace, plus "
+                        "a pasteable [[modify.glyphs]] target list. "
+                        "Exit 1 if any reference remains, 0 if none")
     p.add_argument("--check", action=argparse.BooleanOptionalAction,
                    default=None,
                    help="validate and generate, but write no output file")
@@ -271,7 +362,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.source == "-":
         src = sys.stdin.read()
         src_name = "<stdin>"
-        if not args.output and not args.check:
+        if not args.output and not args.check \
+                and not args.list_references:
             return usage_error("-o/--output is required when source is -")
     else:
         src_path = Path(args.source)
@@ -290,6 +382,12 @@ def main(argv: list[str] | None = None) -> int:
         return usage_error("--input-font requires --profile modify (or auto)")
     if profile == "modify" and not args.input_font:
         return usage_error("--profile modify requires --input-font FONT")
+    if args.list_references and profile != "modify":
+        return usage_error("--list-references requires the modify "
+                           "profile (--input-font FONT)")
+    if args.list_references:
+        summary["references"] = []
+        summary["reference_count"] = 0
     if args.selector_band is not None and args.selector_band < 0:
         return usage_error("--selector-band must be a non-negative integer")
     outline_path = args.outline_json or args.outline_font
@@ -304,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
         return usage_error(f"outline input not found: {outline_path}")
 
     out_path: Path | None = None
-    if not args.check:
+    if not args.check and not args.list_references:
         if args.output:
             out_path = Path(args.output)
         else:
@@ -373,9 +471,16 @@ def main(argv: list[str] | None = None) -> int:
                 "selector_band": args.selector_band,
                 "stab_host_time": args.stab_host_time,
                 "glyphs": config_glyphs,
+                # --list-references is a diagnostic listing: it must
+                # show the references, not silently auto-remove them.
+                "auto_remove_referencing_glyphs":
+                    bool(args.auto_remove_referencing_glyphs)
+                    and not args.list_references,
             }
             summary["input_font"] = args.input_font
             summary["mode"] = args.mode
+            if args.auto_remove_referencing_glyphs:
+                summary["auto_remove_referencing_glyphs"] = True
             if components:
                 summary["components"] = components
             if config_glyphs:
@@ -407,6 +512,11 @@ def main(argv: list[str] | None = None) -> int:
                     sorted((gen.glyph_gids or {}).items())}
                 summary["target_gids"] = list(
                     getattr(gen, "target_gids", []) or [])
+                auto_removed = list(
+                    getattr(gen, "auto_removed_gids", []) or [])
+                if auto_removed:
+                    summary["auto_removed_gids"] = auto_removed
+                    summary["auto_removed_count"] = len(auto_removed)
                 summary["helpers"] = list(getattr(gen, "helpers", []) or [])
                 summary["bytes"] = target.stat().st_size
                 if out_path is not None:
@@ -421,13 +531,29 @@ def main(argv: list[str] | None = None) -> int:
         code = getattr(e, "code", None)
         if isinstance(code, str) and re.fullmatch(r"TH\d{3}", code):
             msg = getattr(e, "message", str(e))
+            references = getattr(e, "references", None)
+            target_gids = getattr(e, "target_gids", None)
             summary["diagnostics"].append(_diag_entry(
-                catalog, code, "error", detail=msg))
+                catalog, code, "error", detail=msg,
+                references=references, target_gids=target_gids))
+            if references:
+                summary["references"] = references
+                summary["reference_count"] = len(references)
+                removable = [r["gid"] for r in references
+                             if r.get("removable")]
+                summary["glyphs_snippet"] = _glyphs_snippet(
+                    list(target_gids or []) + removable)
+            if args.list_references and references:
+                if args.format == "text":
+                    _print_reference_listing(references, target_gids)
+                return emit(1)
             if args.format == "text":
                 label = f"{code} {catalog.describe(code)['name']}".strip()
                 print("\n".join(
                     [f"{src_name}: error: {label}: {msg}"]
-                    + _explain(catalog, code, detail=msg)),
+                    + _explain(catalog, code, detail=msg,
+                               references=references,
+                               target_gids=target_gids)),
                     file=sys.stderr)
             return emit(1)
         if args.verbose:
@@ -440,12 +566,21 @@ def main(argv: list[str] | None = None) -> int:
 
     summary["ok"] = True
     if args.format == "text" and not args.quiet:
-        if args.check:
+        if args.list_references:
+            print("orphan references: 0 (no retained chunk references "
+                  "replaced fpgm/cvt/Storage)")
+        elif args.check:
             print(f"ok: {src_name} ({profile}, check only, "
                   f"{summary.get('bytes', 0)} bytes would be written)")
         else:
             print(f"ok: {src_name} -> {out_path} "
                   f"({profile}, {summary.get('bytes', 0)} bytes)")
+        if summary.get("auto_removed_count"):
+            print(f"note: auto-removed existing instructions of "
+                  f"{summary['auto_removed_count']} referencing "
+                  "glyph(s) (--auto-remove-referencing-glyphs); "
+                  "gids are in the JSON summary "
+                  "(auto_removed_gids)")
     return emit(0)
 
 

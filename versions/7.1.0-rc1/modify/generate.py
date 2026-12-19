@@ -211,6 +211,9 @@ class Generated:
     plan: mp.Plan
     glyph_gids: dict[int, int]     # unicode -> gid (unicode指定分のみ)
     target_gids: list[int] = field(default_factory=list)  # 全対象gid
+    # auto_remove_referencing_glyphs 明示オプトインで自動除去対象に
+    # なった参照グリフ gid (compiler7。通常は空)
+    auto_removed_gids: list[int] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     helpers: list[str] = field(default_factory=list)
     static_stack_peak: int = 0
@@ -2465,7 +2468,8 @@ def _validate_config(config):
     _check_no_extra_attrs(
         config,
         ('mode', 'components', 'stab_host_time',
-         'allow_checksum_mismatch', 'selector_band', 'glyphs'),
+         'allow_checksum_mismatch', 'selector_band', 'glyphs',
+         'auto_remove_referencing_glyphs'),
         "config")
     if not isinstance(config.components, dict):
         _bad(f"config.components {config.components!r} は辞書でなければならない")
@@ -2476,6 +2480,9 @@ def _validate_config(config):
         _bad(f"config.components の未知キー {unknown!r}")
     if not isinstance(config.allow_checksum_mismatch, bool):
         _bad("config.allow_checksum_mismatch は bool でなければならない")
+    if not isinstance(config.auto_remove_referencing_glyphs, bool):
+        _bad("config.auto_remove_referencing_glyphs は bool で"
+             "なければならない")
     if config.selector_band is not None and (
             not _is_int(config.selector_band) or config.selector_band < 0):
         _bad(f"selector_band {config.selector_band!r} は非負整数でなければならない")
@@ -5676,6 +5683,7 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
         raise GenerateError(mp.TH073, "生成時計画と書出時計画のベースが食い違う")
     return Generated(payload=payload, plan=plan, glyph_gids=gids,
                      target_gids=sorted(payload.glyph_instr),
+                     auto_removed_gids=list(payload.auto_removed_gids),
                      warnings=warnings, helpers=helpers,
                      static_stack_peak=peak, storage_plan=splan,
                      used_slots=frozenset(used_slots))
