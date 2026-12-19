@@ -8280,6 +8280,9 @@ def build_helpers(names, base_fdef, helper_bases, upem=2048):
 # --- 静的スタックピーク推定 --------------------------------------------------
 
 # opcode -> (pops, pushes)。生成列に現れるもの中心。未知は保守的に (0,1)。
+# 現行の静的ピーク推定は stackpeak.py が担い、本表は参照されていない
+# (compiler28 全数監査で INSTCTRL (1,0)->(2,0)・MINDEX (1,1)->(2,1)
+# の食い違いだけ是正。ALIGNRP/SHPIX/IP/SHP は loop=1 の名目値)。
 _STACK_EFFECT = {}
 for _op in ('ADD', 'SUB', 'MUL', 'DIV', 'EQ', 'NEQ', 'LT', 'LTEQ', 'GT',
             'GTEQ', 'AND', 'OR', 'MIN', 'MAX'):
@@ -8287,11 +8290,12 @@ for _op in ('ADD', 'SUB', 'MUL', 'DIV', 'EQ', 'NEQ', 'LT', 'LTEQ', 'GT',
 for _op in ('NEG', 'ABS', 'NOT', 'FLOOR', 'CEILING', 'ROUND0', 'NROUND0'):
     _STACK_EFFECT[_op] = (1, 1)
 for _op in ('POP', 'SRP0', 'SRP1', 'SRP2', 'SZPS', 'SLOOP', 'SMD', 'SCVTCI',
-            'SSWCI', 'SSW', 'SDB', 'SDS', 'SCANCTRL', 'SCANTYPE', 'INSTCTRL',
+            'SSWCI', 'SSW', 'SDB', 'SDS', 'SCANCTRL', 'SCANTYPE',
             'MDAP0', 'MDAP1', 'UTP'):
     _STACK_EFFECT[_op] = (1, 0)
 _STACK_EFFECT.update({
-    'DUP': (1, 2), 'SWAP': (2, 2), 'CINDEX': (1, 1), 'MINDEX': (1, 1),
+    'DUP': (1, 2), 'SWAP': (2, 2), 'CINDEX': (1, 1), 'MINDEX': (2, 1),
+    'INSTCTRL': (2, 0),
     'RS': (1, 1), 'WS': (2, 0), 'WCVTF': (2, 0), 'WCVTP': (2, 0),
     'RCVT': (1, 1), 'MPPEM': (0, 1), 'MPS': (0, 1), 'DEPTH': (0, 1),
     'GC0': (1, 1), 'GC1': (1, 1), 'SCFS': (2, 0), 'MD0': (2, 1), 'MD1': (2, 1),
