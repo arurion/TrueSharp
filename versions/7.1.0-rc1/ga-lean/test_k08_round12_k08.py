@@ -57,7 +57,13 @@ unchanged by identity), amb overflow 1058 -> 1099 and
 subset 209 -> 214 (amb-54 multi 3 in the round-11
 subset, section-only 2 adjudicated below, residual
 +36; residual totals 1685/885).  Keys/named remapped
-again (amb >= 54 +1, clause >= 453 +3).
+again (amb >= 54 +1, clause >= 453 +3).  Compiler10
+(reports/compiler10-k08.md): amb 59/62 added by the
+5.7.6.4 edit add no section-only pair (amb 62's 9
+overflow pairs are band pairs, adjudicated in the
+round-11 test); amb overflow 1105 -> 1114, subset
+214 -> 223, section-only 58 and residual 891 unchanged;
+amb indices >= 59 remapped by identity.
 
 Candidate generation + adjudication, NOT a proof of
 absence of contradiction.  No GA/freeze/completion claim.
@@ -146,10 +152,10 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2301 / amb 1105, subset 616 / 214, "
+check("overflow main 2301 / amb 1114, subset 616 / 223, "
       "section-only 137 / 58, residual 1685 / 891",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2301, 1105, 616, 214, 137, 58)
+       len(msec), len(asec)) == (2301, 1114, 616, 223, 137, 58)
       and len(mo) - len(msub) == 1685
       and len(ao) - len(asub) == 891)
 check("section-only classification snapshot main",
@@ -213,13 +219,13 @@ check("subset is exactly the signal pairs; residual is "
               for a, b, t in ares)
       and (len(mres), len(ares)) == (1685, 891))
 check("round11 subset is the band/multi/line part "
-      "(479 / 156) and disjoint from section-only",
+      "(479 / 165) and disjoint from section-only",
       sum(1 for a, b, t in msub
           if set(signal(a, b, t, clauses, clauses))
           - {"section"}) == 479
       and sum(1 for a, b, t in asub
               if set(signal(a, b, t, amb, clauses))
-              - {"section"}) == 156)
+              - {"section"}) == 165)
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -476,7 +482,7 @@ AMB_ADJ = {
          "duty (unprovable absence of reference is "
          "TH073, duplicate marker rows) is complementary",
          {"C": [447, 448]}),
-    63: ("recommendation of BMP-ascending declaration "
+    65: ("recommendation of BMP-ascending declaration "
          "for large fonts, not a duty; no-broken/partial-"
          "output prohibition different action", {}),
 }

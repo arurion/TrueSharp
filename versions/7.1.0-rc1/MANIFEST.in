@@ -10,7 +10,7 @@
 # mechanically by test_compiler9_sdist.py.
 include pyproject.toml setup.py README.md MANIFEST.in STATUS.md
 include truesharp.py test_cli.py test_outline_cli.py test_compiler4.py
-include test_compiler9_sdist.py
+include test_compiler9_sdist.py test_compiler10_sdist_venv.py
 include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
 include spec/truesharp-spec-7.1.0-rc1-draft.md

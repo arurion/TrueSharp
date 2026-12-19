@@ -106,12 +106,17 @@ def make(path,glyphs,advances,lsbs=None,kern=None,hint_prog=None,prep_code=None,
                 # programs keep the stock fontTools bytes.
                 orig_compile=g.compileCoordinates
                 def compile_coordinates(g=g, prog=prog,
-                                        orig=orig_compile):
+                                        orig=orig_compile, **kwargs):
                     saved=g.program
                     g.program=ttProgram.Program()
                     g.program.fromBytecode(b'')
                     try:
-                        raw=orig()
+                        try:
+                            raw=orig(**kwargs)
+                        except TypeError as exc:
+                            if 'unexpected keyword' not in str(exc):
+                                raise
+                            raw=orig()
                     finally:
                         g.program=saved
                     head=2*g.numberOfContours

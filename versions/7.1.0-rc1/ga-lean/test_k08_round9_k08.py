@@ -109,10 +109,10 @@ check("promoted forms are single mustNot markers",
 
 # --- ambiguous inventory snapshots -----------------------------
 amb_counts = collections.Counter(a["amb_name"] for a in amb)
-check("ambClausesS 64 (ambProhib 20 / ambPermit 32 / "
+check("ambClausesS 66 (ambProhib 22 / ambPermit 32 / "
       "ambDuty 5 / ambShould 7), none historical",
-      len(amb) == 64 and amb_counts == {
-          "ambProhib": 20, "ambPermit": 32,
+      len(amb) == 66 and amb_counts == {
+          "ambProhib": 22, "ambPermit": 32,
           "ambDuty": 5, "ambShould": 7}
       and not any(a["historical"] for a in amb),
       str(dict(amb_counts)))
@@ -121,11 +121,11 @@ check("ambiguous forms in marked segments 23 / in 1.2 0 "
       amb_in_marked == 23 and amb_in_mention == 0)
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
-check("strong amb pairs 75, weak generic 319 / "
-      "surface 171 (enumerated+adjudicated round 10)",
+check("strong amb pairs 75, weak generic 355 / "
+      "surface 196 (enumerated+adjudicated round 10)",
       len(amb_an["strong"]) == 75
-      and amb_an["weak_generic"] == 319
-      and amb_an["weak_surface"] == 171,
+      and amb_an["weak_generic"] == 355
+      and amb_an["weak_surface"] == 196,
       f"strong={len(amb_an['strong'])}")
 check("strong pairs share specific token or thEmit code, "
       "opposite modality",
@@ -184,7 +184,13 @@ check("ambKindNames + ambConflictPair in lean, no sorry",
 # >= 451 remapped +2, amb indices >= 53 remapped +1.  A
 # parallel compiler-7 edit added amb 54 (partial-removal
 # ban) and clauses at 453 (keys/named remapped again);
-# strong pairs unchanged.
+# strong pairs unchanged.  Compiler10 (reports/
+# compiler10-k08.md): the 5.7.6.4 conditional-global-write
+# edit adds amb 59/62 (untrackable final-value writes
+# accepted as before / limitation list, both ambProhib via
+# 追跡できない); clauses stay 526, strong pairs stay 75
+# with no new pair, amb indices >= 59 remapped by identity
+# (59->60, 60->61, 61->63, 62->64, 63->65).
 # None is a confirmed
 # contradiction; absence is not proven.  Several amb
 # segments are not deontic at all on reading (inability
@@ -265,7 +271,7 @@ AMB_ADJ = {
          "address, PushConst32 CALL, asm state leak, "
          "FreeType jump limit), different actions",
          {"C": [360]}),
-    63: ("BMP ascending declaration recommended (7.2); "
+    65: ("BMP ascending declaration recommended (7.2); "
          "U+FFFF idRangeOffset reservation is a different "
          "action", {}),
 }

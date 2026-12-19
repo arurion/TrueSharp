@@ -771,8 +771,29 @@ def _fast_expand_simple_glyph(glyph) -> bool:
     return True
 
 
-def _fast_compile_coordinates(glyph) -> bytes:
+def _stock_compile_coordinates(glyph, optimizeSize=True, extended=True):
+    """fontTools 版差を吸収して stock compileCoordinates を呼ぶ。
+
+    4.46 は引数なし、4.69.1 は optimizeSize/extended キーワード。
+    旧版に無い指定は旧版の既定意味論しか存在しないため落とす。
+    """
+    try:
+        return Glyph.compileCoordinates(
+            glyph, optimizeSize=optimizeSize, extended=extended)
+    except TypeError as exc:
+        if 'unexpected keyword' not in str(exc):
+            raise
+        return Glyph.compileCoordinates(glyph)
+
+
+def _fast_compile_coordinates(glyph, *, optimizeSize=True,
+                              extended=True) -> bytes:
     """Glyph.compileCoordinates と同一バイト列を返す高速版。
+
+    高速経路は貪欲符号化 (optimizeSize=True) のみ。速度優先
+    (optimizeSize=False) と、非拡張表での cubic フラグ
+    (stock が診断する) は stock へ委譲する (第八弾、
+    fontTools 4.69.1 署名互換)。
 
     対象は _fast_expand_simple_glyph で展開した命令なし単純
     グリフのみ (modify_file がインスタンスへ差し替える)。
@@ -784,13 +805,16 @@ def _fast_compile_coordinates(glyph) -> bytes:
     coordinates = getattr(glyph, "coordinates", None)
     flags = getattr(glyph, "flags", None)
     end_pts = getattr(glyph, "endPtsOfContours", None)
-    if (program is None or program.getBytecode()
+    if (not optimizeSize
+            or (not extended and isinstance(flags, (bytes, bytearray))
+                and any(flag & 0x80 for flag in flags))
+            or program is None or program.getBytecode()
             or not isinstance(coordinates, GlyphCoordinates)
             or not isinstance(flags, (bytes, bytearray))
             or len(flags) != len(coordinates)
             or not end_pts
             or any(not 0 <= e <= 0xFFFF for e in end_pts)):
-        return Glyph.compileCoordinates(glyph)
+        return _stock_compile_coordinates(glyph, optimizeSize, extended)
     coords = coordinates._a
     compressed_flags = bytearray()
     compressed_xs = bytearray()
@@ -1561,12 +1585,17 @@ def _install_glyph_instruction_splice(glyph, bytecode: bytes) -> None:
         orig_compile = glyph.compileCoordinates
 
         def compile_coordinates(glyph=glyph, holder=holder,
-                                orig=orig_compile):
+                                orig=orig_compile, **kwargs):
             saved = glyph.program
             glyph.program = ttProgram.Program()
             glyph.program.fromBytecode(b"")
             try:
-                raw = orig()
+                try:
+                    raw = orig(**kwargs)
+                except TypeError as exc:
+                    if 'unexpected keyword' not in str(exc):
+                        raise
+                    raw = orig()
             finally:
                 glyph.program = saved
             prog = holder["bytecode"]
@@ -1687,7 +1716,7 @@ def _install_zero_contour_preservation(glyph, raw: bytes) -> None:
     glyph.program = prog
 
     def compile_preserved(glyfTable=None, recalcBBoxes=True,
-                          boundsDone=None, raw=raw):
+                          boundsDone=None, raw=raw, **_kwargs):
         return raw
 
     glyph.compile = compile_preserved

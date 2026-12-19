@@ -5,8 +5,11 @@ K04 抽出入力検証。
 K05: 全経路で最終値が定まる大域書込み (算術値 g=p*q、枝違い
 g=p/g=q、定数条件の片枝) と複数 return の値違いを、最終値
 端点を含む可能性集合の和集合として呼出側へ伝播する。
-片枝のみ・上書き・ループ内書込み・raw 本体・局所算術結果
-経由・推移的書込みは従来どおり対象外 (残FAILとして明示)。
+片枝のみ・上書き・ループ内書込みは呼出前値との選言として
+compiler10 で追跡するようになったため、本スイートのガードは
+呼出前値で整合する形の受理として残る。raw 本体は対象外
+(残FAILとして明示)。局所算術結果経由・推移的書込みも
+compiler10 で閉じたため TH104 期待へ追随した。
 prep_call 生値境界へは注釈剪定で初めて一意化した端点型だけ
 伝播し、cast 結果等の本体推論は漏らさない。
 
@@ -239,10 +242,14 @@ def main() -> int:
                    prep_call=('f', [10, 10], None)))
 
     # --- K05: 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 局所算術結果 x=p*q; g=x は未追跡",
-              fn_g([D('x', BIN('*', V('p'), V('q'))),
-                    A('g', V('x')), ('returnvoid',)], [FU, INT]))
-    expect_ok("残FAIL: 推移的書込み h(p,q){f(p,q)} は未追跡",
+    # compiler10 で閉じたため TH104 期待へ追随 (分母不変)。
+    expect_error("局所算術結果 x=p*q; g=x (compiler10)",
+                 "TH104",
+                 fn_g([D('x', BIN('*', V('p'), V('q'))),
+                       A('g', V('x')), ('returnvoid',)],
+                      [FU, INT]))
+    expect_error("推移的書込み h(p,q){f(p,q)} (compiler10)",
+                 "TH104",
               base(prep_stmts=[D0('g')],
                    functions={
                        'f': {'params': ['p', 'q'], 'body': mul_write},

@@ -1178,6 +1178,7 @@ class _AstCtx:
                  param_tokens=None, param_use=None, param_tainted=None,
                  collect_returns=None, alias=None, param_origin=None,
                  fn_param_eq=None, fn_return_rel=None,
+                 fn_writes=None,
                  param_eq_seen=None, constraints=None,
                  fn_return_global=None, fn_param_global=None,
                  fn_global_eq=None, fn_sig_constraints=None,
@@ -1222,6 +1223,9 @@ class _AstCtx:
         # 選言シグネチャ (round10): 本体の遅延制約を仮引数・
         # 戻り値・大域端点へ射影した型可能性集合。
         self.fn_sig_constraints = fn_sig_constraints or {}
+        # 関数ごとの推移的大域書込み集合 (compiler10:
+        # 呼出前スナップショットの再接続判定用)。
+        self.fn_writes = fn_writes or {}
         # 入れ子式・呼出結果の一時型変数 (round10)。
         self.expr_types = dict(expr_types) if expr_types else {}
         self._epoch = epoch
@@ -1308,6 +1312,7 @@ class _AstCtx:
                         fn_param_global=self.fn_param_global,
                         fn_global_eq=self.fn_global_eq,
                         fn_sig_constraints=self.fn_sig_constraints,
+                        fn_writes=self.fn_writes,
                         expr_types=self.expr_types,
                         epoch=self._epoch,
                         expr_cache=self._expr_cache,
@@ -1674,14 +1679,31 @@ def _new_expr_key(ctx: _AstCtx):
 
 
 def _apply_sig_constraints(ctx: _AstCtx, name, args, arg_tys,
-                           return_key, what):
+                           return_key, what, pre_snapshots=None):
     """選言シグネチャ制約を呼出側へ適用する (round10)。
 
-    端点は仮引数・戻り値・大域スロット。実引数の背後スロット
-    (入れ子式なら結果一時変数)・戻り値一時変数・大域スロットを
-    変数とし、確定型で可能性を剪定する。変数の無い端点は
-    存在量化する (結果破棄時の戻り値等)。"""
+    端点は仮引数・戻り値・大域スロット・呼出前大域スロット
+    (compiler10: 片枝・ループ内等の条件付き書込みで最終値が
+    呼出前値か書込み値かの選言になる場合)。実引数の背後
+    スロット (入れ子式なら結果一時変数)・戻り値一時変数・
+    大域スロット・呼出前スナップショット一時変数を変数とし、
+    確定型で可能性を剪定する。変数の無い端点は存在量化する
+    (結果破棄時の戻り値等)。呼出前スナップショットが無い
+    適用 (結果一時変数経由の再適用) では呼出前値との関係を
+    主張できないため、その制約は適用しない (主適用は
+    _validate_call_args が呼出前状態で捕捉して行う)。"""
+    if pre_snapshots is None:
+        cache = getattr(ctx, '_pre_snapshots_by_args', None)
+        if cache is not None and isinstance(args, list):
+            hit = cache.get(id(args))
+            if hit is not None and hit[0] is args:
+                pre_snapshots = hit[1]
     for endpoints, poss in ctx.fn_sig_constraints.get(name) or ():
+        if any(ep[0] == 'preglobal'
+               and (pre_snapshots is None
+                    or ep[1] not in pre_snapshots)
+               for ep in endpoints):
+            continue
         var_endpoints = []
         vars_ = []
         known = {}
@@ -1699,6 +1721,10 @@ def _apply_sig_constraints(ctx: _AstCtx, name, args, arg_tys,
                 keys = {return_key} if return_key is not None \
                     else set()
                 ty = ctx.fn_return_types.get(name)
+            elif endpoint[0] == 'preglobal':
+                snap = pre_snapshots[endpoint[1]]
+                keys = {snap}
+                ty = _slot_type(ctx, snap)
             else:                       # global
                 gkey = endpoint[1]
                 keys = {gkey} if _key_current(ctx, gkey) else set()
@@ -1900,12 +1926,82 @@ def _validate_call_args(name, args, ctx: _AstCtx, what):
                     _refine_expr(ctx, args[i], only,
                                  f"{what} 関数 {name!r} 引数等式")
 
+    # compiler10: 条件付き大域書込みの選言制約は呼出前値を
+    # 端点に持つため、epoch 切断の前に呼出前スナップショット
+    # 一時変数を捕捉する。スナップショットは呼出前の等式成分
+    # (コピー先局所等) と仮引数由来・確定型を引き継ぐが、
+    # 大域スロット自体の型は固定しない (呼出で大域値の型が
+    # 変わる形を誤って弾かないため)。呼出前大域を含む遅延
+    # 制約もスナップショットへ移して epoch 切断で失わない。
+    pre_snapshots: dict = {}
+    snapshot_components: dict = {}
+
+    def snapshot(gkey):
+        if gkey in pre_snapshots:
+            return pre_snapshots[gkey]
+        tmp = _new_expr_key(ctx)
+        pre_snapshots[gkey] = tmp
+        component = {gkey}
+        stack = [gkey]
+        while stack:
+            cur = stack.pop()
+            for nb in ctx.alias.get(cur, ()):
+                if nb not in component and _key_current(ctx, nb):
+                    component.add(nb)
+                    stack.append(nb)
+        snapshot_components[gkey] = component
+        origins: set = set()
+        for key in component:
+            origins |= _origin_labels(ctx, key)
+            ty = _slot_type(ctx, key)
+            if ty is not None and ctx.expr_types.get(tmp[1]) is None:
+                ctx.expr_types[tmp[1]] = ty
+            if key[0] not in ('global', 'gtape'):
+                ctx.alias.setdefault(tmp, set()).add(key)
+                ctx.alias.setdefault(key, set()).add(tmp)
+        if origins:
+            ctx.param_origin[tmp] = set(origins)
+        return tmp
+
+    for endpoints, _poss in ctx.fn_sig_constraints.get(name) or ():
+        for ep in endpoints:
+            if ep[0] == 'preglobal' and _key_current(ctx, ep[1]):
+                snapshot(ep[1])
+    if pre_snapshots:
+        transferred = []
+        for _cid, vars_, poss in ctx.constraints:
+            if not any(k in pre_snapshots for k in vars_):
+                continue
+            new_vars = tuple(
+                snapshot(k) if k[0] in ('global', 'gtape') else k
+                for k in vars_)
+            transferred.append([ctx._next_constraint_id, new_vars,
+                                [tuple(p) for p in poss]])
+            ctx._next_constraint_id += 1
+        ctx.constraints.extend(transferred)
+        cache = getattr(ctx, '_pre_snapshots_by_args', None)
+        if cache is None:
+            cache = ctx._pre_snapshots_by_args = {}
+        if isinstance(args, list):
+            cache[id(args)] = (args, dict(pre_snapshots))
     # 呼出先は大域を書き換え得るため、呼出前の大域端点等式・
     # 制約はここで epoch を切る (round7)。関係シグネチャの
     # 等式は呼出後の値についての等式なので、切断の後に張る
     # (round9: 従来は呼出後に一律切断していたため、大域を
     # 実引数とする等式も消えていた)。
     _break_global_alias(ctx)
+    # 呼出で書かれない大域との呼出前等式は、呼出後もその大域
+    # 値が呼出前値と一致するためスナップショットへ再接続する
+    # (prep の大域コピー x=g 等)。書かれる大域とは再接続しない。
+    callee_writes = ctx.fn_writes.get(name, set())
+    if 'ALL' not in callee_writes:
+        for gkey, tmp in pre_snapshots.items():
+            for key in snapshot_components.get(gkey, ()):
+                if key != gkey and key[0] in ('global', 'gtape') \
+                        and key not in callee_writes \
+                        and _key_current(ctx, key):
+                    ctx.alias.setdefault(tmp, set()).add(key)
+                    ctx.alias.setdefault(key, set()).add(tmp)
     for group in ctx.fn_param_eq.get(name) or ():
         apply_group(group)
     rel = ctx.fn_return_rel.get(name) or ()
@@ -1934,7 +2030,8 @@ def _validate_call_args(name, args, ctx: _AstCtx, what):
     # 可能性を検査する (戻り値端点は存在量化し、確定戻り型が
     # あればそれで剪定する)。結果を使う文脈では dest・文脈側が
     # 結果一時変数付きで再適用する。
-    _apply_sig_constraints(ctx, name, args, arg_tys, None, what)
+    _apply_sig_constraints(ctx, name, args, arg_tys, None, what,
+                           pre_snapshots=pre_snapshots)
 
 
 # hcall 共有ヘルパの型規則 (round6)。ヘルパは仕様7.3 の型付き
@@ -2753,14 +2850,17 @@ def _param_write_ok(body, pname, gkey, ctx, fn_writes,
         fn_writes, globals_declared, global_tapes)
 
 
-# compiler8 (K05): 全経路で最終値が定まる大域書込み・戻り値の
-# 選言制約。round10 までは「同じ仮引数・大域由来値を全経路で
-# 書く」等式だけを伝播し、算術値 (g=p*q) や枝違いの値
-# (g=p / g=q)、複数 return の値違いは未追跡だった。最終値が
-# 全経路で必ず書かれる/返る場合、その型は各経路の値型の
-# いずれかであるため、可能性集合の和集合として呼出側へ
-# 伝播できる (最終値が保証されない片枝のみ・上書き・
-# ループ内書込みは従来どおり対象外で、意図的受理のまま)。
+# compiler8/10 (K05): 大域書込み・戻り値の最終値選言制約。
+# round10 までは「同じ仮引数・大域由来値を全経路で書く」等式
+# だけを伝播し、算術値 (g=p*q) や枝違いの値 (g=p / g=q)、
+# 複数 return の値違いは未追跡だった。compiler8 で全経路で
+# 最終値が定まる場合を、compiler10 で片枝のみ・書込み前
+# return・ループ内書込み (最終値が呼出前値か書込み値か)・
+# 上書きを挟む書込み・推移的呼出・局所算術結果経由まで、
+# 経路ごとの最終値代替の和集合として呼出側へ伝播する。
+# 呼出前値は呼出前大域端点 ('preglobal', 大域キー) として
+# 区別し、呼出側では epoch 切断前のスナップショット一時変数
+# へ結ぶ。最終値が追跡できない経路が残れば制約を作らない。
 _ALL_TYPES = ('int', 'bool', 'funits', 'px', 'frames')
 
 
@@ -2773,127 +2873,341 @@ def _const_bool(node):
     return None
 
 
-def _must_write_values(body, gkey, fn_writes, globals_declared,
-                       global_tapes):
-    """全経路の最終大域書込み値ノード集合。保証できなければ None。
+def _alt_depth(alt):
+    if alt[0] in ('compound', 'call', 'callret', 'val_in'):
+        return 1 + _alt_depth(alt[-1])
+    return 0
 
-    状態は bad (未書込み・他値で上書きされ得る) / 値ノード /
-    return 済み (bad または値)。if の両枝・定数条件の片枝・
-    無条件書込みは値を確定し、片枝のみ・書込み後上書き・
-    書込み前 return・ループ内書込み (0 回経路) は bad を残す。
-    値式自体が当該大域を書き得る場合も bad とする (保守的)。
-    tcompound の乗除剰余は旧要素型が混ざるため対象外。"""
-    if not isinstance(body, list):
+
+def _reads_key(node, gkey) -> bool:
+    """式が当該大域スロット自体を読むか (自己参照書込み判定)。"""
+    kind = 'var' if gkey[0] == 'global' else 'tread'
+    if isinstance(node, tuple):
+        if len(node) >= 2 and node[0] == kind and node[1] == gkey[1]:
+            return True
+        return any(_reads_key(x, gkey) for x in node)
+    if isinstance(node, list):
+        return any(_reads_key(x, gkey) for x in node)
+    return False
+
+
+def _call_node(node):
+    """式がユーザー呼出そのものなら (関数名, 引数列)、でなければ None。"""
+    if isinstance(node, tuple) and len(node) == 3 \
+            and node[0] == 'call' and isinstance(node[1], str) \
+            and isinstance(node[2], list):
+        return node[1], node[2]
+    return None
+
+
+def _sig_has_endpoint(sig_constraints, callee, endpoint) -> bool:
+    return any(endpoint in endpoints
+               for endpoints, _poss
+               in (sig_constraints or {}).get(callee) or ())
+
+
+def _final_write_alternatives(body, gkey, params, fn_writes,
+                              globals_declared, global_tapes,
+                              sig_constraints, forbidden):
+    """呼出後の大域最終値の代替集合 (compiler10)。
+
+    戻り値は (代替タプル, id->ノード辞書) で、代替は
+    ('old',) 呼出前値 / ('val', 値id) / ('val_in', 値id, 入力代替)
+    自己参照値 / ('fixed', 型) 注釈確定 / ('compound', 演算,
+    値id, 入力代替) tape 複合代入 / ('call', 関数名, 引数列id,
+    入力代替) 推移的書込み。最終値が追跡できない経路
+    (未知書込み・raw・追跡不能な呼出等) が残る場合と、
+    書込み代替が無い場合 (呼出前値のみ) は None を返す。
+    片枝のみ・書込み前 return・ループ内書込みは呼出前値代替を
+    残し、枝違い・上書きは経路ごとの最終代替を残す。未知代替は
+    後続の無条件書込みで上書きされれば消える。"""
+    if not isinstance(body, list) or gkey[1] in params:
         return None
-    values_by_id: dict = {}
+    nodes: dict = {}
+
+    def reg(node):
+        nodes[id(node)] = node
+        return id(node)
+
+    def may_write(node):
+        return _may_write_key(node, gkey, fn_writes,
+                              globals_declared, global_tapes)
+
+    def capped(alt):
+        return ('unknown',) if _alt_depth(alt) > 2 else alt
+
+    def call_alt(node, incoming, result=False):
+        """呼出による最終値代替。追跡できなければ ('unknown',)。"""
+        found = _call_node(node)
+        if found is None:
+            return ('unknown',)
+        callee, args = found
+        if callee in forbidden:
+            return ('unknown',)
+        if any(may_write(arg) for arg in args):
+            return ('unknown',)
+        if result:
+            if not _sig_has_endpoint(sig_constraints, callee,
+                                     ('return',)):
+                return ('unknown',)
+            return capped(('callret', callee, reg(args), incoming))
+        if not may_write(node):
+            return incoming
+        if not _sig_has_endpoint(sig_constraints, callee,
+                                 ('global', gkey)):
+            return ('unknown',)
+        return capped(('call', callee, reg(args), incoming))
+
+    def expr_effect(node, incoming):
+        """式評価の副作用で大域がどうなるか (値自体は捨てる)。"""
+        if _call_node(node) is not None:
+            return call_alt(node, incoming)
+        if may_write(node):
+            return ('unknown',)
+        return incoming
+
+    def write_alt(st, value, incoming):
+        if st[0] == 'tcompound':
+            if may_write(value):
+                return ('unknown',)
+            return capped(('compound', st[3], reg(value), incoming))
+        if _call_node(value) is not None:
+            # g = f(...) は呼出中の書込みを戻り値で上書きする。
+            return call_alt(value, incoming, result=True)
+        if may_write(value):
+            return ('unknown',)
+        if st[0] == 'decl' and len(st) == 4 \
+                and st[3] in _SCALAR_TYPES:
+            return ('fixed', st[3])
+        if _reads_key(value, gkey):
+            return capped(('val_in', reg(value), incoming))
+        return ('val', reg(value))
 
     def process_stmts(stmts, states):
+        """文列を処理し {信号: 代替集合} を返す。
+
+        信号は normal / break / continue / return。"""
+        out: dict = {'normal': set(states)}
         for st in stmts if isinstance(stmts, list) else []:
-            nxt = set()
-            for state in states:
-                nxt |= process_stmt(st, state)
-            states = nxt
-            if not states:
+            nxt: dict = {sig: set(v) for sig, v in out.items()
+                         if sig != 'normal'}
+            for state in out.get('normal', ()):
+                for sig, alts in process_stmt(st, state).items():
+                    nxt.setdefault(sig, set()).update(alts)
+            out = {sig: v for sig, v in nxt.items() if v}
+            if 'normal' not in out:
                 break
-        return states
+        return out
+
+    def process_loop(cond, loop_body, step, states):
+        const = _const_bool(cond)
+        if const is False:
+            # 条件は1回だけ評価される。
+            return {'normal': {expr_effect(cond, s) for s in states}}
+        head = set(states)
+        exits: set = set()
+        returns: set = set()
+        for _ in range(64):
+            entry = {expr_effect(cond, s) for s in head}
+            if const is not True:
+                exits |= entry
+            result = process_stmts(loop_body, entry)
+            exits |= result.get('break', set())
+            returns |= result.get('return', set())
+            again = result.get('normal', set()) \
+                | result.get('continue', set())
+            if step is not None and again:
+                stepped = process_stmts([step], again)
+                returns |= stepped.get('return', set())
+                again = stepped.get('normal', set())
+            if again <= head:
+                break
+            head |= again
+            if len(head) > 64:
+                return {'normal': {('unknown',)},
+                        'return': returns}
+        else:
+            return {'normal': {('unknown',)}, 'return': returns}
+        out = {}
+        if exits:
+            out['normal'] = exits
+        if returns:
+            out['return'] = returns
+        return out or {'normal': {('unknown',)}}
 
     def process_stmt(st, state):
-        if state[0] in ('ret_bad', 'ret_val'):
-            return {state}      # return 後の文は到達不能
         if not isinstance(st, tuple) or not st:
-            return {('bad',)}
+            return {'normal': {('unknown',)}}
         value = _direct_write_value(st, gkey)
         if value is not None:
-            if st[0] == 'tcompound' and st[3] not in ('+', '-'):
-                return {('bad',)}
-            if _may_write_key(value, gkey, fn_writes,
-                              globals_declared, global_tapes):
-                return {('bad',)}
-            values_by_id[id(value)] = value
-            return {('val', id(value))}
-        if st[0] == 'if' and len(st) == 4:
+            if st[0] == 'twrite' and may_write(st[2]) \
+                    and _reads_key(value, gkey):
+                return {'normal': {('unknown',)}}
+            return {'normal': {write_alt(st, value, state)}}
+        kind = st[0]
+        if kind == 'if' and len(st) == 4:
+            base = expr_effect(st[1], state)
             const = _const_bool(st[1])
-            base = ('bad',) if _may_write_key(
-                st[1], gkey, fn_writes, globals_declared,
-                global_tapes) else state
             if const is True:
                 return process_stmts(st[2], {base})
             if const is False:
                 return process_stmts(st[3], {base}) \
-                    if st[3] is not None else {base}
-            then_states = process_stmts(st[2], {base})
-            else_states = process_stmts(st[3], {base}) \
-                if st[3] is not None else {base}
-            return then_states | else_states
-        if st[0] in ('return', 'returnvoid'):
-            if state[0] == 'val':
-                return {('ret_val', state[1])}
-            return {('ret_bad',)}
-        if _may_write_key(st, gkey, fn_writes, globals_declared,
-                          global_tapes) or _contains_return(st):
-            return {('bad',)}
-        return {state}
+                    if st[3] is not None else {'normal': {base}}
+            out: dict = {}
+            for branch in (st[2], st[3]):
+                result = process_stmts(branch, {base}) \
+                    if branch is not None else {'normal': {base}}
+                for sig, alts in result.items():
+                    out.setdefault(sig, set()).update(alts)
+            return out
+        if kind == 'while' and len(st) == 3:
+            return process_loop(st[1], st[2], None, {state})
+        if kind == 'for' and len(st) == 5:
+            init = process_stmts([st[1]], {state})
+            out = {sig: set(v) for sig, v in init.items()
+                   if sig != 'normal'}
+            if init.get('normal'):
+                result = process_loop(st[2], st[4], st[3],
+                                      init['normal'])
+                for sig, alts in result.items():
+                    out.setdefault(sig, set()).update(alts)
+            return out
+        if kind in ('break', 'continue'):
+            return {kind: {state}}
+        if kind in ('return', 'returnvoid'):
+            if kind == 'return' and len(st) == 2:
+                return {'return': {expr_effect(st[1], state)}}
+            return {'return': {state}}
+        if kind == 'exprpop' and len(st) == 2:
+            return {'normal': {expr_effect(st[1], state)}}
+        if kind in ('decl', 'assign') and len(st) >= 3:
+            return {'normal': {expr_effect(st[2], state)}}
+        if kind in ('twrite', 'tcompound') and len(st) >= 4:
+            # 当該大域 tape 以外への書込み。添字・値の副作用だけ見る。
+            alt = expr_effect(st[2], state)
+            val = st[3] if kind == 'twrite' else st[4]
+            return {'normal': {expr_effect(val, alt)}}
+        if kind == 'raw' or may_write(st) or _contains_return(st):
+            return {'normal': {('unknown',)}}
+        return {'normal': {state}}
 
-    states = process_stmts(body, {('bad',)})
-    values = []
-    for state in states:
-        if state[0] not in ('val', 'ret_val'):
-            return None
-        values.append(values_by_id[state[1]])
-    return values or None
+    result = process_stmts(body, {('old',)})
+    alts: set = set()
+    for sig in ('normal', 'return'):
+        alts |= result.get(sig, set())
+    if not alts or ('unknown',) in alts or alts == {('old',)}:
+        return None
+    return tuple(sorted(alts, key=repr)), nodes
 
 
-def _must_return_values(body):
-    """全経路で返る値ノード集合。保証できなければ None。
+def _return_alternatives(body, sig_constraints, forbidden):
+    """全経路で返る値の代替集合 (compiler10)。
 
-    落下経路・returnvoid・ループ内 return を含む形は対象外
-    (残FAIL)。定数条件の片枝はその枝だけを見る。"""
+    代替は ('val', 値id) / ('callret', 関数名, 引数列id,
+    ('old',))。落下経路・returnvoid・追跡不能な戻り値が
+    あれば None。ループ内 return とループ後の return、
+    片枝 return と合流後の return の値違いも代替として残す。"""
     if not isinstance(body, list) or not body:
         return None
-    values_by_id: dict = {}
+    nodes: dict = {}
 
-    def process_stmts(stmts, states):
+    def reg(node):
+        nodes[id(node)] = node
+        return id(node)
+
+    def return_alt(value):
+        found = _call_node(value)
+        if found is not None:
+            callee, args = found
+            if callee in forbidden or not _sig_has_endpoint(
+                    sig_constraints, callee, ('return',)):
+                return ('unknown',)
+            return ('callret', callee, reg(args), ('old',))
+        return ('val', reg(value))
+
+    def process_stmts(stmts, normal):
+        """(通常落下するか, {信号: 代替集合}) を返す。"""
+        out: dict = {}
+        alive = normal
         for st in stmts if isinstance(stmts, list) else []:
-            nxt = set()
-            for state in states:
-                nxt |= process_stmt(st, state)
-            states = nxt
-            if not states:
+            if not alive:
                 break
-        return states
+            alive, result = process_stmt(st)
+            for sig, alts in result.items():
+                out.setdefault(sig, set()).update(alts)
+        return alive, out
 
-    def process_stmt(st, state):
-        if state[0] in ('ret_val', 'bad'):
-            return {state}
+    def process_loop(cond, loop_body, step):
+        const = _const_bool(cond)
+        if const is False:
+            return True, {}
+        out: dict = {}
+        for _ in range(64):
+            alive, result = process_stmts(loop_body, True)
+            for sig in ('return',):
+                if result.get(sig):
+                    out.setdefault(sig, set()).update(result[sig])
+            broke = bool(result.get('break'))
+            again = alive or bool(result.get('continue'))
+            if step is not None and again:
+                step_alive, step_result = process_stmts([step], True)
+                if step_result.get('return'):
+                    out.setdefault('return', set()).update(
+                        step_result['return'])
+                again = step_alive
+            if broke:
+                return True, out
+            if const is True and not again:
+                return False, out
+            # ループ本体の戻り代替は反復で増えない (同じ文の値)。
+            return const is not True, out
+        return True, {'return': {('unknown',)}}
+
+    def process_stmt(st):
         if not isinstance(st, tuple) or not st:
-            return {('bad',)}
-        if st[0] == 'return' and len(st) == 2:
-            values_by_id[id(st[1])] = st[1]
-            return {('ret_val', id(st[1]))}
-        if st[0] == 'returnvoid':
-            return {('bad',)}
-        if st[0] == 'if' and len(st) == 4:
+            return True, {'return': {('unknown',)}}
+        kind = st[0]
+        if kind == 'return' and len(st) == 2:
+            return False, {'return': {return_alt(st[1])}}
+        if kind == 'returnvoid':
+            return False, {'return': {('unknown',)}}
+        if kind == 'if' and len(st) == 4:
             const = _const_bool(st[1])
             if const is True:
-                return process_stmts(st[2], {state})
+                return process_stmts(st[2], True)
             if const is False:
-                return process_stmts(st[3], {state}) \
-                    if st[3] is not None else {state}
-            then_states = process_stmts(st[2], {state})
-            else_states = process_stmts(st[3], {state}) \
-                if st[3] is not None else {state}
-            return then_states | else_states
+                return process_stmts(st[3], True) \
+                    if st[3] is not None else (True, {})
+            out: dict = {}
+            alive = False
+            for branch in (st[2], st[3]):
+                branch_alive, result = process_stmts(branch, True) \
+                    if branch is not None else (True, {})
+                alive = alive or branch_alive
+                for sig, alts in result.items():
+                    out.setdefault(sig, set()).update(alts)
+            return alive, out
+        if kind == 'while' and len(st) == 3:
+            return process_loop(st[1], st[2], None)
+        if kind == 'for' and len(st) == 5:
+            alive, out = process_stmts([st[1]], True)
+            if not alive:
+                return False, out
+            loop_alive, loop_out = process_loop(st[2], st[4], st[3])
+            for sig, alts in loop_out.items():
+                out.setdefault(sig, set()).update(alts)
+            return loop_alive, out
+        if kind in ('break', 'continue'):
+            return False, {kind: {('val', reg(st))}}
         if _contains_return(st):
-            return {('bad',)}
-        return {state}
+            return True, {'return': {('unknown',)}}
+        return True, {}
 
-    states = process_stmts(body, {('fall',)})
-    values = []
-    for state in states:
-        if state[0] != 'ret_val':
-            return None
-        values.append(values_by_id[state[1]])
-    return values or None
+    alive, result = process_stmts(body, True)
+    alts = result.get('return', set())
+    if alive or not alts or ('unknown',) in alts:
+        return None
+    return tuple(sorted(alts, key=repr)), nodes
 
 
 def _combine_poss(parts, result_fn):
@@ -2935,12 +3249,19 @@ def _combine_poss(parts, result_fn):
     return tuple(eps), tuple(sorted(poss))
 
 
-def _expr_type_possibilities(ctx, node, index, writable):
+def _expr_type_possibilities(ctx, node, index, writable,
+                             sig=None, forbidden=frozenset(),
+                             dst_gkey=None, self_part=None,
+                             assign_counts=None, depth=0):
     """式の結果型と仮引数・書かない大域端点の可能性集合。
 
     戻り値は (端点列, 可能性列) で可能性の末尾が結果型。
-    追跡できない式 (未知局所・注釈なし lit・ユーザー呼出等) は
-    None を返し、制約自体を作らない (残FAIL)。変数・tape 読出し
+    追跡できない式 (未知局所・注釈なし lit 等) は None を返し、
+    制約自体を作らない (残FAIL)。ユーザー呼出は選言シグネチャの
+    戻り値制約があれば実引数へ代入して追跡する (compiler10。
+    再帰呼出は forbidden で除く)。単一代入の局所算術結果
+    (x=p*q; g=x) は本体の遅延制約を射影して追跡する。
+    変数・tape 読出し
     の端点は、値コピー等式で結ばれた仮引数ラベルと書かない
     大域スロットの「いずれか」として扱う: 枝違いコピー
     (x=p / x=q) では最終値型はどちらか一方であり、等式として
@@ -2948,6 +3269,14 @@ def _expr_type_possibilities(ctx, node, index, writable):
     使わない (再代入・分岐合流後の型を呼出前型と混同しない)。"""
     if not isinstance(node, tuple) or not node:
         return None
+
+    def rec(child):
+        return _expr_type_possibilities(
+            ctx, child, index, writable, sig=sig,
+            forbidden=forbidden, dst_gkey=dst_gkey,
+            self_part=self_part, assign_counts=assign_counts,
+            depth=depth)
+
     kind = node[0]
     if kind == 'lit':
         if len(node) == 3 and node[2] in _SCALAR_TYPES:
@@ -2962,6 +3291,10 @@ def _expr_type_possibilities(ctx, node, index, writable):
             else _tape_key(ctx, node[1])
         if not _key_current(ctx, key):
             return None
+        if dst_gkey is not None and key == dst_gkey \
+                and self_part is not None:
+            # 自己参照書込み (g=g+p 等) の現在値は入力代替。
+            return self_part
         alts = [('param', index[pname])
                 for pname in _origin_labels(ctx, key)
                 if pname in index]
@@ -2978,26 +3311,45 @@ def _expr_type_possibilities(ctx, node, index, writable):
                 if nb not in seen and _key_current(ctx, nb):
                     seen.add(nb)
                     stack.append(nb)
-        if not alts:
-            return None
-        alts.sort(key=repr)
-        poss = tuple(sorted(
-            tuple(ty if ep == alt else free for ep in alts)
-            + (ty,)
-            for alt in alts for ty in _ALL_TYPES
-            for free in _ALL_TYPES)) \
-            if len(alts) == 2 else None
-        if poss is not None:
-            # 代替端点が2つの場合、他方は自由 (枝違いコピーで
-            # 使われなかった側の型は最終値に影響しない)。
-            return tuple(alts), poss
-        if len(alts) > 2:
-            # 代替が3つ以上は可能性が膨らむため対象外 (残FAIL)。
-            return None
-        return tuple(alts), tuple((ty, ty) for ty in _ALL_TYPES)
+        base = None
+        if alts:
+            alts.sort(key=repr)
+            if len(alts) == 2:
+                # 代替端点が2つの場合、他方は自由 (枝違いコピーで
+                # 使われなかった側の型は最終値に影響しない)。
+                base = (tuple(alts), tuple(sorted(
+                    tuple(ty if ep == alt else free
+                          for ep in alts) + (ty,)
+                    for alt in alts for ty in _ALL_TYPES
+                    for free in _ALL_TYPES)))
+            elif len(alts) == 1:
+                base = (tuple(alts),
+                        tuple((ty, ty) for ty in _ALL_TYPES))
+            # 代替が3つ以上は可能性が膨らむため等式分は対象外
+            # (残FAIL)。下の遅延制約射影だけは使える場合がある。
+        # compiler10: 単一代入の局所算術結果 (x=p*q; g=x) は
+        # 本体の遅延制約から射影する。再代入がある局所は
+        # 制約の epoch と書込み時点がずれるため対象外。
+        local = _local_constraint_part(
+            ctx, key, index, writable, assign_counts, depth) \
+            if assign_counts is not None else None
+        if base is not None and local is not None:
+            return _combine_poss(
+                [base, local],
+                lambda r: r[0] if r[0] == r[1] else None)
+        if local is not None or base is not None:
+            return local if local is not None else base
+        # 単一代入以下の局所・tape の確定スロット型 (注釈等)。
+        if key[0] in ('local', 'tape') and assign_counts is not None \
+                and assign_counts.get(key[1], (0, 0))[0] <= 1 \
+                and assign_counts.get(key[1], (0, 0))[0] \
+                == assign_counts.get(key[1], (0, 0))[1]:
+            ty = _slot_type(ctx, key)
+            if ty is not None:
+                return (), ((ty,),)
+        return None
     if kind == 'un' and len(node) == 3:
-        inner = _expr_type_possibilities(ctx, node[2], index,
-                                         writable)
+        inner = rec(node[2])
         if inner is None:
             return None
         if node[1] == '!':
@@ -3008,8 +3360,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
             [inner],
             lambda r: r[0] if r[0] != 'bool' else None)
     if kind in ('and', 'or') and len(node) == 3:
-        parts = [_expr_type_possibilities(ctx, node[i], index,
-                                          writable)
+        parts = [rec(node[i])
                  for i in (1, 2)]
         if any(p is None for p in parts):
             return None
@@ -3017,8 +3368,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
             parts,
             lambda r: 'bool' if r == ('bool', 'bool') else None)
     if kind == 'bin' and len(node) == 4:
-        parts = [_expr_type_possibilities(ctx, node[i], index,
-                                          writable)
+        parts = [rec(node[i])
                  for i in (2, 3)]
         if any(p is None for p in parts):
             return None
@@ -3043,8 +3393,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
     if kind == 'cast' and len(node) == 3 \
             and node[1] in _CAST_LEGACY_TYPES:
         in_ty, out_ty = _CAST_LEGACY_TYPES[node[1]]
-        inner = _expr_type_possibilities(ctx, node[2], index,
-                                         writable)
+        inner = rec(node[2])
         if inner is None:
             return (), ((out_ty,),)
         return _combine_poss(
@@ -3055,8 +3404,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
         target = node[1]
         ity = node[3] if len(node) == 4 else \
             ('funits' if target == 'px' else 'px')
-        inner = _expr_type_possibilities(ctx, node[2], index,
-                                         writable)
+        inner = rec(node[2])
         if inner is None:
             return (), ((target,),)
         return _combine_poss(
@@ -3066,8 +3414,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
             and isinstance(node[2], list):
         name, args = node[1], node[2]
         if name in _HCALL_ARITH and len(args) == 2:
-            parts = [_expr_type_possibilities(ctx, a, index,
-                                              writable)
+            parts = [rec(a)
                      for a in args]
             if any(p is None for p in parts):
                 return None
@@ -3075,8 +3422,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
             return _combine_poss(
                 parts, lambda r: _arith_result(op, r[0], r[1]))
         if name == 'mod_mul_div' and len(args) == 3:
-            parts = [_expr_type_possibilities(ctx, a, index,
-                                              writable)
+            parts = [rec(a)
                      for a in args]
             if any(p is None for p in parts):
                 return None
@@ -3085,8 +3431,7 @@ def _expr_type_possibilities(ctx, node, index, writable):
                 lambda r: r[0] if r[0] != 'bool'
                 and r[1:] == ('int', 'int') else None)
         if name == 'lerp32' and len(args) == 4:
-            parts = [_expr_type_possibilities(ctx, a, index,
-                                              writable)
+            parts = [rec(a)
                      for a in args]
             if any(p is None for p in parts):
                 return None
@@ -3096,21 +3441,337 @@ def _expr_type_possibilities(ctx, node, index, writable):
                 and r[0] != 'bool'
                 and r[2:] == ('int', 'int') else None)
         return None
+    if kind == 'call' and sig is not None and depth < 3:
+        found = _call_node(node)
+        if found is not None and found[0] not in forbidden:
+            return _sig_part(
+                ctx, found[0], found[1], ('return',), index,
+                writable, sig, forbidden, dst_gkey, self_part,
+                assign_counts, depth)
     return None
 
 
-def _must_value_constraint(ctx, values, dst_ep, index, writable):
-    """必須値集合から (端点列, 可能性列) の選言制約を作る。
+def _endpoint_alts_part(ctx, key, index, writable):
+    """スロット値の代替端点 part (存在量化は自由 part)。"""
+    alts = [('param', index[pname])
+            for pname in _origin_labels(ctx, key)
+            if pname in index]
+    stack, seen = [key], {key}
+    while stack:
+        cur = stack.pop()
+        if cur[0] in ('global', 'gtape') and not writable(cur):
+            ep = ('global', cur)
+            if ep not in alts:
+                alts.append(ep)
+        for nb in ctx.alias.get(cur, ()):
+            if nb not in seen and _key_current(ctx, nb):
+                seen.add(nb)
+                stack.append(nb)
+    alts.sort(key=repr)
+    if len(alts) == 1:
+        return (tuple(alts), tuple((ty, ty) for ty in _ALL_TYPES))
+    if len(alts) == 2:
+        return (tuple(alts), tuple(sorted(
+            tuple(ty if ep == alt else free for ep in alts) + (ty,)
+            for alt in alts for ty in _ALL_TYPES
+            for free in _ALL_TYPES)))
+    return (), tuple((ty,) for ty in _ALL_TYPES)
+
+
+def _join_parts(parts):
+    """全 part の結果型が一致する結合。"""
+    if not parts:
+        return None
+    if len(parts) == 1:
+        return parts[0]
+    return _combine_poss(
+        parts, lambda r: r[0] if len(set(r)) == 1 else None)
+
+
+def _local_constraint_part(ctx, key, index, writable,
+                           assign_counts, depth):
+    """単一代入局所の遅延制約射影 (compiler10: x=p*q; g=x)。
+
+    本体検証後に残る遅延制約のうち当該スロットを含むものを、
+    仮引数・書かない大域端点へ射影する。再代入のある局所は
+    制約 epoch と書込み時点がずれ得るため対象外とし、端点の
+    無い変数は存在量化する (弱める方向のみ)。"""
+    if depth >= 3 or key[0] not in ('local', 'tape') \
+            or assign_counts.get(key[1], (0, 0)) != (1, 1):
+        return None
+    # 等式成分内の局所・一時変数を含む制約も射影できる
+    # (x=f(p); g=x の呼出結果一時変数等)。大域スロットは
+    # 呼出前後の epoch が混ざるため対象にしない。
+    targets = {key}
+    stack = [key]
+    while stack:
+        cur = stack.pop()
+        for nb in ctx.alias.get(cur, ()):
+            if nb not in targets and nb[0] in (
+                    'local', 'tape', 'expr') \
+                    and _key_current(ctx, nb):
+                targets.add(nb)
+                stack.append(nb)
+    parts = []
+    for _cid, vars_, poss in ctx.constraints:
+        if not targets.intersection(vars_) or len(poss) > 2048:
+            continue
+        var_parts = [
+            ((), tuple((ty,) for ty in _ALL_TYPES))
+            if var in targets else
+            _endpoint_alts_part(ctx, var, index, writable)
+            for var in vars_]
+        key_i = next(i for i, var in enumerate(vars_)
+                     if var in targets)
+        eps: list = []
+        joined: set = set()
+        for poss_tuple in poss:
+            filtered = []
+            for part, required in zip(var_parts, poss_tuple):
+                kept = tuple(p for p in part[1]
+                             if p[-1] == required)
+                if not kept:
+                    filtered = None
+                    break
+                filtered.append((part[0], kept))
+            if filtered is None:
+                continue
+            combined = _combine_poss(
+                filtered,
+                lambda _r, ty=poss_tuple[key_i]: ty)
+            if combined is None:
+                continue
+            for ep in combined[0]:
+                if ep not in eps:
+                    eps.append(ep)
+            for p in combined[1]:
+                assign = dict(zip(combined[0], p))
+                joined.add((tuple(sorted(assign.items())), p[-1]))
+        if not joined:
+            continue
+        poss_out = set()
+        for items, result in joined:
+            assign = dict(items)
+            free = [ep for ep in eps if ep not in assign]
+            assigns = [assign]
+            for ep in free:
+                assigns = [dict(a, **{ep: ty}) for a in assigns
+                           for ty in _ALL_TYPES]
+                if len(assigns) > 4096:
+                    return None
+            for a in assigns:
+                poss_out.add(tuple(a[ep] for ep in eps)
+                             + (result,))
+            if len(poss_out) > 4096:
+                return None
+        parts.append((tuple(eps), tuple(sorted(poss_out))))
+    if not parts:
+        return None
+    return _join_parts(parts)
+
+
+def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
+              forbidden, dst_gkey, incoming_part, assign_counts,
+              depth):
+    """被呼出側選言シグネチャへ実引数等を代入した part。
+
+    result_ep は最終値に対応する端点 (('return',) または
+    ('global', 大域キー))。仮引数端点は実引数式の可能性へ、
+    呼出前大域端点は入力代替 part へ、書かない大域端点は
+    そのまま、追跡できない端点は存在量化へ置き換える。"""
+    constraints = [(eps, poss) for eps, poss
+                   in (sig or {}).get(callee) or ()
+                   if result_ep in eps]
+    if not constraints or depth >= 3:
+        return None
+    parts = []
+    for endpoints, poss in constraints:
+        if len(poss) > 4096:
+            return None
+        endpoint_parts = []
+        for ep in endpoints:
+            if ep == result_ep:
+                endpoint_parts.append(
+                    ((), tuple((ty,) for ty in _ALL_TYPES)))
+            elif ep[0] == 'param':
+                part = None
+                if ep[1] < len(args):
+                    part = _expr_type_possibilities(
+                        ctx, args[ep[1]], index, writable, sig=sig,
+                        forbidden=forbidden, dst_gkey=dst_gkey,
+                        self_part=incoming_part,
+                        assign_counts=assign_counts,
+                        depth=depth + 1)
+                endpoint_parts.append(
+                    part if part is not None else
+                    ((), tuple((ty,) for ty in _ALL_TYPES)))
+            elif ep[0] == 'preglobal' and ep[1] == dst_gkey \
+                    and incoming_part is not None:
+                endpoint_parts.append(incoming_part)
+            elif ep[0] in ('global', 'preglobal') \
+                    and not writable(ep[1]):
+                endpoint_parts.append(
+                    ((('global', ep[1]),),
+                     tuple((ty, ty) for ty in _ALL_TYPES)))
+            else:
+                # 書込み大域の呼出後値・呼出前値等、最終値と
+                # 関係を主張できない端点は存在量化する。
+                endpoint_parts.append(
+                    ((), tuple((ty,) for ty in _ALL_TYPES)))
+        result_i = endpoints.index(result_ep)
+        eps: list = []
+        joined: set = set()
+        filtered_cache: dict = {}
+        for poss_tuple in poss:
+            filtered = []
+            for part_i, (part, required) in enumerate(
+                    zip(endpoint_parts, poss_tuple)):
+                cache_key = (part_i, required)
+                kept = filtered_cache.get(cache_key)
+                if kept is None:
+                    kept = tuple(p for p in part[1]
+                                 if p[-1] == required)
+                    filtered_cache[cache_key] = kept
+                if not kept:
+                    filtered = None
+                    break
+                filtered.append((part[0], kept))
+            if filtered is None:
+                continue
+            combined = _combine_poss(
+                filtered,
+                lambda _r, ty=poss_tuple[result_i]: ty)
+            if combined is None:
+                return None
+            for ep in combined[0]:
+                if ep not in eps:
+                    eps.append(ep)
+            for p in combined[1]:
+                assign = dict(zip(combined[0], p))
+                joined.add((tuple(sorted(assign.items())), p[-1]))
+            if len(joined) > 4096:
+                return None
+        if not joined:
+            return None
+        poss_out = set()
+        for items, result in joined:
+            assign = dict(items)
+            free = [ep for ep in eps if ep not in assign]
+            assigns = [assign]
+            for ep in free:
+                assigns = [dict(a, **{ep: ty}) for a in assigns
+                           for ty in _ALL_TYPES]
+                if len(assigns) > 4096:
+                    return None
+            for a in assigns:
+                poss_out.add(tuple(a[ep] for ep in eps)
+                             + (result,))
+            if len(poss_out) > 4096:
+                return None
+        parts.append((tuple(eps), tuple(sorted(poss_out))))
+    return _join_parts(parts)
+
+
+def _assign_counts(body):
+    """本体中の名前ごとの (代入回数, 直下代入回数)。
+
+    局所算術射影は、単一代入かつ本体直下の代入だけを対象に
+    する (分岐・ループ内だけの代入は書込み時点と制約 epoch
+    がずれ得るため対象外)。"""
+    counts: dict = {}
+
+    def walk(node, top):
+        if isinstance(node, tuple):
+            if len(node) >= 2 and node[0] in (
+                    'decl', 'assign', 'twrite', 'tcompound') \
+                    and isinstance(node[1], str):
+                total, top_count = counts.get(node[1], (0, 0))
+                counts[node[1]] = (total + 1,
+                                   top_count + (1 if top else 0))
+            for x in node:
+                walk(x, False)
+        elif isinstance(node, list):
+            for x in node:
+                walk(x, top)
+
+    if isinstance(body, list):
+        for st in body:
+            walk(st, True)
+    return counts
+
+
+def _final_value_constraint(ctx, alternatives, nodes, dst_ep, index,
+                            writable, sig, forbidden,
+                            assign_counts):
+    """最終値代替集合から (端点列, 可能性列) の選言制約を作る。
 
     dst_ep は最終値の端点 (大域キー端点または ('return',))。
-    各経路の値の可能性の和集合を取り、その経路で使われない
-    端点は自由とする。追跡できない値が1つでもあれば None
+    各代替の可能性の和集合を取り、その代替で使われない端点は
+    自由とする。追跡できない代替が1つでもあれば None
     (制約を作らない)。自明な制約・大きすぎる制約も None。"""
+    dst_gkey = dst_ep[1] if dst_ep[0] == 'global' else None
+    memo: dict = {}
+
+    def expr_part(node, self_part):
+        return _expr_type_possibilities(
+            ctx, node, index, writable, sig=sig,
+            forbidden=forbidden, dst_gkey=dst_gkey,
+            self_part=self_part, assign_counts=assign_counts)
+
+    def alt_part(alt):
+        if alt in memo:
+            return memo[alt]
+        memo[alt] = None      # 循環防止 (代替は木構造だが念のため)
+        kind = alt[0]
+        if kind == 'old':
+            part = ((('preglobal', dst_gkey),),
+                    tuple((ty, ty) for ty in _ALL_TYPES)) \
+                if dst_gkey is not None else None
+        elif kind == 'fixed':
+            part = (), ((alt[1],),)
+        elif kind == 'val':
+            part = expr_part(nodes[alt[1]], None)
+        elif kind == 'val_in':
+            incoming = alt_part(alt[2])
+            part = expr_part(nodes[alt[1]], incoming) \
+                if incoming is not None else None
+        elif kind == 'compound':
+            incoming = alt_part(alt[3])
+            operand = expr_part(nodes[alt[2]], incoming) \
+                if incoming is not None else None
+            if incoming is None or operand is None:
+                part = None
+            elif alt[1] in ('+', '-'):
+                part = _combine_poss(
+                    [incoming, operand],
+                    lambda r: r[0] if r[0] == r[1]
+                    and r[0] != 'bool' else None)
+            else:
+                part = _combine_poss(
+                    [incoming, operand],
+                    lambda r: _arith_result(alt[1], r[0], r[1]))
+        elif kind in ('call', 'callret'):
+            incoming = alt_part(alt[3]) \
+                if dst_gkey is not None else None
+            if dst_gkey is not None and incoming is None \
+                    and alt[3] != ('old',):
+                part = None
+            else:
+                result_ep = ('global', dst_gkey) \
+                    if kind == 'call' else ('return',)
+                part = _sig_part(
+                    ctx, alt[1], nodes[alt[2]], result_ep, index,
+                    writable, sig, forbidden, dst_gkey, incoming,
+                    assign_counts, 0)
+        else:
+            part = None
+        memo[alt] = part
+        return part
+
     parts = []
     eps: list = []
-    for value in values:
-        part = _expr_type_possibilities(ctx, value, index,
-                                        writable)
+    for alt in alternatives:
+        part = alt_part(alt)
         if part is None:
             return None
         parts.append(part)
@@ -3143,12 +3804,14 @@ def _must_value_constraint(ctx, values, dst_ep, index, writable):
                     return None
     if not poss or len(poss) >= 5 ** len(eps):
         return None
-    # 端点順は既存選言シグネチャと同じ正規形へ揃える。
+    # 端点順は既存選言シグネチャと同じ正規形へ揃える
+    # (仮引数・戻り値・呼出前大域・大域)。
     order = sorted(
         range(len(eps)),
         key=lambda i: (0, eps[i][1]) if eps[i][0] == 'param'
         else (1, 0) if eps[i][0] == 'return'
-        else (2, str(eps[i][1])))
+        else (2, str(eps[i][1])) if eps[i][0] == 'preglobal'
+        else (3, str(eps[i][1])))
     endpoints = tuple(eps[i] for i in order)
     projected = tuple(sorted(
         {tuple(p[i] for i in order) for p in poss}))
@@ -3204,6 +3867,33 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
     inferred_sig: dict = {}
     return_conflict: set = set()
     fn_writes = fn_writes or {}
+    # compiler10: 推移的書込み・呼出結果の代入では、自己・相互
+    # 再帰の被呼出側シグネチャを使うと循環論証になるため、
+    # 当該関数へ到達できる被呼出側を除外する。
+    call_graph: dict = {}
+    for fname, fdef in program.functions.items():
+        _writes, calls = set(), set()
+        _scan_global_writes(
+            fdef.get('body') if isinstance(fdef, dict) else None,
+            globals_declared, global_tapes, _writes, calls)
+        call_graph[fname] = calls
+
+    def forbidden_callees(fname):
+        forbidden = set()
+        for callee in call_graph:
+            stack, seen = [callee], set()
+            while stack:
+                cur = stack.pop()
+                if cur == fname:
+                    forbidden.add(callee)
+                    break
+                if cur not in seen:
+                    seen.add(cur)
+                    stack.extend(call_graph.get(cur, ()))
+        return frozenset(forbidden)
+
+    forbidden_by_fn = {fname: forbidden_callees(fname)
+                       for fname in call_graph}
 
     def effective():
         eff_param = {}
@@ -3256,7 +3946,8 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                           fn_return_global=eff_rglob,
                           fn_param_global=eff_pglob,
                           fn_global_eq=eff_geq,
-                          fn_sig_constraints=eff_sig)
+                          fn_sig_constraints=eff_sig,
+                          fn_writes=fn_writes)
             try:
                 for pname in params:
                     ctx.check_var_name(pname, f"関数 {name!r} 引数名")
@@ -3485,29 +4176,41 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                     sig_constraints.append(
                         (tuple(endpoints),
                          tuple(sorted(projected))))
-                # compiler8: 全経路で最終値が定まる大域書込み
-                # (算術値・枝違いの値を含む) と複数 return の
-                # 値違いを、最終値端点を含む選言制約として
-                # 追加する。片枝のみ・上書き・ループ内書込みは
-                # _must_write_values が保証しないため対象外。
+                # compiler8/10: 大域書込みの最終値代替 (全経路
+                # 必須書込み・算術値・枝違いに加え、片枝のみ・
+                # 書込み前 return・ループ内・上書きを挟む形・
+                # 推移的呼出・局所算術結果経由) と戻り値代替
+                # (複数 return・ループ内 return 等) を、最終値
+                # 端点と呼出前大域端点を含む選言制約として
+                # 追加する。追跡できない経路が残る場合は
+                # 制約を作らない (意図的受理として残る)。
+                forbidden = forbidden_by_fn.get(name,
+                                                frozenset())
+                assign_counts = _assign_counts(fn['body'])
                 for dst in all_gkeys:
                     if not writable(dst):
                         continue
-                    values = _must_write_values(
-                        fn['body'], dst, fn_writes,
-                        globals_declared, global_tapes)
-                    if values is None:
+                    found = _final_write_alternatives(
+                        fn['body'], dst, params, fn_writes,
+                        globals_declared, global_tapes, eff_sig,
+                        forbidden)
+                    if found is None:
                         continue
-                    constraint = _must_value_constraint(
-                        ctx, values, ('global', dst), index,
-                        writable)
+                    alternatives, nodes = found
+                    constraint = _final_value_constraint(
+                        ctx, alternatives, nodes, ('global', dst),
+                        index, writable, eff_sig, forbidden,
+                        assign_counts)
                     if constraint is not None:
                         sig_constraints.append(constraint)
-                return_values = _must_return_values(fn['body'])
-                if return_values is not None:
-                    constraint = _must_value_constraint(
-                        ctx, return_values, ('return',), index,
-                        writable)
+                found = _return_alternatives(fn['body'], eff_sig,
+                                             forbidden)
+                if found is not None:
+                    alternatives, nodes = found
+                    constraint = _final_value_constraint(
+                        ctx, alternatives, nodes, ('return',),
+                        index, writable, eff_sig, forbidden,
+                        assign_counts)
                     if constraint is not None:
                         sig_constraints.append(constraint)
             sig_constraints = tuple(sorted(
@@ -3583,9 +4286,12 @@ def _prep_call_anchored_types(name, ann_param_types, ann_return_types,
     for gname, ty in ann_global_types.items():
         if ty is not None:
             set_type(('global', gname, None), ty)
+            # compiler10: 呼出前大域端点も同じ注釈を種とする。
+            set_type(('preglobal', ('global', gname, None)), ty)
     for gname, ty in ann_global_tape_types.items():
         if ty is not None:
             set_type(('gtape', gname, None), ty)
+            set_type(('preglobal', ('gtape', gname, None)), ty)
     # 型等式 (関係・大域関係シグネチャ)
     for group in fn_param_eq.get(name) or ():
         eps = [('param', i) for i in sorted(group)]
@@ -3964,7 +4670,8 @@ def _validate_program(program, num_glyphs):
                        fn_return_global=fn_return_global,
                        fn_param_global=fn_param_global,
                        fn_global_eq=fn_global_eq,
-                      fn_sig_constraints=fn_sig_constraints)
+                      fn_sig_constraints=fn_sig_constraints,
+                      fn_writes=fn_writes)
     _validate_stmts(program.prep_stmts, prep_ctx, "prep_stmts")
     # prep 等式・制約の文脈跨ぎ伝播 (round9): prep 外で書かれ
     # ない大域同士の等式・制約だけを関数・グリフ文脈へ種付け
@@ -4029,7 +4736,8 @@ def _validate_program(program, num_glyphs):
                       fn_return_global=fn_return_global,
                       fn_param_global=fn_param_global,
                       fn_global_eq=fn_global_eq,
-                      fn_sig_constraints=fn_sig_constraints)
+                      fn_sig_constraints=fn_sig_constraints,
+                      fn_writes=fn_writes)
         for p in fn_params[name]:
             ctx.check_var_name(p, f"{what} 引数名")
         _validate_stmts(fn['body'], ctx, what)
@@ -4154,7 +4862,8 @@ def _validate_program(program, num_glyphs):
                       fn_return_global=fn_return_global,
                       fn_param_global=fn_param_global,
                       fn_global_eq=fn_global_eq,
-                      fn_sig_constraints=fn_sig_constraints)
+                      fn_sig_constraints=fn_sig_constraints,
+                      fn_writes=fn_writes)
         _validate_stmts(gp.scalar_stmts, ctx, f"{what} scalar_stmts")
     _validate_stab_shift(program.stab_shift)
     if program.stab_shift is not None and not program.glyphs:
