@@ -35,10 +35,10 @@ config file's directory, not the process cwd.
 Unknown keys, wrong types, and bad enum values are ConfigError
 (the CLI reports them as usage errors, exit 2).
 
-Parsing uses stdlib tomllib (Python 3.11+); no new dependency.
-On Python < 3.11 a present/specified config file is an explicit
-ConfigError (rerun with --no-config or a newer Python); running
-without any config file works as before.
+Parsing uses stdlib tomllib (Python 3.11+) or the tomli backport
+(declared as a conditional dependency for Python < 3.11, same API).
+If neither is importable, a present/specified config file is an
+explicit ConfigError; running without any config works as before.
 
 This is not a GA / freeze / completion declaration.
 """
@@ -49,8 +49,11 @@ from pathlib import Path
 
 try:
     import tomllib
-except ModuleNotFoundError:  # Python < 3.11
-    tomllib = None  # type: ignore[assignment]
+except ModuleNotFoundError:  # Python < 3.11: tomli backport (same API)
+    try:
+        import tomli as tomllib  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        tomllib = None  # type: ignore[assignment]
 
 CONFIG_NAME = "truesharp.toml"
 
@@ -132,9 +135,10 @@ def load(path: Path, _tomllib=tomllib) -> dict:
     resolved against the config file's directory.
     """
     if _tomllib is None:
-        raise _fail(path, "reading a config file requires Python 3.11+ "
-                          "(stdlib tomllib); rerun with --no-config or "
-                          "a newer Python")
+        raise _fail(path, "reading a config file requires tomllib "
+                          "(Python 3.11+) or the tomli package; install "
+                          "tomli, rerun with --no-config, or use a newer "
+                          "Python")
     try:
         with path.open("rb") as f:
             raw = _tomllib.load(f)

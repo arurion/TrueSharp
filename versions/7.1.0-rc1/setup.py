@@ -25,9 +25,13 @@ ots-sanitize, qemu, ...), no test suites, logs, reports, generated
 fonts or secrets.  A missing allowlisted file fails the build
 loudly instead of producing a silently incomplete package.
 
-Editable installs (`pip install -e .`) are not supported: they
-would expose only packaging/truesharp/ without the staged files.
-Build a wheel/sdist, or run ./truesharp.py directly in the tree.
+Editable installs (`pip install -e .`) stage symlinks (copies where
+symlinks are unavailable) of the same allowlist into
+packaging/truesharp/, so edits to the working-tree sources are
+picked up live.  Those staged links/copies are generated files:
+they are gitignored and must not be committed or bundled.  Note a
+plain copy fallback does NOT track later edits; re-run the editable
+install after editing in that case.
 Private use only; do not upload to a public index.
 """
 from __future__ import annotations
@@ -37,6 +41,8 @@ from pathlib import Path
 
 from setuptools import setup
 from setuptools.command.build_py import build_py
+from setuptools.command.develop import develop
+from setuptools.command.editable_wheel import editable_wheel
 
 ROOT = Path(__file__).resolve().parent
 
@@ -73,18 +79,43 @@ STAGED = (
 )
 
 
+def _stage_into(pkg_dir: Path, link: bool) -> None:
+    for src_rel, dst_rel in STAGED:
+        src = ROOT / src_rel
+        if not src.is_file():
+            raise SystemExit(
+                f"packaging: allowlisted source missing: {src_rel}")
+        dst = pkg_dir / dst_rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.is_symlink() or dst.exists():
+            dst.unlink()
+        if link:
+            try:
+                dst.symlink_to(src)
+                continue
+            except OSError:
+                pass  # fall back to a copy (see module docstring)
+        shutil.copyfile(src, dst)
+
+
 class StagingBuildPy(build_py):
     def run(self) -> None:
         super().run()
-        pkg_dir = Path(self.build_lib) / "truesharp"
-        for src_rel, dst_rel in STAGED:
-            src = ROOT / src_rel
-            if not src.is_file():
-                raise SystemExit(
-                    f"packaging: allowlisted source missing: {src_rel}")
-            dst = pkg_dir / dst_rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dst)
+        _stage_into(Path(self.build_lib) / "truesharp", link=False)
 
 
-setup(cmdclass={"build_py": StagingBuildPy})
+class StagingEditableWheel(editable_wheel):
+    def run(self) -> None:
+        _stage_into(ROOT / "packaging" / "truesharp", link=True)
+        super().run()
+
+
+class StagingDevelop(develop):
+    def run(self) -> None:
+        _stage_into(ROOT / "packaging" / "truesharp", link=True)
+        super().run()
+
+
+setup(cmdclass={"build_py": StagingBuildPy,
+                "editable_wheel": StagingEditableWheel,
+                "develop": StagingDevelop})

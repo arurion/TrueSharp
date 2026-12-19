@@ -94,10 +94,11 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
   ファイルのディレクトリ基準。未知キー・型不正・列挙値不正は
   キー名付きで exit 2。`[[modify.glyphs]]` は未対応として
   明示的に拒否する（対象グリフはソース宣言で指定）。
-  例は `examples/truesharp.toml.example`。読み取りには
-  Python 3.11+（標準 `tomllib`、依存追加なし）が必要で、
-  無い環境で設定ファイルがある場合は exit 2 で明示する
-  （設定なし・`--no-config` なら従来どおり動く）。
+  例は `examples/truesharp.toml.example`。読み取りは標準
+  `tomllib`（Python 3.11+）または `tomli` バックポート
+  （Python 3.10向けに条件付き依存として宣言）で行う。
+  どちらも無い環境で設定ファイルがある場合は exit 2 で
+  明示する（設定なし・`--no-config` なら従来どおり動く）。
 - 終了コード: 0 成功（警告可）／1 コンパイル診断／
   2 使用法・I/O・設定ファイル／3 内部エラー。
 - 使用例は `examples/`（hello.tsharp / hint-H.tsharp /
@@ -130,12 +131,19 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
 （CLI本体・`diag_catalog.py`・`cli_config.py`・
 `outline_input.py`・kit/patched閉包・modify・spec・examples）
 だけを相対レイアウト保存でstagingする。ELF・テスト・ログは
-同梱しない。editable install（`pip install -e .`）は非対応。
+同梱しない。editable install（`pip install -e .`）は対応済み:
+同じallowlistを `packaging/truesharp/` へsymlink（不可なら
+コピー）でstagingし、作業場ソースの編集がそのまま効く。
+staging生成物はgitignore済みで、コミット・同梱しない。
+依存は `fonttools>=4.46`（実測済み下限。それ未満は未検証）と
+`tomli>=2.0; python_version < "3.11"`、`requires-python >=3.10`。
 
 別venvへのインストール実測は2026-12-19に実施済み
-（`reports/compiler3-venv.md`）: wheel/sdistを作業場外の
-venvへ入れて console script `truesharp` で `--help`／
-examples／Modify（DejaVuSans）を実行し、出力が作業場CLIと
-バイト同一であることを確認した。ただしvenvは
-`--system-site-packages`＋`--no-deps` でfontToolsを共有した
-ため、素のvenvでの依存解決、Python 3.10/3.11は未検証である。
+（`reports/compiler3-venv.md`、`reports/compiler5-packaging.md`）:
+wheel/sdistを作業場外のvenvへ入れて console script
+`truesharp` で `--help`／examples／Modify（DejaVuSans）を
+実行し、出力が作業場CLIとバイト同一であることを確認した。
+素のvenv（依存込み）でも fontTools 4.69.1 を解決して動作し、
+editable installでも同一出力を確認した。ただし実測は
+Python 3.12.3のみで、Python 3.10/3.11実機は未検証である
+（3.10向けtomli経路も未実測）。

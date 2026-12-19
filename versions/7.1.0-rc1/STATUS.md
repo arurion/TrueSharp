@@ -846,12 +846,14 @@ NormativeLaw は歴史表として残ること、閾値言及・用語DAG・
   （`reports/compiler3-venv.md`、17/17 PASS）: console script
   `truesharp` で `--help`／examples 5件／Modify（DejaVuSans）を
   作業場外cwdから実行し、出力TTFが作業場CLIとバイト同一、
-  sdist別venvでも同一出力を確認した。ただしvenvは
-  `--system-site-packages`＋`--no-deps`（fontTools 4.46.0共有、
-  Python 3.12.3のみ）で、素のvenvでの依存解決と
-  Python 3.10/3.11は未検証（残FAIL）。外部公開はしていない。
-  editable install非対応、ライセンス未宣言（private前提）。
-  本実測のZIP再梱包・pushは未実施。
+  sdist別venvでも同一出力を確認した。その後
+  `reports/compiler5-packaging.md` で素のvenv（依存込み、
+  fontTools 4.69.1解決）とeditable installも実測し、
+  `--help`使用例の `truesharp` 表記化、依存範囲の是正
+  （`fonttools>=4.46`、3.10向け `tomli` 条件付き依存）を行った。
+  ただし実測はPython 3.12.3のみで、Python 3.10/3.11実機と
+  tomli経路は未検証（残FAIL）。外部公開はしていない。
+  ライセンス未宣言（private前提）。
 
 統合時主要回帰（逐次、全てexit 0、分母は各スイートのみ）:
 test_cli 56/56、test_outline_cli 38/38、test_fullpath 39/39、

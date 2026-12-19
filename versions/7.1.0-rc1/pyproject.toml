@@ -23,7 +23,11 @@ description = "TrueSharp 7.1.0-rc1 reference compiler (unfrozen draft, private; 
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "fonttools>=4.0",
+    # Lower bound is the oldest measured version (4.46.0); older
+    # fontTools are unverified.  See reports/compiler5-packaging.md.
+    "fonttools>=4.46",
+    # tomllib backport so config files work on Python 3.10.
+    "tomli>=2.0; python_version < \"3.11\"",
 ]
 classifiers = [
     "Private :: Do Not Upload",
