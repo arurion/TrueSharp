@@ -1,7 +1,7 @@
 // Standalone with real outlines (spec 1.1.2 outline input):
-//   python3 truesharp.py examples/standalone-H.ts \
+//   python3 truesharp.py examples/standalone-H.tsharp \
 //     --outline-json examples/outline-H.json -o H.ttf
-//   python3 truesharp.py examples/standalone-H.ts \
+//   python3 truesharp.py examples/standalone-H.tsharp \
 //     --outline-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
 //     -o H.ttf
 // Without outline input, standalone glyphs use the reference

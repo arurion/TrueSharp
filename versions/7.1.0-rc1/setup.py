@@ -16,7 +16,7 @@ installed package, preserving relative paths:
     truesharp/kit/patched/<module>.py    (import closure of fullpath)
     truesharp/modify/<module>.py         (Modify profile modules)
     truesharp/spec/truesharp-spec-7.1.0-rc1-draft.md
-    truesharp/examples/*                 (.ts/.json/.toml.example)
+    truesharp/examples/*                 (.tsharp/.trs/.json/.toml.example)
 
 so the existing relative-path logic in truesharp.py,
 kit/patched/fullpath.py and modify/*.py works unchanged when
@@ -52,8 +52,8 @@ MODIFY_MODULES = [
     "generate", "modify_proto", "source", "stackpeak", "storage_plan",
 ]
 EXAMPLES = [
-    "compute.ts", "hello.ts", "hint-H.ts", "outline-H.json",
-    "standalone-H.ts", "truesharp.toml.example",
+    "compute.trs", "hello.tsharp", "hint-H.tsharp", "outline-H.json",
+    "standalone-H.tsharp", "truesharp.toml.example",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

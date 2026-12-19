@@ -208,7 +208,7 @@ def main():
             check(f"real font present {label}", font.is_file(),
                   str(font))
         if DEJAVU.is_file():
-            rc, out, err = run([str(ROOT / "examples/standalone-H.ts"),
+            rc, out, err = run([str(ROOT / "examples/standalone-H.tsharp"),
                                 "--outline-font", str(DEJAVU),
                                 "-o", str(tmp / "borrow.ttf")])
             check("outline-font DejaVu H compiles", rc == 0,
@@ -287,7 +287,7 @@ def main():
             rc, _, _ = run([str(src), "--outline-font", str(borrowed),
                             "-o", str(borrowed)])
             check("output==outline-font refused exit2", rc == 2)
-        rc, out, err = run([str(ROOT / "examples/hello.ts"),
+        rc, out, err = run([str(ROOT / "examples/hello.tsharp"),
                             "-o", str(tmp / "hello.ttf")])
         rect = ([(100, 0), (900, 0), (900, 1400), (100, 1400)],
                 [3], [1, 1, 1, 1])

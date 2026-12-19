@@ -125,21 +125,21 @@ def build_parser() -> argparse.ArgumentParser:
         prog="truesharp",
         description=(
             "TrueSharp 7.1.0-rc1 reference compiler (unfrozen draft; "
-            "not GA). Compile a .ts source to a TrueType font, either "
+            "not GA). Compile a .tsharp / .trs source to a TrueType font, either "
             "standalone (synthesized font) or modify (hint an existing "
             "TrueType font). See STATUS.md for known FAIL / limits."),
         epilog=(
             "examples:\n"
-            "  truesharp.py examples/hello.ts -o hello.ttf\n"
-            "  truesharp.py examples/standalone-H.ts"
+            "  truesharp.py examples/hello.tsharp -o hello.ttf\n"
+            "  truesharp.py examples/standalone-H.tsharp"
             " --outline-json examples/outline-H.json -o H.ttf\n"
-            "  truesharp.py examples/standalone-H.ts"
+            "  truesharp.py examples/standalone-H.tsharp"
             " --outline-font DejaVuSans.ttf -o H.ttf\n"
-            "  truesharp.py examples/hint-H.ts --input-font DejaVuSans.ttf"
+            "  truesharp.py examples/hint-H.tsharp --input-font DejaVuSans.ttf"
             " -o DejaVuSans-hinted.ttf\n"
-            "  truesharp.py examples/hint-H.ts --input-font DejaVuSans.ttf"
+            "  truesharp.py examples/hint-H.tsharp --input-font DejaVuSans.ttf"
             " --check\n"
-            "  cat prog.ts | truesharp.py - -o prog.ttf\n\n"
+            "  cat prog.trs | truesharp.py - -o prog.ttf\n\n"
             "config: truesharp.toml is discovered upward from the cwd "
             "and the source directory (--config PATH to specify, "
             "--no-config to disable). CLI arguments override config "
@@ -147,7 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
             "exit codes: 0 ok (warnings allowed), 1 compile diagnostic, "
             "2 usage/IO/config, 3 internal error"),
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("source", help="TrueSharp source file (.ts), or - for stdin")
+    p.add_argument("source", help="TrueSharp source file (.tsharp or .trs), or - for stdin")
     p.add_argument("-o", "--output",
                    help="output .ttf (default: <source-stem>.ttf; "
                         "required when source is -)")

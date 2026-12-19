@@ -70,10 +70,26 @@ def main():
         tmp = Path(td)
         # standalone
         out_ttf = tmp / "hello.ttf"
-        rc, out, err = run([str(ROOT/"examples/hello.ts"), "-o", str(out_ttf)])
+        rc, out, err = run([str(ROOT/"examples/hello.tsharp"), "-o", str(out_ttf)])
         check("standalone hello", rc == 0 and out_ttf.is_file()
               and out_ttf.read_bytes()[:4] == b"\x00\x01\x00\x00", out.strip())
         check("standalone checksum", checksum_ok(out_ttf))
+        # extensions: .tsharp (long) and .trs (short) are the same
+        # language; identical source must give byte-identical output
+        hello_src_text = (ROOT/"examples/hello.tsharp").read_text()
+        ext_outs = []
+        for ext in ("tsharp", "trs"):
+            src_e = tmp / f"prog.{ext}"; src_e.write_text(hello_src_text)
+            out_e = tmp / f"prog-{ext}.ttf"
+            rc_e, _, err_e = run([str(src_e), "-o", str(out_e)])
+            ext_outs.append(out_e.read_bytes() if out_e.is_file() else b"")
+            check(f"extension .{ext} accepted", rc_e == 0 and bool(ext_outs[-1]),
+                  err_e.strip()[:120])
+        check("extension .tsharp == .trs byte-identical",
+              ext_outs[0] == ext_outs[1] == out_ttf.read_bytes())
+        rc, out, _ = run(["--help"])
+        check("help documents .tsharp/.trs",
+              rc == 0 and ".tsharp" in out and ".trs" in out)
         # stdin + json
         rc, out, err = run(["-", "-o", str(tmp/"stdin.ttf"), "--format", "json"],
                            stdin='glyph("A") { VerticalPair.Leftmost.AlignToGrid();'
@@ -85,7 +101,7 @@ def main():
         check("stdin + json summary", rc == 0 and doc.get("ok") is True
               and doc.get("profile") == "standalone", out.strip()[:120])
         # diagnostic: exit1, position, caret, no output file
-        bad = tmp / "bad.ts"; bad.write_text('glyph("A") { var x: int = 1.px; }\n')
+        bad = tmp / "bad.tsharp"; bad.write_text('glyph("A") { var x: int = 1.px; }\n')
         rc, out, err = run([str(bad), "-o", str(tmp/"bad.ttf")])
         check("diagnostic exit1 TH104 pos caret no-output",
               rc == 1 and "TH104" in err and ":1:" in err and "^" in err
@@ -103,12 +119,12 @@ def main():
               rc == 1 and diag.get("code") == "TH104"
               and diag.get("message") and diag.get("hint"), str(diag)[:160])
         # usage / IO: exit2
-        rc, _, _ = run([str(tmp/"missing.ts")])
+        rc, _, _ = run([str(tmp/"missing.trs")])
         check("missing source exit2", rc == 2)
-        rc, _, _ = run([str(ROOT/"examples/hello.ts"), "--profile", "modify"])
+        rc, _, _ = run([str(ROOT/"examples/hello.tsharp"), "--profile", "modify"])
         check("modify without input-font exit2", rc == 2)
         # --check writes nothing (standalone default output name)
-        src_copy = tmp / "c.ts"; src_copy.write_text((ROOT/"examples/hello.ts").read_text())
+        src_copy = tmp / "c.trs"; src_copy.write_text((ROOT/"examples/hello.tsharp").read_text())
         rc, out, _ = run([str(src_copy), "--check"])
         check("check writes no file", rc == 0 and not (tmp/"c.ttf").exists(), out.strip())
 
@@ -120,7 +136,7 @@ def main():
             if not font.is_file():
                 continue
             out_f = tmp / f"{font.stem}-hinted.ttf"
-            rc, out, err = run([str(ROOT/"examples/hint-H.ts"),
+            rc, out, err = run([str(ROOT/"examples/hint-H.tsharp"),
                                 "--input-font", str(font), "-o", str(out_f)])
             ok = rc == 0 and out_f.is_file()
             check(f"modify {label}", ok, (out+err).strip()[:160])
@@ -135,38 +151,38 @@ def main():
             check(f"modify {label} cmap preserved",
                   fin.getBestCmap() == fout.getBestCmap())
         # replace mode + compute example + check on DejaVu
-        rc, out, err = run([str(ROOT/"examples/compute.ts"),
+        rc, out, err = run([str(ROOT/"examples/compute.trs"),
                             "--input-font", str(DEJAVU),
                             "-o", str(tmp/"compute.ttf")])
         check("modify compute keep-append", rc == 0, (out+err).strip()[:160])
         # replace with only some glyphs targeted is refused (TH073):
         # retained instructions may hold stale fpgm/cvt references.
-        rc, out, err = run([str(ROOT/"examples/hint-H.ts"),
+        rc, out, err = run([str(ROOT/"examples/hint-H.tsharp"),
                             "--input-font", str(DEJAVU),
                             "-o", str(tmp/"replace.ttf"), "--mode", "replace"])
         check("modify replace partial-glyph refused TH073",
               rc == 1 and "TH073" in err, err.strip()[:160])
-        rc, out, err = run([str(ROOT/"examples/hint-H.ts"),
+        rc, out, err = run([str(ROOT/"examples/hint-H.tsharp"),
                             "--input-font", str(DEJAVU), "--check"])
         check("modify --check", rc == 0 and "check only" in out, out.strip())
         # input font never overwritten
-        rc, _, err = run([str(ROOT/"examples/hint-H.ts"),
+        rc, _, err = run([str(ROOT/"examples/hint-H.tsharp"),
                           "--input-font", str(DEJAVU), "-o", str(DEJAVU)])
         check("output==input-font refused exit2", rc == 2, err.strip()[:120])
         # unsupported / non-font input: diagnostic exit1, no crash
         notfont = tmp / "not.ttf"; notfont.write_bytes(b"not a font at all")
-        rc, out, err = run([str(ROOT/"examples/hint-H.ts"),
+        rc, out, err = run([str(ROOT/"examples/hint-H.tsharp"),
                             "--input-font", str(notfont),
                             "-o", str(tmp/"x.ttf")])
         check("non-font input exit1 TH-diagnostic",
               rc == 1 and "TH" in err, err.strip()[:160])
         # --- config file (truesharp.toml) ---
-        hello_src = (ROOT/"examples/hello.ts").read_text()
+        hello_src = (ROOT/"examples/hello.tsharp").read_text()
         proj = tmp/"proj"; proj.mkdir()
-        (proj/"hello.ts").write_text(hello_src)
+        (proj/"hello.tsharp").write_text(hello_src)
         (proj/"truesharp.toml").write_text(
             'format = "json"\noutput = "cfg.ttf"\n')
-        rc, out, err = run(["hello.ts"], cwd=proj)
+        rc, out, err = run(["hello.tsharp"], cwd=proj)
         try:
             doc = json.loads(out)
         except Exception:
@@ -175,7 +191,7 @@ def main():
               rc == 0 and (proj/"cfg.ttf").is_file()
               and doc.get("config", "").endswith("truesharp.toml"),
               (out+err).strip()[:160])
-        rc, out, err = run(["hello.ts", "-o", "cli.ttf",
+        rc, out, err = run(["hello.tsharp", "-o", "cli.ttf",
                             "--format", "text"], cwd=proj)
         check("CLI overrides config output/format",
               rc == 0 and (proj/"cli.ttf").is_file()
@@ -183,9 +199,9 @@ def main():
         # discovery upward from source dir; relative output resolves
         # against the config dir, not cwd or the source dir
         proj2 = tmp/"proj2"; (proj2/"sub").mkdir(parents=True)
-        (proj2/"sub/hello.ts").write_text(hello_src)
+        (proj2/"sub/hello.tsharp").write_text(hello_src)
         (proj2/"truesharp.toml").write_text('output = "out.ttf"\n')
-        rc, out, err = run([str(proj2/"sub/hello.ts")], cwd=tmp)
+        rc, out, err = run([str(proj2/"sub/hello.tsharp")], cwd=tmp)
         check("config discovery (source dir upward) + relative output",
               rc == 0 and (proj2/"out.ttf").is_file()
               and not (proj2/"sub/out.ttf").exists(),
@@ -193,7 +209,7 @@ def main():
         # check=true from config writes nothing
         (proj2/"truesharp.toml").write_text(
             'check = true\noutput = "never.ttf"\n')
-        rc, out, err = run([str(proj2/"sub/hello.ts")], cwd=tmp)
+        rc, out, err = run([str(proj2/"sub/hello.tsharp")], cwd=tmp)
         check("config check=true", rc == 0 and "check only" in out
               and not (proj2/"never.ttf").exists(), out.strip())
         # invalid configs: exit2 with the offending key named
@@ -215,38 +231,38 @@ def main():
         ]
         for label, text, needle in bad_configs:
             cfgf = tmp/"bad.toml"; cfgf.write_text(text)
-            rc, out, err = run([str(proj/"hello.ts"), "--config",
+            rc, out, err = run([str(proj/"hello.tsharp"), "--config",
                                 str(cfgf)], cwd=tmp)
             check(f"config invalid exit2: {label}",
                   rc == 2 and needle in err, err.strip()[:160])
-        rc, _, err = run([str(proj/"hello.ts"), "--config",
+        rc, _, err = run([str(proj/"hello.tsharp"), "--config",
                           str(tmp/"nope.toml")], cwd=tmp)
         check("config --config missing exit2", rc == 2, err.strip()[:120])
-        rc, _, err = run([str(proj/"hello.ts"), "--config", "x.toml",
+        rc, _, err = run([str(proj/"hello.tsharp"), "--config", "x.toml",
                           "--no-config"], cwd=tmp)
         check("config --config+--no-config exit2", rc == 2, err.strip()[:120])
         # --no-config ignores a broken discovered config
         (proj/"truesharp.toml").write_text('bogus = 1\n')
-        rc, out, err = run(["hello.ts", "--no-config", "-o", "nc.ttf"],
+        rc, out, err = run(["hello.tsharp", "--no-config", "-o", "nc.ttf"],
                            cwd=proj)
         check("--no-config ignores discovered config",
               rc == 0 and (proj/"nc.ttf").is_file(), (out+err).strip()[:120])
         # [modify] input is inert under explicit standalone
         (proj/"truesharp.toml").write_text(
             f'[modify]\ninput = "{DEJAVU}"\n')
-        rc, out, err = run(["hello.ts", "--profile", "standalone",
+        rc, out, err = run(["hello.tsharp", "--profile", "standalone",
                             "-o", "sa.ttf"], cwd=proj)
         check("config [modify] inert under standalone",
               rc == 0 and (proj/"sa.ttf").is_file(), (out+err).strip()[:120])
         # modify entirely from config; mode=replace -> TH073 json
         # message/hint/detail, then CLI --mode overrides to success
-        hint_src = (ROOT/"examples/hint-H.ts").read_text()
-        (proj/"hint-H.ts").write_text(hint_src)
+        hint_src = (ROOT/"examples/hint-H.tsharp").read_text()
+        (proj/"hint-H.tsharp").write_text(hint_src)
         (proj/"truesharp.toml").write_text(
             'format = "json"\n[modify]\n'
             f'input = "{DEJAVU}"\noutput = "hinted.ttf"\n'
             'mode = "replace"\n[modify.components]\ngasp = "keep"\n')
-        rc, out, err = run(["hint-H.ts"], cwd=proj)
+        rc, out, err = run(["hint-H.tsharp"], cwd=proj)
         try:
             doc = json.loads(out); diag = doc["diagnostics"][0]
         except Exception:
@@ -256,7 +272,7 @@ def main():
               and diag.get("message") and diag.get("hint")
               and diag.get("detail")
               and doc.get("profile") == "modify", str(diag)[:200])
-        rc, out, err = run(["hint-H.ts", "--mode", "keep-append"],
+        rc, out, err = run(["hint-H.tsharp", "--mode", "keep-append"],
                            cwd=proj)
         try:
             doc = json.loads(out)
@@ -271,7 +287,7 @@ def main():
         # outline input via config reaches the standalone route
         (proj/"truesharp.toml").write_text(
             'outline_json = "missing-outline.json"\n')
-        rc, out, err = run(["hello.ts", "-o", "ol.ttf"], cwd=proj)
+        rc, out, err = run(["hello.tsharp", "-o", "ol.ttf"], cwd=proj)
         check("config outline_json wired (missing -> exit2)",
               rc == 2 and "outline input not found" in err,
               err.strip()[:160])

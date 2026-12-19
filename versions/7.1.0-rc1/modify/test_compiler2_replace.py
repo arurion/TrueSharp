@@ -384,7 +384,7 @@ def test_cli_derived(tmp):
     out = tmp / "dejavu-clean-replace.ttf"
     r = subprocess.run(
         [sys.executable, str(ROOT / "truesharp.py"),
-         str(ROOT / "examples/hint-H.ts"),
+         str(ROOT / "examples/hint-H.tsharp"),
          "--input-font", str(derived), "-o", str(out),
          "--mode", "replace"],
         capture_output=True, text=True)

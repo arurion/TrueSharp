@@ -50,27 +50,30 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
 ## コンパイラ CLI（参照実装）
 
 作業場ルートの `truesharp.py` が単一入口 `compile_entry` の
-コマンドライン前段である。未凍結ドラフトであり、GA・完了宣言ではない。
+コマンドライン前段である。ソースファイルの拡張子は
+`.tsharp`（長形）と `.trs`（短形）の両方を使い、CLIは
+どちらも同じ言語として受け付ける（使用例では主に長形、
+`examples/compute.trs` が短形）。未凍結ドラフトであり、GA・完了宣言ではない。
 既知の残FAIL・限界は `STATUS.md` を参照。
 
     # Standalone: ソースからフォントを合成
-    python3 truesharp.py examples/hello.ts -o hello.ttf
+    python3 truesharp.py examples/hello.tsharp -o hello.ttf
 
     # Standalone + 実輪郭（仕様1.1.2のJSON、またはUPEM 2048の
     # 既存フォントから宣言グリフの輪郭だけを借用）
-    python3 truesharp.py examples/standalone-H.ts \
+    python3 truesharp.py examples/standalone-H.tsharp \
       --outline-json examples/outline-H.json -o H.ttf
-    python3 truesharp.py examples/standalone-H.ts \
+    python3 truesharp.py examples/standalone-H.tsharp \
       --outline-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
       -o H.ttf
 
     # Modify: 既存 TrueType フォントへヒンティングを追加
-    python3 truesharp.py examples/hint-H.ts \
+    python3 truesharp.py examples/hint-H.tsharp \
       --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
       -o DejaVuSans-hinted.ttf
 
     # 検証のみ（出力ファイルを作らない）
-    python3 truesharp.py examples/hint-H.ts \
+    python3 truesharp.py examples/hint-H.tsharp \
       --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf --check
 
 - `--input-font` があれば Modify、無ければ Standalone
@@ -97,7 +100,8 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
   （設定なし・`--no-config` なら従来どおり動く）。
 - 終了コード: 0 成功（警告可）／1 コンパイル診断／
   2 使用法・I/O・設定ファイル／3 内部エラー。
-- 使用例は `examples/`（hello / hint-H / compute / standalone-H）。
+- 使用例は `examples/`（hello.tsharp / hint-H.tsharp /
+  compute.trs / standalone-H.tsharp）。
   CLIテストは `python3 test_cli.py`（実在フォント3書体・OTS含む。
   件数はこのスイートのみで、受け入れ31件へ合算しない）。
   輪郭入力テストは `python3 test_outline_cli.py`（出力輪郭が
@@ -128,7 +132,10 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
 だけを相対レイアウト保存でstagingする。ELF・テスト・ログは
 同梱しない。editable install（`pip install -e .`）は非対応。
 
-**注意: 別venvへのインストール実測は未完了**（実行リスク
-チェックのため明示承認待ち。`reports/compiler2.md` 参照）。
-「パッケージとしてインストールして動く」は未証明であり、
-現時点で確実なのは作業場での `python3 truesharp.py` 実行である。
+別venvへのインストール実測は2026-12-19に実施済み
+（`reports/compiler3-venv.md`）: wheel/sdistを作業場外の
+venvへ入れて console script `truesharp` で `--help`／
+examples／Modify（DejaVuSans）を実行し、出力が作業場CLIと
+バイト同一であることを確認した。ただしvenvは
+`--system-site-packages`＋`--no-deps` でfontToolsを共有した
+ため、素のvenvでの依存解決、Python 3.10/3.11は未検証である。

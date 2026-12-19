@@ -841,11 +841,17 @@ NormativeLaw は歴史表として残ること、閾値言及・用語DAG・
 - D パッケージ配布: `pyproject.toml`／`setup.py`
   （allowlist staging、新モジュール・新examples込み）／
   `MANIFEST.in`／`packaging/truesharp/`。wheel/sdistのローカル
-  ビルドまでは完了したが、**別venvへのインストール実測
-  （console script `truesharp` での実行・作業場CLIとの出力一致）は
-  実行リスクチェックのため明示承認待ちで未完了**であり、
-  「パッケージとして動く」は未証明。外部公開はしていない。
+  ビルドに加え、2026-12-19にユーザーの明示承認を受けて
+  **別venvへのインストール実測を実施済み**
+  （`reports/compiler3-venv.md`、17/17 PASS）: console script
+  `truesharp` で `--help`／examples 5件／Modify（DejaVuSans）を
+  作業場外cwdから実行し、出力TTFが作業場CLIとバイト同一、
+  sdist別venvでも同一出力を確認した。ただしvenvは
+  `--system-site-packages`＋`--no-deps`（fontTools 4.46.0共有、
+  Python 3.12.3のみ）で、素のvenvでの依存解決と
+  Python 3.10/3.11は未検証（残FAIL）。外部公開はしていない。
   editable install非対応、ライセンス未宣言（private前提）。
+  本実測のZIP再梱包・pushは未実施。
 
 統合時主要回帰（逐次、全てexit 0、分母は各スイートのみ）:
 test_cli 56/56、test_outline_cli 38/38、test_fullpath 39/39、
@@ -854,3 +860,12 @@ modify/test_integration4 38/38、
 modify/test_compiler2_replace 42/42、受け入れハーネス
 PASS 31 / FAIL 0 / 全31件。UNINTEGRATED 3件と上記残FAILは
 解消していない。GA・凍結・完了宣言ではない。
+
+## 拡張子 .tsharp / .trs（2026-12-19、ユーザー決定）
+
+ソース拡張子は `.tsharp`（長形）と `.trs`（短形）の両方。
+仕様1.2節・examples（compute.trs が短形実例）・CLI help・
+READMEへ反映し、同一ソースの両拡張子で出力TTFバイト同一を
+test_cli 60/60 で確認。旧使用例の `.ts` は廃止。
+報告は `reports/compiler4-extensions.md`。
+UNINTEGRATED 3件ほか残FAILは不変。GA・完了宣言ではない。

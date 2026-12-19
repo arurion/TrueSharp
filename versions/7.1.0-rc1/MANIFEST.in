@@ -7,8 +7,8 @@ include truesharp.py test_cli.py test_outline_cli.py
 include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
 include spec/truesharp-spec-7.1.0-rc1-draft.md
-include examples/compute.ts examples/hello.ts examples/hint-H.ts
-include examples/outline-H.json examples/standalone-H.ts
+include examples/compute.trs examples/hello.tsharp examples/hint-H.tsharp
+include examples/outline-H.json examples/standalone-H.tsharp
 include examples/truesharp.toml.example
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
