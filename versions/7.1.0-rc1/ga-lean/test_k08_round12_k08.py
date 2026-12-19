@@ -277,10 +277,10 @@ check("lean section signal + nonvacuity witness, no sorry",
                         lean, re.M))
 check("lean header: round12 section signal + UNADJUDICATED "
       "residual + df-dependent boundary",
-      "round 12 adds" in lean[:12000]
-      and "section: same spec section" in lean[:12000]
-      and "UNADJUDICATED" in lean[:12000]
-      and "NOT established" in lean[:12000])
+      "round 12 adds" in lean[:14000]
+      and "section: same spec section" in lean[:14000]
+      and "UNADJUDICATED" in lean[:14000]
+      and "NOT established" in lean[:14000])
 
 # --- main section-only adjudication (137 pairs, 50 groups) -----
 MAIN_ADJ = {

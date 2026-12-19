@@ -330,7 +330,7 @@ check("false-prohib amb rows pinned: 49/53/55/57/62/66 "
 # --- header accounting -----------------------------------------
 check("lean header: compiler23 slice main=67 / "
       "ambiguous=95 enumerated in Lean, gated residual "
-      "5035/828 (after compiler28 df 9..11 tier) and remaining outside UNADJUDICATED, "
+      "4530/761 (after compiler29 df 12..16 tier) and remaining outside UNADJUDICATED, "
       "absence NOT established, no sorry/axiom/"
       "native_decide",
       "round 23 enumerates" in lean_head
@@ -338,7 +338,7 @@ check("lean header: compiler23 slice main=67 / "
       in lean_head
       and "ambGatedSurfaceCandidatePairs (ambiguous=\n   95)"
       in lean_head
-      and "5035" in lean_head and "828" in lean_head
+      and "4530" in lean_head and "761" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -402,7 +402,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "candidate generation enumerated in Lean + "
       "adjudicated main 67 / amb 95, confirmed "
       "contradictions 0 in that slice; gated residual "
-      "5035/828 (after compiler28) and remaining outside partition counted "
+      "4530/761 (after compiler29) and remaining outside partition counted "
       "in the header and UNADJUDICATED; absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

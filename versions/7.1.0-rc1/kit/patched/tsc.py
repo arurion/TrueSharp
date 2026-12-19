@@ -56,6 +56,7 @@ _fx((0x27,), 2, 0)                    # ALIGNPTS
 _fx((0x29,), 1, 0)                    # UTP
 _fx((0x2E, 0x2F), 1, 0)               # MDAP
 _fx((0x30, 0x31), 0, 0)               # IUP
+_fx(range(0x34, 0x38), 1, 0)          # SHC/SHZ (fixed, not loop)
 _fx((0x3A, 0x3B), 2, 0)               # MSIRP
 _fx((0x3D,), 0, 0)                    # RTDG
 _fx((0x3E, 0x3F), 2, 0)               # MIAP
@@ -77,7 +78,7 @@ _fx(range(0x60, 0x64), 2, 1)          # ADD/SUB/DIV/MUL
 _fx(range(0x64, 0x68), 1, 1)          # NEG/ABS/FLOOR/CEILING
 _fx(range(0x68, 0x70), 1, 1)          # ROUND/NROUND
 _fx((0x70,), 2, 0)                    # WCVTF
-_fx((0x76,), 1, 0)                    # SROUND
+_fx((0x76, 0x77), 1, 0)               # SROUND/S45ROUND
 _fx((0x7A, 0x7C, 0x7D), 0, 0)         # ROFF/RUTG/RDTG
 _fx((0x7E, 0x7F), 1, 0)               # SANGW/AA
 _fx((0x81, 0x82), 2, 0)               # FLIPRGON/FLIPRGOFF
@@ -91,53 +92,171 @@ _fx((0x8E,), 2, 0)                    # INSTCTRL
 _fx(range(0xC0, 0xE0), 1, 0)          # MDRP
 _fx(range(0xE0, 0x100), 2, 0)         # MIRP
 # CLEAR, CALL/LOOPCALL, FDEF/ENDF/IDEF, JMPR/JROT/JROF,
-# DEBUG/GETVARIATION, dynamic-pop SHP/SHC/SHZ/SHPIX/IP/ALIGNRP/
-# FLIPPT/DELTAP/DELTAC and every reserved/unknown opcode are
+# DEBUG/GETVARIATION and every reserved/unknown opcode are
 # absent from _RAW_FIXED and therefore MayLeakAsm (conservative:
 # such asm is TH115/TH073-diagnosed in the profiles anyway,
-# except CLEAR, which is the accepted reset case).
+# except CLEAR, which is the accepted reset case).  The
+# dynamic-pop loop/delta opcodes (SHP/SHPIX/IP/ALIGNRP/FLIPPT,
+# DELTAP/DELTAC) are also absent from the fixed table but are
+# resolved by raw_may_leak itself when the pop count is a
+# constant established inside the same raw column (compiler29;
+# spec 5.1 E09 constant loop/delta resolution).  SHC/SHZ pop
+# one contour/zone number and are fixed effects, not loop
+# consumers (compiler28/29).
+
+_LOOP_POPS = {0x32: 0, 0x33: 0, 0x38: 1, 0x39: 0, 0x3C: 0,
+              0x80: 0}   # opcode -> extra pops beyond loop
+_DELTA_OPS = {0x5D, 0x71, 0x72, 0x73, 0x74, 0x75}
+
+
+def _wrap32(v):
+    return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
+
+
+def _fold_fixed(b, vals):
+    """Exact constant fold for count determination, or None.
+
+    vals are popped top-first.  Only operations whose VM result
+    is exact integer arithmetic are folded; MUL/DIV (F26Dot6
+    rounding is implementation-defined) and ODD/EVEN stay
+    unknown, so a count derived from them remains MayLeakAsm.
+    """
+    if any(v is None for v in vals):
+        return None
+    if len(vals) == 2:
+        a, c = vals          # a = top, c = below it
+        r = {0x50: int(c < a), 0x51: int(c <= a),
+             0x52: int(c > a), 0x53: int(c >= a),
+             0x54: int(c == a), 0x55: int(c != a),
+             0x5A: int(bool(c) and bool(a)),
+             0x5B: int(bool(c) or bool(a)),
+             0x60: _wrap32(c + a), 0x61: _wrap32(c - a),
+             0x8B: max(c, a), 0x8C: min(c, a)}.get(b)
+        return r
+    if len(vals) == 1:
+        a = vals[0]
+        return {0x5C: int(not a), 0x64: _wrap32(abs(a)),
+                0x65: _wrap32(-a), 0x66: (a >> 6) << 6,
+                0x67: -((-a >> 6) << 6)}.get(b)
+    return None
+
 
 def raw_may_leak(code):
-    """True if a raw asm byte column may leak or reset the stack."""
+    """True if a raw asm byte column may leak or reset the stack.
+
+    Abstract interpretation over a constant stack (int or None
+    for unknown) plus the loop register.  The entry loop value
+    is unknown (a preceding raw block or generated column may
+    have left any value; only the fn entry/exit GS restore
+    pins it), so a loop consumer is resolved only when an
+    in-column constant SLOOP (k >= 1) established the count on
+    every path; after consumption loop is 1.  A delta count
+    must be an in-column constant n >= 0.  CINDEX/MINDEX are
+    self-contained only with a constant in-range index (spec
+    E09 dynamic-index rule); a dynamic or out-of-range index
+    can read/move caller stack elements and is MayLeakAsm.
+    Anything not provably balanced and self-contained (final
+    depth 0, never popping below the column's own pushes,
+    branch depths matched) is MayLeakAsm.
+    """
     if not isinstance(code, (bytes, bytearray)):
         return True
-    depth = 0
-    frames = []      # (depth at IF after cond pop, then-depth|None)
+    stack = []       # int constants or None, bottom..top
+    loop = None      # int >= 1 or None (unknown)
+    # frames: [entry_stack, entry_loop, then_stack|None, then_loop]
+    frames = []
     i, n = 0, len(code)
     while i < n:
         b = code[i]; i += 1
         if 0xB0 <= b <= 0xB7:
             k = b - 0xB0 + 1
             if i + k > n: return True
-            i += k; depth += k
+            stack.extend(code[i:i + k]); i += k
         elif 0xB8 <= b <= 0xBF:
             k = b - 0xB8 + 1
             if i + 2 * k > n: return True
-            i += 2 * k; depth += k
+            for j in range(k):
+                stack.append(int.from_bytes(
+                    code[i + 2 * j:i + 2 * j + 2], 'big',
+                    signed=True))
+            i += 2 * k
         elif b in (0x40, 0x41):
             if i >= n: return True
             k = code[i]; i += 1
             w = 1 if b == 0x40 else 2
             if i + w * k > n: return True
-            i += w * k; depth += k
+            for j in range(k):
+                stack.append(code[i + j] if w == 1 else
+                             int.from_bytes(
+                                 code[i + 2 * j:i + 2 * j + 2],
+                                 'big', signed=True))
+            i += w * k
         elif b == 0x58:                    # IF
-            if depth < 1: return True
-            depth -= 1; frames.append([depth, None])
+            if not stack: return True
+            stack.pop()
+            frames.append([list(stack), loop, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][1] is not None: return True
-            frames[-1][1] = depth; depth = frames[-1][0]
+            if not frames or frames[-1][2] is not None: return True
+            frames[-1][2] = list(stack); frames[-1][3] = loop
+            stack = list(frames[-1][0]); loop = frames[-1][1]
         elif b == 0x59:                    # EIF
             if not frames: return True
-            start, then = frames.pop()
-            if then is not None and depth != then: return True
-            if then is None and depth != start: return True
+            entry, entry_loop, then, then_loop = frames.pop()
+            other = then if then is not None else entry
+            other_loop = then_loop if then is not None \
+                else entry_loop
+            if len(other) != len(stack): return True
+            stack = [x if x == y else None
+                     for x, y in zip(other, stack)]
+            loop = other_loop if other_loop == loop else None
+        elif b == 0x17:                    # SLOOP
+            if not stack: return True
+            v = stack.pop()
+            loop = v if isinstance(v, int) and v >= 1 else None
+        elif b in _LOOP_POPS:
+            if loop is None: return True
+            pops = loop + _LOOP_POPS[b]
+            if len(stack) < pops: return True
+            del stack[len(stack) - pops:]
+            loop = 1
+        elif b in _DELTA_OPS:
+            if not stack: return True
+            v = stack.pop()
+            if not isinstance(v, int) or v < 0 \
+                    or len(stack) < 2 * v:
+                return True
+            del stack[len(stack) - 2 * v:]
+        elif b == 0x20:                    # DUP
+            if not stack: return True
+            stack.append(stack[-1])
+        elif b == 0x23:                    # SWAP
+            if len(stack) < 2: return True
+            stack[-1], stack[-2] = stack[-2], stack[-1]
+        elif b == 0x24:                    # DEPTH (caller depth)
+            stack.append(None)
+        elif b in (0x25, 0x26):            # CINDEX / MINDEX
+            if not stack: return True
+            idx = stack.pop()
+            if not isinstance(idx, int) \
+                    or not 1 <= idx <= len(stack):
+                return True
+            if b == 0x25:
+                stack.append(stack[-idx])
+            else:
+                stack.append(stack.pop(-idx))
+        elif b == 0x8A:                    # ROLL
+            if len(stack) < 3: return True
+            a, c, d = stack.pop(), stack.pop(), stack.pop()
+            stack.extend([c, a, d])
         elif b in _RAW_FIXED:
             pops, pushes = _RAW_FIXED[b]
-            if depth < pops: return True
-            depth += pushes - pops
+            if len(stack) < pops: return True
+            vals = [stack.pop() for _ in range(pops)]
+            result = _fold_fixed(b, vals) if pushes == 1 else None
+            stack.extend([result] * pushes)
         else:
             return True
-    return bool(frames) or depth != 0
+    return bool(frames) or bool(stack)
 
 def _ast_nodes(node):
     if isinstance(node, tuple):

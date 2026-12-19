@@ -128,7 +128,7 @@ amb_an = ex.ambiguous_analysis(clauses, amb, analysis)
 outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:12000]
+lean_head = lean[:14000]
 
 # --- universe partition ---------------------------------------
 # Round23 integration (compiler25 DSIG + K05 WS may-write):

@@ -6675,7 +6675,8 @@ class Compiler:
                     SPVTL=0x06, SFVTL=0x08, SPVFS=0x0A, SFVFS=0x0B,
                     GPV=0x0C, GFV=0x0D, SFVTPV=0x0E, ISECT=0x0F,
                     RTHG=0x19, SHC=0x34, SHZ=0x36, MSIRP=0x3A,
-                    DEBUG=0x4F, SROUND=0x76, ROFF=0x7A, RUTG=0x7C,
+                    DEBUG=0x4F, SROUND=0x76, S45ROUND=0x77,
+                    ROFF=0x7A, RUTG=0x7C,
                     RDTG=0x7D, SANGW=0x7E, AA=0x7F, FLIPPT=0x80,
                     FLIPRGON=0x81, FLIPRGOFF=0x82, SDPVTL=0x86,
                     GETINFO=0x88, IDEF=0x89, ROLL=0x8A,
@@ -6722,8 +6723,13 @@ class Compiler:
         'SETCA': (2, 0), 'EVEN': (1, 1), 'ODD': (1, 1),
         'SCFS': (2, 0), 'GPV': (0, 2), 'GFV': (0, 2),
         'SPVFS': (2, 0), 'SFVFS': (2, 0), 'SFVTPV': (0, 0),
-        'ISECT': (5, 0), 'SROUND': (1, 0), 'SDPVTL': (2, 0),
-        'SHC': None, 'SHZ': None, 'RUTG': (0, 0),
+        'ISECT': (5, 0), 'SROUND': (1, 0), 'S45ROUND': (1, 0),
+        'SDPVTL': (2, 0),
+        # SHC/SHZ pop one contour/zone number (fixed effect);
+        # they do not consume the loop register (compiler29:
+        # the former loop-pop treatment accepted a leaking
+        # SLOOP 2 form and rejected the balanced form).
+        'SHC': (1, 0), 'SHZ': (1, 0), 'RUTG': (0, 0),
     }
 
     # BYTE opcodes not in vtlib.OP: fixed/loop effects are in
@@ -6734,7 +6740,8 @@ class Compiler:
                    0x0C: 'GPV', 0x0D: 'GFV', 0x0E: 'SFVTPV',
                    0x0F: 'ISECT', 0x19: 'RTHG', 0x34: 'SHC',
                    0x35: 'SHC', 0x36: 'SHZ', 0x37: 'SHZ',
-                   0x4F: 'DEBUG', 0x76: 'SROUND', 0x7A: 'ROFF',
+                   0x4F: 'DEBUG', 0x76: 'SROUND', 0x77: 'S45ROUND',
+                   0x7A: 'ROFF',
                    0x7C: 'RUTG', 0x7D: 'RDTG', 0x7E: 'SANGW',
                    0x7F: 'AA', 0x80: 'FLIPPT', 0x81: 'FLIPRGON',
                    0x82: 'FLIPRGOFF', 0x86: 'SDPVTL',
@@ -6923,21 +6930,21 @@ class Compiler:
                 v = pop(1)[0]
                 loop_const = v if isinstance(v, int) and v >= 1 else None
                 continue
-            if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT', 'SHC',
-                        'SHZ', 'SHPIX'):
+            if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT', 'SHPIX'):
                 # SHPIX pops loop point numbers plus the
                 # displacement; the others pop loop point numbers.
-                # SHP/IP/ALIGNRP/FLIPPT/SHPIX points are in ZP2.
+                # Their points are in ZP2.  SHC/SHZ are not loop
+                # consumers: they pop one contour/zone number via
+                # the fixed-effect path below and leave loop
+                # unchanged (compiler29).
                 if loop_const is None:
                     known = False; unk('loop-count')
                 else:
                     vals = pop(loop_const
                                + (1 if name == 'SHPIX' else 0))
-                    if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT',
-                                'SHPIX'):
-                        pts = vals[1:] if name == 'SHPIX' else vals
-                        for pt in pts:
-                            zone0_ref(2, pt)
+                    pts = vals[1:] if name == 'SHPIX' else vals
+                    for pt in pts:
+                        zone0_ref(2, pt)
                 loop_const = 1
                 continue
             if name.startswith(('DELTAP', 'DELTAC')):

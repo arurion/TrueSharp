@@ -364,11 +364,11 @@ check("overflow dictionary/band mask/predicates in lean, "
                         lean, re.M))
 check("lean header: round11 subset + UNADJUDICATED "
       "residual + df-dependent boundary",
-      "Round 11" in lean[:12000]
-      and "surfaceOverflowSubsetCandidatePairs" in lean[:12000]
-      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:12000]
-      and "UNADJUDICATED residual" in lean[:12000]
-      and "NOT established" in lean[:12000])
+      "Round 11" in lean[:14000]
+      and "surfaceOverflowSubsetCandidatePairs" in lean[:14000]
+      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:14000]
+      and "UNADJUDICATED residual" in lean[:14000]
+      and "NOT established" in lean[:14000])
 
 # --- main subset adjudication (479 pairs, 97 mustNot groups) ---
 MAIN_ADJ = {

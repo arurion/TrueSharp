@@ -125,6 +125,7 @@ _ml_fx((0x27,), 2, 0)                    # ALIGNPTS
 _ml_fx((0x29,), 1, 0)                    # UTP
 _ml_fx((0x2E, 0x2F), 1, 0)               # MDAP
 _ml_fx((0x30, 0x31), 0, 0)               # IUP
+_ml_fx(range(0x34, 0x38), 1, 0)          # SHC/SHZ (固定、loop非消費)
 _ml_fx((0x3A, 0x3B), 2, 0)               # MSIRP
 _ml_fx((0x3D,), 0, 0)                    # RTDG
 _ml_fx((0x3E, 0x3F), 2, 0)               # MIAP
@@ -146,7 +147,7 @@ _ml_fx(range(0x60, 0x64), 2, 1)          # ADD/SUB/DIV/MUL
 _ml_fx(range(0x64, 0x68), 1, 1)          # NEG/ABS/FLOOR/CEILING
 _ml_fx(range(0x68, 0x70), 1, 1)          # ROUND/NROUND
 _ml_fx((0x70,), 2, 0)                    # WCVTF
-_ml_fx((0x76,), 1, 0)                    # SROUND
+_ml_fx((0x76, 0x77), 1, 0)               # SROUND/S45ROUND
 _ml_fx((0x7A, 0x7C, 0x7D), 0, 0)         # ROFF/RUTG/RDTG
 _ml_fx((0x7E, 0x7F), 1, 0)               # SANGW/AA
 _ml_fx((0x81, 0x82), 2, 0)               # FLIPRGON/FLIPRGOFF
@@ -159,19 +160,73 @@ _ml_fx((0x8D,), 1, 0)                    # SCANTYPE
 _ml_fx((0x8E,), 2, 0)                    # INSTCTRL
 _ml_fx(range(0xC0, 0xE0), 1, 0)          # MDRP
 _ml_fx(range(0xE0, 0x100), 2, 0)         # MIRP
-# CLEAR, CALL/LOOPCALL, FDEF/ENDF/IDEF, JMPR/JROT/JROF,
-# DEBUG/GETVARIATION, dynamic-pop SHP/SHC/SHZ/SHPIX/IP/ALIGNRP/
-# FLIPPT/DELTAP/DELTAC and every reserved/unknown opcode are
-# absent from _MAY_LEAK_FIXED and therefore MayLeakAsm (conservative:
-# such asm is TH115/TH073-diagnosed in the profiles anyway,
-# except CLEAR, which is the accepted reset case).
+# CLEAR・CALL/LOOPCALL・FDEF/ENDF/IDEF・JMPR/JROT/JROF・
+# DEBUG/GETVARIATION・予約/未知 opcode は表に無く MayLeakAsm
+# (保守的。CLEAR は受理されるリセット形、それ以外は各
+# プロファイルで TH115/TH073 診断対象)。動的 pop の loop/
+# デルタ系 (SHP/SHPIX/IP/ALIGNRP/FLIPPT・DELTAP/DELTAC) も
+# 固定表には無いが、同一 raw 列内で pop 個数が定数確定する
+# 場合は _raw_may_leak 自身が解決する (compiler29。仕様 5.1
+# E09 の定数 loop/デルタ解決)。SHC/SHZ は輪郭/ゾーン番号
+# 1個の固定効果で loop 消費命令ではない (compiler28/29)。
+
+_ML_LOOP_POPS = {0x32: 0, 0x33: 0, 0x38: 1, 0x39: 0, 0x3C: 0,
+              0x80: 0}   # opcode -> extra pops beyond loop
+_ML_DELTA_OPS = {0x5D, 0x71, 0x72, 0x73, 0x74, 0x75}
+
+
+def _ml_wrap32(v):
+    return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
+
+
+def _ml_fold_fixed(b, vals):
+    """Exact constant fold for count determination, or None.
+
+    vals are popped top-first.  Only operations whose VM result
+    is exact integer arithmetic are folded; MUL/DIV (F26Dot6
+    rounding is implementation-defined) and ODD/EVEN stay
+    unknown, so a count derived from them remains MayLeakAsm.
+    """
+    if any(v is None for v in vals):
+        return None
+    if len(vals) == 2:
+        a, c = vals          # a = top, c = below it
+        r = {0x50: int(c < a), 0x51: int(c <= a),
+             0x52: int(c > a), 0x53: int(c >= a),
+             0x54: int(c == a), 0x55: int(c != a),
+             0x5A: int(bool(c) and bool(a)),
+             0x5B: int(bool(c) or bool(a)),
+             0x60: _ml_wrap32(c + a), 0x61: _ml_wrap32(c - a),
+             0x8B: max(c, a), 0x8C: min(c, a)}.get(b)
+        return r
+    if len(vals) == 1:
+        a = vals[0]
+        return {0x5C: int(not a), 0x64: _ml_wrap32(abs(a)),
+                0x65: _ml_wrap32(-a), 0x66: (a >> 6) << 6,
+                0x67: -((-a >> 6) << 6)}.get(b)
+    return None
 
 
 def _raw_may_leak(code) -> bool:
-    """tsc.raw_may_leak の複写 (上記同期注記参照)。"""
+    """tsc.raw_may_leak の複写 (上記同期注記参照)。
+
+    定数スタック (int または未知 None) と loop レジスタの抽象
+    解釈。入口 loop は未知とする (先行 raw ブロックや生成列が
+    任意の値を残し得るため。入口/出口 GS 復元だけが 1 に固定
+    する) ので、loop 消費命令は同一 raw 列内の定数 SLOOP
+    (k >= 1) が全経路で個数を確定した場合だけ解決し、消費後
+    loop は 1。デルタ個数は列内定数 n >= 0 のみ。CINDEX/
+    MINDEX は定数・範囲内添字の場合だけ自己完結とし、動的・
+    範囲外添字は呼出元スタックを読み/動かし得るため
+    MayLeakAsm とする (仕様 E09)。均衡かつ自己完結 (最終深度
+    0、列自身の push 未満を pop しない、分岐深度一致) と証明
+    できないものは全て MayLeakAsm。
+    """
     if not isinstance(code, (bytes, bytearray)):
         return True
-    depth = 0
+    stack = []       # int constants or None, bottom..top
+    loop = None      # int >= 1 or None (unknown)
+    # frames: [entry_stack, entry_loop, then_stack|None, then_loop]
     frames = []
     i, n = 0, len(code)
     while i < n:
@@ -179,35 +234,92 @@ def _raw_may_leak(code) -> bool:
         if 0xB0 <= b <= 0xB7:
             k = b - 0xB0 + 1
             if i + k > n: return True
-            i += k; depth += k
+            stack.extend(code[i:i + k]); i += k
         elif 0xB8 <= b <= 0xBF:
             k = b - 0xB8 + 1
             if i + 2 * k > n: return True
-            i += 2 * k; depth += k
+            for j in range(k):
+                stack.append(int.from_bytes(
+                    code[i + 2 * j:i + 2 * j + 2], 'big',
+                    signed=True))
+            i += 2 * k
         elif b in (0x40, 0x41):
             if i >= n: return True
             k = code[i]; i += 1
             w = 1 if b == 0x40 else 2
             if i + w * k > n: return True
-            i += w * k; depth += k
+            for j in range(k):
+                stack.append(code[i + j] if w == 1 else
+                             int.from_bytes(
+                                 code[i + 2 * j:i + 2 * j + 2],
+                                 'big', signed=True))
+            i += w * k
         elif b == 0x58:                    # IF
-            if depth < 1: return True
-            depth -= 1; frames.append([depth, None])
+            if not stack: return True
+            stack.pop()
+            frames.append([list(stack), loop, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][1] is not None: return True
-            frames[-1][1] = depth; depth = frames[-1][0]
+            if not frames or frames[-1][2] is not None: return True
+            frames[-1][2] = list(stack); frames[-1][3] = loop
+            stack = list(frames[-1][0]); loop = frames[-1][1]
         elif b == 0x59:                    # EIF
             if not frames: return True
-            start, then = frames.pop()
-            if then is not None and depth != then: return True
-            if then is None and depth != start: return True
+            entry, entry_loop, then, then_loop = frames.pop()
+            other = then if then is not None else entry
+            other_loop = then_loop if then is not None \
+                else entry_loop
+            if len(other) != len(stack): return True
+            stack = [x if x == y else None
+                     for x, y in zip(other, stack)]
+            loop = other_loop if other_loop == loop else None
+        elif b == 0x17:                    # SLOOP
+            if not stack: return True
+            v = stack.pop()
+            loop = v if isinstance(v, int) and v >= 1 else None
+        elif b in _ML_LOOP_POPS:
+            if loop is None: return True
+            pops = loop + _ML_LOOP_POPS[b]
+            if len(stack) < pops: return True
+            del stack[len(stack) - pops:]
+            loop = 1
+        elif b in _ML_DELTA_OPS:
+            if not stack: return True
+            v = stack.pop()
+            if not isinstance(v, int) or v < 0 \
+                    or len(stack) < 2 * v:
+                return True
+            del stack[len(stack) - 2 * v:]
+        elif b == 0x20:                    # DUP
+            if not stack: return True
+            stack.append(stack[-1])
+        elif b == 0x23:                    # SWAP
+            if len(stack) < 2: return True
+            stack[-1], stack[-2] = stack[-2], stack[-1]
+        elif b == 0x24:                    # DEPTH (caller depth)
+            stack.append(None)
+        elif b in (0x25, 0x26):            # CINDEX / MINDEX
+            if not stack: return True
+            idx = stack.pop()
+            if not isinstance(idx, int) \
+                    or not 1 <= idx <= len(stack):
+                return True
+            if b == 0x25:
+                stack.append(stack[-idx])
+            else:
+                stack.append(stack.pop(-idx))
+        elif b == 0x8A:                    # ROLL
+            if len(stack) < 3: return True
+            a, c, d = stack.pop(), stack.pop(), stack.pop()
+            stack.extend([c, a, d])
         elif b in _MAY_LEAK_FIXED:
             pops, pushes = _MAY_LEAK_FIXED[b]
-            if depth < pops: return True
-            depth += pushes - pops
+            if len(stack) < pops: return True
+            vals = [stack.pop() for _ in range(pops)]
+            result = _ml_fold_fixed(b, vals) if pushes == 1 else None
+            stack.extend([result] * pushes)
         else:
             return True
-    return bool(frames) or depth != 0
+    return bool(frames) or bool(stack)
 
 
 def _derive_may_leak_fns(functions) -> frozenset:
