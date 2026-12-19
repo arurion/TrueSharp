@@ -46,3 +46,35 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
   できる（この作業場では入力欠落等で FAIL する。それが除外
   理由の記録であり、合格ではない）。7.1 向け GA/Lean 対応
   検査が必要になれば K08 で 7.1 入力に対して新規に書く。
+
+## コンパイラ CLI（参照実装）
+
+作業場ルートの `truesharp.py` が単一入口 `compile_entry` の
+コマンドライン前段である。未凍結ドラフトであり、GA・完了宣言ではない。
+既知の残FAIL・限界は `STATUS.md` を参照。
+
+    # Standalone: ソースからフォントを合成
+    python3 truesharp.py examples/hello.ts -o hello.ttf
+
+    # Modify: 既存 TrueType フォントへヒンティングを追加
+    python3 truesharp.py examples/hint-H.ts \
+      --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+      -o DejaVuSans-hinted.ttf
+
+    # 検証のみ（出力ファイルを作らない）
+    python3 truesharp.py examples/hint-H.ts \
+      --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf --check
+
+- `--input-font` があれば Modify、無ければ Standalone
+  （`--profile` で明示も可）。入力フォントは上書きしない。
+- 診断は `file:line:col: error: TH104 TypeMismatch` 形式で
+  ソース行とキャレット付き。`--format json` で機械可読サマリ。
+- 終了コード: 0 成功（警告可）／1 コンパイル診断／
+  2 使用法・I/O／3 内部エラー。
+- 使用例は `examples/`（hello / hint-H / compute）。
+  CLIテストは `python3 test_cli.py`（実在フォント3書体・OTS含む。
+  件数はこのスイートのみで、受け入れ31件へ合算しない）。
+- 限界（FAILとして残す）: Standalone のグリフ輪郭は参照モデルの
+  プレースホルダであり描画された字形ではない。Modify の
+  replace モードは対象外グリフに旧参照が残り得る場合 TH073 で
+  拒否する。UNINTEGRATED 3件ほか `STATUS.md` の残FAILは解消していない。

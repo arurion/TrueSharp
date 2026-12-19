@@ -800,3 +800,16 @@ NormativeLaw は歴史表として残ること、閾値言及・用語DAG・
 - 過去の段階報告には各段階時点の件数が含まれる。現在値は本STATUSと
   `reports/round12.md` および各系統の最新弾
   （`reports/round12-k04k08.md`・`round12-k05k06.md`）を正とする。
+
+## 参照コンパイラ CLI（2026-12-19）
+
+- 作業場ルート `truesharp.py` を追加した。単一入口
+  `compile_entry` の前段で、Standalone/Modify 出力、診断表示
+  （位置・名前・キャレット）、終了コード（0/1/2/3）、
+  `--check`、`--format json`、`--help` を持つ。
+  使用例は `examples/`、テストは `test_cli.py` 31/31 PASS
+  （実在フォント3書体・OTS含む。受け入れ31件へ合算しない）。
+  記録は `reports/compiler-cli.md`。
+- これは利便性の追加であり、GA・凍結・完了宣言ではない。
+  Standalone 輪郭はプレースホルダ、UNINTEGRATED 3件ほか
+  上記残FAILは解消していない。
