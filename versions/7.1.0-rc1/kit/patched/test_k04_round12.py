@@ -193,6 +193,19 @@ check("compiler14: deadlock pairs resolved "
       "(55 superseding, 0 pending duplicates)",
       len(multi) == 55 and len(dup_pending) == 0,
       f"superseding={len(multi)} pending={len(dup_pending)}")
+# compiler15 pin, with reason: one further budget-440s
+# continuation run resolved 2,160 more glyphs (Tangut 720,
+# Sazanami 1,440) with no new duplicate/pending records, so
+# effective records are 15,278 and censored-by-budget
+# unstarted glyphs (absent from the data, counted in
+# reports/compiler15-k04.md) fell 4,265 -> 2,105.  A further
+# continuation run must update this pin with its reason.
+check("compiler15: continuation resolved 2160 more "
+      "(15278 effective, 0 DIFFERENT/unknown)",
+      len(r12) == 15278
+      and sum(r["comparison"] == "DIFFERENT" for r in r12) == 0
+      and sum("unknown" in r["comparison"] for r in r12) == 0,
+      f"effective={len(r12)}")
 n_diff = sum(r["comparison"] == "DIFFERENT" for r in r12)
 n_unk = sum("unknown" in r["comparison"] for r in r12)
 print(f"round12 data: {len(r12_raw)} raw lines, "
