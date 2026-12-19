@@ -411,6 +411,14 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # する (仕様5.7.3)。どちらにも無い名前だけ TH033/TH042/TH028。
     known = set(font.getGlyphOrder())
     known |= {chr(cp) for cp in font.getBestCmap()}
+    # 文字リテラル宣言 glyph("À") を cmap 経由で post 名グリフへ
+    # 解決する (compiler4 実フォント棚卸し: 従来は post 名と偶然
+    # 一致する文字しか通らなかった)。post 名が優先で、文字名が
+    # 既存グリフ名と衝突する場合は別名を作らない。
+    for cp, gname in font.getBestCmap().items():
+        ch = chr(cp)
+        if ch not in contours and gname in contours:
+            contours[ch] = contours[gname]
     comp = fullpath.Compiler(
         src, contours, asm_call_unknown=True,
         known_glyph_names=known,
@@ -445,6 +453,27 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
             raise
     if fatal:
         d = fatal[0]
+        # 複合/輪郭数0グリフへの幾何操作は TH004 ではなく
+        # TH032/TH069 が仕様の約束である (compiler4 実フォント
+        # 棚卸し: _font_contours が空輪郭に写すため TH004 が
+        # 先行していた)。宣言グリフの実体で振り替える。
+        if d.code == 'TH004' and getattr(d, 'glyph', None) is not None \
+                and d.glyph < len(comp.glyphs):
+            gname = comp.glyphs[d.glyph][0]
+            try:
+                real = _glyph_name_of(font, gname)
+                glyph = font['glyf'][real]
+            except Exception:
+                glyph = None
+            if glyph is not None and glyph.isComposite():
+                raise gen.GenerateError(
+                    'TH032',
+                    f"複合グリフ {real!r} への幾何操作は不可 "
+                    "(コンポーネント側グリフへ指定すること)")
+            if glyph is not None and glyph.numberOfContours == 0:
+                raise gen.GenerateError(
+                    mp.TH069,
+                    f"輪郭数0グリフ {real!r} への幾何操作は不可")
         raise gen.GenerateError(d.code, f"ソース診断 {d.code} (pos={d.pos})")
 
     # prep 本体 + トップレベル compute -> prep スカラー文 (型注釈付き)

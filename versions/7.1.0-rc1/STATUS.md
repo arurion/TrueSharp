@@ -880,7 +880,7 @@ UNINTEGRATED 3件ほか残FAILは不変。GA・完了宣言ではない。
 文脈依存の具体策 hint、保持 FDEF の ID 範囲証明による
 replace 緩和＋keep-append 衝突ガード、実フォント8書体追加
 実測（serif 系は TH067 安全停止＋Extremes 代替で成功）。
-新規 `test_compiler4.py` 31/31、test_cli 60/60、受け入れ
+新規 `test_compiler4.py` 34/34、test_cli 60/60、受け入れ
 PASS 31 / FAIL 0 / 全31件。ただし
 `ga-lean/test_k08_round12_k08.py` は仕様編集で表層ペア集合が
 動き 13/18 PASS（FAIL 5件、新規ペア裁定未実施）であり、

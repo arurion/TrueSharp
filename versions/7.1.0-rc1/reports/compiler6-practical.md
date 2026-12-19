@@ -47,11 +47,16 @@ UNINTEGRATED 3件ほか既知の残FAILは未解消のまま。
    NotoSans-Regular・斜体2書体で Modify 実測。H グリフの無い NotoSansArabic は TH071 安全停止。serif 系2書体は
    `VerticalPair.Leftmost` が真に曖昧で TH067 の安全停止
    （正しい挙動）となり、Extremes ベースのソースでは成功する
-   ことを固定した。
+   ことを固定した。実フォント棚卸し（32書体 hint-H 実測
+   PASS 14 / 診断付き FAIL 18、内部エラー0）で見つかった
+   診断面の不整合2件も是正した: 複合/輪郭数0グリフへの
+   幾何操作が TH004 でなく TH032/TH069 になること、文字
+   リテラル宣言 `glyph("À")` が cmap 経由で解決されること。
+   CJK glyf・可変フォントはこの環境に実在せず未検証。
 
 ## テスト（分母は各スイートのみ、受け入れ31件へ合算しない）
 
-- 新規 `test_compiler4.py` 31/31 PASS
+- 新規 `test_compiler4.py` 34/34 PASS
 - `test_cli.py` 60/60、`test_outline_cli.py` 38/38
 - `modify/test_modify.py` 74/74、
   `modify/test_compiler2_replace.py` 42/42、

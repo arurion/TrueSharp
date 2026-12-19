@@ -193,6 +193,24 @@ name = ".notdef"
     else:
         check("real font without H -> TH071", False, "font missing")
 
+    # Composite / zero-contour diagnostics + char-literal glyphs
+    # (real-font survey findings).
+    with tempfile.TemporaryDirectory() as td3:
+        tmp3 = Path(td3)
+        for label, source, code in [
+                ("composite Agrave -> TH032",
+                 'glyph("Agrave") { VerticalPair.Leftmost.AlignToGrid(); }',
+                 "TH032"),
+                ("zero-contour space -> TH069",
+                 'glyph("space") { Baseline.AlignToGrid(); }', "TH069"),
+                ("char literal À resolves via cmap -> TH032",
+                 'glyph("À") { VerticalPair.Leftmost.AlignToGrid(); }',
+                 "TH032")]:
+            f = tmp3 / "x.tsharp"; f.write_text(source + "\n")
+            rc, so, se = run([str(f), "--no-config",
+                              "--input-font", DEJAVU, "--check"])
+            check(label, rc == 1 and code in se, f"rc={rc} {se[:120]}")
+
     # --- retained FDEF ID range proof (replace widening + guard) ---
     sys.path.insert(0, str(ROOT / "modify"))
     import modify_proto as mp
