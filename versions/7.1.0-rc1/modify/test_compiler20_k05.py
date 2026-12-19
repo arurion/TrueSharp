@@ -288,9 +288,11 @@ def main() -> int:
               prep_call_prog(None))
 
     # --- 保持上限そのもの ---
-    check("保持上限は端点64・代替64・総可能性16,384",
+    # compiler21: 端点・代替上限は128へ拡張されたため、
+    # 上限値の期待を追随する (分母は不変)。
+    check("保持上限は端点128・代替128・総可能性16,384",
           (gen._UNION_MAX_EPS, gen._UNION_MAX_ALTS,
-           gen._UNION_MAX_POSS) == (64, 64, 16384))
+           gen._UNION_MAX_POSS) == (128, 128, 16384))
     part33 = gen._alts_part([('param', i) for i in range(33)])
     check("代替33個コピー part は和集合形式",
           gen._is_union_part(part33)
@@ -301,20 +303,23 @@ def main() -> int:
           gen._is_union_part(part64)
           and len(part64[0]) == 64
           and len(part64[1][1]) == 64)
-    check("代替65個コピー part は追跡不能 (None)",
-          gen._alts_part([('param', i) for i in range(65)])
-          is None)
+    # compiler21: 代替65個は和集合形式で保持される。
+    part65 = gen._alts_part([('param', i) for i in range(65)])
+    check("代替65個コピー part は和集合形式",
+          gen._is_union_part(part65)
+          and len(part65[0]) == 65
+          and len(part65[1][1]) == 65)
     part5 = gen._alts_part([('param', i) for i in range(5)])
     check("代替5個コピー part は従来の展開形のまま",
           not gen._is_union_part(part5)
           and len(part5[1]) == 10505)
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 互いに素33枝戻り値 "
-              "(端点数が和集合形式の上限64超え)",
-              disjoint(33, USE_FR))
-    expect_ok("残FAIL: 枝違いコピー65代替戻り値",
-              copy_prog(65, USE_FR))
+    # compiler21: 旧残FAIL2件は上限拡張で TH104 になる。
+    expect_error("互いに素33枝戻り値: y frames",
+                 "TH104", disjoint(33, USE_FR))
+    expect_error("枝違いコピー65代替戻り値: y frames",
+                 "TH104", copy_prog(65, USE_FR))
     expect_ok("残FAIL: 未知書込みが残る条件付き最終値",
               fn_g([('if', COND, [('raw', b'\x00')],
                      [A('g', BIN('*', V('p'), V('q')))]),

@@ -90,10 +90,15 @@ def residual(pairs, subset):
             if (a, b) not in keep]
 
 
+# Compiler21 fold-in: this slice is now in the
+# enumerated subset (adjband/adjword signal);
+# "residual" below is the former residual
+# (overflow minus the round-11/12 signal subset),
+# so the adjudication tables are unchanged.
 mres = residual(analysis["overflow_pairs"],
-                analysis["overflow_subset_pairs"])
+                analysis["overflow_signal_pairs"])
 ares = residual(amb_an["overflow_pairs"],
-                amb_an["overflow_subset_pairs"])
+                amb_an["overflow_signal_pairs"])
 
 
 def band(pairs, lo, hi):
@@ -147,7 +152,7 @@ check("glyph slice disjoint from signal subset, df9-38 "
       "bands and case remainder",
       not ({(a, b) for a, b, _t in mglyph}
            & {(a, b) for a, b, _t
-              in analysis["overflow_subset_pairs"]})
+              in analysis["overflow_signal_pairs"]})
       and not ({(a, b) for a, b, _t in mglyph}
                & {(a, b) for x in mbands
                   for a, b, _t in x})
@@ -183,10 +188,12 @@ check("modalities glyph slice: main must x mustNot; "
           "ambProhib": 29, "ambDuty": 16})
 
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/922 residual "
-      "(test-layer slices not yet folded into generator)",
-      "1685" in lean_head and "922" in lean_head
-      and "UNADJUDICATED" in lean_head)
+check("lean header counts 1685/922 adjudicated "
+      "extension, residual 0/0 (compiler21 fold-in)",
+      "adjudicated extension 1685" in lean_head
+      and "+ extension 922" in lean_head
+      and "UNADJUDICATED residual" in lean_head
+      and "compiler round 21 folds" in lean_head)
 
 # --- main glyph-word adjudication (258 pairs, 13 groups) --
 # Member-clause themes, named in every rationale below:
@@ -602,12 +609,10 @@ check("negative controls: dropped pair, out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; glyph word main 258/amb 157 adjudicated "
-      "at test layer by word-unit switch, confirmed "
-      "contradictions 0 in this slice; df9-38 slices "
-      "855/197 still present; remaining overflow "
-      "residual is the case word 572/568 unadjudicated; "
-      "generated Lean header still counts 1685/922; "
-      "absence of contradiction unproven; no "
-      "GA/freeze declaration)")
+      "absorbed; glyph word main 258/amb 157 adjudicated, "
+      "confirmed contradictions 0 in this slice; "
+      "compiler21 folded all adjudicated slices into "
+      "the generator (enumerated subset = whole "
+      "overflow, header residual 0/0); absence of "
+      "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

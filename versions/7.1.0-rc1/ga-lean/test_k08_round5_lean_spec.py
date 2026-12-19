@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:15000]  # widened round 12 (header grew)
+head = main[:17000]  # widened round 12, compiler21
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -161,11 +161,14 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # 883 -> 894 in round 10 (theorem +4 / def +7: weak/
 # rare ambiguous channels; reports/round10-k08.md) and
 # 894 -> 905 in round 11 (theorem +3 / def +8: surface-
-# overflow signal subset; reports/round11-k08.md).
-check("header declaration snapshot 295/512/54/43/1 = 905 matches",
-      decl == {"theorem": 295, "def": 512, "inductive": 54,
+# overflow signal subset; reports/round11-k08.md) and
+# 905 -> 920 in compiler21 (def +3: adjudicated mask +
+# two chunk helpers; theorem +12: chunk decide proofs +
+# append lemmas; reports/compiler21-k08.md).
+check("header declaration snapshot 307/515/54/43/1 = 920 matches",
+      decl == {"theorem": 307, "def": 515, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "295/512/54/43/1 = 905" in head, str(decl))
+      and "307/515/54/43/1 = 920" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

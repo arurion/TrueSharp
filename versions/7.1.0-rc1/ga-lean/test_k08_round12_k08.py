@@ -135,9 +135,12 @@ main = open(MAIN, encoding="utf-8").read()
 sdf = analysis["sdf"]
 
 mo = analysis["overflow_pairs"]
-msub = analysis["overflow_subset_pairs"]
+# Compiler21: msub/asub pin the round-11/12 signal
+# subset; the enumerated subset additionally holds
+# the adjudicated extension (1685/922).
+msub = analysis["overflow_signal_pairs"]
 ao = amb_an["overflow_pairs"]
-asub = amb_an["overflow_subset_pairs"]
+asub = amb_an["overflow_signal_pairs"]
 
 
 def signal(a, b, toks, left, right):
@@ -251,11 +254,13 @@ check("round11 subset is the band/multi/line part "
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
-        ("surfaceOverflowSubsetCandidatePairs_eq", msub),
-        ("ambSurfaceOverflowSubsetCandidatePairs_eq", asub)):
+        ("surfaceOverflowSubsetCandidatePairs_eq",
+         analysis["overflow_subset_pairs"]),
+        ("ambSurfaceOverflowSubsetCandidatePairs_eq",
+         amb_an["overflow_subset_pairs"])):
     lean_pairs = [(int(a), int(b)) for a, b in re.findall(
         r"\((\d+), (\d+)\)",
-        lean.split(name)[1].split("]")[0])]
+        lean.split(name)[1].split(":= by")[0])]
     check(f"lean {name} lists same pairs",
           lean_pairs == [(a, b) for a, b, _t in pairs],
           f"lean={len(lean_pairs)}")
@@ -562,10 +567,13 @@ def synth_amb(kind, obj, surf, sec=0, line=1):
 
 # Surface token df = 1 (mustNot) + pads.  df 5: weak-surface
 # even in the same section; df 9 same section: subset by
-# section alone; df 9 different section+line: residual.
+# section alone; df 9 different section+line: subset by
+# the compiler21 adjband signal; df 39 different
+# section+line: residual (neither adjudicated word).
 for pad, sec, want in ((4, 0, "weak-surface"),
                        (8, 0, "subset"),
-                       (8, 1, "residual")):
+                       (8, 1, "subset"),
+                       (38, 1, "residual")):
     cls_s = [synth_clause("mustNot", set(), {"J:帯"},
                           sec=sec, line=2)] + [
         synth_clause("must", set(), {"J:帯"})
@@ -585,7 +593,7 @@ for pad, sec, want in ((4, 0, "weak-surface"),
           f"pair in {want}", got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:14000]
+head = main[:16000]  # compiler21 header
 check("main header: round12 section subset/residual, "
       "not a proof",
       "Round 12 (K08)" in head
@@ -601,7 +609,9 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      f"absorbed; overflow residual 1685/922 "
-      f"unadjudicated; absence of contradiction "
-      f"unproven; no GA/freeze declaration)")
+      "absorbed; section-only 137/58 adjudicated, former "
+      "residual 1685/922 adjudicated in compiler12-20 and "
+      "folded into the generator in compiler21 (header "
+      "residual 0/0); absence of contradiction unproven; "
+      "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

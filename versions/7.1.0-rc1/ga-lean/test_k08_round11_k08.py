@@ -343,7 +343,7 @@ for name, pairs in (
          amb_an["overflow_subset_pairs"])):
     lean_pairs = [(int(a), int(b)) for a, b in re.findall(
         r"\((\d+), (\d+)\)",
-        lean.split(name)[1].split("]")[0])]
+        lean.split(name)[1].split(":= by")[0])]
     check(f"lean {name} lists same pairs",
           lean_pairs == [(a, b) for a, b, _t in pairs],
           f"lean={len(lean_pairs)}")
@@ -890,18 +890,21 @@ def synth_amb(kind, obj, surf):
 
 
 # Surface token df = 1 (mustNot) + pads.  df 5: weak-surface;
-# df 8: overflow signal subset (band); df 9: overflow
-# residual (counted, not in subset).  Lines differ so the
+# df 8: overflow signal subset (band); df 9: subset by the
+# compiler21 adjband signal (df 9..38 adjudicated band);
+# df 39: overflow residual (counted, not in subset; the
+# token is neither adjudicated word).  Lines differ so the
 # line signal cannot fire.
 for pad, want in ((4, "weak-surface"), (7, "subset"),
-                  (8, "residual")):
+                  (8, "subset"), (38, "residual")):
     cls_s = [synth_clause("mustNot", set(), {"J:帯"})] + [
         synth_clause("must", set(), {"J:帯"})
         for _ in range(pad)]
     cls_s[0]["line"] = 2
     # Round 12: different sections too, so the section
-    # signal cannot fire and the df 8 -> 9 band-boundary
-    # migration to the residual is still demonstrated.
+    # signal cannot fire; compiler21 moved the residual
+    # boundary to df 38 -> 39 (adjband), demonstrated by
+    # the df 39 case.
     cls_s[0]["sec_idx"] = 1
     an_s = ex.codeless_analysis(cls_s)
     aa_s = ex.ambiguous_analysis(
@@ -919,7 +922,7 @@ for pad, want in ((4, "weak-surface"), (7, "subset"),
           got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:14000]  # round12 header paragraph
+head = main[:16000]  # round12/compiler21 header
 check("main header: round11 subset/residual + regenerate "
       "at integration, not a proof",
       "Round 11 (K08)" in head
@@ -937,9 +940,10 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; round11 residual 1822/980 of which "
-      "same-section 137/58 adjudicated in round12, "
-      "remaining 1685/922 unadjudicated; "
-      "absence of contradiction unproven; "
+      "absorbed; round11 subset 479/168 adjudicated, "
+      "same-section 137/58 in round12, former residual "
+      "1685/922 adjudicated in compiler12-20 and folded "
+      "into the generator in compiler21 (header residual "
+      "0/0); absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

@@ -117,10 +117,15 @@ def residual(pairs, subset):
             if (a, b) not in keep]
 
 
+# Compiler21 fold-in: this slice is now in the
+# enumerated subset (adjband/adjword signal);
+# "residual" below is the former residual
+# (overflow minus the round-11/12 signal subset),
+# so the adjudication tables are unchanged.
 mres = residual(analysis["overflow_pairs"],
-                analysis["overflow_subset_pairs"])
+                analysis["overflow_signal_pairs"])
 ares = residual(amb_an["overflow_pairs"],
-                amb_an["overflow_subset_pairs"])
+                amb_an["overflow_signal_pairs"])
 
 NEXT_BAND_MAX = 10
 
@@ -160,10 +165,10 @@ check("next band is exactly the df 9/10 residual pairs; "
 check("next band disjoint from round11/12 signal subset",
       not ({(a, b) for a, b, _t in mnext}
            & {(a, b) for a, b, _t
-              in analysis["overflow_subset_pairs"]})
+              in analysis["overflow_signal_pairs"]})
       and not ({(a, b) for a, b, _t in anext}
                & {(a, b) for a, b, _t
-                  in amb_an["overflow_subset_pairs"]}))
+                  in amb_an["overflow_signal_pairs"]}))
 check("df split main 79/57, amb 33/24 (df9/df10 boundary "
       "dependence counts)",
       (sum(sdf[t[0]] == 9 for _a, _b, t in mnext),
@@ -202,10 +207,12 @@ check("amb kinds next band",
 # its residual; pin the known gap (integration folds the
 # band extension into the generator, this test does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/922 residual "
-      "(test-layer slice not yet folded into generator)",
-      "1685" in lean_head and "922" in lean_head
-      and "UNADJUDICATED" in lean_head)
+check("lean header counts 1685/922 adjudicated "
+      "extension, residual 0/0 (compiler21 fold-in)",
+      "adjudicated extension 1685" in lean_head
+      and "+ extension 922" in lean_head
+      and "UNADJUDICATED residual" in lean_head
+      and "compiler round 21 folds" in lean_head)
 
 # --- main next-band adjudication (136 pairs, 37 groups) --------
 MAIN_ADJ = {
@@ -481,11 +488,10 @@ check("negative controls: dropped pair and out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; next band df9-10 main 136/amb 57 "
-      "adjudicated at test layer, confirmed contradictions "
-      "0 in this slice; remaining overflow residual "
-      "1549/865 unadjudicated; generated Lean header still "
-      "counts 1685/922 until integration folds the band "
-      "extension in; absence of contradiction unproven; "
-      "no GA/freeze declaration)")
+      "absorbed; df9-10 band main 136/amb 57 adjudicated, "
+      "confirmed contradictions 0 in this slice; "
+      "compiler21 folded all adjudicated slices into "
+      "the generator (enumerated subset = whole "
+      "overflow, header residual 0/0); absence of "
+      "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

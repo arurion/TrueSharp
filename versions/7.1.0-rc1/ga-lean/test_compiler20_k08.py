@@ -101,10 +101,15 @@ def residual(pairs, subset):
             if (a, b) not in keep]
 
 
+# Compiler21 fold-in: this slice is now in the
+# enumerated subset (adjband/adjword signal);
+# "residual" below is the former residual
+# (overflow minus the round-11/12 signal subset),
+# so the adjudication tables are unchanged.
 mres = residual(analysis["overflow_pairs"],
-                analysis["overflow_subset_pairs"])
+                analysis["overflow_signal_pairs"])
 ares = residual(amb_an["overflow_pairs"],
-                amb_an["overflow_subset_pairs"])
+                amb_an["overflow_signal_pairs"])
 
 
 def band(pairs, lo, hi):
@@ -158,7 +163,7 @@ check("case slice disjoint from signal subset, df9-38 "
       "bands and glyph word",
       not ({(a, b) for a, b, _t in mcase}
            & {(a, b) for a, b, _t
-              in analysis["overflow_subset_pairs"]})
+              in analysis["overflow_signal_pairs"]})
       and not ({(a, b) for a, b, _t in mcase}
                & {(a, b) for x in mbands
                   for a, b, _t in x})
@@ -216,10 +221,12 @@ check("modalities case slice: main must x mustNot; amb "
       == {"must": 433, "mustNot": 135})
 
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/922 residual "
-      "(test-layer slices not yet folded into generator)",
-      "1685" in lean_head and "922" in lean_head
-      and "UNADJUDICATED" in lean_head)
+check("lean header counts 1685/922 adjudicated "
+      "extension, residual 0/0 (compiler21 fold-in)",
+      "adjudicated extension 1685" in lean_head
+      and "+ extension 922" in lean_head
+      and "UNADJUDICATED residual" in lean_head
+      and "compiler round 21 folds" in lean_head)
 
 # --- thematic buckets: partition of the 141-clause union
 # of main members (52) and amb opponents (140).  Each
@@ -568,12 +575,10 @@ check("negative controls: dropped pair, out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; case word main 572/amb 568 adjudicated "
-      "at test layer by word-unit group splitting, "
+      "absorbed; case word main 572/amb 568 adjudicated, "
       "confirmed contradictions 0 in this slice; "
-      "test-layer overflow total now main 1685/amb 922, "
-      "residual exhausted at test layer; generated Lean "
-      "header still counts 1685/922 UNADJUDICATED, "
-      "generator fold-in not done; absence of "
+      "compiler21 folded all adjudicated slices into "
+      "the generator (enumerated subset = whole "
+      "overflow, header residual 0/0); absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

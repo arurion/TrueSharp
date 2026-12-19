@@ -234,6 +234,42 @@ Compiler round 7 re-adjudication (reports/compiler7-k08.md):
   Adjudication tables were remapped by clause identity
   for the index shifts; no pair was silently dropped.
 
+Compiler rounds 12-20 adjudication, folded into the
+generator in compiler round 21 (reports/compiler21-k08.md):
+- The round-11/12 residual (single shared surface token of
+  df >= 9, different lines and sections; main 1685 /
+  ambiguous 922 on the current spec) was adjudicated at
+  the test layer in slices that partition it exactly:
+  df 9..38 bands (compiler12-18, main 855 / ambiguous
+  197), the glyph word K:グリフ (compiler19, 258/157)
+  and the case word J:場合 (compiler20, 572/568),
+  confirmed contradictions 0 in those slices.  Until
+  compiler21 the generated header still counted the whole
+  1685/922 as UNADJUDICATED.
+- The signal subset now also fires on (adjband) a shared
+  overflow token of df 9..38 and (adjword) a shared
+  overflow token that is K:グリフ or J:場合, i.e. exactly
+  the adjudicated slices, mechanically defined.  The
+  round-11/12 signals (band df 6..8 / multi / line /
+  section) are unchanged and remain available as
+  overflow_signal; the subset predicate uses
+  overflow_subset_signal (old signals + adjudicated
+  extension).  On the current spec the subset is the
+  whole overflow (main 2301 / ambiguous 1148) and the
+  residual is 0/0.  The residual definition is NOT
+  removed: a future pair whose single shared token has
+  df >= 39 and is neither adjudicated word (or a df 9..38
+  token crossing to df 39) re-enters the UNADJUDICATED
+  residual, counted in the header, and forces recorded
+  re-adjudication instead of being silently absorbed.
+  The word slices have no df boundary, matching the
+  compiler19/20 adjudication; the adjband slice keeps
+  its df 38 -> 39 boundary dependence, matching
+  compiler12-18.  Candidate generation itself is
+  unchanged: no pair enters or leaves the overflow, pairs
+  only move from the counted residual into the enumerated
+  subset.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -363,6 +399,14 @@ SPECIFIC_DF_MAX = 5
 SURFACE_DF_MAX = 5
 # Round 11: band tier of the overflow signal subset.
 SURFACE_BAND_DF_MAX = 8
+# Compiler21: adjudicated extension of the signal subset,
+# exactly the compiler12-20 test-layer slices: (adjband)
+# a shared overflow token of df 9..38, (adjword) a shared
+# overflow token that is one of these two words (no df
+# boundary).  A df >= 39 token outside this word set stays
+# in the UNADJUDICATED residual.
+SURFACE_ADJUDICATED_BAND_DF_MAX = 38
+ADJUDICATED_OVERFLOW_TOKENS = ("K:グリフ", "J:場合")
 # Round 7 surface-token stopwords: deontic markers themselves
 # and English function words; TH codes are excluded by pattern.
 SURFACE_STOP = {"MUST", "NOT", "MAY", "SHOULD", "the", "and",
@@ -659,6 +703,66 @@ def overflow_signal(shared_over, sdf, same_line,
     return tuple(sig)
 
 
+def adjudicated_overflow_signal(shared_over, sdf):
+    """Compiler21 adjudicated extension signals: (adjband)
+    a shared overflow token of df 9..38 (the compiler12-18
+    band slices), (adjword) a shared overflow token that
+    is K:グリフ or J:場合 (the compiler19/20 word slices,
+    no df boundary).  Together with overflow_signal these
+    select exactly the adjudicated overflow pairs; a
+    single shared token of df >= 39 outside the word set
+    fires neither and stays in the UNADJUDICATED residual.
+    Selecting the subset is not a verdict on any pair."""
+    sig = []
+    if any(SURFACE_BAND_DF_MAX < sdf.get(t, 0)
+           <= SURFACE_ADJUDICATED_BAND_DF_MAX
+           for t in shared_over):
+        sig.append("adjband")
+    if any(t in ADJUDICATED_OVERFLOW_TOKENS
+           for t in shared_over):
+        sig.append("adjword")
+    return tuple(sig)
+
+
+def overflow_subset_signal(shared_over, sdf, same_line,
+                           same_section=False):
+    """Signal selecting the enumerated overflow subset:
+    the round-11/12 signals plus the compiler21
+    adjudicated extension.  Empty = UNADJUDICATED residual
+    (single shared token of df >= 39, neither adjudicated
+    word, different lines and sections)."""
+    return (overflow_signal(shared_over, sdf, same_line,
+                            same_section)
+            + adjudicated_overflow_signal(shared_over, sdf))
+
+
+def overflow_partition(pairs, sdf, left, right):
+    """Split overflow pairs into (round-11/12 signal
+    subset, compiler21 adjudicated extension, enumerated
+    subset = signal + extension, UNADJUDICATED residual).
+    The four lists partition `pairs`; candidate generation
+    is unchanged, pairs only move between residual and
+    subset."""
+    signal_pairs, adjudicated_pairs = [], []
+    subset_pairs, residual_pairs = [], []
+    for a, b, toks in pairs:
+        same_line = left[a]["line"] == right[b]["line"]
+        same_section = (left[a]["sec_idx"] is not None
+                        and left[a]["sec_idx"]
+                        == right[b]["sec_idx"])
+        if overflow_signal(toks, sdf, same_line,
+                           same_section):
+            signal_pairs.append((a, b, toks))
+            subset_pairs.append((a, b, toks))
+        elif adjudicated_overflow_signal(toks, sdf):
+            adjudicated_pairs.append((a, b, toks))
+            subset_pairs.append((a, b, toks))
+        else:
+            residual_pairs.append((a, b, toks))
+    return (signal_pairs, adjudicated_pairs, subset_pairs,
+            residual_pairs)
+
+
 def ambiguous_analysis(clauses, amb, analysis):
     """Round 9 strong-channel ambiguous candidates; round 10
     enumerates the weak channels and adds the rare-token
@@ -760,6 +864,9 @@ def ambiguous_analysis(clauses, amb, analysis):
         weak_surface=boundary_dependent(
             [ts for _a, _c, ts in weak_surface],
             sdf, (2, SURFACE_DF_MAX)))
+    (signal_pairs, adjudicated_pairs, subset_pairs,
+     residual_pairs) = overflow_partition(
+        overflow_pairs, sdf, amb, clauses)
     return dict(strong=strong,
                 weak_generic_pairs=weak_generic,
                 weak_surface_pairs=weak_surface,
@@ -769,16 +876,10 @@ def ambiguous_analysis(clauses, amb, analysis):
                 rare=len(rare_pairs),
                 surface_overflow=len(overflow_pairs),
                 overflow_pairs=overflow_pairs,
-                overflow_subset_pairs=[
-                    (ai, ci, toks)
-                    for ai, ci, toks in overflow_pairs
-                    if overflow_signal(
-                        toks, sdf,
-                        amb[ai]["line"]
-                        == clauses[ci]["line"],
-                        amb[ai]["sec_idx"] is not None
-                        and amb[ai]["sec_idx"]
-                        == clauses[ci]["sec_idx"])],
+                overflow_signal_pairs=signal_pairs,
+                overflow_adjudicated_pairs=adjudicated_pairs,
+                overflow_subset_pairs=subset_pairs,
+                overflow_residual_pairs=residual_pairs,
                 boundary=boundary)
 
 def candidates(clauses):
@@ -931,14 +1032,16 @@ def codeless_analysis(clauses):
             if shared_over:
                 overflow_pairs.append((a, b, shared_over))
     surface_overflow = len(overflow_pairs)
-    overflow_subset_pairs = [
-        (a, b, toks) for a, b, toks in overflow_pairs
-        if overflow_signal(toks, sdf,
-                           clauses[a]["line"]
-                           == clauses[b]["line"],
-                           clauses[a]["sec_idx"] is not None
-                           and clauses[a]["sec_idx"]
-                           == clauses[b]["sec_idx"])]
+    (overflow_signal_pairs, overflow_adjudicated_pairs,
+     overflow_subset_pairs,
+     overflow_residual_pairs) = overflow_partition(
+        overflow_pairs, sdf, clauses, clauses)
+    # Compiler21: overflow tokens carrying the adjudicated
+    # extension signal (df 9..38 band or adjudicated word),
+    # for the Lean surfaceAdjudicatedOverflowMask.
+    surface_adjudicated_tokens = sorted(
+        t for t in surface_overflow_tokens
+        if adjudicated_overflow_signal([t], sdf))
     boundary = dict(
         specific=boundary_dependent(
             [ts for _a, _b, ts in pairs], df,
@@ -954,7 +1057,14 @@ def codeless_analysis(clauses):
                 surface_overflow_tokens=surface_overflow_tokens,
                 surface_band_tokens=surface_band_tokens,
                 overflow_pairs=overflow_pairs,
+                overflow_signal_pairs=overflow_signal_pairs,
+                overflow_adjudicated_pairs=
+                overflow_adjudicated_pairs,
                 overflow_subset_pairs=overflow_subset_pairs,
+                overflow_residual_pairs=
+                overflow_residual_pairs,
+                surface_adjudicated_tokens=
+                surface_adjudicated_tokens,
                 boundary=boundary,
                 specific=specific, generic=generic,
                 surface=surface, pairs=pairs,
@@ -1116,15 +1226,226 @@ def generate(spec_text):
                enumerate(analysis["surface_overflow_tokens"])}
     band_mask = sum(1 << over_id[t]
                     for t in analysis["surface_band_tokens"])
-    residual_bit = 1 << next(
-        over_id[t] for t in analysis["surface_overflow_tokens"]
-        if analysis["sdf"][t] > SURFACE_BAND_DF_MAX)
-    overflow_subset_lean = "[" + ", ".join(
-        f"({a}, {b})"
-        for a, b, _t in analysis["overflow_subset_pairs"]) + "]"
-    amb_overflow_subset_lean = "[" + ", ".join(
-        f"({a}, {b})"
-        for a, b, _t in amb_analysis["overflow_subset_pairs"]) + "]"
+    # Compiler21 adjudicated-extension mask: overflow
+    # tokens of df 9..38 plus the two adjudicated words.
+    adjudicated_mask = sum(
+        1 << over_id[t]
+        for t in analysis["surface_adjudicated_tokens"])
+    # Residual-shape witness bit: one past the dictionary,
+    # i.e. a hypothetical df >= 39 token that is neither
+    # adjudicated word.  On the current spec every real
+    # overflow token is in the band or adjudicated mask, so
+    # no dictionary bit has the residual shape; the
+    # synthetic bit keeps the non-vacuity witness honest
+    # about the residual definition that remains.
+    residual_bit = 1 << len(analysis["surface_overflow_tokens"])
+    adjband_bit = 1 << next(
+        over_id[t]
+        for t in analysis["surface_adjudicated_tokens"]
+        if t not in ADJUDICATED_OVERFLOW_TOKENS)
+    glyph_bit = 1 << over_id[ADJUDICATED_OVERFLOW_TOKENS[0]]
+    case_bit = 1 << over_id[ADJUDICATED_OVERFLOW_TOKENS[1]]
+
+    def adjudicated_breakdown(pairs):
+        """Compiler21 extension pairs by adjudicated slice:
+        (df 9..38 band, glyph word, case word).  Extension
+        pairs have no round-11/12 signal, hence a single
+        shared token; classification is exhaustive."""
+        band = glyph = case = 0
+        for _a, _b, toks in pairs:
+            assert len(toks) == 1, toks
+            if toks[0] == ADJUDICATED_OVERFLOW_TOKENS[0]:
+                glyph += 1
+            elif toks[0] == ADJUDICATED_OVERFLOW_TOKENS[1]:
+                case += 1
+            else:
+                assert (SURFACE_BAND_DF_MAX
+                        < analysis["sdf"][toks[0]]
+                        <= SURFACE_ADJUDICATED_BAND_DF_MAX), toks
+                band += 1
+        return band, glyph, case
+
+    adj_breakdown = adjudicated_breakdown(
+        analysis["overflow_adjudicated_pairs"])
+    amb_adj_breakdown = adjudicated_breakdown(
+        amb_analysis["overflow_adjudicated_pairs"])
+    # Compiler21 chunked pair-list proofs: a single
+    # `decide` on the whole subset list (main 2301 pairs)
+    # stack-overflows Lean 4.22.0 at the default 8MB stack
+    # (measured; 1148 pairs still decides).  The subset
+    # pair lists are therefore proved in chunks of at most
+    # ~400 pairs, split by left-hand clause/segment, and
+    # the _eq theorem concatenates the chunk literals.
+    # Chunking changes only the proof form, not the pair
+    # set or its order.
+    def subset_chunks(left_ids, pairs, target=400):
+        import collections as _col
+        counts = _col.Counter(a for a, _b, _t in pairs)
+        bounds, start, acc = [], 0, 0
+        for pos, lid in enumerate(left_ids):
+            c = counts.get(lid, 0)
+            if acc and acc + c > target:
+                bounds.append((start, pos - start))
+                start, acc = pos, 0
+            acc += c
+        bounds.append((start, len(left_ids) - start))
+        pos_of = {lid: i for i, lid in enumerate(left_ids)}
+        chunks = []
+        for start, length in bounds:
+            rows = [(a, b) for a, b, _t in pairs
+                    if start <= pos_of[a] < start + length]
+            chunks.append((start, length, rows))
+        assert [p for _s, _l, rows in chunks for p in rows] \
+            == [(a, b) for a, b, _t in pairs]
+        return chunks
+
+    def subset_block(helper, left_type, left_expr, def_name,
+                     flatmap_body, chunks):
+        """Lean text: helper def, subset def, append lemma,
+        chunk decide theorems, concatenating _eq theorem."""
+        def lit(rows):
+            return "[" + ", ".join(
+                f"({a}, {b})" for a, b in rows) + "]"
+
+        def nest(terms):
+            # Lean ++ is left-associative; chunk proofs use
+            # explicit right nesting throughout.
+            out = terms[-1]
+            for t in reversed(terms[:-1]):
+                out = f"{t} ++ ({out})"
+            return out
+
+        def slice_expr(start, length, last):
+            if start == 0 and last:
+                return left_expr
+            if start == 0:
+                return f"({left_expr}.take {length})"
+            if last:
+                return f"({left_expr}.drop {start})"
+            return (f"(({left_expr}.drop {start})"
+                    f".take {length})")
+
+        out = [
+            f"def {helper} (ms : List {left_type}) :",
+            "    List (Nat × Nat) :=",
+            f"  ms.flatMap {flatmap_body}",
+            "",
+            f"def {def_name} : List (Nat × Nat) :=",
+            f"  {helper} {left_expr}",
+            "",
+            f"theorem {helper}_append",
+            f"    (xs ys : List {left_type}) :",
+            f"    {helper} (xs ++ ys) =",
+            f"      {helper} xs ++ {helper} ys :=",
+            "  List.flatMap_append",
+            "",
+        ]
+        for i, (start, length, rows) in enumerate(chunks):
+            out += [
+                "set_option maxRecDepth 8192 in",
+                "set_option maxHeartbeats 1600000 in",
+                f"theorem {def_name}_chunk{i} :",
+                f"    {helper} "
+                f"{slice_expr(start, length, i == len(chunks) - 1)} =",
+                f"      {lit(rows)} := by",
+                "  decide",
+                "",
+            ]
+        # hsplit: l = take a ++ (drop a).take b ++ ... ++
+        # drop z, by take_append_drop / drop_drop only.
+        if len(chunks) == 1:
+            proof = [f"  exact {def_name}_chunk0"]
+        else:
+            terms = []
+            for i, (start, length, _rows) in enumerate(chunks):
+                if i == len(chunks) - 1:
+                    terms.append(f"l.drop {start}")
+                elif start == 0:
+                    terms.append(f"l.take {length}")
+                else:
+                    terms.append(
+                        f"(l.drop {start}).take {length}")
+            split_stmt = nest(terms)
+            # Boundary lemmas h_i : l.drop s = (l.drop s).take
+            # len ++ l.drop (s+len), then a calc expanding
+            # the tail one chunk at a time via congrArg.
+            haves = []
+            for i in range(1, len(chunks)):
+                start, length, _rows = chunks[i]
+                if i == len(chunks) - 1:
+                    break
+                haves += [
+                    f"    have h{i} : l.drop {start} =",
+                    f"        (l.drop {start}).take {length}"
+                    f" ++ l.drop {start + length} := by",
+                    f"      rw [show ({start + length} : Nat)"
+                    f" = {start} + {length} from rfl,",
+                    "        ← List.drop_drop]",
+                    "      exact (List.take_append_drop"
+                    " _ _).symm",
+                ]
+            calc = [f"    calc l = l.take {chunks[0][1]}"
+                    f" ++ l.drop {chunks[0][1]} :=",
+                    "          (List.take_append_drop _ _).symm"]
+            done = [f"l.take {chunks[0][1]}"]
+            for i in range(1, len(chunks)):
+                start, length, _rows = chunks[i]
+                if i == len(chunks) - 1:
+                    break
+                cur_terms = done + [
+                    f"(l.drop {start}).take {length}",
+                    f"l.drop {start + length}"]
+                cur = nest(cur_terms)
+                lam_body = nest(done + ["t"])
+                calc += [f"      _ = {cur} :=",
+                         f"          congrArg"
+                         f" (fun t => {lam_body}) h{i}"]
+                done.append(
+                    f"(l.drop {start}).take {length}")
+            proof = [
+                f"  have hsplit : ∀ l : List {left_type},",
+                f"      l = {split_stmt} := by",
+                "    intro l",
+            ] + haves + calc + [
+                f"  unfold {def_name}",
+                "  rw [hsplit " + left_expr + "]",
+                f"  simp only [{helper}_append]",
+                "  rw [" + ", ".join(
+                    f"{def_name}_chunk{i}"
+                    for i in range(len(chunks))) + "]",
+            ]
+        out += [
+            "set_option maxRecDepth 8192 in",
+            f"theorem {def_name}_eq :",
+            f"    {def_name} =",
+            "      " + nest([lit(rows)
+                             for _s, _l, rows in chunks])
+            + " := by",
+        ] + proof
+        return "\n".join(out)
+
+    main_must_ids = [
+        i for i, c in enumerate(clauses)
+        if codeless_eligible(c) and c["modality"] == "must"]
+    overflow_subset_block = subset_block(
+        "overflowSubsetPairsFor", "SClause", "codelessMusts",
+        "surfaceOverflowSubsetCandidatePairs",
+        "(fun a =>\n"
+        "    (codelessMustNots.filter (fun b =>\n"
+        "      surfaceOverflowSubsetConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(main_must_ids,
+                      analysis["overflow_subset_pairs"]))
+    amb_overflow_subset_block = subset_block(
+        "ambOverflowSubsetPairsFor", "AClause", "ambClausesS",
+        "ambSurfaceOverflowSubsetCandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambSurfaceOverflowSubsetConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(list(range(len(amb))),
+                      amb_analysis["overflow_subset_pairs"]))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -1267,22 +1588,42 @@ def generate(spec_text):
    {SURFACE_DF_MAX + 1}..{SURFACE_BAND_DF_MAX}; multi: at least two shared
    overflow tokens; line: same spec line; round 12 adds
    section: same spec section) as
-   surfaceOverflowSubsetCandidatePairs (main=
-   {len(analysis['overflow_subset_pairs'])}) and
-   ambSurfaceOverflowSubsetCandidatePairs (ambiguous=
-   {len(amb_analysis['overflow_subset_pairs'])}), all
+   surfaceOverflowSubsetCandidatePairs and
+   ambSurfaceOverflowSubsetCandidatePairs, all
    adjudicated (reports/round11-k08.md,
    reports/round12-k04k08.md; compiler round 7 new pairs
-   adjudicated in reports/compiler7-k08.md).  The remaining
-   overflow pairs (main=
-   {analysis['surface_overflow'] - len(analysis['overflow_subset_pairs'])},
-   ambiguous=
-   {amb_analysis['surface_overflow'] - len(amb_analysis['overflow_subset_pairs'])};
-   a single shared token of df >= {SURFACE_BAND_DF_MAX + 1}, different
-   lines and different sections) are an UNADJUDICATED
-   residual, counted not
-   enumerated; the subset boundary is still df-dependent
-   (band-only pairs leave it at df {SURFACE_BAND_DF_MAX} -> {SURFACE_BAND_DF_MAX + 1}).
+   adjudicated in reports/compiler7-k08.md).  Compiler
+   rounds 12-20 adjudicated the remaining residual at the
+   test layer in exact slices (df {SURFACE_BAND_DF_MAX + 1}..{SURFACE_ADJUDICATED_BAND_DF_MAX} bands
+   main={adj_breakdown[0]}/ambiguous={amb_adj_breakdown[0]},
+   glyph word main={adj_breakdown[1]}/ambiguous={amb_adj_breakdown[1]},
+   case word main={adj_breakdown[2]}/ambiguous={amb_adj_breakdown[2]};
+   confirmed contradictions 0 in those slices), and
+   compiler round 21 folds them into the generator: the
+   subset signal also fires on (adjband) a shared token
+   of df {SURFACE_BAND_DF_MAX + 1}..{SURFACE_ADJUDICATED_BAND_DF_MAX} and (adjword) a shared
+   glyph/case word token, so the enumerated subset is
+   now main={len(analysis['overflow_subset_pairs'])}
+   (round-11/12 signal {len(analysis['overflow_signal_pairs'])}
+   + adjudicated extension {len(analysis['overflow_adjudicated_pairs'])})
+   and ambiguous={len(amb_analysis['overflow_subset_pairs'])}
+   (signal {len(amb_analysis['overflow_signal_pairs'])}
+   + extension {len(amb_analysis['overflow_adjudicated_pairs'])}).
+   The remaining overflow pairs (main=
+   {len(analysis['overflow_residual_pairs'])}, ambiguous=
+   {len(amb_analysis['overflow_residual_pairs'])}; a single
+   shared token of df >= {SURFACE_ADJUDICATED_BAND_DF_MAX + 1} that is neither
+   adjudicated word, different lines and different
+   sections) are an UNADJUDICATED residual, counted not
+   enumerated.  The residual is empty on the current spec
+   only because the adjudicated slices partition it; the
+   definition remains, so a future df >= {SURFACE_ADJUDICATED_BAND_DF_MAX + 1}
+   non-word token re-enters the residual instead of being
+   silently absorbed.  The subset boundary is still
+   df-dependent (band-only pairs leave the band tier at
+   df {SURFACE_BAND_DF_MAX} -> {SURFACE_BAND_DF_MAX + 1} into adjband, adjband pairs
+   leave the subset at df {SURFACE_ADJUDICATED_BAND_DF_MAX} -> {SURFACE_ADJUDICATED_BAND_DF_MAX + 1} into the
+   residual; the word slices have no df boundary).
    Boundary-dependent pairs (every shared token at the df
    boundary) are main specific/generic/surface=
    {analysis['boundary']['specific']}/
@@ -1419,10 +1760,16 @@ def surfaceTokenNames : List String := {surface_lean}
     must/mustNot clauses.  Clause
     `surfaceOverflowTokenMask` bit i refers to this list.
     `surfaceBandMask` marks the band tier (df
-    {SURFACE_DF_MAX + 1}..{SURFACE_BAND_DF_MAX}) inside it. -/
+    {SURFACE_DF_MAX + 1}..{SURFACE_BAND_DF_MAX}) inside it, and compiler21
+    `surfaceAdjudicatedOverflowMask` marks the adjudicated
+    extension tier (df {SURFACE_BAND_DF_MAX + 1}..{SURFACE_ADJUDICATED_BAND_DF_MAX} band plus the
+    glyph/case word tokens adjudicated in compiler
+    rounds 12-20). -/
 def surfaceOverflowTokenNames : List String := {overflow_lean}
 
 def surfaceBandMask : Nat := {band_mask}
+
+def surfaceAdjudicatedOverflowMask : Nat := {adjudicated_mask}
 
 """ + "\n".join(chunk_src) + f"""
 def clausesS : List SClause :=
@@ -1667,23 +2014,32 @@ def overflowHasTwoBits (n : Nat) : Bool :=
   n != 0 && (n &&& (n - 1)) != 0
 
 /-- Round 11 adjudicatable signal subset of the surface
-    overflow, extended in round 12: (band) a shared token
-    of df 6..8, (multi) at least two shared overflow
-    tokens, (line) same spec line, or (section) same spec
-    section.  Selecting the subset is not a verdict on the
-    residual (single shared token of df >= 9, different
+    overflow, extended in round 12 and compiler round 21:
+    (band) a shared token of df 6..8, (multi) at least two
+    shared overflow tokens, (line) same spec line,
+    (section) same spec section, (adjband) a shared token
+    of df 9..38, or (adjword) a shared glyph/case word
+    token -- the last two are exactly the compiler12-20
+    adjudicated slices, marked by
+    `surfaceAdjudicatedOverflowMask`.  Selecting the
+    subset is not a verdict on the residual (single shared
+    token of df >= 39, neither adjudicated word, different
     lines and different sections), which stays
-    UNADJUDICATED. -/
+    UNADJUDICATED; the residual is empty on the current
+    spec only because the adjudicated slices partition
+    it. -/
 def surfaceOverflowSignal (shared : Nat) (sameLine : Bool)
     (sameSection : Bool) : Bool :=
   (shared &&& surfaceBandMask) != 0
+    || (shared &&& surfaceAdjudicatedOverflowMask) != 0
     || overflowHasTwoBits shared || sameLine || sameSection
 
 /-- Round 11 main overflow-subset candidate predicate: a
     code-less must/mustNot pair, at least one token-less
     side, sharing only df > 5 surface tokens (no df 2..5
     surface token, no specific/generic backtick token),
-    with an overflow signal (band/multi/line/section).  Disjoint
+    with an overflow signal (band/multi/line/section/
+    adjband/adjword).  Disjoint
     from `surfaceConflictPair` by construction.  A
     candidate is not a contradiction, and absence of
     candidates would not prove absence of contradiction;
@@ -1706,18 +2062,14 @@ def surfaceOverflowSubsetConflictPair (a b : SClause) : Bool :=
     && !a.genericObjTokens.any
         (fun t => t ∈ b.genericObjTokens)
 
-def surfaceOverflowSubsetCandidatePairs : List (Nat × Nat) :=
-  codelessMusts.flatMap (fun a =>
-    (codelessMustNots.filter (fun b =>
-      surfaceOverflowSubsetConflictPair a b)).map
-      (fun b => (a.idx, b.idx)))
-
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1600000 in
-theorem surfaceOverflowSubsetCandidatePairs_eq :
-    surfaceOverflowSubsetCandidatePairs =
-      {overflow_subset_lean} := by
-  decide
+/-- Compiler21 chunked pair-list proof: a single `decide`
+    on the whole subset list stack-overflows Lean 4.22.0
+    at the default stack once the list reaches ~2301
+    pairs (measured; 1148 still decides), so the list is
+    proved in chunks of at most ~400 pairs split by must
+    clause and concatenated in the _eq theorem.  Chunking
+    changes only the proof form, not the pair set. -/
+{overflow_subset_block}
 
 private def synthGenericDuty : SClause :=
   ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
@@ -1983,7 +2335,8 @@ theorem ambWeakSurfaceCandidatePairs_eq :
     side, sharing only df > 5 surface tokens (no df 2..5
     surface token, no specific/generic/rare backtick token
     or thEmit code), with an overflow signal
-    (band/multi/line/section).  Disjoint from the strong /
+    (band/multi/line/section/adjband/adjword).  Disjoint
+    from the strong /
     weak-generic / rare / weak-surface channels by
     construction.  A candidate is not a contradiction;
     the non-signal overflow residual remains
@@ -2008,20 +2361,9 @@ def ambSurfaceOverflowSubsetConflictPair (a : AClause)
     && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
     && !a.thEmit.any (fun th => th ∈ b.thEmit)
 
-def ambSurfaceOverflowSubsetCandidatePairs :
-    List (Nat × Nat) :=
-  ambClausesS.flatMap (fun a =>
-    ((if a.ambKind == 0 then ambMainMusts
-      else ambMainMustNots).filter (fun b =>
-      ambSurfaceOverflowSubsetConflictPair a b)).map
-      (fun b => (a.idx, b.idx)))
-
-set_option maxRecDepth 8192 in
-set_option maxHeartbeats 1600000 in
-theorem ambSurfaceOverflowSubsetCandidatePairs_eq :
-    ambSurfaceOverflowSubsetCandidatePairs =
-      {amb_overflow_subset_lean} := by
-  decide
+/-- Compiler21 chunked pair-list proof, as for the main
+    subset above (chunks split by ambiguous segment). -/
+{amb_overflow_subset_block}
 
 private def synthAmbWeakGeneric : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
@@ -2076,15 +2418,20 @@ private def synthAmbOverflowBand : AClause :=
   ⟨0, none, 2, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 0, surfaceBandMask, 0⟩
 
-/-- Non-vacuity of the round-11/12 predicates: a
-    band-sharing pair fires (main and ambiguous), a single
-    df >= 9 token on different lines in different (here:
-    absent) sections (the residual shape) does not, the
-    same pair placed in one section fires on the round-12
-    section signal alone, and the signal helper fires on
-    band/multi/line/section separately.  The residual not
-    firing is the stated UNADJUDICATED boundary, not a
-    proof about those pairs. -/
+/-- Non-vacuity of the round-11/12/compiler21 predicates:
+    a band-sharing pair fires (main and ambiguous), a
+    single token outside the band and adjudicated masks
+    (the residual shape: df >= 39, neither adjudicated
+    word; the witness bit is one past the dictionary
+    because no current token has that shape) on different
+    lines in different (here: absent) sections does not,
+    the same pair placed in one section fires on the
+    round-12 section signal alone, and the signal helper
+    fires on band/multi/line/section and on each
+    adjudicated tier (adjband, glyph word, case word)
+    separately.  The residual not firing is the stated
+    UNADJUDICATED boundary, not a proof about those
+    pairs. -/
 theorem surface_overflow_subset_nonvacuous :
     surfaceOverflowSubsetConflictPair synthOverflowBandDuty
         synthOverflowBandProhib = true ∧
@@ -2100,6 +2447,12 @@ theorem surface_overflow_subset_nonvacuous :
         synthAmbOverflowBand synthOverflowBandProhib
         = true ∧
     surfaceOverflowSignal surfaceBandMask false false
+      = true ∧
+    surfaceOverflowSignal {adjband_bit} false false
+      = true ∧
+    surfaceOverflowSignal {glyph_bit} false false
+      = true ∧
+    surfaceOverflowSignal {case_bit} false false
       = true ∧
     surfaceOverflowSignal 3 false false = true ∧
     surfaceOverflowSignal {residual_bit} true false
@@ -2148,6 +2501,14 @@ end TrueSharp
                  len(analysis["overflow_subset_pairs"]),
                  amb_overflow_subset=
                  len(amb_analysis["overflow_subset_pairs"]),
+                 overflow_adjudicated=
+                 len(analysis["overflow_adjudicated_pairs"]),
+                 amb_overflow_adjudicated=len(
+                     amb_analysis["overflow_adjudicated_pairs"]),
+                 overflow_residual=
+                 len(analysis["overflow_residual_pairs"]),
+                 amb_overflow_residual=len(
+                     amb_analysis["overflow_residual_pairs"]),
                  overflow_tokens=
                  len(analysis["surface_overflow_tokens"]),
                  band_tokens=len(analysis["surface_band_tokens"]),
@@ -2183,7 +2544,12 @@ def main():
               f"overflow={st['surface_overflow']}/"
               f"{st['amb_surface_overflow']} "
               f"overflowSubset={st['overflow_subset']}/"
-              f"{st['amb_overflow_subset']})")
+              f"{st['amb_overflow_subset']} "
+              f"overflowAdjudicated="
+              f"{st['overflow_adjudicated']}/"
+              f"{st['amb_overflow_adjudicated']} "
+              f"overflowResidual={st['overflow_residual']}/"
+              f"{st['amb_overflow_residual']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -2217,6 +2583,10 @@ def main():
           f"{st['amb_surface_overflow']} "
           f"overflowSubset={st['overflow_subset']}/"
           f"{st['amb_overflow_subset']} "
+          f"overflowAdjudicated={st['overflow_adjudicated']}/"
+          f"{st['amb_overflow_adjudicated']} "
+          f"overflowResidual={st['overflow_residual']}/"
+          f"{st['amb_overflow_residual']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

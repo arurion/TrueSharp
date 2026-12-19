@@ -969,11 +969,19 @@ def _break_all_alias(ctx):
 
 
 def _slot_type(ctx, key):
+    # compiler21: 呼出ごとに表の辞書を組み立てない。
     env, name, _token = key
-    return {'local': ctx.types, 'global': ctx.global_types,
-            'tape': ctx.tape_types,
-            'gtape': ctx.global_tape_types,
-            'expr': ctx.expr_types}[env].get(name)
+    if env == 'local':
+        return ctx.types.get(name)
+    if env == 'global':
+        return ctx.global_types.get(name)
+    if env == 'tape':
+        return ctx.tape_types.get(name)
+    if env == 'gtape':
+        return ctx.global_tape_types.get(name)
+    if env == 'expr':
+        return ctx.expr_types.get(name)
+    raise KeyError(env)
 
 
 def _origin_labels(ctx, key):
@@ -3448,8 +3456,15 @@ def _free_part():
 # 端点上限を 64 へ広げる。代替64・総可能性16,384は不変で、
 # 端点×代替は高々4,096、射影制約は最大6端点・可能性
 # 16,384件に抑えられる。
-_UNION_MAX_EPS = 64
-_UNION_MAX_ALTS = 64
+# compiler21: 上限だけを128へ広げると最終値射影の部分集合
+# 列挙が組合せ的に増え (互いに素63枝ガード単発約71秒)、
+# 実用を超える。作業量見積りの早期打ち切り・非自明部分
+# 集合の当り集合生成・被覆貪欲の利得配分を意味論不変で
+# 入れた上で端点・代替上限を128へ広げる (総可能性
+# 16,384は不変。端点×代替は高々16,384、射影制約は最大
+# 6端点・可能性16,384件のまま)。
+_UNION_MAX_EPS = 128
+_UNION_MAX_ALTS = 128
 _UNION_MAX_POSS = 16384
 
 
@@ -3667,23 +3682,34 @@ def _keep_candidates(parts, eps, max_keep):
             ep for ep in seed if ep in freq))[:max_keep]
         while len(keep) < max_keep:
             keep_set = set(keep)
+            # compiler21: 利得は part ごとに係数が決まるため、
+            # 端点×part の走査ではなく part の端点へ配る。
+            # 端点ごとの加算順は part 順のままであり、利得の
+            # 値・同点時の選択は従来と同一である。係数は、
+            # 未被覆 part へ触れる場合が w、part を完成させる
+            # 場合 (被覆数が端点数-1) が 0.5w、それ以外が
+            # 0.25w である。
+            gains: dict = {}
+            for part_eps, w in zip(part_ep_sets, weights):
+                if not w or not part_eps:
+                    continue
+                hit = len(keep_set & part_eps)
+                if not hit:
+                    coeff = w
+                elif hit == len(part_eps) - 1:
+                    coeff = 0.5 * w
+                else:
+                    coeff = 0.25 * w
+                for ep in part_eps:
+                    if ep not in keep_set:
+                        gains[ep] = gains.get(ep, 0.0) + coeff
             best = None
             best_key = None
             for ep in eps:
                 if ep in keep_set:
                     continue
-                gain = 0.0
-                for part_eps, w in zip(part_ep_sets, weights):
-                    if ep not in part_eps or not w:
-                        continue
-                    hit = keep_set & part_eps
-                    if not hit:
-                        gain += w
-                    elif hit | {ep} >= part_eps:
-                        gain += 0.5 * w
-                    else:
-                        gain += 0.25 * w
-                key = (gain, freq[ep], -order[ep])
+                key = (gains.get(ep, 0.0), freq[ep],
+                       -order[ep])
                 if best_key is None or key > best_key:
                     best, best_key = ep, key
             keep.append(best)
@@ -3978,8 +4004,8 @@ def _alts_part(alts):
     10,505件で上限内)。compiler18: 6〜32個は端点全体へ
     展開せず、各代替端点との対角 part の和集合形式として
     保持する (展開した可能性集合と等しく、選ばれなかった
-    端点は代替ごとに自由である)。compiler20 で64個まで
-    広げ、65個以上は None。"""
+    端点は代替ごとに自由である)。compiler20 で64個まで、
+    compiler21 で128個まで広げ、129個以上は None。"""
     alts = sorted(set(alts), key=repr)
     if not alts or len(alts) > _UNION_MAX_EPS:
         return None
@@ -5474,19 +5500,25 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
         in zip(part_ep_sets, part_result_types)
         if len(result_types) >= len(_ALL_TYPES)]
 
-    def subsets(extra):
-        """dst + (pre) + extra 個の他端点の部分集合列。"""
+    def subsets_iter(extra):
+        """dst + (pre) + extra 個の他端点の部分集合列。
+
+        compiler21: 列挙数は端点数に対して組合せ的に増える
+        (端点96個では C(96,4) が300万件を超える) ため、
+        作業量見積りでは全列挙せず遅延生成する。生成順は
+        従来の subsets と同一である。"""
         from itertools import combinations
-        out = []
         if pre:
             for combo in combinations(rest, extra):
-                out.append(list(combo) + pre + [dst_ep])
+                yield list(combo) + pre + [dst_ep]
             for combo in combinations(rest, extra + 1):
-                out.append(list(combo) + [dst_ep])
+                yield list(combo) + [dst_ep]
         else:
             for combo in combinations(rest, extra + 1):
-                out.append(list(combo) + [dst_ep])
-        return out
+                yield list(combo) + [dst_ep]
+
+    def subsets(extra):
+        return list(subsets_iter(extra))
 
     def trivial_subset(subset):
         # 部分集合の端点をどれも含まず結果型が全型に及ぶ
@@ -5498,6 +5530,111 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
         chosen = set(subset[:-1])
         return any(not ep_set & chosen
                    for ep_set in trivial_ep_sets)
+
+    def nontrivial_subsets(extra, limit):
+        """非自明な部分集合を最大 limit 件まで厳密に集める。
+
+        compiler21: 非自明部分集合は、全ての自明代替端点集合
+        へ少なくとも1つ触れる当り集合である (枝違いコピー
+        では単点集合が代替数だけあり、4端点では当たり得ない
+        ため全部分集合が自明になる)。全列挙して捨てる代わり
+        に、互いに素な自明集合の数による剪定と最小集合への
+        分岐で当り集合だけを生成する。集めた件数が limit 未満
+        なら全件であり、従来の列挙順へ並べ直す。limit 件に
+        達した場合は作業量上限超過が確定するため、内訳は
+        使われない。探索予算を超えた場合は None を返し、
+        呼出側は従来の全列挙へ戻る (意味論は不変)。"""
+        from itertools import combinations
+        rest_index = {ep: i for i, ep in enumerate(rest)}
+        rest_set = set(rest)
+        groups = []
+        if pre:
+            groups.append((0, tuple(pre), extra))
+        groups.append((1, (), extra + 1))
+        seen: set = set()
+        out: list = []
+        budget = [6000]
+
+        class _Budget(Exception):
+            pass
+
+        def collect(fixed, k, group_idx):
+            fixed_set = set(fixed)
+            uncovered = [ep_set & rest_set
+                         for ep_set in trivial_ep_sets
+                         if not ep_set & fixed_set]
+            if any(not ep_set for ep_set in uncovered):
+                return
+
+            def rec(uncovered, chosen):
+                budget[0] -= 1
+                if budget[0] < 0:
+                    raise _Budget
+                if len(out) >= limit:
+                    return
+                if not uncovered:
+                    chosen_set = set(chosen)
+                    remaining = [ep for ep in rest
+                                 if ep not in chosen_set]
+                    for comp in combinations(
+                            remaining, k - len(chosen)):
+                        budget[0] -= 1
+                        if budget[0] < 0:
+                            raise _Budget
+                        combo = tuple(sorted(
+                            chosen + comp,
+                            key=lambda ep: rest_index[ep]))
+                        key = (group_idx, combo)
+                        if key not in seen:
+                            seen.add(key)
+                            out.append((group_idx, combo,
+                                        fixed))
+                            if len(out) >= limit:
+                                return
+                    return
+                if len(chosen) >= k:
+                    return
+                chosen_set = set(chosen)
+                avail = [ep_set - chosen_set
+                         for ep_set in uncovered]
+                if any(not ep_set for ep_set in avail):
+                    return
+                # 互いに素な自明集合はそれぞれ別の端点を
+                # 要求するため、残り枠を超えれば当り得ない。
+                picked: set = set()
+                disjoint = 0
+                for ep_set in sorted(avail, key=len):
+                    if not ep_set & picked:
+                        picked |= ep_set
+                        disjoint += 1
+                        if disjoint > k - len(chosen):
+                            return
+                smallest = min(avail, key=len)
+                for ep in sorted(
+                        smallest,
+                        key=lambda ep: rest_index[ep]):
+                    rec([ep_set for ep_set in uncovered
+                         if ep not in ep_set],
+                        chosen + (ep,))
+                    if len(out) >= limit:
+                        return
+
+            rec(uncovered, ())
+
+        try:
+            for group_idx, fixed, k in groups:
+                if k + len(fixed) + 1 > 5 or k > len(rest):
+                    continue
+                collect(fixed, k, group_idx)
+                if len(out) >= limit:
+                    break
+        except _Budget:
+            return None
+        out.sort(key=lambda item: (
+            item[0],
+            tuple(rest_index[ep] for ep in item[1])))
+        return [list(combo) + list(fixed) + [dst_ep]
+                for _group, combo, fixed in out]
 
     def subset_score(subset):
         """代替 part の被覆による部分集合の順位付け。"""
@@ -5584,15 +5721,39 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
     # 上限内なら最大5端点の全部分集合を従来どおり返し、
     # 超える場合は最大6端点の選択射影へ切り替える。
     for extra in (3, 2, 1, 0):
-        subs = [subset for subset in subsets(extra)
-                if len(subset) <= 5
-                and not trivial_subset(subset)]
+        # compiler21: 部分集合数と最大長は列挙の途中でも
+        # 単調に増えるだけであるため、作業量見積りが上限を
+        # 超えた時点で列挙を打ち切ってよい (最終的な見積りも
+        # 必ず上限を超え、従来と同じ分岐へ進む)。上限内に
+        # 収まる場合は全列挙して従来どおり構築する。
+        subs = None
+        if trivial_ep_sets:
+            # 部分集合長は2以上であるため、この件数に達すれ
+            # ば作業量見積りは必ず上限を超える。
+            limit = 600000 // (max(total_poss, 1)
+                               + 10 * 5 ** 2) + 1
+            subs = nontrivial_subsets(extra, limit)
+        max_len = 0
+        work_exceeded = False
+        if subs is not None:
+            max_len = max((len(subset) for subset in subs),
+                          default=0)
+        else:
+            subs = []
+            for subset in subsets_iter(extra):
+                if len(subset) > 5 or trivial_subset(subset):
+                    continue
+                subs.append(subset)
+                max_len = max(max_len, len(subset))
+                if len(subs) * (max(total_poss, 1)
+                                + 10 * 5 ** max_len) > 600000:
+                    work_exceeded = True
+                    break
         if not subs:
             continue
         work = len(subs) * (
-            max(total_poss, 1)
-            + 10 * 5 ** max(len(subset) for subset in subs))
-        if work > 600000:
+            max(total_poss, 1) + 10 * 5 ** max_len)
+        if work_exceeded or work > 600000:
             if extra == 3:
                 selected = selected_constraints()
                 if selected:
