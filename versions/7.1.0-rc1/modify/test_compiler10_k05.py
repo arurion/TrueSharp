@@ -345,7 +345,10 @@ def main() -> int:
               pre_rel([('raw', b'\x00'),
                        ('if', COND, [A('g', V('p'))], None),
                        ('returnvoid',)], [FU, INT]))
-    expect_ok("残FAIL: 端点上限を超える片枝算術書込みは未追跡",
+    # compiler12: 射影制約で閉じたため TH104 期待へ追随
+    # する (分母不変)。
+    expect_error("端点上限を超える片枝算術書込み (compiler12)",
+                 "TH104",
               base(prep_stmts=[D0('g')],
                    functions={'f': {
                        'params': ['p', 'q', 'r', 's', 't'],

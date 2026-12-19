@@ -2935,6 +2935,10 @@ def _const_bool(node):
 def _alt_depth(alt):
     if alt[0] in ('compound', 'call', 'callret', 'val_in'):
         return 1 + _alt_depth(alt[-1])
+    if alt[0] == 'fix':
+        # compiler12: 不動点代替は深さ2として扱い、後続の
+        # 変換適用で capped がテンプレート集合へ吸収する。
+        return 2
     return 0
 
 
@@ -2983,7 +2987,13 @@ def _final_write_alternatives(body, gkey, params, fn_writes,
     ('old',) 呼出前値 / ('val', 値id) / ('val_in', 値id, 入力代替)
     自己参照値 / ('fixed', 型) 注釈確定 / ('compound', 演算,
     値id, 入力代替) tape 複合代入 / ('call', 関数名, 引数列id,
-    入力代替) 推移的書込み。最終値が追跡できない経路
+    入力代替) 推移的書込み。compiler12 では入れ子上限を超える
+    代替を未知へ潰さず、変換テンプレート集合の閉包である
+    ('fix', テンプレート集合, 基礎代替) へ弱める: 自己参照
+    書込み・tape 複合代入・推移的呼出のループ繰り返しは、
+    基礎代替とテンプレート適用の有限回反復の和集合として
+    追跡する (実際の反復回数より広い弱い選言であり、
+    誤拒否しない方向の近似)。最終値が追跡できない経路
     (未知書込み・raw・追跡不能な呼出等) が残る場合と、
     書込み代替が無い場合 (呼出前値のみ) は None を返す。
     片枝のみ・書込み前 return・ループ内書込みは呼出前値代替を
@@ -3002,7 +3012,28 @@ def _final_write_alternatives(body, gkey, params, fn_writes,
                               globals_declared, global_tapes)
 
     def capped(alt):
-        return ('unknown',) if _alt_depth(alt) > 2 else alt
+        """入れ子上限超過を不動点代替へ弱める (compiler12)。
+
+        代替の変換鎖 (外側から内側) をテンプレートとし、基礎
+        代替からその有限回適用で届く値全体の閉包を表す。
+        基礎が既に不動点代替なら、鎖をテンプレート集合へ
+        加える: 鎖(閉包) は閉包(旧テンプレート∪{鎖}) に
+        含まれるため弱める方向であり、同じ変換の再適用では
+        集合が増えずループ解析が停止する。直線状の自己参照
+        書込み列でも閉包は実際の最終値を含む弱い選言になる。
+        """
+        if _alt_depth(alt) <= 2:
+            return alt
+        chain = []
+        cur = alt
+        while cur[0] in ('compound', 'call', 'callret',
+                         'val_in'):
+            chain.append(cur[:-1])
+            cur = cur[-1]
+        template = tuple(chain)
+        if cur[0] == 'fix':
+            return ('fix', cur[1] | {template}, cur[2])
+        return ('fix', frozenset({template}), cur)
 
     def call_alt(node, incoming, result=False):
         """呼出による最終値代替。追跡できなければ ('unknown',)。"""
@@ -3313,9 +3344,12 @@ def _combine_poss(parts, result_fn):
                         break
                 if ok:
                     nxt.append((merged, results + (poss[-1],)))
+                    # compiler12: 代替端点5つの part (可能性
+                    # 10,505件) まで扱うため上限を広げる代わり、
+                    # 結合途中で早期に打ち切って作業量を抑える。
+                    if len(nxt) > 16384:
+                        return None
         assigns = nxt
-        if len(assigns) > 4096:
-            return None
     poss = set()
     for assign, results in assigns:
         result = result_fn(results)
@@ -3343,10 +3377,11 @@ def _union_parts(parts):
 
     自由 part を含む和集合は端点と無関係に任意型になるため
     自由 part へ潰す。可能性・作業量の上限を超える場合も
-    制約を作らない方向 (自由 part) へ倒す。"""
-    parts = [p for p in parts if p is not None]
+    制約を作らない方向 (自由 part) へ倒す。可能性が空の part
+    (起こらない代替・不動点反復の底) は和集合から落ちる。"""
+    parts = [p for p in parts if p is not None and p[1]]
     if not parts:
-        return _free_part()
+        return (), ()
     if any(_is_free_part(p) for p in parts):
         return _free_part()
     uniq = []
@@ -3365,21 +3400,31 @@ def _union_parts(parts):
         work += len(part_poss) * 5 ** (len(eps) - len(part_eps))
         if work > 200000:
             return _free_part()
+    from itertools import product
     poss: set = set()
     for part_eps, part_poss in uniq:
-        free_eps = [ep for ep in eps if ep not in part_eps]
-        free_assigns = [()]
-        for _ep in free_eps:
-            free_assigns = [a + (ty,) for a in free_assigns
-                            for ty in _ALL_TYPES]
+        present = [(eps.index(ep), i)
+                   for i, ep in enumerate(part_eps)]
+        free_pos = [i for i, ep in enumerate(eps)
+                    if ep not in part_eps]
+        if not free_pos and [i for i, _j in present] == \
+                list(range(len(eps))):
+            poss.update(part_poss)
+            if len(poss) > 16384:
+                return _free_part()
+            continue
+        free_assigns = list(product(_ALL_TYPES,
+                                     repeat=len(free_pos)))
         for p in part_poss:
-            assign = dict(zip(part_eps, p))
+            row = [None] * (len(eps) + 1)
+            row[-1] = p[-1]
+            for i, j in present:
+                row[i] = p[j]
             for free in free_assigns:
-                merged = dict(assign)
-                merged.update(zip(free_eps, free))
-                poss.add(tuple(merged[ep] for ep in eps)
-                         + (p[-1],))
-                if len(poss) > 4096:
+                for i, ty in zip(free_pos, free):
+                    row[i] = ty
+                poss.add(tuple(row))
+                if len(poss) > 16384:
                     return _free_part()
     if not poss or len(poss) >= 5 ** (len(eps) + 1):
         return _free_part()
@@ -3389,10 +3434,11 @@ def _union_parts(parts):
 def _alts_part(alts):
     """代替端点のいずれかと結果型が一致する part (compiler11)。
 
-    代替が3〜4つの枝違いコピー等も、選ばれなかった端点を
-    自由として追跡する。5つ以上は可能性が膨らむため None。"""
+    代替が3〜5つの枝違いコピー等も、選ばれなかった端点を
+    自由として追跡する (compiler12 で5つまで。可能性は
+    10,505件で上限内)。6つ以上は可能性が膨らむため None。"""
     alts = sorted(set(alts), key=repr)
-    if not alts or len(alts) > 4:
+    if not alts or len(alts) > 5:
         return None
     if len(alts) == 1:
         return (tuple(alts),
@@ -3772,7 +3818,7 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
         return None
     parts = []
     for endpoints, poss in constraints:
-        if len(poss) > 4096:
+        if len(poss) > 16384:
             return None
         endpoint_parts = []
         for ep in endpoints:
@@ -3836,10 +3882,12 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
             for p in combined[1]:
                 assign = dict(zip(combined[0], p))
                 joined.add((tuple(sorted(assign.items())), p[-1]))
-            if len(joined) > 4096:
+            if len(joined) > 16384:
                 return None
         if not joined:
-            return None
+            # 実引数 part が空 (不動点反復の底・起こらない
+            # 代替) なら結果も空であり、和集合では落ちる。
+            return (), ()
         poss_out = set()
         for items, result in joined:
             assign = dict(items)
@@ -3848,12 +3896,12 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
             for ep in free:
                 assigns = [dict(a, **{ep: ty}) for a in assigns
                            for ty in _ALL_TYPES]
-                if len(assigns) > 4096:
+                if len(assigns) > 16384:
                     return None
             for a in assigns:
                 poss_out.add(tuple(a[ep] for ep in eps)
                              + (result,))
-            if len(poss_out) > 4096:
+            if len(poss_out) > 16384:
                 return None
         parts.append((tuple(eps), tuple(sorted(poss_out))))
     return _join_parts(parts)
@@ -4250,15 +4298,29 @@ def _reaching_defs(body, params, globals_declared, global_tapes,
 def _def_read_part(ctx, node, defs, index, writable, sig,
                    forbidden, dst_gkey, self_part, assign_counts,
                    depth, def_active):
-    """読出し位置の到達定義の和集合 part (compiler11)。"""
+    """読出し位置の到達定義の和集合 part (compiler11)。
+
+    compiler12: 同一推論ラウンド内の再評価 (仮引数関係判定・
+    最終値制約等) で大きな可能性集合の和集合を繰り返さない
+    よう、循環反復中でない最上位読出しだけをキャッシュする。
+    キャッシュは推論ラウンドごとに消去される。"""
     entry = defs.get('reads', {}).get(id(node))
     if entry is None or entry[0] is not node:
         return None
-    return _union_parts([
+    cache = defs.setdefault('read_cache', {})
+    cache_key = (id(node), dst_gkey, depth, forbidden,
+                 self_part, id(sig))
+    use_cache = not def_active and not defs.get('cycle_approx')
+    if use_cache and cache_key in cache:
+        return cache[cache_key]
+    part = _union_parts([
         _def_alt_part(ctx, alt, defs, index, writable, sig,
                       forbidden, dst_gkey, self_part,
                       assign_counts, depth, def_active)
         for alt in entry[2]])
+    if use_cache and not defs.get('cycle_approx'):
+        cache[cache_key] = part
+    return part
 
 
 def _def_alt_part(ctx, alt, defs, index, writable, sig, forbidden,
@@ -4291,82 +4353,141 @@ def _def_alt_part(ctx, alt, defs, index, writable, sig, forbidden,
             return (ep,), tuple((ty, ty) for ty in _ALL_TYPES)
         return _free_part()
     site = defs.get('sites', {}).get(alt)
-    if site is None or alt in def_active \
-            or len(def_active) >= 16:
+    if site is None or len(def_active) >= 16:
         return _free_part()
-    budget = defs.setdefault('budget', [0])
-    budget[0] -= 1
-    if budget[0] < 0:
-        return _free_part()
-    active = def_active | {alt}
+    if alt in def_active:
+        # compiler12: 循環する定義 (ループ内自己参照等) は、
+        # 反復中の近似 part を返す。反復外では自由 part。
+        hits = defs.setdefault('cycle_hits', {})
+        hits[alt] = hits.get(alt, 0) + 1
+        return defs.setdefault('cycle_approx', {}).get(
+            alt, _free_part())
 
-    def expr_part(value):
-        return _expr_type_possibilities(
-            ctx, value, index, writable, sig=sig,
-            forbidden=forbidden, dst_gkey=dst_gkey,
-            self_part=self_part, assign_counts=assign_counts,
-            depth=depth, defs=defs, def_active=active)
-
-    def prev_part():
-        return _union_parts([
-            _def_alt_part(ctx, prev, defs, index, writable, sig,
-                          forbidden, dst_gkey, self_part,
-                          assign_counts, depth, active)
-            for prev in site.get('prev', ())])
-
-    if site['kind'] in ('scalar', 'twrite'):
-        part = expr_part(site['value'])
-        ann = site.get('ann')
-        if ann is not None:
-            fixed = (), ((ann,),)
-            joined = _join_parts([fixed, part]) \
-                if part is not None else None
-            return joined if joined is not None and joined[1] \
-                else fixed
-        return part if part is not None else _free_part()
-    if site['kind'] == 'tcompound':
-        incoming = prev_part()
-        operand = expr_part(site['value'])
-        op = site['op']
-        if op in ('+', '-'):
-            part = _combine_poss(
-                [incoming, operand],
-                lambda r: r[0] if r[0] == r[1]
-                and r[0] != 'bool' else None)
-        elif op in ('*', '/', '%'):
-            part = _combine_poss(
-                [incoming, operand],
-                lambda r: _arith_result(op, r[0], r[1]))
-        elif op in ('&', '|', '^', '<<', '>>'):
-            part = _combine_poss(
-                [incoming, operand],
-                lambda r: 'int' if r == ('int', 'int') else None)
-        else:
-            part = None
-        return part if part is not None else _free_part()
-    if site['kind'] == 'call':
-        if site['callee'] in forbidden or sig is None:
+    def eval_site():
+        budget = defs.setdefault('budget', [0])
+        budget[0] -= 1
+        if budget[0] < 0:
             return _free_part()
-        part = _sig_part(
-            ctx, site['callee'], site['args'],
-            ('global', site['dst_gkey']), index, writable, sig,
-            forbidden, site['dst_gkey'], prev_part(),
-            assign_counts, depth, defs=defs, def_active=active)
-        return part if part is not None else _free_part()
-    return _free_part()
+        active = def_active | {alt}
+
+        def expr_part(value):
+            return _expr_type_possibilities(
+                ctx, value, index, writable, sig=sig,
+                forbidden=forbidden, dst_gkey=dst_gkey,
+                self_part=self_part, assign_counts=assign_counts,
+                depth=depth, defs=defs, def_active=active)
+
+        def prev_part():
+            prev = site.get('prev', ())
+            if not prev:
+                return _free_part()
+            return _union_parts([
+                _def_alt_part(ctx, p, defs, index, writable, sig,
+                              forbidden, dst_gkey, self_part,
+                              assign_counts, depth, active)
+                for p in prev])
+
+        if site['kind'] in ('scalar', 'twrite'):
+            part = expr_part(site['value'])
+            ann = site.get('ann')
+            if ann is not None:
+                fixed = (), ((ann,),)
+                joined = _join_parts([fixed, part]) \
+                    if part is not None else None
+                return joined if joined is not None \
+                    and joined[1] else fixed
+            return part if part is not None else _free_part()
+        if site['kind'] == 'tcompound':
+            incoming = prev_part()
+            operand = expr_part(site['value'])
+            op = site['op']
+            if op in ('+', '-'):
+                part = _combine_poss(
+                    [incoming, operand],
+                    lambda r: r[0] if r[0] == r[1]
+                    and r[0] != 'bool' else None)
+            elif op in ('*', '/', '%'):
+                part = _combine_poss(
+                    [incoming, operand],
+                    lambda r: _arith_result(op, r[0], r[1]))
+            elif op in ('&', '|', '^', '<<', '>>'):
+                part = _combine_poss(
+                    [incoming, operand],
+                    lambda r: 'int' if r == ('int', 'int')
+                    else None)
+            else:
+                part = None
+            return part if part is not None else _free_part()
+        if site['kind'] == 'call':
+            if site['callee'] in forbidden or sig is None:
+                return _free_part()
+            part = _sig_part(
+                ctx, site['callee'], site['args'],
+                ('global', site['dst_gkey']), index, writable,
+                sig, forbidden, site['dst_gkey'], prev_part(),
+                assign_counts, depth, defs=defs,
+                def_active=active)
+            return part if part is not None else _free_part()
+        return _free_part()
+
+    hits = defs.setdefault('cycle_hits', {})
+    hits_before = hits.get(alt, 0)
+    part = eval_site()
+    if hits.get(alt, 0) == hits_before:
+        return part
+    # compiler12: 定義が自分自身へ循環する場合 (中間大域・
+    # tape・局所のループ内自己参照書込み等) は、空の可能性
+    # 集合を底として単調反復し、不動点 part を求める。各反復
+    # は実際の有限回反復で届く可能性の和集合であり、不動点は
+    # 全反復回数を覆う。収束しない・自由 part へ潰れる場合
+    # は、循環を自由 part として評価した初回結果へ戻す
+    # (どちらも弱める方向であり誤拒否しない)。
+    approx_map = defs.setdefault('cycle_approx', {})
+    approx: tuple = ((), ())
+    for _ in range(24):
+        approx_map[alt] = approx
+        iterated = eval_site()
+        if iterated is None or _is_free_part(iterated):
+            approx = _free_part()
+            break
+        merged = _union_parts([approx, iterated])
+        if merged == approx:
+            break
+        approx = merged
+        if _is_free_part(approx):
+            break
+    else:
+        approx = _free_part()
+    approx_map.pop(alt, None)
+    if approx[1] and not _is_free_part(approx):
+        return approx
+    return part
 
 
-def _final_value_constraint(ctx, alternatives, nodes, dst_ep, index,
-                            writable, sig, forbidden,
-                            assign_counts, defs=None):
-    """最終値代替集合から (端点列, 可能性列) の選言制約を作る。
+def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
+                             writable, sig, forbidden,
+                             assign_counts, defs=None):
+    """最終値代替集合から選言制約の列を作る (compiler12)。
 
     dst_ep は最終値の端点 (大域キー端点または ('return',))。
     各代替の可能性の和集合を取り、その代替で使われない端点は
-    自由とする。追跡できない代替が1つでもあれば None
-    (制約を作らない)。自明な制約・大きすぎる制約も None。
-    到達定義モードでは追跡不能な代替は自由 part として
-    和集合を自明化するため、同じく制約を作らない。"""
+    自由とする。追跡できない代替が1つでもあれば空列
+    (制約を作らない)。到達定義モードでは追跡不能な代替は
+    自由 part として和集合を自明化するため、同じく空列になる。
+
+    端点数が6以下で可能性が上限内なら従来どおり単一制約を
+    返す。端点7つ以上・可能性超過の場合は、最終値端点を含む
+    端点部分集合 (最大5端点) への射影制約の列を返す。各射影は
+    元の選言の弱化であり、その連言も弱化であるため誤拒否
+    しない (代替端点5つ以上の算術書込み等を部分的に追跡
+    する)。作業量の上限を超える場合は部分集合を小さくする。
+
+    不動点代替 ('fix', テンプレート集合, 基礎代替) は、基礎
+    part からテンプレート変換の適用と和集合を単調反復して
+    評価する。未知書込みを入力とする代替は、入力型を自由
+    part として評価する: 型が入力に依らず確定する後続書込み
+    (cast・lerp32 等) は未知書込みの後でも追跡できる。
+    """
     dst_gkey = dst_ep[1] if dst_ep[0] == 'global' else None
     memo: dict = {}
     if defs is not None:
@@ -4378,6 +4499,40 @@ def _final_value_constraint(ctx, alternatives, nodes, dst_ep, index,
             forbidden=forbidden, dst_gkey=dst_gkey,
             self_part=self_part, assign_counts=assign_counts,
             defs=defs)
+
+    def incoming_part(alt):
+        """入力代替の part。未知書込みは自由 part とする。"""
+        if alt == ('unknown',):
+            return _free_part()
+        return alt_part(alt)
+
+    def apply_descriptor(desc, part):
+        """変換1段 (代替の鎖の要素) を part へ適用する。"""
+        if part is None:
+            return None
+        kind = desc[0]
+        if kind == 'val_in':
+            return expr_part(nodes[desc[1]], part)
+        if kind == 'compound':
+            operand = expr_part(nodes[desc[2]], part)
+            if operand is None:
+                return None
+            if desc[1] in ('+', '-'):
+                return _combine_poss(
+                    [part, operand],
+                    lambda r: r[0] if r[0] == r[1]
+                    and r[0] != 'bool' else None)
+            return _combine_poss(
+                [part, operand],
+                lambda r: _arith_result(desc[1], r[0], r[1]))
+        if kind in ('call', 'callret'):
+            result_ep = ('global', dst_gkey) \
+                if kind == 'call' else ('return',)
+            return _sig_part(
+                ctx, desc[1], nodes[desc[2]], result_ep, index,
+                writable, sig, forbidden, dst_gkey, part,
+                assign_counts, 0, defs=defs)
+        return None
 
     def alt_part(alt):
         if alt in memo:
@@ -4393,37 +4548,51 @@ def _final_value_constraint(ctx, alternatives, nodes, dst_ep, index,
         elif kind == 'val':
             part = expr_part(nodes[alt[1]], None)
         elif kind == 'val_in':
-            incoming = alt_part(alt[2])
+            incoming = incoming_part(alt[2])
             part = expr_part(nodes[alt[1]], incoming) \
                 if incoming is not None else None
         elif kind == 'compound':
-            incoming = alt_part(alt[3])
-            operand = expr_part(nodes[alt[2]], incoming) \
+            incoming = incoming_part(alt[3])
+            part = apply_descriptor(alt[:-1], incoming) \
                 if incoming is not None else None
-            if incoming is None or operand is None:
-                part = None
-            elif alt[1] in ('+', '-'):
-                part = _combine_poss(
-                    [incoming, operand],
-                    lambda r: r[0] if r[0] == r[1]
-                    and r[0] != 'bool' else None)
-            else:
-                part = _combine_poss(
-                    [incoming, operand],
-                    lambda r: _arith_result(alt[1], r[0], r[1]))
         elif kind in ('call', 'callret'):
-            incoming = alt_part(alt[3]) \
+            incoming = incoming_part(alt[3]) \
                 if dst_gkey is not None else None
             if dst_gkey is not None and incoming is None \
                     and alt[3] != ('old',):
                 part = None
             else:
-                result_ep = ('global', dst_gkey) \
-                    if kind == 'call' else ('return',)
-                part = _sig_part(
-                    ctx, alt[1], nodes[alt[2]], result_ep, index,
-                    writable, sig, forbidden, dst_gkey, incoming,
-                    assign_counts, 0, defs=defs)
+                part = apply_descriptor(alt[:-1], incoming)
+        elif kind == 'fix':
+            part = incoming_part(alt[2])
+            if part is not None and not _is_free_part(part):
+                # 基礎 part からテンプレート適用の閉包を単調
+                # 反復する。可能性集合は有限であり、収束
+                # しない場合は自由 part へ倒す。
+                for _ in range(64):
+                    grown = [part]
+                    for template in alt[1]:
+                        applied = part
+                        for desc in reversed(template):
+                            applied = apply_descriptor(
+                                desc, applied)
+                            if applied is None:
+                                break
+                        if applied is None:
+                            grown = None
+                            break
+                        grown.append(applied)
+                    if grown is None:
+                        part = None
+                        break
+                    merged = _union_parts(grown)
+                    if merged == part:
+                        break
+                    part = merged
+                    if _is_free_part(part):
+                        break
+                else:
+                    part = _free_part()
         else:
             part = None
         memo[alt] = part
@@ -4434,49 +4603,134 @@ def _final_value_constraint(ctx, alternatives, nodes, dst_ep, index,
     for alt in alternatives:
         part = alt_part(alt)
         if part is None:
-            return None
+            return []
+        if not part[1]:
+            continue        # 起こらない代替は和集合から落ちる
         parts.append(part)
         for ep in part[0]:
             if ep not in eps:
                 eps.append(ep)
-    if dst_ep in eps:
-        return None
+    if not parts or dst_ep in eps:
+        return []
+    if any(_is_free_part(part) for part in parts):
+        return []       # 自由代替を含む和集合は自明
     eps.append(dst_ep)
-    if len(eps) > 6:
-        return None
-    poss = set()
-    for part_eps, part_poss in parts:
-        free_eps = [ep for ep in eps[:-1] if ep not in part_eps]
-        # 自由端点の型は全組合せ (端点数上限で抑える)。
-        free_assigns = [()]
-        for _ep in free_eps:
-            free_assigns = [a + (ty,) for a in free_assigns
-                            for ty in _ALL_TYPES]
-            if len(free_assigns) > 625:
-                return None
-        for p in part_poss:
-            assign = dict(zip(part_eps, p))
-            for free in free_assigns:
-                merged = dict(assign)
-                merged.update(zip(free_eps, free))
-                poss.add(tuple(merged[ep] for ep in eps[:-1])
-                         + (p[-1],))
-                if len(poss) > 4096:
+
+    def build(subset, poss_cap):
+        """端点部分集合への射影制約。自明・超過なら None。"""
+        from itertools import product
+        poss = set()
+        for part_eps, part_poss in parts:
+            present = [(i, part_eps.index(ep))
+                       for i, ep in enumerate(subset[:-1])
+                       if ep in part_eps]
+            free_pos = [i for i, ep in enumerate(subset[:-1])
+                        if ep not in part_eps]
+            # 先に射影して重複を落としてから自由端点を展開する。
+            from operator import itemgetter
+            getter = itemgetter(
+                *[j for _i, j in present], len(part_eps))
+            bases = set(map(getter, part_poss))
+            if not present:
+                bases = {(base,) for base in bases}
+            if not free_pos:
+                # present は部分集合順のため base がそのまま行になる。
+                poss.update(bases)
+                if len(poss) > poss_cap:
                     return None
-    if not poss or len(poss) >= 5 ** len(eps):
-        return None
-    # 端点順は既存選言シグネチャと同じ正規形へ揃える
-    # (仮引数・戻り値・呼出前大域・大域)。
-    order = sorted(
-        range(len(eps)),
-        key=lambda i: (0, eps[i][1]) if eps[i][0] == 'param'
-        else (1, 0) if eps[i][0] == 'return'
-        else (2, str(eps[i][1])) if eps[i][0] == 'preglobal'
-        else (3, str(eps[i][1])))
-    endpoints = tuple(eps[i] for i in order)
-    projected = tuple(sorted(
-        {tuple(p[i] for i in order) for p in poss}))
-    return endpoints, projected
+                continue
+            for base in bases:
+                row = [None] * len(subset)
+                row[-1] = base[-1]
+                for (i, _j), ty in zip(present, base):
+                    row[i] = ty
+                for free in product(_ALL_TYPES,
+                                    repeat=len(free_pos)):
+                    for i, ty in zip(free_pos, free):
+                        row[i] = ty
+                    poss.add(tuple(row))
+                    if len(poss) > poss_cap:
+                        return None
+        if not poss or len(poss) >= 5 ** len(subset):
+            return None
+        # 端点順は既存選言シグネチャと同じ正規形へ揃える
+        # (仮引数・戻り値・呼出前大域・大域)。
+        order = sorted(
+            range(len(subset)),
+            key=lambda i: (0, subset[i][1])
+            if subset[i][0] == 'param'
+            else (1, 0) if subset[i][0] == 'return'
+            else (2, str(subset[i][1]))
+            if subset[i][0] == 'preglobal'
+            else (3, str(subset[i][1])))
+        endpoints = tuple(subset[i] for i in order)
+        projected = tuple(sorted(
+            {tuple(p[i] for i in order) for p in poss}))
+        return endpoints, projected
+
+    if len(eps) <= 6:
+        full = build(eps, 16384)
+        if full is not None:
+            return [full]
+    # 端点7つ以上・可能性超過: 最終値端点を含む最大5端点の
+    # 部分集合への射影列へ弱める。呼出前大域端点がある場合は
+    # それを含む部分集合と含まない部分集合の双方を取る。
+    others = eps[:-1]
+    pre = [ep for ep in others if ep[0] == 'preglobal']
+    rest = [ep for ep in others if ep[0] != 'preglobal']
+    total_poss = sum(len(part_poss) for _e, part_poss in parts)
+    part_result_types = [
+        {p[-1] for p in part_poss} for _e, part_poss in parts]
+
+    def subsets(extra):
+        """dst + (pre) + extra 個の他端点の部分集合列。"""
+        from itertools import combinations
+        out = []
+        if pre:
+            for combo in combinations(rest, extra):
+                out.append(list(combo) + pre + [dst_ep])
+            for combo in combinations(rest, extra + 1):
+                out.append(list(combo) + [dst_ep])
+        else:
+            for combo in combinations(rest, extra + 1):
+                out.append(list(combo) + [dst_ep])
+        return out
+
+    # 作業量見積り: 部分集合数 × 可能性総数 × 自由端点展開。
+    # 上限を超える場合は部分集合を小さくし、それでも超える
+    # 場合は制約を作らない。
+    for extra in (3, 2, 1, 0):
+        subs = [subset for subset in subsets(extra)
+                if len(subset) <= 5
+                # 部分集合の端点をどれも含まず結果型が全型に
+                # 及ぶ代替がある射影は自明になるため構築しない
+                # (呼出前値代替を含む部分集合で呼出前端点を
+                # 含まないもの等)。
+                and not any(
+                    not set(part_eps) & set(subset[:-1])
+                    and len(result_types) >= len(_ALL_TYPES)
+                    for (part_eps, _poss), result_types
+                    in zip(parts, part_result_types))]
+        if not subs:
+            continue
+        # 作業量見積り: 部分集合数 × (可能性走査 + 射影行数)。
+        # 代替6つ以上の大きな選言では部分集合を小さくし、
+        # 構築・適用コストの膨張を抑える (残FAILとして残る
+        # 形がある)。
+        work = len(subs) * (
+            max(total_poss, 1)
+            + 10 * 5 ** max(len(subset) for subset in subs))
+        if work > 600000:
+            continue
+        constraints = []
+        for subset in subs:
+            built = build(subset, 4096)
+            if built is not None and built not in constraints:
+                constraints.append(built)
+        if constraints:
+            return constraints
+    return []
+
 
 
 def _seeded_alias(pairs, writes):
@@ -4712,6 +4966,12 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
             assign_counts = _assign_counts(fn['body'])
             forbidden = forbidden_by_fn.get(name, frozenset())
             defs = defs_by_fn.get(name)
+            if defs is not None:
+                # 到達定義 part キャッシュは文脈・シグネチャが
+                # 変わる推論ラウンドを跨がない。
+                defs['read_cache'] = {}
+                defs['cycle_hits'] = {}
+                defs['cycle_approx'] = {}
 
             rglob = frozenset(
                 g for _t, _o, gs, _k in collect for g in gs
@@ -4833,7 +5093,25 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
             # 端点も epoch 混同を避けて射影から外す。
             sig_constraints = []
             if not _contains_raw_tz(fn['body']):
-                return_keys = set(collect[0][3]) \
+                # compiler12: 戻り値端点への射影は、戻り値スロット
+                # の型が本体中の遅延制約の epoch と一致する場合
+                # に限る。再代入・分岐内代入のある局所 (枝違い
+                # 算術結果等) では各枝の制約を戻り型と連言化
+                # すると誤拒否するため外し、最終値代替の選言
+                # 制約側で追跡する。書込み大域・再代入仮引数も
+                # 同様に外す。
+                def return_key_ok(key):
+                    if key[0] == 'expr':
+                        return True
+                    if key[0] in ('global', 'gtape'):
+                        return not writable(key)
+                    counts = assign_counts.get(key[1], (0, 0))
+                    if key[1] in params:
+                        return counts[0] == 0
+                    return counts in ((0, 0), (1, 1))
+
+                return_keys = {key for key in collect[0][3]
+                               if return_key_ok(key)} \
                     if len(collect) == 1 else set()
                 for _cid, vars_, poss in ctx.constraints:
                     endpoint_lists = []
@@ -4869,7 +5147,7 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                     sig_constraints.append(
                         (tuple(endpoints),
                          tuple(sorted(projected))))
-            # compiler8/10/11: 大域書込みの最終値代替 (全経路
+            # compiler8/10/11/12: 大域書込みの最終値代替 (全経路
             # 必須書込み・算術値・枝違いに加え、片枝のみ・
             # 書込み前 return・ループ内・上書きを挟む形・
             # 推移的呼出・局所算術結果経由) と戻り値代替
@@ -4890,24 +5168,21 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
                 if found is None:
                     continue
                 alternatives, nodes = found
-                constraint = _final_value_constraint(
+                sig_constraints.extend(_final_value_constraints(
                     ctx, alternatives, nodes, ('global', dst),
                     index, writable, eff_sig, forbidden,
-                    assign_counts, defs=defs_by_fn.get(name))
-                if constraint is not None:
-                    sig_constraints.append(constraint)
+                    assign_counts, defs=defs_by_fn.get(name)))
             found = _return_alternatives(fn['body'], eff_sig,
                                          forbidden)
             if found is not None:
                 alternatives, nodes = found
-                constraint = _final_value_constraint(
+                sig_constraints.extend(_final_value_constraints(
                     ctx, alternatives, nodes, ('return',),
                     index, writable, eff_sig, forbidden,
-                    assign_counts, defs=defs_by_fn.get(name))
-                if constraint is not None:
-                    sig_constraints.append(constraint)
-            sig_constraints = tuple(sorted(
-                set(sig_constraints), key=repr))
+                    assign_counts, defs=defs_by_fn.get(name)))
+            # 可能性列の repr によるソートは大きな制約で高価な
+            # ため、構築順を保った重複除去だけを行う。
+            sig_constraints = tuple(dict.fromkeys(sig_constraints))
             if sig_constraints:
                 if inferred_sig.get(name) != sig_constraints:
                     inferred_sig[name] = sig_constraints

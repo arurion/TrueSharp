@@ -103,7 +103,19 @@ ao = amb_an["overflow_pairs"]
 # by the 5.7.6.4 edit; amb 59 has no overflow pair, amb 62
 # adds 9 band pairs to this subset (156 -> 165), residual
 # unchanged; amb indices >= 59 remapped by identity.
-# This test pins the round-11 subset (479/165) and its
+# Compiler12 integration: the 5.7.6.4 fixed-point/projection
+# edit expands amb 62's limitation segment only (clauses 526,
+# amb 66 unchanged; amb 62 gains a condition facet, moving
+# cond-class snapshots).  Amb overflow 1114 -> 1148, all 34
+# new pairs involving amb 62: 3 multi pairs (clauses 32/161/
+# 497) join this subset (165 -> 168, adjudicated in group 62
+# below, all D), the existing (62, 88) pair gains the case
+# token, 1 df-9 pair joins the compiler12 next band
+# (test_compiler12_k08.py), and 30 single-token df>=11 pairs
+# join the UNADJUDICATED residual (891 -> 922 after the
+# round-12 section signal); main pairs unchanged by identity
+# (reports/compiler12.md).
+# This test pins the round-11 subset (479/168) and its
 # adjudication below, so filter the section-only pairs
 # out; they are not dropped from adjudication, they moved
 # to the round-12 test.
@@ -162,12 +174,12 @@ def df_band(toks):
 
 
 # --- whole-overflow mechanical classification ------------------
-check("overflow main 2301 / amb 1114, subset 479 / 165, "
-      "residual 1822 / 949",
+check("overflow main 2301 / amb 1148, subset 479 / 168, "
+      "residual 1822 / 980",
       (len(mo), len(ao), len(msub), len(asub))
-      == (2301, 1114, 479, 165)
+      == (2301, 1148, 479, 168)
       and len(mo) - len(msub) == 1822
-      and len(ao) - len(asub) == 949)
+      and len(ao) - len(asub) == 980)
 check("main overflow classification snapshot",
       classify(mo, clauses, clauses) == dict(
           n=2301, cond=[990, 637, 657, 17], distinct_left=207,
@@ -179,12 +191,12 @@ check("main overflow classification snapshot",
       str(classify(mo, clauses, clauses)))
 check("amb overflow classification snapshot",
       classify(ao, amb, clauses) == dict(
-          n=1114, cond=[320, 183, 429, 182], distinct_left=50,
+          n=1148, cond=[312, 194, 453, 189], distinct_left=50,
           distinct_right=289, same_section=93, same_line=12,
-          subject_overlap=506, primary_same=225,
-          shared_counts={1: 1044, 2: 66, 3: 4},
+          subject_overlap=517, primary_same=225,
+          shared_counts={1: 1074, 2: 69, 3: 5},
           tokenless={(True, True): 227, (True, False): 344,
-                     (False, True): 543}),
+                     (False, True): 577}),
       str(classify(ao, amb, clauses)))
 check("main subset classification snapshot",
       classify(msub, clauses, clauses) == dict(
@@ -197,23 +209,23 @@ check("main subset classification snapshot",
       str(classify(msub, clauses, clauses)))
 check("amb subset classification snapshot",
       classify(asub, amb, clauses) == dict(
-          n=165, cond=[78, 46, 32, 9], distinct_left=38,
-          distinct_right=104, same_section=35, same_line=12,
-          subject_overlap=81, primary_same=34,
-          shared_counts={1: 95, 2: 66, 3: 4},
+          n=168, cond=[70, 53, 34, 11], distinct_left=38,
+          distinct_right=107, same_section=35, same_line=12,
+          subject_overlap=82, primary_same=34,
+          shared_counts={1: 94, 2: 69, 3: 5},
           tokenless={(True, True): 47, (True, False): 35,
-                     (False, True): 83}),
+                     (False, True): 86}),
       str(classify(asub, amb, clauses)))
 check("df bands main/amb",
       collections.Counter(df_band(t) for _a, _b, t in mo)
       == {"6-8": 260, "9-10": 247, "11-15": 343,
           "16-25": 375, "26-52": 207, "54": 261, "68": 608}
       and collections.Counter(df_band(t) for _a, _b, t in ao)
-      == {"6-8": 112, "9-10": 90, "11-15": 113,
-          "16-25": 55, "54": 173, "68": 571})
+      == {"6-8": 112, "9-10": 92, "11-15": 119,
+          "16-25": 55, "54": 173, "68": 597})
 check("dominant generic surface words: only-case / "
       "only-glyph / subset-of-both main 608/261/869, "
-      "amb 571/163/744; residual 607/260/867, 569/163/732",
+      "amb 597/163/770; residual 607/260/867, 595/163/758",
       (sum(t == ["J:場合"] for _a, _b, t in mo),
        sum(t == ["K:グリフ"] for _a, _b, t in mo),
        sum(set(t) <= {"J:場合", "K:グリフ"}
@@ -222,7 +234,7 @@ check("dominant generic surface words: only-case / "
        sum(t == ["K:グリフ"] for _a, _b, t in ao),
        sum(set(t) <= {"J:場合", "K:グリフ"}
            for _a, _b, t in ao))
-      == (608, 261, 869, 571, 163, 744))
+      == (608, 261, 869, 597, 163, 770))
 check("signal combos main/amb",
       collections.Counter(signal(a, b, t, clauses, clauses)
                           for a, b, t in msub)
@@ -232,17 +244,17 @@ check("signal combos main/amb",
           ("multi", "line"): 3}
       and collections.Counter(signal(a, b, t, amb, clauses)
                               for a, b, t in asub)
-      == {("band",): 85, ("multi",): 43,
-          ("band", "multi"): 25, ("line",): 10,
+      == {("band",): 84, ("multi",): 46,
+          ("band", "multi"): 26, ("line",): 10,
           ("band", "multi", "line"): 2})
 check("amb kinds overflow/subset",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in ao)
-      == {"ambProhib": 642, "ambPermit": 319,
+      == {"ambProhib": 676, "ambPermit": 319,
           "ambShould": 88, "ambDuty": 65}
       and collections.Counter(amb[a]["amb_name"]
                               for a, _b, _t in asub)
-      == {"ambProhib": 85, "ambPermit": 60,
+      == {"ambProhib": 88, "ambPermit": 60,
           "ambDuty": 14, "ambShould": 6})
 
 # --- subset/residual partition, independently recomputed -------
@@ -265,7 +277,7 @@ check("subset is exactly the signal pairs; residual is "
       and all(len(t) == 1 and sdf[t[0]] >= 9
               and amb[a]["line"] != clauses[b]["line"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1822, 949))
+      and (len(mres), len(ares)) == (1822, 980))
 check("subset disjoint from earlier channels",
       not ({(a, b) for a, b, _t in msub}
            & {(a, b) for a, b, _t in analysis["pairs"]})
@@ -293,7 +305,7 @@ check("overflow dictionary 154 tokens, band tier 82 "
           sdf[t] for t in analysis["surface_band_tokens"])
       == {6: 40, 7: 23, 8: 19})
 check("band-only boundary dependence main 88 at df6 / "
-      "77 at df8, amb 41 / 35",
+      "77 at df8, amb 41 / 34",
       (sum(signal(a, b, t, clauses, clauses) == ("band",)
            and min(sdf[x] for x in t) == 6
            for a, b, t in msub),
@@ -305,7 +317,7 @@ check("band-only boundary dependence main 88 at df6 / "
            for a, b, t in asub),
        sum(signal(a, b, t, amb, clauses) == ("band",)
            and min(sdf[x] for x in t) == 8
-           for a, b, t in asub)) == (88, 77, 41, 35))
+           for a, b, t in asub)) == (88, 77, 41, 34))
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -670,7 +682,7 @@ MAIN_ADJ = {
           "different actions", {"S": [418]}),
 }
 
-# --- amb subset adjudication (165 pairs, 38 amb groups) --------
+# --- amb subset adjudication (168 pairs, 38 amb groups) --------
 AMB_ADJ = {
     0: ("single leading BOM permitted; relocation-head and "
         "file duties different actions", {}),
@@ -789,13 +801,18 @@ AMB_ADJ = {
     56: ("Modify fpgm=replace example is TH073 unless "
          "reference proof exists; case/glyph diagnostic "
          "duties different actions", {}),
-    62: ("compiler10: direct-API type-check limitation "
-         "list (see round-10 weak-generic group 62); "
-         "duties share only 単位/上記/確定 (unit arithmetic "
+    62: ("compiler10/12: direct-API type-check limitation "
+         "list (see round-10 weak-generic group 62); the "
+         "non-claim of exhaustiveness repeals no specific "
+         "duty, and duties share only surface words "
+         "(単位/上記/確定/場合/範囲/以上: unit arithmetic "
          "table, bit-unit shift, geometry candidate "
          "formation, runtime slot guard, extraction "
          "determinism, output verification, static "
-         "resource diagnosis), different actions", {}),
+         "resource diagnosis, compiler12 additions "
+         "Unicode-escape range TH001, slanted-edge "
+         "constituent range, contour-index constant/type/"
+         "range TH044/TH104/TH108), different actions", {}),
     63: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; verification/helper/Standalone/offset "
          "duties different actions", {}),
@@ -831,10 +848,10 @@ def adjudicate(name, pairs, table, total, key):
 main_cats = adjudicate("main overflow subset", msub,
                        MAIN_ADJ, 479, lambda a, b: b)
 amb_cats = adjudicate("amb overflow subset", asub,
-                      AMB_ADJ, 165, lambda a, b: a)
+                      AMB_ADJ, 168, lambda a, b: a)
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 96, "S": 8, "D": 375}
-      and amb_cats == {"C": 19, "S": 8, "D": 138},
+      and amb_cats == {"C": 19, "S": 8, "D": 141},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # --- synthetic df migration: subset boundary is df-dependent ---
@@ -904,9 +921,9 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; round11 residual 1822/949 of which "
+      "absorbed; round11 residual 1822/980 of which "
       "same-section 137/58 adjudicated in round12, "
-      "remaining 1685/891 unadjudicated; "
+      "remaining 1685/922 unadjudicated; "
       "absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

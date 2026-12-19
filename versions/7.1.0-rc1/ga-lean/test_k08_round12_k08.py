@@ -63,7 +63,17 @@ again (amb >= 54 +1, clause >= 453 +3).  Compiler10
 overflow pairs are band pairs, adjudicated in the
 round-11 test); amb overflow 1105 -> 1114, subset
 214 -> 223, section-only 58 and residual 891 unchanged;
-amb indices >= 59 remapped by identity.
+amb indices >= 59 remapped by identity.  Compiler12
+integration: the 5.7.6.4 fixed-point/projection edit
+expands amb 62's limitation segment only (clauses/amb
+counts unchanged, amb 62 gains a condition facet); amb
+overflow 1114 -> 1148, all 34 new pairs involving amb 62:
+3 multi pairs join the round-11 subset (adjudicated in
+test_k08_round11_k08.py), 1 df-9 pair joins the compiler12
+next band (adjudicated in test_compiler12_k08.py), and 30
+single-token df>=11 pairs join the UNADJUDICATED residual
+(891 -> 922); main pairs and the section-only set are
+unchanged by identity (reports/compiler12.md).
 
 Candidate generation + adjudication, NOT a proof of
 absence of contradiction.  No GA/freeze/completion claim.
@@ -152,12 +162,12 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2301 / amb 1114, subset 616 / 223, "
-      "section-only 137 / 58, residual 1685 / 891",
+check("overflow main 2301 / amb 1148, subset 616 / 226, "
+      "section-only 137 / 58, residual 1685 / 922",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2301, 1114, 616, 223, 137, 58)
+       len(msec), len(asec)) == (2301, 1148, 616, 226, 137, 58)
       and len(mo) - len(msub) == 1685
-      and len(ao) - len(asub) == 891)
+      and len(ao) - len(asub) == 922)
 check("section-only classification snapshot main",
       classify(msec, clauses, clauses)["cond"]
       == [sum(1 for a, b, _t in msec
@@ -217,15 +227,15 @@ check("subset is exactly the signal pairs; residual is "
               and amb[a]["line"] != clauses[b]["line"]
               and amb[a]["sec_idx"] != clauses[b]["sec_idx"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1685, 891))
+      and (len(mres), len(ares)) == (1685, 922))
 check("round11 subset is the band/multi/line part "
-      "(479 / 165) and disjoint from section-only",
+      "(479 / 168) and disjoint from section-only",
       sum(1 for a, b, t in msub
           if set(signal(a, b, t, clauses, clauses))
           - {"section"}) == 479
       and sum(1 for a, b, t in asub
               if set(signal(a, b, t, amb, clauses))
-              - {"section"}) == 165)
+              - {"section"}) == 168)
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -579,7 +589,7 @@ for script in ("extract_semantic71.py",
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      f"absorbed; overflow residual 1685/891 "
+      f"absorbed; overflow residual 1685/922 "
       f"unadjudicated; absence of contradiction "
       f"unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

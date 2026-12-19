@@ -336,7 +336,10 @@ def main() -> int:
                    prep_call=('f', [10, 10], None)))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 自己参照ループ g=g*q の入れ子上限",
+    # compiler12: 自己参照ループは不動点代替で閉じたため
+    # TH104 期待へ追随する (分母不変)。
+    expect_error("自己参照ループ g=g*q (compiler12で閉鎖)",
+                 "TH104",
               fn_g([('while', COND,
                      [A('g', BIN('*', V('g'), V('q')))]),
                     ('returnvoid',)], [FU, INT],
@@ -345,7 +348,10 @@ def main() -> int:
     expect_ok("残FAIL: 未知呼出で上書きされ得る中間大域",
               call_inter([('raw', b'\x00'),
                           ('returnvoid',)], USE_FR))
-    expect_ok("残FAIL: 端点上限を超える片枝算術書込み",
+    # compiler12: 端点7つの片枝算術書込みは射影制約で
+    # 閉じたため TH104 期待へ追随する (分母不変)。
+    expect_error("端点上限を超える片枝算術書込み (compiler12)",
+                 "TH104",
               base(prep_stmts=[D0('g')],
                    functions={'f': {
                        'params': ['p', 'q', 'r', 's', 't'],

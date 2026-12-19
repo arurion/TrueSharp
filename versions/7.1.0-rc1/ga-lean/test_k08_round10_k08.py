@@ -135,6 +135,14 @@ def classify(pairs):
 # amb62 +2, all adjudicated below; amb indices >= 59
 # remapped by identity (59->60, 60->61, 61->63, 62->64,
 # 63->65).
+# Compiler12 integration: the 5.7.6.4 fixed-point/projection
+# edit expands amb 62's limitation segment only (clauses 526,
+# amb 66 unchanged; amb 62 gains a condition facet).  Weak/
+# rare/strong pair sets are identical by identity, so no new
+# adjudication here; only the cond-class snapshots move.
+# Amb surface overflow grows 1114 -> 1148 (all amb 62 pairs;
+# adjudicated in the round-11 / compiler12 tests or joining
+# the UNADJUDICATED residual, see reports/compiler12.md).
 check("weak-generic 355 (18 amb groups, 102 main), "
       "weak-surface 196 (43 groups, 137 main), rare 18",
       len(wg) == 355 and len(ws) == 196 and len(rare) == 18
@@ -144,7 +152,7 @@ check("weak-generic 355 (18 amb groups, 102 main), "
       and classify(ws)["distinct_main"] == 137)
 check("weak-generic classification snapshot",
       classify(wg) == dict(
-          n=355, cond=[132, 143, 73, 7], same_section=5,
+          n=355, cond=[118, 135, 83, 19], same_section=5,
           same_line=0, subject_overlap=351, amb_groups=18,
           distinct_main=102,
           kinds={"ambProhib": 228, "ambDuty": 3,
@@ -152,7 +160,7 @@ check("weak-generic classification snapshot",
       str(classify(wg)))
 check("weak-surface classification snapshot",
       classify(ws) == dict(
-          n=196, cond=[103, 84, 5, 4], same_section=29,
+          n=196, cond=[96, 89, 6, 5], same_section=29,
           same_line=6, subject_overlap=94, amb_groups=43,
           distinct_main=137,
           kinds={"ambPermit": 67, "ambProhib": 115,
@@ -160,7 +168,7 @@ check("weak-surface classification snapshot",
       str(classify(ws)))
 check("rare classification snapshot",
       classify(rare) == dict(
-          n=18, cond=[10, 5, 3, 0], same_section=8,
+          n=18, cond=[10, 3, 5, 0], same_section=8,
           same_line=0, subject_overlap=18, amb_groups=9,
           distinct_main=14,
           kinds={"ambPermit": 7, "ambShould": 2,
@@ -242,10 +250,10 @@ check("weak-surface pairs share no backtick token/thEmit "
           for a, c in chan["ws"]))
 
 # --- overflow + boundary counts --------------------------------
-check("surface overflow counted (main 2301 / amb 1114), "
+check("surface overflow counted (main 2301 / amb 1148), "
       "not enumerated",
       analysis["surface_overflow"] == 2301
-      and amb_an["surface_overflow"] == 1114)
+      and amb_an["surface_overflow"] == 1148)
 check("boundary-dependent pairs main 22/0/102, "
       "amb 15/10/51",
       analysis["boundary"] == {"specific": 22, "generic": 0,
