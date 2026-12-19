@@ -39,8 +39,8 @@ the df-9 pair (amb 62 x clause 110) leaves this band
 (58 -> 57 pairs, 13 -> 12 amb groups; its group-62 entry
 below is removed, the pair no longer exists) and
 (62, 497) stays in the signal subset on its remaining
-shared words.  Residual is now main 1685 / ambiguous 921
-and the regenerated header counts 1685/921.  Confirmed
+shared words.  Residual is now main 1685 / ambiguous 922
+and the regenerated header counts 1685/922.  Confirmed
 contradictions in the moved pairs: 0 (none new).
 
 Scope limits, stated plainly:
@@ -48,14 +48,14 @@ Scope limits, stated plainly:
 - This is a test-layer adjudication only.  The generator
   (extract_semantic71.py) is NOT edited here, so the
   generated header still counts these 136/57 pairs inside
-  its 1685/921 UNADJUDICATED residual.  Folding the band extension into
+  its 1685/922 UNADJUDICATED residual.  Folding the band extension into
   the generator (regeneration, re-sync, pin updates in the
   round 9-12 tests and the GA report) is integration work;
   until then the header count and this test disagree by
   exactly this slice, and the check below pins that gap so
   it cannot drift silently.
 - The remaining residual after this slice is main 1549 /
-  ambiguous 864 pairs (single shared token df >= 11,
+  ambiguous 865 pairs (single shared token df >= 11,
   different lines/sections), still unadjudicated.
 - The df boundary dependence is not removed, it moves:
   df-10 pairs (main 57 / amb 24) leave this slice if their
@@ -140,11 +140,11 @@ mrest = [(a, b, t) for a, b, t in mres
 arest = [(a, b, t) for a, b, t in ares
          if (a, b) not in {(x, y) for x, y, _t in anext}]
 
-check("residual 1685/921, next band df9-10 136/57, "
-      "remaining 1549/864",
+check("residual 1685/922, next band df9-10 136/57, "
+      "remaining 1549/865",
       (len(mres), len(ares), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 921, 136, 57, 1549, 864))
+      == (1685, 922, 136, 57, 1549, 865))
 check("next band is exactly the df 9/10 residual pairs; "
       "rest is single token df>=11, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (9, 10)
@@ -202,9 +202,9 @@ check("amb kinds next band",
 # its residual; pin the known gap (integration folds the
 # band extension into the generator, this test does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/921 residual "
+check("lean header still counts 1685/922 residual "
       "(test-layer slice not yet folded into generator)",
-      "1685" in lean_head and "921" in lean_head
+      "1685" in lean_head and "922" in lean_head
       and "UNADJUDICATED" in lean_head)
 
 # --- main next-band adjudication (136 pairs, 37 groups) --------
@@ -484,8 +484,8 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "absorbed; next band df9-10 main 136/amb 57 "
       "adjudicated at test layer, confirmed contradictions "
       "0 in this slice; remaining overflow residual "
-      "1549/864 unadjudicated; generated Lean header still "
-      "counts 1685/921 until integration folds the band "
+      "1549/865 unadjudicated; generated Lean header still "
+      "counts 1685/922 until integration folds the band "
       "extension in; absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

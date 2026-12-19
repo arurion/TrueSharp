@@ -5,7 +5,7 @@ Continuation of compiler12/13/14 (reports/compiler12-k08.md,
 reports/compiler13-k08.md, reports/compiler14-k08.md,
 reports/compiler14.md).  The round-11/12 signal subset
 (band df 6..8 / multi / same line / same section) left an
-UNADJUDICATED residual of main 1685 / ambiguous 921 pairs,
+UNADJUDICATED residual of main 1685 / ambiguous 922 pairs,
 each sharing a single surface token of df >= 9 on different
 lines and in different sections.  Compiler12 adjudicated
 the df 9..10 slice at the test layer (main 136 / amb 57),
@@ -37,8 +37,8 @@ Scope limits, stated plainly:
   require regeneration, re-sync, pin updates in the
   round9..14 tests and GA-report hash follow-through.
   The generated header therefore still counts the whole
-  1685/921 residual as UNADJUDICATED, including the
-  df 9..10 (136/57), df 11..12 (101/54), df 13..14
+  1685/922 residual as UNADJUDICATED, including the
+  df 9..10 (136/57), df 11..12 (101/55), df 13..14
   (65/26) and this df 15..16 slice (76/22): test-layer
   adjudicated total 378/159, remaining unadjudicated
   residual main 1307 / amb 762 (single shared token
@@ -129,14 +129,14 @@ mprev3, aprev3 = band(mres, 13, 14), band(ares, 13, 14)
 mnext, anext = band(mres, 15, 16), band(ares, 15, 16)
 mrest, arest = band(mres, 17, 10 ** 9), band(ares, 17, 10 ** 9)
 
-check("residual 1685/921 = df9-10 136/57 + df11-12 101/54 "
+check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
       "+ df13-14 65/26 (compiler12/13/14 slices still "
       "present) + df15-16 76/22 + remaining df>=17 "
       "1307/762",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mnext), len(anext), len(mrest), len(arest))
-      == (1685, 921, 136, 57, 101, 54, 65, 26, 76, 22,
+      == (1685, 922, 136, 57, 101, 55, 65, 26, 76, 22,
           1307, 762))
 check("df15-16 band is exactly the df 15/16 residual "
       "pairs; rest is single token df>=17, different "
@@ -206,9 +206,9 @@ check("amb kinds and clause modalities df15-16 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/921 residual "
+check("lean header still counts 1685/922 residual "
       "(test-layer slices not yet folded into generator)",
-      "1685" in lean_head and "921" in lean_head
+      "1685" in lean_head and "922" in lean_head
       and "UNADJUDICATED" in lean_head)
 
 # --- main df15-16 adjudication (76 pairs, 17 groups) --------
@@ -459,10 +459,10 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
       "absorbed; df15-16 band main 76/amb 22 adjudicated "
       "at test layer, confirmed contradictions 0 in this "
-      "slice; df9-10 136/57, df11-12 101/54 and df13-14 "
+      "slice; df9-10 136/57, df11-12 101/55 and df13-14 "
       "65/26 slices still present; remaining overflow "
       "residual 1307/762 unadjudicated; generated Lean "
-      "header still counts 1685/921 until integration "
+      "header still counts 1685/922 until integration "
       "folds a band extension in; absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

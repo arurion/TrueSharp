@@ -1701,6 +1701,97 @@ def _new_expr_key(ctx: _AstCtx):
     return key
 
 
+def _is_union_poss(poss) -> bool:
+    """代替和集合形式の選言制約か (compiler17)。
+
+    最終値選言は代替 part の和集合であり、端点全体への
+    展開 (使われない端点の自由展開) は互いに素な枝が多い
+    形で可能性数が爆発する。射影上限を超える横断集合が
+    要る場合は、展開せず代替 part 列のまま
+    ``('union', 最終値端点, 代替 part 列)`` として保持する。
+    各代替 part はその代替の可能性集合の上位集合であり、
+    和集合も最終値関係の上位集合であるため、誤拒否しない
+    方向の近似のままである。消費側 (呼出側適用・シグネチャ
+    代入・prep_call 注釈剪定) は代替ごとに処理し、全体を
+    展開しない。"""
+    return isinstance(poss, tuple) and len(poss) == 3 \
+        and poss[0] == 'union'
+
+
+def _union_constraint_projected(endpoints, poss, var_endpoints,
+                                known, cap=16384):
+    """和集合形式制約を呼出側変数へ射影した可能性列。
+
+    戻り値は (保持する変数位置列, 可能性列)。確定型による
+    剪定は代替 part に現れる端点と最終値端点についてだけ
+    行う (代替に現れない端点はその代替では自由であり、
+    確定型で代替を落とさない)。保持変数が多く自由展開が
+    上限を超える場合は、最終値・呼出前大域以外の変数を
+    落として弱める (射影は上位集合への弱化であり、確定型
+    による剪定自体は落とした変数についても効く)。"""
+    _tag, dst_ep, parts = poss
+    ep_index = {ep: i for i, ep in enumerate(endpoints)}
+    dst_i = ep_index[dst_ep]
+    # 代替ごとに確定型と両立する行を残す。
+    alt_rows = []
+    for alt_eps, alt_poss in parts:
+        alt_idx = [ep_index[ep] for ep in alt_eps]
+        rows = []
+        for row in alt_poss:
+            if dst_i in known and row[-1] != known[dst_i]:
+                continue
+            if any(ei in known and row[j] != known[ei]
+                   for j, ei in enumerate(alt_idx)):
+                continue
+            values = {ei: row[j]
+                      for j, ei in enumerate(alt_idx)}
+            values[dst_i] = row[-1]
+            rows.append(values)
+        alt_rows.append(rows)
+    if not any(alt_rows):
+        return list(range(len(var_endpoints))), []
+
+    def estimate(kept_eps):
+        total = 0
+        for rows in alt_rows:
+            if not rows:
+                continue
+            covered = set(rows[0]) & kept_eps
+            total += len(rows) * 5 ** len(kept_eps - covered)
+            if total > cap:
+                return total
+        return total
+
+    kept_pos = list(range(len(var_endpoints)))
+    while True:
+        kept_eps = {var_endpoints[i] for i in kept_pos}
+        if estimate(kept_eps) <= cap:
+            break
+        droppable = [i for i in kept_pos
+                     if endpoints[var_endpoints[i]][0]
+                     not in ('return', 'preglobal')
+                     and var_endpoints[i] != dst_i]
+        if not droppable:
+            # 最終値・呼出前大域だけなら行数は高々25件で
+            # 見積り超過は重複分だけであるためそのまま進む。
+            break
+        kept_pos.remove(droppable[-1])
+    kept_eps = {var_endpoints[i] for i in kept_pos}
+    from itertools import product
+    projected: set = set()
+    for rows in alt_rows:
+        for values in rows:
+            free_eps = [ei for ei in kept_eps
+                        if ei not in values]
+            for free in product(_ALL_TYPES,
+                                repeat=len(free_eps)):
+                assign = dict(values)
+                assign.update(zip(free_eps, free))
+                projected.add(tuple(
+                    assign[var_endpoints[i]] for i in kept_pos))
+    return kept_pos, sorted(projected)
+
+
 def _apply_sig_constraints(ctx: _AstCtx, name, args, arg_tys,
                            return_key, what, pre_snapshots=None):
     """選言シグネチャ制約を呼出側へ適用する (round10)。
@@ -1758,13 +1849,18 @@ def _apply_sig_constraints(ctx: _AstCtx, name, args, arg_tys,
                 if _key_current(ctx, key) and key not in vars_:
                     vars_.append(key)
                     var_endpoints.append(ei)
-        projected = []
-        for poss_tuple in poss:
-            if any(poss_tuple[ei] != ty
-                   for ei, ty in known.items()):
-                continue
-            projected.append(tuple(poss_tuple[ei]
-                                   for ei in var_endpoints))
+        if _is_union_poss(poss):
+            kept_pos, projected = _union_constraint_projected(
+                endpoints, poss, var_endpoints, known)
+            vars_ = [vars_[i] for i in kept_pos]
+        else:
+            projected = []
+            for poss_tuple in poss:
+                if any(poss_tuple[ei] != ty
+                       for ei, ty in known.items()):
+                    continue
+                projected.append(tuple(poss_tuple[ei]
+                                       for ei in var_endpoints))
         if not projected:
             _bad(f"{what} 関数 {name!r} の型可能性が尽きた",
                  code='TH104')
@@ -3329,9 +3425,54 @@ def _free_part():
     return (), tuple((ty,) for ty in _ALL_TYPES)
 
 
+def _is_union_part(part) -> bool:
+    """代替和集合形式の part か (compiler17)。
+
+    ``(端点列, ('union', 代替 part 列))`` の形で、代替
+    part の和集合を端点全体へ展開せず保持する。各代替は
+    その代替の可能性集合の上位集合であり、和集合も元の
+    可能性集合の上位集合であるため、誤拒否しない方向の
+    近似のままである。互いに素な枝が多く、射影すると
+    横断集合を落として自明化する和集合で使う。"""
+    return part is not None and isinstance(part[1], tuple) \
+        and len(part[1]) == 2 and part[1][0] == 'union'
+
+
 def _is_free_part(part) -> bool:
+    if _is_union_part(part):
+        return any(_is_free_part(alt) for alt in part[1][1])
     return part is not None and not part[0] \
         and len(part[1]) >= len(_ALL_TYPES)
+
+
+def _part_result_types(part):
+    """part の結果型集合 (和集合形式は代替ごとに集める)。"""
+    if _is_union_part(part):
+        types: set = set()
+        for alt in part[1][1]:
+            types.update(_part_result_types(alt))
+        return types
+    return {p[-1] for p in part[1]}
+
+
+def _part_filtered(part, required):
+    """結果型が required の行だけに絞った part。
+
+    和集合形式は代替ごとに絞る (空になった代替は落ちる)。
+    可能性が空の場合は空 part を返す。"""
+    if _is_union_part(part):
+        alts = []
+        for alt in part[1][1]:
+            kept = _part_filtered(alt, required)
+            if kept[1]:
+                alts.append(kept)
+        if not alts:
+            return (), ()
+        if len(alts) == 1:
+            return alts[0]
+        return part[0], ('union', tuple(alts))
+    kept = tuple(p for p in part[1] if p[-1] == required)
+    return part[0], kept
 
 
 def _endpoint_order_key(ep):
@@ -3359,6 +3500,39 @@ def _endpoint_order_key(ep):
 # 残す端点は、各代替 part へ少なくとも1つ触れる被覆と、
 # part を丸ごと残す候補とを比べ、射影後の可能性密度
 # (可能性数 / 全組合せ数) が最小のものを選ぶ。
+def _materialize_part(part, cap=16384):
+    """和集合形式 part を端点全体の可能性列へ展開する。
+
+    展開行数が cap を超える場合は None (展開しない)。"""
+    if not _is_union_part(part):
+        return part
+    from itertools import product
+    eps = part[0]
+    poss: set = set()
+    for alt_eps, alt_poss in part[1][1]:
+        present = [(eps.index(ep), i)
+                   for i, ep in enumerate(alt_eps)]
+        free_pos = [i for i, ep in enumerate(eps)
+                    if ep not in alt_eps]
+        for p in alt_poss:
+            row = [None] * (len(eps) + 1)
+            row[-1] = p[-1]
+            for i, j in present:
+                row[i] = p[j]
+            for free in product(_ALL_TYPES,
+                                repeat=len(free_pos)):
+                for i, ty in zip(free_pos, free):
+                    row[i] = ty
+                poss.add(tuple(row))
+                if len(poss) > cap:
+                    return None
+    if not poss:
+        return (), ()
+    if len(poss) >= 5 ** (len(eps) + 1):
+        return _free_part()
+    return eps, tuple(sorted(poss))
+
+
 def _project_part(part, keep):
     """part を keep 端点へ射影する (落とした端点は自由)。"""
     eps, poss = part
@@ -3366,6 +3540,18 @@ def _project_part(part, keep):
     idx = [i for i, ep in enumerate(eps) if ep in keep_set]
     if len(idx) == len(eps):
         return part
+    if _is_union_part(part):
+        # 代替ごとに射影し、展開できる範囲では通常 part へ
+        # 戻す (射影先が小さい消費側は行列を前提とする)。
+        alts = [_project_part(alt, keep) for alt in poss[1]]
+        alts = [alt for alt in alts if alt[1]]
+        if not alts:
+            return (), ()
+        projected = (tuple(eps[i] for i in idx),
+                     ('union', tuple(alts)))
+        materialized = _materialize_part(projected)
+        return materialized if materialized is not None \
+            else projected
     if not idx:
         return (), tuple(sorted({(p[-1],) for p in poss}))
     from operator import itemgetter
@@ -3377,6 +3563,10 @@ def _project_part(part, keep):
 def _part_density(part) -> float:
     if not part[1]:
         return 0.0
+    if _is_union_part(part):
+        # 代替ごとの展開密度の和 (重なり分だけ過大な見積り)。
+        return min(1.0, sum(_part_density(alt)
+                            for alt in part[1][1]))
     return len(part[1]) / 5 ** (len(part[0]) + 1)
 
 
@@ -3609,7 +3799,25 @@ def _combine_poss(parts, result_fn, result_eq=False):
     compiler13: 可能性数・作業量の上限を超える場合は None
     へ潰さず、入力 part を端点部分集合へ射影してから結合
     した弱い part を返す (射影は上位集合への弱化であり、
-    結合後も元の結合結果の射影の上位集合になる)。"""
+    結合後も元の結合結果の射影の上位集合になる)。
+    compiler17: 和集合形式 part は代替ごとに分配して結合し、
+    結果の和集合を取る (代替の組合せ数が上限を超える場合は
+    射影弱化へ倒す)。"""
+    if any(_is_union_part(p) for p in parts):
+        from itertools import product
+        choices = [p[1][1] if _is_union_part(p) else (p,)
+                   for p in parts]
+        combos = 1
+        for choice in choices:
+            combos *= len(choice)
+        if combos <= 128:
+            results = [_combine_poss(list(combo), result_fn,
+                                     result_eq=result_eq)
+                       for combo in product(*choices)]
+            return _union_parts(results)
+        parts = [_best_projected_union(list(p[1][1]),
+                                       list(p[0]))
+                 if _is_union_part(p) else p for p in parts]
     eps = sorted(
         {ep for part_eps, _poss in parts for ep in part_eps},
         key=_endpoint_order_key)
@@ -3657,27 +3865,47 @@ def _union_parts(parts):
     自由 part へ潰す。可能性が空の part (起こらない代替・
     不動点反復の底) は和集合から落ちる。compiler13:
     端点数・可能性数・作業量の上限を超える場合は自由 part
-    へ潰さず、端点部分集合への射影和集合へ弱める。"""
+    へ潰さず、端点部分集合への射影和集合へ弱める。
+    compiler17: 代替 part の総可能性数・端点数が上限内なら
+    射影せず和集合形式のまま保持する (互いに素な枝の
+    横断集合を落とさない)。上限を超える場合は従来の
+    射影弱化へ倒す。"""
     parts = [p for p in parts if p is not None and p[1]]
     if not parts:
         return (), ()
     if any(_is_free_part(p) for p in parts):
         return _free_part()
-    uniq = []
+    # 和集合形式の入力は代替へ平坦化する (入れ子にしない)。
+    flat = []
     for part in parts:
-        if part not in uniq:
+        if _is_union_part(part):
+            flat.extend(part[1][1])
+        else:
+            flat.append(part)
+    uniq = []
+    for part in flat:
+        if part[1] and part not in uniq:
             uniq.append(part)
+    if not uniq:
+        return (), ()
     uniq.sort(key=lambda part: (part[0], part[1]))
     eps = sorted(
         {ep for part_eps, _poss in uniq for ep in part_eps},
         key=_endpoint_order_key)
-    if len(eps) > 7:
+
+    def overflow():
+        if len(eps) <= 16 and len(uniq) <= 64 \
+                and sum(len(p[1]) for p in uniq) <= 16384:
+            return tuple(eps), ('union', tuple(uniq))
         return _best_projected_union(uniq, eps)
+
+    if len(eps) > 7:
+        return overflow()
     work = 0
     for part_eps, part_poss in uniq:
         work += len(part_poss) * 5 ** (len(eps) - len(part_eps))
         if work > 200000:
-            return _best_projected_union(uniq, eps)
+            return overflow()
     from itertools import product
     poss: set = set()
     for part_eps, part_poss in uniq:
@@ -3689,7 +3917,7 @@ def _union_parts(parts):
                 list(range(len(eps))):
             poss.update(part_poss)
             if len(poss) > 16384:
-                return _best_projected_union(uniq, eps)
+                return overflow()
             continue
         free_assigns = list(product(_ALL_TYPES,
                                      repeat=len(free_pos)))
@@ -3703,7 +3931,7 @@ def _union_parts(parts):
                     row[i] = ty
                 poss.add(tuple(row))
                 if len(poss) > 16384:
-                    return _best_projected_union(uniq, eps)
+                    return overflow()
     if not poss or len(poss) >= 5 ** (len(eps) + 1):
         return _free_part()
     return tuple(eps), tuple(sorted(poss))
@@ -4076,8 +4304,9 @@ def _join_simple_endpoint_parts(endpoint_parts, poss, result_i):
     _combine_poss を呼ぶ代わりに、要求型ごとの選択肢を
     直接結合する。戻り値は (joined, eps) で、複雑な part
     がある場合は None (従来経路へ戻す)。"""
-    if any(len(part_eps) > 1
-           for part_eps, _poss in endpoint_parts):
+    if any(len(part_eps) > 1 or _is_union_part(part)
+           for part in endpoint_parts
+           for part_eps in (part[0],)):
         return None
     options = []
     eps: list = []
@@ -4179,19 +4408,21 @@ def _local_constraint_part(ctx, key, index, writable,
         for poss_tuple in poss:
             filtered = []
             for part, required in zip(var_parts, poss_tuple):
-                kept = tuple(p for p in part[1]
-                             if p[-1] == required)
-                if not kept:
+                kept_part = _part_filtered(part, required)
+                if not kept_part[1]:
                     filtered = None
                     break
-                filtered.append((part[0], kept))
+                filtered.append(kept_part)
             if filtered is None:
                 continue
             combined = _combine_poss(
                 filtered,
                 lambda _r, ty=poss_tuple[key_i]: ty)
+            if combined is not None:
+                combined = _materialize_part(combined)
             if combined is None:
-                continue
+                # 展開上限超過は局所射影自体を諦める (弱化)。
+                return None
             for ep in combined[0]:
                 if ep not in eps:
                     eps.append(ep)
@@ -4223,8 +4454,17 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
                    if result_ep in eps]
     if not constraints or depth >= 3:
         return None
-    parts = []
-    for endpoints, poss in constraints:
+    if any(_is_union_poss(poss) for _eps, poss in constraints):
+        # compiler17: 和集合形式は最終値関係そのものであり、
+        # 射影制約との結合は上限超過時の射影弱化で横断集合
+        # を落とし得る。他制約を落とすのは弱める方向であり、
+        # 和集合形式だけを代入して推移的呼出へ伝播する。
+        constraints = [(eps, poss) for eps, poss in constraints
+                       if _is_union_poss(poss)]
+    def constraint_part(endpoints, poss):
+        """単一制約へ実引数等を代入した part。
+
+        追跡できない場合は None、可能性が空の場合は空 part。"""
         endpoint_parts = []
         for ep in endpoints:
             if ep == result_ep:
@@ -4279,8 +4519,7 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
         if subst_hit is not None:
             if not subst_hit[1]:
                 return (), ()
-            parts.append(subst_hit)
-            continue
+            return subst_hit
         simple = _join_simple_endpoint_parts(
             endpoint_parts, poss, result_i)
         if simple is not None:
@@ -4291,8 +4530,7 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
             if len(_SIG_SUBST_CACHE) >= 64:
                 _SIG_SUBST_CACHE.clear()
             _SIG_SUBST_CACHE[subst_key] = subst_part
-            parts.append(subst_part)
-            continue
+            return subst_part
         eps: list = []
         joined: set = set()
         filtered_cache: dict = {}
@@ -4301,20 +4539,21 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
             for part_i, (part, required) in enumerate(
                     zip(endpoint_parts, poss_tuple)):
                 cache_key = (part_i, required)
-                kept = filtered_cache.get(cache_key)
-                if kept is None:
-                    kept = tuple(p for p in part[1]
-                                 if p[-1] == required)
-                    filtered_cache[cache_key] = kept
-                if not kept:
+                kept_part = filtered_cache.get(cache_key)
+                if kept_part is None:
+                    kept_part = _part_filtered(part, required)
+                    filtered_cache[cache_key] = kept_part
+                if not kept_part[1]:
                     filtered = None
                     break
-                filtered.append((part[0], kept))
+                filtered.append(kept_part)
             if filtered is None:
                 continue
             combined = _combine_poss(
                 filtered,
                 lambda _r, ty=poss_tuple[result_i]: ty)
+            if combined is not None:
+                combined = _materialize_part(combined)
             if combined is None:
                 return None
             for ep in combined[0]:
@@ -4333,9 +4572,34 @@ def _sig_part(ctx, callee, args, result_ep, index, writable, sig,
         if len(_SIG_SUBST_CACHE) >= 64:
             _SIG_SUBST_CACHE.clear()
         _SIG_SUBST_CACHE[subst_key] = subst_part
-        parts.append(subst_part)
-    return _join_parts(parts)
+        return subst_part
 
+    parts = []
+    for endpoints, poss in constraints:
+        if _is_union_poss(poss):
+            # compiler17: 和集合形式は代替ごとに代入して
+            # 結果 part の和集合を取る (代替を落とすと
+            # 狭める方向になるため、追跡できない代替が
+            # あれば全体を追跡不能とする)。
+            alt_parts = []
+            for alt_eps, alt_poss in poss[2]:
+                sub = constraint_part(
+                    tuple(alt_eps) + (result_ep,), alt_poss)
+                if sub is None:
+                    return None
+                if sub[1]:
+                    alt_parts.append(sub)
+            if not alt_parts:
+                return (), ()
+            parts.append(_union_parts(alt_parts))
+            continue
+        part = constraint_part(endpoints, poss)
+        if part is None:
+            return None
+        if not part[1]:
+            return (), ()
+        parts.append(part)
+    return _join_parts(parts)
 
 def _assign_counts(body):
     """本体中の名前ごとの (代入回数, 直下代入回数)。
@@ -4917,6 +5181,10 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
     部分集合を小さくする代わりに、最大6端点の部分集合を
     代替 part の被覆で順位付けし、構築予算内で密度の小さい
     射影制約を選んで返す (代替6つ以上の条件書込み等)。
+    compiler17: 射影制約のどれもが代替 part の少なくとも
+    1つと端点を共有しない場合は、代替 part 列を展開せず
+    和集合形式の制約を追加する (互いに素な枝の横断集合が
+    射影上限を超える形。総可能性数・端点数の上限内のみ)。
 
     不動点代替 ('fix', テンプレート集合, 基礎代替) は、基礎
     part からテンプレート変換の適用と和集合を単調反復して
@@ -5042,10 +5310,16 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
             return []
         if not part[1]:
             continue        # 起こらない代替は和集合から落ちる
-        parts.append(part)
-        for ep in part[0]:
-            if ep not in eps:
-                eps.append(ep)
+        # compiler17: 和集合形式 part は代替へ平坦化する
+        # (最終値代替の和集合と等しい)。
+        alts = part[1][1] if _is_union_part(part) else (part,)
+        for sub in alts:
+            if not sub[1]:
+                continue
+            parts.append(sub)
+            for ep in sub[0]:
+                if ep not in eps:
+                    eps.append(ep)
     if not parts or dst_ep in eps:
         return []
     if any(_is_free_part(part) for part in parts):
@@ -5053,6 +5327,31 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
     parts.sort(key=lambda part: (part[0], part[1]))
     eps = sorted(eps, key=_endpoint_order_key)
     eps.append(dst_ep)
+
+    def with_union(constraints):
+        """射影列で代替を覆い切れない場合に和集合形式を足す。
+
+        compiler17: 射影制約のどれもが、少なくとも1つの
+        代替 part と端点を共有しない (その代替が射影では
+        自由展開され最終値を制限しない) 場合は、代替 part
+        列を展開せず和集合形式の制約として追加する。互いに
+        素な枝が多く横断集合が射影上限 (最大6端点) を超える
+        条件書込み・戻り値がこれに当たる。代替 part の総
+        可能性数と端点数に上限を置き、超える場合は従来の
+        射影列だけへ倒す (弱化のまま)。"""
+        for endpoints, _poss in constraints:
+            chosen = set(endpoints) - {dst_ep}
+            if all(not part_eps
+                   or chosen.intersection(part_eps)
+                   for part_eps, _p in parts):
+                return constraints
+        if len(eps) > 16 or len(parts) > 64 \
+                or sum(len(p[1]) for p in parts) > 16384:
+            return constraints
+        union = (tuple(eps), ('union', dst_ep, tuple(parts)))
+        if union in constraints:
+            return constraints
+        return list(constraints) + [union]
 
     def build(subset, poss_cap):
         """端点部分集合への射影制約。自明・超過なら None。"""
@@ -5246,7 +5545,7 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
             if extra == 3:
                 selected = selected_constraints()
                 if selected:
-                    return selected
+                    return with_union(selected)
             continue
         constraints = []
         for subset in subs:
@@ -5254,8 +5553,8 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
             if built is not None and built not in constraints:
                 constraints.append(built)
         if constraints:
-            return constraints
-    return selected_constraints()
+            return with_union(constraints)
+    return with_union(selected_constraints())
 
 
 
@@ -5803,11 +6102,58 @@ def _prep_call_anchored_types(name, ann_param_types, ann_return_types,
             union(eps[0], ep)
     # 選言シグネチャ: 注釈確定型と両立する可能性だけに剪定し、
     # 全可能性で一致する端点型だけを確定する (決め付けない)。
+    def map_ep(ep):
+        return ep[1] if ep[0] == 'global' else ep
+
     sig = []
     for endpoints, poss in fn_sig_constraints.get(name) or ():
-        eps = [ep[1] if ep[0] == 'global' else ep
-               for ep in endpoints]
+        eps = [map_ep(ep) for ep in endpoints]
+        if _is_union_poss(poss):
+            # compiler17: 和集合形式は代替 part の端点も
+            # 同じ写像で揃え、展開せず代替ごとに剪定する。
+            poss = ('union', map_ep(poss[1]), tuple(
+                (tuple(map_ep(ep) for ep in alt_eps), alt_poss)
+                for alt_eps, alt_poss in poss[2]))
         sig.append((eps, poss))
+
+    def type_sets(eps, poss):
+        """(剪定後の端点型集合列, 剪定前の同列, 残行の有無)。"""
+        kept_sets = [set() for _ in eps]
+        orig_sets = [set() for _ in eps]
+        any_kept = False
+        if _is_union_poss(poss):
+            _tag, dst_ep, parts = poss
+            for alt_eps, alt_poss in parts:
+                for row in alt_poss:
+                    values = dict(zip(alt_eps, row))
+                    values[dst_ep] = row[-1]
+                    for j, ep in enumerate(eps):
+                        if ep in values:
+                            orig_sets[j].add(values[ep])
+                        else:
+                            # 代替に現れない端点は自由である。
+                            orig_sets[j].update(_ALL_TYPES)
+                    if any(root_type.get(find(ep)) not in
+                           (None, ty)
+                           for ep, ty in values.items()):
+                        continue
+                    any_kept = True
+                    for j, ep in enumerate(eps):
+                        if ep in values:
+                            kept_sets[j].add(values[ep])
+                        else:
+                            kept_sets[j].update(_ALL_TYPES)
+            return kept_sets, orig_sets, any_kept
+        for p in poss:
+            for j, ty in enumerate(p):
+                orig_sets[j].add(ty)
+            if all(root_type.get(find(ep)) in (None, ty)
+                   for ep, ty in zip(eps, p)):
+                any_kept = True
+                for j, ty in enumerate(p):
+                    kept_sets[j].add(ty)
+        return kept_sets, orig_sets, any_kept
+
     changed = True
     while changed:
         changed = False
@@ -5818,22 +6164,19 @@ def _prep_call_anchored_types(name, ann_param_types, ann_return_types,
             # (test_integration2 の calc) を壊す。
             if not any(find(ep) in root_type for ep in eps):
                 continue
-            kept = [p for p in poss
-                    if all(root_type.get(find(ep)) in (None, ty)
-                           for ep, ty in zip(eps, p))]
-            if not kept:
+            kept_sets, orig_sets, any_kept = type_sets(eps, poss)
+            if not any_kept:
                 _bad(f"prep_call 関数 {name!r} の注釈確定型が本体の"
                      "型可能性と両立しない", code='TH104')
             for j, ep in enumerate(eps):
-                tys = {p[j] for p in kept}
+                tys = kept_sets[j]
                 # compiler8: 注釈剪定の前から一意だった端点型
                 # (cast 結果・ビット演算戻り int 等) は注釈に
                 # 依存しない本体推論であり、制約が注釈アンカーに
                 # 触れていても生値境界へは伝播させない。注釈
                 # (または注釈依存で確定した端点) による剪定で
                 # 初めて一意になった型だけを確定する。
-                if len(tys) == 1 \
-                        and len({p[j] for p in poss}) > 1:
+                if len(tys) == 1 and len(orig_sets[j]) > 1:
                     changed |= set_type(ep, next(iter(tys)))
     return {ep: root_type[find(ep)] for ep in list(parent)
             if find(ep) in root_type}

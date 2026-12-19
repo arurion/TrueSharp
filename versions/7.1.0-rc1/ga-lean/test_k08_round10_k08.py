@@ -152,6 +152,14 @@ def classify(pairs):
 # 1148 -> 1147 (the df-9 pair amb 62 x clause 110 leaves;
 # (62, 497) stays in the subset on its remaining shared
 # words).  See reports/compiler13.md.
+# Compiler17 integration: the 5.7.6.4 alternative-union
+# edit rewrites amb 62's limitation wording only (clauses
+# 526 / amb 66 unchanged); the keep word in the new limit
+# phrase adds one amb overflow pair (62, 91), shared token
+# keep df11, so amb overflow 1147 -> 1148 and the residual
+# 921 -> 922.  The pair is adjudicated D (different
+# action) in test_compiler13_k08.py; no other pair moves.
+# See reports/compiler17.md.
 check("weak-generic 355 (18 amb groups, 102 main), "
       "weak-surface 196 (43 groups, 137 main), rare 18",
       len(wg) == 355 and len(ws) == 196 and len(rare) == 18
@@ -259,10 +267,10 @@ check("weak-surface pairs share no backtick token/thEmit "
           for a, c in chan["ws"]))
 
 # --- overflow + boundary counts --------------------------------
-check("surface overflow counted (main 2301 / amb 1147), "
+check("surface overflow counted (main 2301 / amb 1148), "
       "not enumerated",
       analysis["surface_overflow"] == 2301
-      and amb_an["surface_overflow"] == 1147)
+      and amb_an["surface_overflow"] == 1148)
 check("boundary-dependent pairs main 22/0/102, "
       "amb 15/10/51",
       analysis["boundary"] == {"specific": 22, "generic": 0,

@@ -5,11 +5,11 @@ Continuation of compiler12/13/14/15 (reports/compiler12-k08.md,
 reports/compiler13-k08.md, reports/compiler14-k08.md,
 reports/compiler15-k08.md).  The round-11/12 signal subset
 (band df 6..8 / multi / same line / same section) left an
-UNADJUDICATED residual of main 1685 / ambiguous 921 pairs,
+UNADJUDICATED residual of main 1685 / ambiguous 922 pairs,
 each sharing a single surface token of df >= 9 on different
 lines and in different sections.  Compiler12 adjudicated
 the df 9..10 slice at the test layer (main 136 / amb 57),
-compiler13 df 11..12 (101/54), compiler14 df 13..14
+compiler13 df 11..12 (101/55), compiler14 df 13..14
 (65/26) and compiler15 df 15..16 (76/22); this test
 re-checks all four slices' counts on the current spec,
 then adjudicates the next mechanical slice: residual pairs
@@ -29,17 +29,17 @@ Scope limits, stated plainly:
   generated Lean tables are NOT edited here; folding any
   band extension into the generator is integration work,
   deliberately not done cautiously-by-default: extension
-  to df <= 18 would move main 540 / amb 189 test-layer
+  to df <= 18 would move main 540 / amb 190 test-layer
   pairs into the generated signal subset, whose pair-list
   `decide` proofs already needed maxHeartbeats 1600000 at
   the df <= 8 size, and would require regeneration,
   re-sync, pin updates in the round9..15 tests and
   GA-report hash follow-through.  The generated header
-  therefore still counts the whole 1685/921 residual as
+  therefore still counts the whole 1685/922 residual as
   UNADJUDICATED, including df 9..10 (136/57), df 11..12
-  (101/54), df 13..14 (65/26), df 15..16 (76/22) and this
+  (101/55), df 13..14 (65/26), df 15..16 (76/22) and this
   df 17..18 slice (162/30): test-layer adjudicated total
-  540/189, remaining unadjudicated residual main 1145 /
+  540/190, remaining unadjudicated residual main 1145 /
   amb 732 (single shared token df >= 19, different
   lines/sections).  The check below pins the header gap.
 - The df boundary dependence is not removed, it moves:
@@ -132,7 +132,7 @@ mprev4, aprev4 = band(mres, 15, 16), band(ares, 15, 16)
 mnext, anext = band(mres, 17, 18), band(ares, 17, 18)
 mrest, arest = band(mres, 19, 10 ** 9), band(ares, 19, 10 ** 9)
 
-check("residual 1685/921 = df9-10 136/57 + df11-12 101/54 "
+check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
       "+ df13-14 65/26 + df15-16 76/22 (compiler12/13/14/15 "
       "slices still present) + df17-18 162/30 + remaining "
       "df>=19 1145/732",
@@ -140,7 +140,7 @@ check("residual 1685/921 = df9-10 136/57 + df11-12 101/54 "
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mprev4), len(aprev4), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 921, 136, 57, 101, 54, 65, 26, 76, 22,
+      == (1685, 922, 136, 57, 101, 55, 65, 26, 76, 22,
           162, 30, 1145, 732))
 check("df17-18 band is exactly the df 17/18 residual "
       "pairs; rest is single token df>=19, different "
@@ -210,9 +210,9 @@ check("amb kinds and clause modalities df17-18 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/921 residual "
+check("lean header still counts 1685/922 residual "
       "(test-layer slices not yet folded into generator)",
-      "1685" in lean_head and "921" in lean_head
+      "1685" in lean_head and "922" in lean_head
       and "UNADJUDICATED" in lean_head)
 
 # --- main df17-18 adjudication (162 pairs, 32 groups) ------
@@ -560,10 +560,10 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
       "absorbed; df17-18 band main 162/amb 30 adjudicated "
       "at test layer, confirmed contradictions 0 in this "
-      "slice; df9-10 136/57, df11-12 101/54, df13-14 "
+      "slice; df9-10 136/57, df11-12 101/55, df13-14 "
       "65/26 and df15-16 76/22 slices still present; "
       "remaining overflow residual 1145/732 unadjudicated; "
-      "generated Lean header still counts 1685/921 until "
+      "generated Lean header still counts 1685/922 until "
       "integration folds a band extension in; absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

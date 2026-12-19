@@ -15,8 +15,9 @@ compiler12 の残FAIL「代替7つ以上の条件書込み等、端点数・
 未知書込みが最終値として残る経路、注釈なし素通り、
 prep_call 生値境界、raw asm 内は意図的受理として残す。
 互いに素な枝が多く横断集合が射影上限を超える形
-(互いに素5枝の条件書込み・7枝の戻り値) も残FAILとして
-明示する。生成バイト列は不変 (代表6件の payload ハッシュを
+(互いに素5枝の条件書込み・7枝の戻り値) は compiler17 で
+追跡できるようになったため TH104 期待へ追随した。
+生成バイト列は不変 (代表6件の payload ハッシュを
 compiler13 開始時点の値で固定)。
 
 失敗は FAIL 明示・非0終了。
@@ -320,12 +321,15 @@ def main() -> int:
                    post=[USE_PX('w'), USE_FU('g')]))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 互いに素5枝条件書込み "
-              "(横断集合が射影上限超え)",
-              disjoint(5, USE_FR, cond_g=True))
-    expect_ok("残FAIL: 互いに素7枝戻り値 "
-              "(横断集合が射影上限超え)",
-              disjoint(7, USE_FR))
+    # compiler17: 互いに素5枝条件書込み・7枝戻り値は代替
+    # 和集合形式の保持で追跡できるようになったため、旧
+    # 残FAIL 2件は TH104 期待へ追随する (分母不変)。
+    expect_error("互いに素5枝条件書込み "
+                 "(compiler17で追跡)",
+                 "TH104", disjoint(5, USE_FR, cond_g=True))
+    expect_error("互いに素7枝戻り値 "
+                 "(compiler17で追跡)",
+                 "TH104", disjoint(7, USE_FR))
     expect_ok("残FAIL: 未知書込みが残る条件付き最終値",
               fn_g([('if', COND, [('raw', b'\x00')],
                      [A('g', BIN('*', V('p'), V('q')))]),

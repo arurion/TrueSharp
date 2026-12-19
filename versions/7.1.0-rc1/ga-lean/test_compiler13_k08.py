@@ -4,7 +4,7 @@
 Continuation of compiler12 (reports/compiler12-k08.md,
 reports/compiler12.md).  The round-11/12 signal subset
 (band df 6..8 / multi / same line / same section) left an
-UNADJUDICATED residual of main 1685 / ambiguous 921 pairs
+UNADJUDICATED residual of main 1685 / ambiguous 922 pairs
 (922 at the compiler12 integration; see the compiler13
 integration note below),
 each sharing a single surface token of df >= 9 on different
@@ -26,13 +26,23 @@ df-9 pair (62, 110) leaves the df9-10 slice 58 -> 57
 and residual 922 -> 921, this df11-12 slice is identical
 by identity -- reports/compiler13.md) this
 slice is main 101 pairs in 24 mustNot groups and ambiguous
-54 pairs in 12 amb groups.  The main count matches the
-compiler12-k08 forecast (101); the ambiguous count is 54,
+55 pairs in 12 amb groups.  The main count matches the
+compiler12-k08 forecast (101); the ambiguous count is 55,
 not the forecast 50, because that forecast predated the
 compiler12 integration: the amb 62 segment expansion added
 30 single-token df>=11 residual pairs, of which 4 (amb 62 x
 clauses 117/118/437/438, shared token 範囲 df12) fall in
 this slice.  Confirmed contradictions in this slice: 0.
+Compiler17 integration: the 5.7.6.4 alternative-union
+edit rewrites amb 62's limitation wording (the limit
+phrase now contains the keep word, df11), adding one
+pair (62, 91) to this slice (amb 54 -> 55, residual
+921 -> 922; main pairs and all other bands unchanged
+by identity).  Clause 91 keeps distinct candidate
+edges separate; that neither permits an untracked type
+mismatch nor exempts the amb 62 limitation list, so
+the pair is adjudicated D in the amb 62 group below.
+See reports/compiler17.md.
 
 Scope limits, stated plainly:
 
@@ -41,9 +51,9 @@ Scope limits, stated plainly:
   generated Lean tables are NOT edited here; folding any
   band extension into the generator is integration work.
   The generated header therefore still counts the whole
-  1685/921 residual as UNADJUDICATED, including the
+  1685/922 residual as UNADJUDICATED, including the
   compiler12 df 9..10 slice (136/57) and this df 11..12
-  slice (101/54): test-layer adjudicated total 237/111,
+  slice (101/55): test-layer adjudicated total 237/112,
   remaining unadjudicated residual main 1448 / amb 810
   (single shared token df >= 13, different lines/sections).
   The check below pins the header gap so it cannot drift
@@ -128,12 +138,12 @@ mprev, aprev = band(mres, 9, 10), band(ares, 9, 10)
 mnext, anext = band(mres, 11, 12), band(ares, 11, 12)
 mrest, arest = band(mres, 13, 10 ** 9), band(ares, 13, 10 ** 9)
 
-check("residual 1685/921 = df9-10 136/57 (compiler12 slice "
-      "still present) + df11-12 101/54 + remaining df>=13 "
+check("residual 1685/922 = df9-10 136/57 (compiler12 slice "
+      "still present) + df11-12 101/55 + remaining df>=13 "
       "1448/810",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mnext), len(anext), len(mrest), len(arest))
-      == (1685, 921, 136, 57, 101, 54, 1448, 810))
+      == (1685, 922, 136, 57, 101, 55, 1448, 810))
 check("df11-12 band is exactly the df 11/12 residual pairs; "
       "rest is single token df>=13, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (11, 12)
@@ -158,13 +168,13 @@ check("df11-12 band disjoint from signal subset and from "
                & {(a, b) for a, b, _t in mprev})
       and not ({(a, b) for a, b, _t in anext}
                & {(a, b) for a, b, _t in aprev}))
-check("df split main 56/45, amb 9/45 (df11/df12 boundary "
+check("df split main 56/45, amb 10/45 (df11/df12 boundary "
       "dependence counts)",
       (sum(sdf[t[0]] == 11 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 12 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 11 for _a, _b, t in anext),
        sum(sdf[t[0]] == 12 for _a, _b, t in anext))
-      == (56, 45, 9, 45))
+      == (56, 45, 10, 45))
 check("df11-12 band tokens main/amb snapshot",
       collections.Counter(t[0] for _a, _b, t in mnext)
       == {"J:診断": 27, "J:定義": 14, "J:範囲": 13,
@@ -173,10 +183,10 @@ check("df11-12 band tokens main/amb snapshot",
           "J:禁止": 4}
       and collections.Counter(t[0] for _a, _b, t in anext)
       == {"J:範囲": 30, "J:診断": 14, "J:保証": 3,
-          "A:Phase": 2, "J:対象": 2, "J:保持": 2,
+          "A:Phase": 2, "J:対象": 2, "J:保持": 3,
           "J:命令": 1})
 check("df11-12 band groups main 24 mustNot / amb 12, "
-      "cond classes main [65,36,0,0] amb [30,24,0,0]",
+      "cond classes main [65,36,0,0] amb [30,25,0,0]",
       len({b for _a, b, _t in mnext}) == 24
       and len({a for a, _b, _t in anext}) == 12
       and [sum(ex.cond_overlap_class(clauses[a], clauses[b])
@@ -184,14 +194,14 @@ check("df11-12 band groups main 24 mustNot / amb 12, "
            for k in range(4)] == [65, 36, 0, 0]
       and [sum(ex.cond_overlap_class(amb[a], clauses[b])
                == k for a, b, _t in anext)
-           for k in range(4)] == [30, 24, 0, 0])
+           for k in range(4)] == [30, 25, 0, 0])
 check("amb kinds and clause modalities df11-12 band",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in anext)
-      == {"ambProhib": 46, "ambDuty": 4, "ambPermit": 4}
+      == {"ambProhib": 47, "ambDuty": 4, "ambPermit": 4}
       and collections.Counter(clauses[b]["modality"]
                               for _a, b, _t in anext)
-      == {"must": 46, "mustNot": 8}
+      == {"must": 47, "mustNot": 8}
       and all(clauses[a]["modality"] == "must"
               and clauses[b]["modality"] == "mustNot"
               for a, b, _t in mnext))
@@ -201,9 +211,9 @@ check("amb kinds and clause modalities df11-12 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header still counts 1685/921 residual "
+check("lean header still counts 1685/922 residual "
       "(test-layer slices not yet folded into generator)",
-      "1685" in lean_head and "921" in lean_head
+      "1685" in lean_head and "922" in lean_head
       and "UNADJUDICATED" in lean_head)
 
 # --- main df11-12 adjudication (101 pairs, 24 groups) -------
@@ -334,7 +344,7 @@ MAIN_ADJ = {
           "accounting/actions", {}),
 }
 
-# --- amb df11-12 adjudication (54 pairs, 12 groups) ---------
+# --- amb df11-12 adjudication (55 pairs, 12 groups) ---------
 AMB_ADJ = {
     17: ("HorizontalBar.Middle selection definition over "
          "the Y range; mandatory static-analysis scope "
@@ -388,8 +398,15 @@ AMB_ADJ = {
          "range and 32-bit signed range duties share "
          "only the range word (the projection-weakened "
          "range here is a type-constraint projection, "
-         "not the candidate projection), different "
-         "actions", {}),
+         "not the candidate projection), and the "
+         "candidate-keep duty (91, added at the "
+         "compiler17 integration when the 5.7.6.4 "
+         "alternative-union limit wording introduced "
+         "the keep word here, df11) shares only that "
+         "word -- keeping distinct candidate edges "
+         "separate neither permits an untracked type "
+         "mismatch nor exempts this limitation list, "
+         "different actions", {}),
     64: ("pathological coverage near the undetermined "
          "band edge is outside the guarantee; the "
          "extraction duty explicitly placed under the "
@@ -435,12 +452,12 @@ check("main df11-12 band: every pair adjudicated exactly "
       main_ok and sum(main_cats.values()) == 101,
       f"cats={dict(main_cats)}")
 check("amb df11-12 band: every pair adjudicated exactly "
-      "once (54 pairs, 12 groups)",
-      amb_ok and sum(amb_cats.values()) == 54,
+      "once (55 pairs, 12 groups)",
+      amb_ok and sum(amb_cats.values()) == 55,
       f"cats={dict(amb_cats)}")
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 8, "D": 93}
-      and amb_cats == {"C": 1, "D": 53},
+      and amb_cats == {"C": 1, "D": 54},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # Negative controls: the coverage check itself must reject
@@ -462,12 +479,12 @@ check("negative controls: dropped pair, out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; df11-12 band main 101/amb 54 adjudicated "
+      "absorbed; df11-12 band main 101/amb 55 adjudicated "
       "at test layer, confirmed contradictions 0 in this "
       "slice; df9-10 slice 136/57 still present; "
       "remaining overflow residual 1448/810 "
       "unadjudicated; generated Lean header still counts "
-      "1685/921 until integration folds a band extension "
+      "1685/922 until integration folds a band extension "
       "in; absence of contradiction unproven; "
       "no GA/freeze declaration)")
 sys.exit(1 if fails else 0)
