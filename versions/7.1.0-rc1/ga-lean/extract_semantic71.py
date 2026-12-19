@@ -270,6 +270,44 @@ generator in compiler round 21 (reports/compiler21-k08.md):
   only move from the counted residual into the enumerated
   subset.
 
+Compiler round 22 extension outside candidate generation
+(reports/compiler22-k08.md):
+- Every opposite-modality pair universe is now partitioned
+  and counted (outside_same_line_analysis): main live
+  must x mustNot (325 x 179 = 58175) and ambiguous
+  non-historical segment x live opposite-modality clause
+  (15026).  The partition is, in order, the existing
+  enumerated channels, thEmit-sharing pairs, pairs sharing
+  a backtick object token but gated out of the channels
+  (main 841: a coded side, since both-eligible sharing
+  always lands in specific/generic; ambiguous 0, since
+  specific/generic/rare partition all backtick tokens),
+  pairs sharing a surface token but gated out (main 6763,
+  ambiguous 1061: both-sides-backticked or coded side),
+  and pairs sharing NOTHING (no surface token, no backtick
+  object token, no thEmit code), split by proximity:
+  same spec line (main 87, ambiguous 23), same section
+  only (main 1726, ambiguous 378), different section
+  (main 45832, ambiguous 11772).
+- The same-line share-nothing tier is the first slice
+  outside candidate generation to be enumerated and
+  adjudicated (compiler22 test; confirmed contradictions
+  0 in that slice).  Same-line is the proximity signal
+  already used inside the overflow, extended to zero
+  shared tokens; membership uses no df threshold, so this
+  slice is df-independent given clause extraction (a
+  share-nothing pair is in no token channel whatever the
+  df values do).  Enumeration is Python/test-layer only:
+  the Lean SClause/AClause rows carry only df-banded token
+  masks, not the full token sets, so the share-nothing
+  predicate cannot yet be reproduced in Lean; the
+  generated header counts the slice and the remaining
+  outside partition instead.  The rest of the outside
+  partition (gated shared-token pairs, same-section and
+  different-section share-nothing pairs), bare marker-less
+  duties, ambiguous forms inside marked segments, and
+  may/should pairings remain UNADJUDICATED.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -882,6 +920,104 @@ def ambiguous_analysis(clauses, amb, analysis):
                 overflow_residual_pairs=residual_pairs,
                 boundary=boundary)
 
+def shares_no_token(a, b):
+    """Compiler22: the two rows share no surface token, no
+    backtick object token and no thEmit diagnostic code.
+    Such a pair is in no token channel whatever the df
+    values do, so proximity tiers over share-nothing pairs
+    are df-independent given clause extraction."""
+    return (not (a["surface_tokens"] & b["surface_tokens"])
+            and not (a["obj_tokens"] & b["obj_tokens"])
+            and not (set(a["th_emit"]) & set(b["th_emit"])))
+
+
+def outside_same_line_analysis(clauses, amb, analysis,
+                               amb_analysis):
+    """Compiler22 partition of the whole opposite-modality
+    pair universes, and enumeration of the first tier
+    outside candidate generation: share-nothing pairs on
+    the same spec line (main must x mustNot; ambiguous
+    segment x opposite-modality clause; mention/historical
+    excluded as in the existing channels).
+
+    Partition order per pair: existing enumerated channel,
+    thEmit-sharing, gated shared backtick token, gated
+    shared surface token, share-nothing same line (the
+    compiler22 slice), share-nothing same section only,
+    share-nothing different section.  The categories are
+    disjoint and exhaustive over each universe by
+    construction; counting them is bookkeeping, not a
+    verdict on any pair.  Lean enumeration of the slice is
+    NOT done: SClause/AClause carry only df-banded token
+    masks, not the full token sets shares_no_token needs.
+    """
+    def live(c):
+        return not c["mention"] and not c["historical"]
+
+    def category(x, y, in_channel):
+        if in_channel:
+            return "channel"
+        if set(x["th_emit"]) & set(y["th_emit"]):
+            return "th_emit"
+        if x["obj_tokens"] & y["obj_tokens"]:
+            return "gated_shared_obj"
+        if x["surface_tokens"] & y["surface_tokens"]:
+            return "gated_shared_surface"
+        if x["line"] == y["line"]:
+            return "nothing_same_line"
+        if x["sec_idx"] is not None \
+                and x["sec_idx"] == y["sec_idx"]:
+            return "nothing_same_section"
+        return "nothing_diff_section"
+
+    main_channel = set()
+    for rows in (analysis["pairs"],
+                 analysis["generic_pairs"],
+                 analysis["surface_pairs"],
+                 analysis["overflow_pairs"]):
+        main_channel |= {(a, b) for a, b, _t in rows}
+    main_partition = {}
+    main_pairs = []
+    musts = [i for i, c in enumerate(clauses)
+             if live(c) and c["modality"] == "must"]
+    mustnots = [i for i, c in enumerate(clauses)
+                if live(c) and c["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            cat = category(clauses[a], clauses[b],
+                           (a, b) in main_channel)
+            main_partition[cat] = \
+                main_partition.get(cat, 0) + 1
+            if cat == "nothing_same_line":
+                main_pairs.append((a, b))
+    amb_channel = set()
+    for rows in (amb_analysis["strong"],
+                 amb_analysis["weak_generic_pairs"],
+                 amb_analysis["rare_pairs"],
+                 amb_analysis["weak_surface_pairs"],
+                 amb_analysis["overflow_pairs"]):
+        amb_channel |= {(a, b) for a, b, *_t in rows}
+    amb_partition = {}
+    amb_pairs = []
+    for ai, a in enumerate(amb):
+        if a["historical"]:
+            continue
+        opp = AMB_OPPOSITE[a["amb_name"]]
+        for ci, c in enumerate(clauses):
+            if c["modality"] != opp or not live(c):
+                continue
+            cat = category(a, c, (ai, ci) in amb_channel)
+            amb_partition[cat] = \
+                amb_partition.get(cat, 0) + 1
+            if cat == "nothing_same_line":
+                amb_pairs.append((ai, ci))
+    return dict(main_pairs=main_pairs, amb_pairs=amb_pairs,
+                main_partition=main_partition,
+                amb_partition=amb_partition,
+                main_universe=len(musts) * len(mustnots),
+                amb_universe=sum(amb_partition.values()))
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -1163,6 +1299,12 @@ def generate(spec_text):
     amb, amb_in_marked, amb_in_mention = \
         extract_ambiguous(spec_text)
     amb_analysis = ambiguous_analysis(clauses, amb, analysis)
+    # Compiler22 outside-candidate-generation partition and
+    # same-line share-nothing slice (header counting only;
+    # Lean rows lack the full token sets, see
+    # outside_same_line_analysis).
+    outside = outside_same_line_analysis(
+        clauses, amb, analysis, amb_analysis)
     amb_counts = {name: sum(1 for a in amb
                             if a["amb_name"] == name)
                   for name, _p in AMB_MARKERS}
@@ -1632,12 +1774,43 @@ def generate(spec_text):
    strong/weak-generic/weak-surface=
    {amb_analysis['boundary']['strong']}/
    {amb_analysis['boundary']['weak_generic']}/
-   {amb_analysis['boundary']['weak_surface']}.  Pairs sharing
-   no specific/generic/surface token, pairs whose both sides
-   carry unshared backtick tokens, plain marker-less
-   する/とする duties and ambiguous pairs sharing nothing
-   remain an UNADJUDICATED residual outside candidate
-   generation.  Mechanical classification groups pairs for
+   {amb_analysis['boundary']['weak_surface']}.  Compiler
+   round 22 partitions the whole opposite-modality pair
+   universes (main must x mustNot=
+   {outside['main_universe']}, ambiguous x opposite=
+   {outside['amb_universe']}) into the enumerated channels
+   (main={outside['main_partition'].get('channel', 0)},
+   ambiguous={outside['amb_partition'].get('channel', 0)}),
+   thEmit-sharing pairs outside them
+   (main={outside['main_partition'].get('th_emit', 0)},
+   ambiguous={outside['amb_partition'].get('th_emit', 0)}),
+   gated shared-backtick-token pairs
+   (main={outside['main_partition'].get('gated_shared_obj', 0)},
+   ambiguous={outside['amb_partition'].get('gated_shared_obj', 0)}),
+   gated shared-surface-token pairs
+   (main={outside['main_partition'].get('gated_shared_surface', 0)},
+   ambiguous={outside['amb_partition'].get('gated_shared_surface', 0)}),
+   and pairs sharing no surface token, no backtick token
+   and no thEmit code, by proximity: same spec line
+   (main={len(outside['main_pairs'])},
+   ambiguous={len(outside['amb_pairs'])}), same section
+   only (main={outside['main_partition'].get('nothing_same_section', 0)},
+   ambiguous={outside['amb_partition'].get('nothing_same_section', 0)}),
+   different section
+   (main={outside['main_partition'].get('nothing_diff_section', 0)},
+   ambiguous={outside['amb_partition'].get('nothing_diff_section', 0)}).
+   The same-line share-nothing tier is enumerated and
+   adjudicated at the Python/test layer in compiler
+   round 22 (reports/compiler22-k08.md; confirmed
+   contradictions 0 in that slice; membership uses no df
+   threshold).  It is NOT enumerated in Lean: the clause
+   rows carry only df-banded token masks, not the full
+   token sets the share-nothing predicate needs.  Every
+   other outside category above, plain marker-less
+   する/とする duties, ambiguous forms inside marked
+   segments and may/should pairings remain an
+   UNADJUDICATED residual outside candidate generation.
+   Mechanical classification groups pairs for
    adjudication; it prunes nothing and decides nothing.
    Subject/condition lexicons and limits are stated in the
    generator docstring; classification is a surface lower

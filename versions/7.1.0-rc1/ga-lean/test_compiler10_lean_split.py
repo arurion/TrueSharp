@@ -40,10 +40,18 @@ def main():
     # residual 0/0, semantic71 decls 98 -> 113 for the
     # adjudicated mask + chunked pair-list proofs;
     # reports/compiler21-k08.md);
-    # pin follows the current file identity only.
-    assert report["main_lines"] == 13355, report["main_lines"]
+    # compiler22 K08: outside-candidate-generation
+    # partition counted in the semantic header (same-line
+    # share-nothing slice main 87 / amb 23 adjudicated at
+    # the Python/test layer; header comment only, no
+    # declaration or candidate pair changed, main
+    # 13355 -> 13386 lines; reports/compiler22-k08.md);
+    # compiler22 integration: spec edit (K05 cap 256)
+    # regenerated tables, diff is spec-hash line only,
+    # candidate pairs unchanged; pin follows identity.
+    assert report["main_lines"] == 13386, report["main_lines"]
     assert report["main_sha256"] == (
-        "84c90723b156b5dc651f84a0d976714912a4f4667904eb8f1bd1bb0e075d7d7e")
+        "0772b94d3ad244cc172edba65baa3fa504fcb2441e5c169f6e0aabb56d6921ef")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

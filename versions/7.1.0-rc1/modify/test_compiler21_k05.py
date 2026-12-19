@@ -289,9 +289,11 @@ def main() -> int:
               prep_call_prog(None))
 
     # --- 保持上限そのもの ---
-    check("保持上限は端点128・代替128・総可能性16,384",
+    # compiler22: 端点・代替上限は256へ拡張されたため、
+    # 上限値の期待を追随する (分母は不変)。
+    check("保持上限は端点256・代替256・総可能性16,384",
           (gen._UNION_MAX_EPS, gen._UNION_MAX_ALTS,
-           gen._UNION_MAX_POSS) == (128, 128, 16384))
+           gen._UNION_MAX_POSS) == (256, 256, 16384))
     part65 = gen._alts_part([('param', i) for i in range(65)])
     check("代替65個コピー part は和集合形式",
           gen._is_union_part(part65)
@@ -302,16 +304,19 @@ def main() -> int:
           gen._is_union_part(part128)
           and len(part128[0]) == 128
           and len(part128[1][1]) == 128)
-    check("代替129個コピー part は追跡不能 (None)",
-          gen._alts_part([('param', i) for i in range(129)])
-          is None)
+    # compiler22: 代替129個は和集合形式で保持される。
+    part129 = gen._alts_part([('param', i) for i in range(129)])
+    check("代替129個コピー part は和集合形式",
+          gen._is_union_part(part129)
+          and len(part129[0]) == 129
+          and len(part129[1][1]) == 129)
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 互いに素65枝戻り値 "
-              "(端点数が和集合形式の上限128超え)",
-              disjoint(65, USE_FR))
-    expect_ok("残FAIL: 枝違いコピー129代替戻り値",
-              copy_prog(129, USE_FR))
+    # compiler22: 旧残FAIL2件は上限拡張で TH104 になる。
+    expect_error("互いに素65枝戻り値: y frames",
+                 "TH104", disjoint(65, USE_FR))
+    expect_error("枝違いコピー129代替戻り値: y frames",
+                 "TH104", copy_prog(129, USE_FR))
     unknown = cond_prog(
         [('if', COND, [('raw', b'\x00')],
           [A('g', BIN('*', V('v0'), V('v1')))]),

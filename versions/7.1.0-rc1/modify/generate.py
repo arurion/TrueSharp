@@ -931,6 +931,13 @@ def _key_current(ctx, key) -> bool:
     return name in ctx.global_tapes
 
 
+def _bump_origin(ctx):
+    """仮引数由来ラベルの変更を制約評価キャッシュへ知らせる
+    (compiler22)。param_origin・param_tainted を書き換える
+    箇所は全てここを通す。"""
+    ctx._origin_version = getattr(ctx, '_origin_version', 0) + 1
+
+
 def _break_alias(ctx, key):
     """スロットの再代入・再宣言でコピー等式の epoch を切る。
 
@@ -939,6 +946,7 @@ def _break_alias(ctx, key):
     for nb in ctx.alias.pop(key, ()):
         ctx.alias.get(nb, set()).discard(key)
     ctx.param_origin.pop(key, None)
+    _bump_origin(ctx)
     ctx.constraints = [c for c in ctx.constraints if key not in c[1]]
     _bump_epoch(ctx)
 
@@ -954,6 +962,7 @@ def _break_global_alias(ctx):
     for key in [k for k in ctx.param_origin
                 if k[0] in ('global', 'gtape')]:
         ctx.param_origin.pop(key, None)
+    _bump_origin(ctx)
     ctx.constraints = [c for c in ctx.constraints
                        if not any(k[0] in ('global', 'gtape')
                                   for k in c[1])]
@@ -964,6 +973,7 @@ def _break_all_alias(ctx):
     """raw asm・tz_* のように任意スロットを書き得る操作の後。"""
     ctx.alias.clear()
     ctx.param_origin.clear()
+    _bump_origin(ctx)
     ctx.constraints = []
     _bump_epoch(ctx)
 
@@ -1027,6 +1037,7 @@ def _link_alias(ctx, dest, src):
             ctx.param_origin[key] = rest
         else:
             ctx.param_origin.pop(key, None)
+    _bump_origin(ctx)
     # 一端の型が既に確定していれば他端もその型である
     # (呼出結果と引数の等式のように、右辺型だけでは dest が
     # 型付けされない場合がある。round8)。
@@ -1296,6 +1307,13 @@ class _AstCtx:
         self._next_constraint_id = \
             max((c[0] for c in self.constraints), default=-1) + 1
         self._evaluating_constraints = False
+        # compiler22: 制約評価の不変スキップ用。入力 (変数・
+        # 可能性列・現在束縛か・スロット型・由来版数) が前回
+        # 評価時と同一の制約は再処理しても結果が変わらない
+        # (剪定済み可能性・一意型の絞込・仮引数等式記録は
+        # いずれも冪等) ため飛ばす。分岐では空から始める。
+        self._constraint_eval_cache = {}
+        self._origin_version = 0
         # 種付け制約中の式結果一時変数と新規一時変数が衝突しない
         # よう採番を進める (round10 prep 制約の文脈跨ぎ伝播)。
         seeded_expr = [k[1] for c in self.constraints
@@ -1385,6 +1403,7 @@ class _AstCtx:
                      f"一致しない ({cur} と {ty})", code='TH104')
             self.param_use[name] = ty
         self.param_tainted |= other.param_tainted
+        _bump_origin(self)
         # 分岐内で生まれたコピー等式・仮引数由来も、両端が分岐前
         # から存在した同一束縛スロットの場合だけ外へ合流させる
         # (分岐内影束縛はトークン不一致で合流しない。round7)。
@@ -1544,13 +1563,29 @@ def _evaluate_constraints(ctx: _AstCtx, what):
         return
     ctx._evaluating_constraints = True
     try:
+        cache = getattr(ctx, '_constraint_eval_cache', None)
+        if cache is None:
+            cache = ctx._constraint_eval_cache = {}
         while True:
             changed = False
             kept = []
             for cid, vars_, poss in ctx.constraints:
                 if not all(_key_current(ctx, k) for k in vars_):
+                    cache.pop(cid, None)
                     continue        # stale な束縛は落とす
-                slot_tys = [_slot_type(ctx, k) for k in vars_]
+                slot_tys = tuple(_slot_type(ctx, k) for k in vars_)
+                # compiler22: 入力が前回評価時と同一なら再処理
+                # は冪等 (剪定・一意型絞込・等式記録とも結果
+                # 不変) なので飛ばす。可能性列は同一オブジェクト
+                # かで見る (列は置換のみで in-place 変更しない)。
+                seen = cache.get(cid)
+                if seen is not None and seen[0] is vars_ \
+                        and seen[1] is poss \
+                        and seen[2] == slot_tys \
+                        and seen[3] == getattr(
+                            ctx, '_origin_version', 0):
+                    kept.append([cid, vars_, poss])
+                    continue
                 known = [(i, ty) for i, ty in enumerate(slot_tys)
                          if ty is not None]
                 if known:
@@ -1565,27 +1600,41 @@ def _evaluate_constraints(ctx: _AstCtx, what):
                 # 全可能性走査は端点数の多い射影制約で
                 # 変数数^2×可能性数になるため)。列が完全一致
                 # する変数対だけが全可能性で型一致する。
+                # compiler22: 同一列はまとめて判定し、由来
+                # ラベルは同列変数が2つ以上ある列についてだけ
+                # 集める (単独列は等式対を作らないため)。
                 columns = list(zip(*poss)) if vars_ else []
-                for i, key in enumerate(vars_):
-                    types = set(columns[i])
-                    if len(types) == 1 \
-                            and slot_tys[i] is None:
-                        _refine_slot(ctx, key, next(iter(types)),
-                                     what)
-                        changed = True
-                labels = [_origin_labels(ctx, k) for k in vars_]
                 by_column: dict = {}
                 for i, column in enumerate(columns):
-                    if labels[i]:
-                        by_column.setdefault(column, []).append(i)
-                for group in by_column.values():
-                    for x in range(len(group)):
-                        for y in range(x + 1, len(group)):
-                            for a in labels[group[x]]:
-                                for b in labels[group[y]]:
+                    by_column.setdefault(column, []).append(i)
+                unique_ty = {}
+                for column in by_column:
+                    types = set(column)
+                    unique_ty[column] = next(iter(types)) \
+                        if len(types) == 1 else None
+                for i, key in enumerate(vars_):
+                    ty = unique_ty[columns[i]]
+                    if ty is not None and slot_tys[i] is None:
+                        _refine_slot(ctx, key, ty, what)
+                        changed = True
+                labels: dict = {}
+                for column, group in by_column.items():
+                    if len(group) < 2:
+                        continue
+                    for i in group:
+                        lab = _origin_labels(ctx, vars_[i])
+                        if lab:
+                            labels[i] = lab
+                    idx = [i for i in group if i in labels]
+                    for x in range(len(idx)):
+                        for y in range(x + 1, len(idx)):
+                            for a in labels[idx[x]]:
+                                for b in labels[idx[y]]:
                                     if a != b:
                                         ctx.param_eq_seen.add(
                                             frozenset((a, b)))
+                cache[cid] = (vars_, poss, slot_tys,
+                              getattr(ctx, '_origin_version', 0))
             ctx.constraints = kept
             if not changed:
                 break
@@ -2108,6 +2157,7 @@ def _validate_call_args(name, args, ctx: _AstCtx, what):
                 ctx.alias.setdefault(key, set()).add(tmp)
         if origins:
             ctx.param_origin[tmp] = set(origins)
+            _bump_origin(ctx)
         return tmp
 
     for endpoints, _poss in ctx.fn_sig_constraints.get(name) or ():
@@ -2444,6 +2494,7 @@ def _assign_var_type(ctx: _AstCtx, name, ty, what):
                 and ctx.binding.get(name) is not None:
             # 代入後の仮引数は呼出側の値とは限らない。
             ctx.param_tainted.add(name)
+            _bump_origin(ctx)
     elif name in ctx.globals or ctx.kind == 'prep':
         _expect_type(ty, ctx.global_types.get(name),
                      f"{what} 大域変数 {name!r} への代入")
@@ -2848,13 +2899,29 @@ def _outside_global_writes(program, globals_declared, global_tapes,
     return writes
 
 
+# compiler22: AST ノード単位の構造判定キャッシュ。ノードは
+# 検証中に in-place 変更されない前提で、同一オブジェクトの
+# 再走査を避ける (式結果キャッシュと同じ id 方式で、参照を
+# 保持して id 再利用を防ぐ)。上限を超えたら丸ごと捨てる。
+_CONTAINS_RETURN_CACHE: dict = {}
+_MAY_WRITE_CACHE: dict = {}
+
+
 def _contains_return(node) -> bool:
-    if isinstance(node, tuple):
-        if node and node[0] in ('return', 'returnvoid'):
-            return True
-        return any(_contains_return(x) for x in node)
-    if isinstance(node, list):
-        return any(_contains_return(x) for x in node)
+    if isinstance(node, (tuple, list)):
+        hit = _CONTAINS_RETURN_CACHE.get(id(node))
+        if hit is not None and hit[0] is node:
+            return hit[1]
+        if isinstance(node, tuple):
+            result = bool(node) and node[0] in (
+                'return', 'returnvoid') or any(
+                    _contains_return(x) for x in node)
+        else:
+            result = any(_contains_return(x) for x in node)
+        if len(_CONTAINS_RETURN_CACHE) >= 20000:
+            _CONTAINS_RETURN_CACHE.clear()
+        _CONTAINS_RETURN_CACHE[id(node)] = (node, result)
+        return result
     return False
 
 
@@ -2873,13 +2940,30 @@ def _contains_raw_tz(node) -> bool:
 
 def _may_write_key(node, gkey, fn_writes, globals_declared,
                    global_tapes) -> bool:
+    # compiler22: 同一ノード・同一大域集合・同一書込み集合に
+    # 対する再走査を避ける。大域集合は内容で鍵に含め、
+    # fn_writes は参照保持で同一性を確認する (構築後は
+    # 変更されない)。
+    cache_key = None
+    if isinstance(node, (tuple, list)):
+        cache_key = (id(node), gkey, id(fn_writes),
+                     frozenset(globals_declared),
+                     frozenset(global_tapes))
+        hit = _MAY_WRITE_CACHE.get(cache_key)
+        if hit is not None and hit[0] is node \
+                and hit[1] is fn_writes:
+            return hit[2]
     writes, calls = set(), set()
     _scan_global_writes(node, globals_declared, global_tapes,
                         writes, calls)
-    if 'ALL' in writes or gkey in writes:
-        return True
-    return any('ALL' in fn_writes.get(c, set())
-               or gkey in fn_writes.get(c, set()) for c in calls)
+    result = 'ALL' in writes or gkey in writes or any(
+        'ALL' in fn_writes.get(c, set())
+        or gkey in fn_writes.get(c, set()) for c in calls)
+    if cache_key is not None:
+        if len(_MAY_WRITE_CACHE) >= 20000:
+            _MAY_WRITE_CACHE.clear()
+        _MAY_WRITE_CACHE[cache_key] = (node, fn_writes, result)
+    return result
 
 
 def _direct_write_value(st, gkey):
@@ -3463,8 +3547,13 @@ def _free_part():
 # 入れた上で端点・代替上限を128へ広げる (総可能性
 # 16,384は不変。端点×代替は高々16,384、射影制約は最大
 # 6端点・可能性16,384件のまま)。
-_UNION_MAX_EPS = 128
-_UNION_MAX_ALTS = 128
+# compiler22: 遅延制約評価の不変スキップ・同一列まとめと
+# 大域書込み走査キャッシュを意味論不変で入れた上で端点・
+# 代替上限を256へ広げる (総可能性16,384は不変。端点×代替
+# は高々65,536、射影制約は最大6端点・可能性16,384件の
+# まま。大きな形の推論時間は秒単位であり性能保証なし)。
+_UNION_MAX_EPS = 256
+_UNION_MAX_ALTS = 256
 _UNION_MAX_POSS = 16384
 
 
@@ -4005,7 +4094,8 @@ def _alts_part(alts):
     展開せず、各代替端点との対角 part の和集合形式として
     保持する (展開した可能性集合と等しく、選ばれなかった
     端点は代替ごとに自由である)。compiler20 で64個まで、
-    compiler21 で128個まで広げ、129個以上は None。"""
+    compiler21 で128個まで、compiler22 で256個まで広げ、
+    257個以上は None。"""
     alts = sorted(set(alts), key=repr)
     if not alts or len(alts) > _UNION_MAX_EPS:
         return None

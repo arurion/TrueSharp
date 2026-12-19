@@ -288,11 +288,12 @@ def main() -> int:
               prep_call_prog(None))
 
     # --- 保持上限そのもの ---
-    # compiler21: 端点・代替上限は128へ拡張されたため、
-    # 上限値の期待を追随する (分母は不変)。
-    check("保持上限は端点128・代替128・総可能性16,384",
+    # compiler21: 端点・代替上限は128へ、compiler22 で
+    # 256へ拡張されたため、上限値の期待を追随する
+    # (分母は不変)。
+    check("保持上限は端点256・代替256・総可能性16,384",
           (gen._UNION_MAX_EPS, gen._UNION_MAX_ALTS,
-           gen._UNION_MAX_POSS) == (128, 128, 16384))
+           gen._UNION_MAX_POSS) == (256, 256, 16384))
     part33 = gen._alts_part([('param', i) for i in range(33)])
     check("代替33個コピー part は和集合形式",
           gen._is_union_part(part33)
