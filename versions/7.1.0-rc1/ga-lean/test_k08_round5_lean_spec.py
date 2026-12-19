@@ -173,10 +173,10 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # chunked pair-list proof and non-vacuity; the two
 # synthetic witnesses are private defs and not counted
 # by the anchored ^def count; reports/compiler24-k08.md).
-check("header declaration snapshot 316/524/54/43/1 = 938 matches",
-      decl == {"theorem": 316, "def": 524, "inductive": 54,
+check("header declaration snapshot 321/527/54/43/1 = 946 matches",
+      decl == {"theorem": 321, "def": 527, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "316/524/54/43/1 = 938" in head, str(decl))
+      and "321/527/54/43/1 = 946" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 
@@ -185,9 +185,9 @@ check("main lean no anchored sorry/axiom",
 # the adjudicated 10 codes to 16 (new 9/19/32/41/64/104,
 # adjudicated in test_k08_round4_semantic.py); TH069 still
 # absent.
-check("candidate set adjudicated 16 codes, TH069 absent",
+check("candidate set adjudicated 17 codes (compiler25 DSIG TH070 added 70), TH069 absent",
       "candidateThs = [19, 25, 74, 67, 68, 64, 9, 113, 112, "
-      "111, 32, 41, 104, 4, 203, 116]" in sem
+      "111, 32, 41, 104, 4, 203, 116, 70]" in sem
       and "[4, 9, 19, 25, 32, 41, 64, 67, 68, 74, 104, 111, 112, 113,"
       in head
       and "69" not in sem.split("candidateThs_eq")[1]

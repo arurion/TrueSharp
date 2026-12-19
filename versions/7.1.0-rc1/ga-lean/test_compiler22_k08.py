@@ -149,21 +149,21 @@ check("main universe 58500 = channel 2899 + thEmit 28 + "
           "nothing_same_section": 1726,
           "nothing_diff_section": 46086},
       str(outside["main_partition"]))
-check("amb universe 16080 = channel 1829 + gated surface "
-      "1094 + nothing same-line 23 / same-section 391 / "
-      "diff-section 12743 (gated obj/thEmit 0: rare "
+check("amb universe 16080 = channel 1825 + gated surface "
+      "1100 + nothing same-line 23 / same-section 391 / "
+      "diff-section 12741 (gated obj/thEmit 0: rare "
       "dictionary partitions backtick tokens)",
       outside["amb_universe"] == 16080
       and outside["amb_partition"] == {
-          "channel": 1829, "gated_shared_surface": 1094,
+          "channel": 1825, "gated_shared_surface": 1100,
           "nothing_same_line": 23,
           "nothing_same_section": 391,
-          "nothing_diff_section": 12743},
+          "nothing_diff_section": 12741},
       str(outside["amb_partition"]))
 check("channel counts match existing channels "
-      "(65+241+292+2301 / 76+355+18+217+1163), disjoint",
+      "(65+241+292+2301 / 76+355+19+212+1163), disjoint",
       65 + 241 + 292 + 2301 == 2899
-      and 76 + 355 + 18 + 217 + 1163 == 1829
+      and 76 + 355 + 19 + 212 + 1163 == 1825
       and (len(analysis["pairs"]),
            len(analysis["generic_pairs"]),
            len(analysis["surface_pairs"]),
@@ -174,7 +174,7 @@ check("channel counts match existing channels "
            len(amb_an["rare_pairs"]),
            len(amb_an["weak_surface_pairs"]),
            len(amb_an["overflow_pairs"]))
-      == (76, 355, 18, 217, 1163))
+      == (76, 355, 19, 212, 1163))
 
 # --- slice definition -----------------------------------------
 mpairs, apairs = outside["main_pairs"], outside["amb_pairs"]

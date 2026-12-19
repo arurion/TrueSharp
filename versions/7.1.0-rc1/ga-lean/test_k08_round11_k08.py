@@ -364,11 +364,11 @@ check("overflow dictionary/band mask/predicates in lean, "
                         lean, re.M))
 check("lean header: round11 subset + UNADJUDICATED "
       "residual + df-dependent boundary",
-      "Round 11" in lean[:9000]
-      and "surfaceOverflowSubsetCandidatePairs" in lean[:9000]
-      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:9000]
-      and "UNADJUDICATED residual" in lean[:9000]
-      and "NOT established" in lean[:9000])
+      "Round 11" in lean[:12000]
+      and "surfaceOverflowSubsetCandidatePairs" in lean[:12000]
+      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:12000]
+      and "UNADJUDICATED residual" in lean[:12000]
+      and "NOT established" in lean[:12000])
 
 # --- main subset adjudication (479 pairs, 97 mustNot groups) ---
 MAIN_ADJ = {
@@ -947,7 +947,7 @@ for pad, want in ((4, "weak-surface"), (7, "subset"),
           got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:16000]  # round12/compiler21 header
+head = main[:20000]  # round12/compiler21 header, widened compiler26
 check("main header: round11 subset/residual + regenerate "
       "at integration, not a proof",
       "Round 11 (K08)" in head

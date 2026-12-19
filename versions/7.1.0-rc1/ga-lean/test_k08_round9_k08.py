@@ -129,10 +129,10 @@ check("ambiguous forms in marked segments 23 / in 1.2 0 "
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
 check("strong amb pairs 76, weak generic 355 / "
-      "surface 217 (enumerated+adjudicated round 10)",
+      "surface 212 (enumerated+adjudicated round 10; 217 at compiler25, 5 amb62 pairs moved to the compiler23 gated amb slice by the parallel compiler26 K05 spec edit)",
       len(amb_an["strong"]) == 76
       and amb_an["weak_generic"] == 355
-      and amb_an["weak_surface"] == 217,
+      and amb_an["weak_surface"] == 212,
       f"strong={len(amb_an['strong'])}")
 check("strong pairs share specific token or thEmit code, "
       "opposite modality",

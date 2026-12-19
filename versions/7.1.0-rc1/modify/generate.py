@@ -535,6 +535,14 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # 最終値・到達定義で弱めて追跡するようにした (既知スロットの
 # 論理同一性は割当計画依存のため決め付けない。書込み値の型が
 # 証明できない raw・tz_* が最終値として残る経路は残FAIL)。
+# compiler26 で型由来の証明範囲を広げた: GC[]/MD[] = px、
+# 同単位同士の除算 = int、分岐合流で枝ごとに型が違う値の
+# 型集合和集合、同じ raw 内で全経路書込み済みの既知スロット
+# への RS[] 由来、候補全てが型証明できる動的 CINDEX/MINDEX。
+# tz_* は書込み値 0 がゼロ多相で自由型のため代替にしても
+# 制約を作れず、注釈なし素通りは後方互換のため既定を変えず、
+# ともに残FAILとして維持する (理由は reports/compiler26-
+# residual.md)。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
 # 同士、未知書込みで上書きされ得る最終値等、上記の
 # 安全範囲外の経由、raw asm 内の単位そのもの、生値境界
@@ -2923,9 +2931,20 @@ def _is_unknown_raw(node) -> bool:
 # ('fixed', 型) 代替の和集合、到達定義では従来定義と raw 書込み
 # 定義の和集合とする。動的スロット WS[] も生成時ガードで許可
 # 区間外が no-op になるため同じ may-write 代替で sound である。
-# 条件分岐内の WS[] も may-write の和集合に含まれる。書込み値の
-# 型が証明できない WS[] (定数・RS[] 由来等。定数 0 はゼロ多相で
-# 自由型になるため含む)・スタック効果が証明できない形 (入口
+# 条件分岐内の WS[] も may-write の和集合に含まれる。
+# compiler26 で証明範囲を広げた: 抽象値を型集合とし
+# (分岐合流の和集合)、GC[]/MD[] を px、同単位同士の除算を
+# int、同じ raw 内で全経路書込み済みの既知スロットへの
+# RS[] をその書込み型、候補全てが型証明できる動的
+# CINDEX/MINDEX を候補型の和集合として追跡する。GETINFO は
+# 計画段の固定効果表 (storage_plan._RAW_EFFECT) が VM 意味論
+# (1 pop/1 push) と食い違う (0 pop/1 push) ため、型付き
+# 由来にすると計画段 TH116 との診断順序が形依存で変わるので
+# 対象外のまま残す。GPV/GFV (F2Dot14 成分) はスカラー型に
+# 対応が無いため対象外である。書込み値の
+# 型が証明できない WS[] (定数・上記以外の RS[] 由来等。定数 0
+# はゼロ多相で自由型になるため含む)・スタック効果が証明
+# できない形 (入口
 # スタックへの underflow、分岐合流の深度不一致、loop 個数依存
 # 命令、迂回命令、IF/ELSE/EIF 不整合) は従来どおり未知書込みで
 # ある。常時 TH116 になる既知スロット (0 以下・65535 超) への
@@ -2985,32 +3004,75 @@ def _raw_may_write(code):
 def _raw_may_write_uncached(code: bytes):
     if _splan.raw_bypass_reason(code) is not None:
         return None
-    unknown = (None, None)      # (定数値, 型) の抽象値
+    # 抽象値は (定数値|None, 型集合|None)。型集合 None は型不明
+    # (自由型) であり、frozenset は「その集合のいずれか」と証明
+    # できる値である (compiler26 で単一型から型集合へ拡張:
+    # 分岐合流で型が枝ごとに違う値も和集合として保持する)。
+    unknown = (None, None)
 
     def wrap(v):
         v &= 0xFFFFFFFF
         return v - 0x100000000 if v >= 0x80000000 else v
 
-    def add_type(a, b):
-        # 加減算・MIN/MAX: 同型同士、または型付き値と定数。
-        if a[1] is not None and a[1] == b[1] and a[1] != 'bool':
-            return a[1]
-        if a[1] not in (None, 'bool') and b[0] is not None:
-            return a[1]
-        if b[1] not in (None, 'bool') and a[0] is not None:
-            return b[1]
+    def single_type(opc, a, b, ta, tb):
+        # 二項演算1組合せの結果型。証明できなければ None。
+        if opc in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
+                   0x5A, 0x5B):                    # 比較・論理
+            return 'bool'
+        if opc in (0x60, 0x61, 0x8B, 0x8C):
+            # 加減算・MIN/MAX: 同型同士、または型付き値と定数。
+            if ta is not None and ta == tb and ta != 'bool':
+                return ta
+            if ta not in (None, 'bool') and b[0] is not None:
+                return ta
+            if tb not in (None, 'bool') and a[0] is not None:
+                return tb
+            return None
+        if opc == 0x63:
+            # 乗算: int 型または定数のスカラー倍だけ型を保つ。
+            if tb not in (None, 'bool') and (
+                    ta == 'int' or a[0] is not None):
+                return tb
+            if ta not in (None, 'bool') and (
+                    tb == 'int' or b[0] is not None):
+                return ta
+            return None
+        # 除算: int 型または定数の除数は型を保ち、同単位同士は
+        # int になる (仕様3.4 の除算表。compiler26)。
+        if ta not in (None, 'bool') and (
+                tb == 'int' or b[0] is not None):
+            return ta
+        if ta is not None and ta == tb and ta in (
+                'funits', 'px', 'frames'):
+            return 'int'
         return None
 
-    def mul_type(a, b):
-        # 乗算: int 型または定数のスカラー倍だけ型を保つ。
-        for scalar, other in ((a, b), (b, a)):
-            if other[1] not in (None, 'bool') and (
-                    scalar[1] == 'int' or scalar[0] is not None):
-                return other[1]
-        return None
+    def combine_type(opc, a, b):
+        # 型集合の全組合せで結果型が証明できる場合だけ和集合を
+        # 返す。1組合せでも証明できなければ型不明とする
+        # (枝相関は追跡しないため安全側に倒れる)。
+        tas = a[1] if a[1] is not None else (None,)
+        tbs = b[1] if b[1] is not None else (None,)
+        out = set()
+        for ta in tas:
+            for tb in tbs:
+                ty = single_type(opc, a, b, ta, tb)
+                if ty is None:
+                    return None
+                out.add(ty)
+        return frozenset(out)
 
     stack: list = []
-    frames: list = []           # [IF入口スタック, then終了|None]
+    # [IF入口スタック, then終了|None, IF入口既知スロット,
+    #  then終了既知スロット|None]
+    frames: list = []
+    # この raw 内で全経路書込み済みと証明できる既知スロット
+    # 番号 -> 書込み値型集合 (compiler26)。絶対番号同士の
+    # 同一性は割当計画に依らないため、後続 RS[] の型由来に
+    # 使える。動的スロット WS[] は任意スロットを書き得るため
+    # 全て消し、条件分岐の合流では両枝に残るものだけを
+    # 型集合の和集合で残す。
+    known: dict = {}
     types: set = set()
     slots: set = set()
     i = 0
@@ -3057,22 +3119,29 @@ def _raw_may_write_uncached(code: bytes):
         elif opc == 0x58:                          # IF
             if pops(1) is None:
                 return None
-            frames.append([list(stack), None])
+            frames.append([list(stack), None, dict(known), None])
         elif opc == 0x1B:                          # ELSE
             if not frames or frames[-1][1] is not None:
                 return None
             frames[-1][1] = list(stack)
+            frames[-1][3] = dict(known)
             stack = list(frames[-1][0])
+            known = dict(frames[-1][2])
         elif opc == 0x59:                          # EIF
             if not frames:
                 return None
-            entry, then = frames.pop()
+            entry, then, entry_known, then_known = frames.pop()
             other = then if then is not None else entry
+            other_known = then_known if then_known is not None \
+                else entry_known
             if len(other) != len(stack):
                 return None
             stack = [(a[0] if a[0] == b[0] else None,
-                      a[1] if a[1] == b[1] else None)
+                      None if a[1] is None or b[1] is None
+                      else a[1] | b[1])
                      for a, b in zip(other, stack)]
+            known = {slot: other_known[slot] | known[slot]
+                     for slot in other_known.keys() & known.keys()}
         elif opc == 0x42:                          # WS[]
             vals = pops(2)
             if vals is None:
@@ -3082,8 +3151,12 @@ def _raw_may_write_uncached(code: bytes):
                 return None     # 書込み値の型が証明できない
             if slot[0] is not None and not 1 <= slot[0] <= 65535:
                 return None     # 常時 TH116 の前倒し回避
-            types.add(value[1])
+            types |= value[1]
             slots.add(slot[0])
+            if slot[0] is not None:
+                known[slot[0]] = value[1]
+            else:
+                known.clear()   # 動的書込みは既知スロットを壊す
         elif opc == 0x43:                          # RS[]
             vals = pops(1)
             if vals is None:
@@ -3091,13 +3164,28 @@ def _raw_may_write_uncached(code: bytes):
             if vals[0][0] is not None \
                     and not 0 <= vals[0][0] <= 65535:
                 return None
-            stack.append(unknown)
+            # 同じ raw 内で全経路書込み済みの既知スロットだけ
+            # 型由来が証明できる (compiler26)。それ以外は不明。
+            stack.append((None, known.get(vals[0][0])
+                          if vals[0][0] is not None else None))
         elif opc == 0x45:                          # RCVT[] = px
             if pops(1) is None:
                 return None
-            stack.append((None, 'px'))
+            stack.append((None, frozenset({'px'})))
+        elif opc in (0x46, 0x47):                  # GC[] = px
+            # 座標は原位置・現在位置とも F26Dot6 の px 空間
+            # (compiler26)。
+            if pops(1) is None:
+                return None
+            stack.append((None, frozenset({'px'})))
+        elif opc in (0x49, 0x4A):                  # MD[] = px
+            # 距離は原距離・現在距離とも F26Dot6 の px 空間
+            # (compiler26)。
+            if pops(2) is None:
+                return None
+            stack.append((None, frozenset({'px'})))
         elif opc in (0x4B, 0x4C):                  # MPPEM/MPS = int
-            stack.append((None, 'int'))
+            stack.append((None, frozenset({'int'})))
         elif opc == 0x20:                          # DUP
             if not stack:
                 return None
@@ -3109,14 +3197,25 @@ def _raw_may_write_uncached(code: bytes):
                 return None
             stack[-1], stack[-2] = stack[-2], stack[-1]
         elif opc == 0x24:                          # DEPTH = int
-            stack.append((len(stack), 'int'))
+            stack.append((len(stack), frozenset({'int'})))
         elif opc == 0x25:                          # CINDEX
             vals = pops(1)
             if vals is None:
                 return None
             idx = vals[0][0]
-            stack.append(stack[-idx] if idx is not None
-                         and 1 <= idx <= len(stack) else unknown)
+            if idx is not None and 1 <= idx <= len(stack):
+                stack.append(stack[-idx])
+            elif idx is None and stack and all(
+                    v[1] is not None for v in stack):
+                # 動的添字でも候補全てが型証明できれば結果は
+                # その和集合である (compiler26。範囲外添字は
+                # VM エラーであり正当な実行では起きない)。
+                consts = {v[0] for v in stack}
+                stack.append((
+                    consts.pop() if len(consts) == 1 else None,
+                    frozenset().union(*(v[1] for v in stack))))
+            else:
+                stack.append(unknown)
         elif opc == 0x26:                          # MINDEX
             vals = pops(1)
             if vals is None:
@@ -3124,6 +3223,16 @@ def _raw_may_write_uncached(code: bytes):
             idx = vals[0][0]
             if idx is not None and 1 <= idx <= len(stack):
                 stack.append(stack.pop(-idx))
+            elif idx is None and stack and all(
+                    v[1] is not None for v in stack):
+                # 動的添字の並べ替えでも各位置は候補型の
+                # 和集合に収まる (compiler26)。
+                consts = {v[0] for v in stack}
+                merged = (consts.pop() if len(consts) == 1
+                          else None,
+                          frozenset().union(
+                              *(v[1] for v in stack)))
+                stack = [merged] * len(stack)
             else:
                 stack = [unknown] * len(stack)
         elif opc == 0x8A:                          # ROLL
@@ -3153,7 +3262,8 @@ def _raw_may_write_uncached(code: bytes):
                     const = max(a[0], b[0])
                 elif opc == 0x8C:
                     const = min(a[0], b[0])
-                elif opc in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55):
+                elif opc in (0x50, 0x51, 0x52, 0x53, 0x54,
+                             0x55):
                     const = int({0x50: a[0] < b[0],
                                  0x51: a[0] <= b[0],
                                  0x52: a[0] > b[0],
@@ -3164,19 +3274,11 @@ def _raw_may_write_uncached(code: bytes):
                     const = int(bool(a[0]) and bool(b[0])) \
                         if opc == 0x5A else \
                         int(bool(a[0]) or bool(b[0]))
-            if opc in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
-                       0x5A, 0x5B):
-                ty = 'bool'
-            elif opc in (0x60, 0x61, 0x8B, 0x8C):
-                ty = add_type(a, b)
-            elif opc == 0x63:
-                ty = mul_type(a, b)
-            else:                                  # DIV
-                ty = a[1] if a[1] not in (None, 'bool') and (
-                    b[1] == 'int' or b[0] is not None) else None
-            if const is not None and a[1] is None and b[1] is None \
-                    and opc not in (0x50, 0x51, 0x52, 0x53, 0x54,
-                                    0x55, 0x5A, 0x5B):
+            ty = combine_type(opc, a, b)
+            if const is not None and a[1] is None \
+                    and b[1] is None and opc not in (
+                        0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
+                        0x5A, 0x5B):
                 ty = None       # 定数同士の算術結果は型不明の定数
             stack.append((const, ty))
         elif opc in (0x56, 0x57, 0x5C, 0x64, 0x65, 0x66, 0x67,
@@ -3203,9 +3305,10 @@ def _raw_may_write_uncached(code: bytes):
                 elif opc == 0x67:
                     const = -((-v[0]) // 64) * 64
             if opc in (0x56, 0x57, 0x5C):
-                ty = 'bool'
+                ty = frozenset({'bool'})
             else:
-                ty = v[1] if v[1] != 'bool' else None
+                ty = v[1] if v[1] is not None \
+                    and 'bool' not in v[1] else None
             if const is not None and v[1] is None \
                     and opc not in (0x56, 0x57, 0x5C):
                 ty = None
@@ -3220,6 +3323,7 @@ def _raw_may_write_uncached(code: bytes):
     if frames:
         return None
     return frozenset(types), frozenset(slots)
+
 
 def _scan_global_writes(node, globals_declared, global_tapes,
                         writes, calls):

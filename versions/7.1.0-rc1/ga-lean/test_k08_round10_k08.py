@@ -170,13 +170,21 @@ def classify(pairs):
 # moved from amb overflow when the edited segment gained
 # the df-3 surface word 証明), all adjudicated D below.
 # Rare dictionary gains DSIG/RCVT (df0).
+# Compiler26 parallel K05 spec edit (amb 61/62 wording,
+# clauses 527 / amb 70 unchanged): amb 62 gains backtick
+# tokens GETINFO/GFV/GPV, so its weak-surface pairs
+# 62x49/54/356/391/524 move to the compiler23 gated amb
+# slice (both sides backticked; adjudicated D there,
+# same verdicts) and rare gains 62x260 (shared
+# GFV/GPV, adjudicated D below).  Weak-surface
+# 217 -> 212, rare 18 -> 19; no pair is dropped.
 check("weak-generic 355 (18 amb groups, 102 main), "
-      "weak-surface 217 (47 groups, 147 main), rare 18",
-      len(wg) == 355 and len(ws) == 217 and len(rare) == 18
+      "weak-surface 212 (47 groups, 142 main), rare 19",
+      len(wg) == 355 and len(ws) == 212 and len(rare) == 19
       and classify(wg)["amb_groups"] == 18
       and classify(wg)["distinct_main"] == 102
       and classify(ws)["amb_groups"] == 47
-      and classify(ws)["distinct_main"] == 147)
+      and classify(ws)["distinct_main"] == 142)
 check("weak-generic classification snapshot",
       classify(wg) == dict(
           n=355, cond=[118, 135, 83, 19], same_section=5,
@@ -187,19 +195,19 @@ check("weak-generic classification snapshot",
       str(classify(wg)))
 check("weak-surface classification snapshot",
       classify(ws) == dict(
-          n=217, cond=[109, 95, 8, 5], same_section=29,
-          same_line=6, subject_overlap=101, amb_groups=47,
-          distinct_main=147,
-          kinds={"ambPermit": 78, "ambProhib": 125,
+          n=212, cond=[105, 94, 8, 5], same_section=29,
+          same_line=6, subject_overlap=100, amb_groups=47,
+          distinct_main=142,
+          kinds={"ambPermit": 78, "ambProhib": 120,
                  "ambDuty": 2, "ambShould": 12}),
       str(classify(ws)))
 check("rare classification snapshot",
       classify(rare) == dict(
-          n=18, cond=[10, 3, 5, 0], same_section=8,
-          same_line=0, subject_overlap=18, amb_groups=9,
-          distinct_main=14,
+          n=19, cond=[11, 3, 5, 0], same_section=8,
+          same_line=0, subject_overlap=18, amb_groups=10,
+          distinct_main=15,
           kinds={"ambPermit": 7, "ambShould": 2,
-                 "ambProhib": 9}),
+                 "ambProhib": 10}),
       str(classify(rare)))
 
 # --- df partition: specific/generic/rare cover every token -----
@@ -211,20 +219,20 @@ for a in amb:
 spec_set = set(analysis["specific"])
 gen_set = set(analysis["generic"])
 rare_set = set(analysis["rare"])
-check("specific/generic/rare partition all 473 backtick "
-      "object tokens (112/16/345, disjoint)",
-      len(all_tokens) == 473
+check("specific/generic/rare partition all 474 backtick "
+      "object tokens (112/16/346, disjoint)",
+      len(all_tokens) == 474
       and (len(spec_set), len(gen_set), len(rare_set))
-      == (112, 16, 345)
+      == (112, 16, 346)
       and not (spec_set & gen_set)
       and not (spec_set & rare_set)
       and not (gen_set & rare_set)
       and spec_set | gen_set | rare_set == all_tokens)
 check("rare tokens are exactly eligible-df 0..1 "
-      "(df0 155 / df1 190)",
+      "(df0 156 / df1 190)",
       collections.Counter(analysis["df"].get(t, 0)
                           for t in rare_set)
-      == {0: 155, 1: 190})
+      == {0: 156, 1: 190})
 check("every clause/amb token carries exactly one "
       "dictionary id",
       all(len(c["specific_obj_token_ids"])
@@ -244,8 +252,8 @@ chan = {
     "ws": {(a, c) for a, c, _t in ws},
 }
 union = set().union(*chan.values())
-check("amb channels disjoint, union 76+355+18+217=666",
-      sum(len(v) for v in chan.values()) == len(union) == 666)
+check("amb channels disjoint, union 76+355+19+212=662",
+      sum(len(v) for v in chan.values()) == len(union) == 662)
 # Independent recomputation of the backtick/thEmit union:
 # every opposite-modality pair sharing a backtick token or a
 # thEmit code must be in strong/wg/rare (df-independent).
@@ -311,12 +319,12 @@ check("rareTokenNames + weak predicates in lean, no sorry",
                         lean, re.M))
 check("lean header: round10 weak/rare/overflow/boundary "
       "disclosure, UNADJUDICATED overflow residual",
-      "Round 10" in lean[:9000]
-      and "ambWeakGenericCandidatePairs" in lean[:9000]
-      and "ambRareCandidatePairs" in lean[:9000]
-      and "surface" in lean[:9000]
-      and "UNADJUDICATED" in lean[:9000]
-      and "NOT established" in lean[:9000])
+      "Round 10" in lean[:12000]
+      and "ambWeakGenericCandidatePairs" in lean[:12000]
+      and "ambRareCandidatePairs" in lean[:12000]
+      and "surface" in lean[:12000]
+      and "UNADJUDICATED" in lean[:12000]
+      and "NOT established" in lean[:12000])
 
 # --- weak-generic adjudication (355 pairs, 18 groups) ----------
 # Compiler23 integration: the K05 spec edit adds amb
@@ -616,14 +624,13 @@ WS_ADJ = {
     62: ("round23: WS[] whose write-value type cannot "
          "be proved (constant / RS[] origin; fragment "
          "segment, inability reading) stays outside "
-         "may-write tracking; constant-index TH025 duty "
-         "49, PushConst32 duty 356, constant-shift duty "
-         "391 and cast-helper duty 524 share only 定数, "
-         "unsafe clamp-omission duty 54 and unprovable-"
-         "reference TH073 duties 448/449 share only 証明 "
-         "(tape clamp / reference absence, different "
-         "objects and consequences); all different "
-         "actions", {}),
+         "may-write tracking; unprovable-reference "
+         "TH073 duties 448/449 share only 証明 "
+         "(reference absence, different object and "
+         "consequence); compiler26: pairs 49/54/356/"
+         "391/524 moved to the gated amb slice when "
+         "the segment gained backtick tokens, same D "
+         "verdicts there; different actions", {}),
     63: ("compiler10: a global write whose final value "
          "cannot be tracked on some path is outside the "
          "disjunctive-signature propagation and accepted "
@@ -673,7 +680,7 @@ WS_ADJ = {
          "actions", {}),
 }
 
-# --- rare adjudication (18 pairs, 9 groups; compiler8 +4, compiler10 +2) ------
+# --- rare adjudication (19 pairs, 10 groups; compiler26 +1) ------
 RARE_ADJ = {
     34: ("tokens block may reference earlier Tokens.ident "
          "only; geometry bans in top-level declarations are "
@@ -717,6 +724,13 @@ RARE_ADJ = {
          "part in opt-in mode; the default-mode limitation "
          "itself is not withdrawn",
          {"C": [464, 465]}),
+    62: ("compiler26: WS[] whose write-value type "
+         "cannot be proved (GETINFO/GPV/GFV origin; "
+         "fragment segment, inability reading) stays "
+         "outside may-write tracking; clause 260 "
+         "(P_asm stack-effect accounting) shares only "
+         "the backtick tokens GFV/GPV, different "
+         "action", {}),
     67: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; generated CALL emission duty is scope-"
          "disjoint, rest shares only CALL, different "
@@ -749,12 +763,12 @@ def adjudicate(name, pairs, table, total):
 
 
 wg_cats = adjudicate("weak-generic", wg, WG_ADJ, 355)
-ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 217)
-rare_cats = adjudicate("rare", rare, RARE_ADJ, 18)
+ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 212)
+rare_cats = adjudicate("rare", rare, RARE_ADJ, 19)
 check("adjudication categories snapshot wg/ws/rare",
       wg_cats == {"C": 9, "S": 10, "D": 336}
-      and ws_cats == {"C": 22, "S": 6, "D": 189}
-      and rare_cats == {"C": 5, "S": 6, "D": 7},
+      and ws_cats == {"C": 22, "S": 6, "D": 184}
+      and rare_cats == {"C": 5, "S": 6, "D": 8},
       f"{dict(wg_cats)} {dict(ws_cats)} {dict(rare_cats)}")
 
 # --- synthetic df-migration: union preserved, surface counted --

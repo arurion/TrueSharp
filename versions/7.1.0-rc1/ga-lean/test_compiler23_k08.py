@@ -45,6 +45,21 @@ the type-check limitation list vs unsafe clamp-omission
 duty 54.  Tables remapped by identity; confirmed
 contradictions still 0 in this slice.
 
+Compiler26 parallel K05 spec edit (amb 61/62 wording,
+clauses 527 / amb 70 unchanged): amb slice 89 -> 95.
+Amb 62 gains backtick tokens GETINFO/GFV/GPV, so its
+weak-surface pairs 62x49/54/356/391/524 (shared
+定数/証明) move into this gated amb slice, same D
+verdicts as in round10 (constant-index/PushConst32/
+constant-shift/cast-helper duties and the unsafe
+clamp-omission duty vs unprovable WS[] write type);
+61x73 (shared 動的) is new, D: may-write type
+tracking vs the dynamic tape-index TH044 ban are
+different actions.  Compiler26 K08 also adjudicates
+the df 2..5 coded tier of the gated residual (main
+627), so the remaining gated residual is main 6139 /
+ambiguous 1005 (reports/compiler26-k08.md).
+
 Adjudication (every pair read against its spec segments;
 C = complementary/coordinated sides of one mechanism,
 D = different action/object sharing only the surface
@@ -96,7 +111,7 @@ word; confirmed contradictions 0 in this slice):
   every cause is replace), 57x446 (existing instructions
   remaining need a reference proof vs unchanged-glyph
   preservation).
-- Ambiguous D (81): the rest, dominated by generic
+- Ambiguous D (87): the rest, dominated by generic
   shared words (許容 12, 上限/複数/先行/記述/命令列/検査
   5-6 each, フェーズ/内側/経路 4 each); e.g. the 許容
   permissions (comment/string/literal/interpolation/
@@ -115,10 +130,10 @@ Scope limits, stated plainly: this is one more tier
 outside candidate generation, NOT a proof of absence of
 obligation contradiction.  The remaining outside
 partition (gated shared-backtick main 841 / ambiguous 0,
-gated shared-surface residual main 6766 / ambiguous 1005,
+gated shared-surface residual main 6139 / ambiguous 1005,
 share-nothing same-section main 1726 / ambiguous 391,
 share-nothing different-section main 46086 / ambiguous
-12743), bare marker-less duties, ambiguous forms inside
+12741), bare marker-less duties, ambiguous forms inside
 marked segments (23), may/should pairings and Lean
 enumeration of the compiler22 slice remain
 UNADJUDICATED / not done.  No GA/freeze/completion
@@ -190,12 +205,12 @@ check("main slice 67: code-less must x mustNot, both sides "
               for (a, b), (_a, _b, toks)
               in zip(mpairs, gated["main_pairs"]))
       and not (set(mpairs) & main_channel))
-check("amb slice 89: opposite modality, both sides "
+check("amb slice 95: opposite modality, both sides "
       "backticked, no shared backtick token or thEmit code, "
       "shared df 2..5 surface token, disjoint from amb "
-      "channels; kinds prohib 50 / permit 29 / should 7 / "
+      "channels; kinds prohib 55 / permit 30 / should 7 / "
       "duty 3",
-      len(apairs) == 89
+      len(apairs) == 95
       and all(not amb[a]["historical"]
               and clauses[b]["modality"]
               == ex.AMB_OPPOSITE[amb[a]["amb_name"]]
@@ -214,18 +229,18 @@ check("amb slice 89: opposite modality, both sides "
       and not (set(apairs) & amb_channel)
       and collections.Counter(amb[a]["amb_name"]
                               for a, _b in apairs)
-      == {"ambProhib": 50, "ambPermit": 29,
+      == {"ambProhib": 55, "ambPermit": 30,
           "ambShould": 7, "ambDuty": 3})
 check("slice is inside the gated shared-surface category; "
-      "residual main 6833-67=6766 / amb 1094-89=1005 stays "
+      "residual main 6833-67-627=6139 / amb 1100-95=1005 stays "
       "UNADJUDICATED; channel counts "
-      "(65+241+292+2301 / 76+355+18+217+1163)",
+      "(65+241+292+2301 / 76+355+19+212+1163)",
       outside["main_partition"]["gated_shared_surface"]
       == 6833
       and outside["amb_partition"]["gated_shared_surface"]
-      == 1094
-      and 6833 - len(mpairs) == 6766
-      and 1094 - len(apairs) == 1005
+      == 1100
+      and 6833 - len(mpairs) - 627 == 6139
+      and 1100 - len(apairs) == 1005
       and (len(analysis["pairs"]),
            len(analysis["generic_pairs"]),
            len(analysis["surface_pairs"]),
@@ -236,12 +251,12 @@ check("slice is inside the gated shared-surface category; "
            len(amb_an["rare_pairs"]),
            len(amb_an["weak_surface_pairs"]),
            len(amb_an["overflow_pairs"]))
-      == (76, 355, 18, 217, 1163))
+      == (76, 355, 19, 212, 1163))
 check("slice shape: main 50 must / 24 mustNot, cond "
       "classes [30,27,9,1], same-line 0, same-section 4, "
-      "boundary-dependent 30; amb 31 segments / 62 "
-      "opponents (41 coded), cond [27,48,8,6], same-line "
-      "1, boundary-dependent 23; amb-in-marked still 23",
+      "boundary-dependent 30; amb 32 segments / 65 "
+      "opponents (44 coded), cond [31,50,8,6], same-line "
+      "1, boundary-dependent 24; amb-in-marked still 23",
       len({a for a, _b in mpairs}) == 50
       and len({b for _a, b in mpairs}) == 24
       and [sum(ex.cond_overlap_class(clauses[a], clauses[b])
@@ -253,18 +268,18 @@ check("slice shape: main 50 must / 24 mustNot, cond "
               for a, b in mpairs) == 4
       and sum(all(sdf[t] in (2, 5) for t in toks)
               for _a, _b, toks in gated["main_pairs"]) == 30
-      and len({a for a, _b in apairs}) == 31
-      and len({b for _a, b in apairs}) == 62
+      and len({a for a, _b in apairs}) == 32
+      and len({b for _a, b in apairs}) == 65
       and sum(bool(clauses[b]["th_emit"]
                    or clauses[b]["th_mention"])
-              for _a, b in apairs) == 41
+              for _a, b in apairs) == 44
       and [sum(ex.cond_overlap_class(amb[a], clauses[b])
                == k for a, b in apairs)
-           for k in range(4)] == [27, 48, 8, 6]
+           for k in range(4)] == [31, 50, 8, 6]
       and sum(amb[a]["line"] == clauses[b]["line"]
               for a, b in apairs) == 1
       and sum(all(sdf[t] in (2, 5) for t in toks)
-              for _a, _b, toks in gated["amb_pairs"]) == 23
+              for _a, _b, toks in gated["amb_pairs"]) == 24
       and amb_marked == 23)
 
 
@@ -293,7 +308,7 @@ AMB_C = {
     (11, 23), (11, 399), (22, 209), (34, 350), (46, 267),
     (47, 507), (55, 456), (57, 446)}
 check("adjudication covers slice exactly once: main "
-      "C 15 / D 52, amb C 8 / D 81, confirmed "
+      "C 15 / D 52, amb C 8 / D 87, confirmed "
       "contradictions 0 in this slice",
       MAIN_C <= set(mpairs) and len(MAIN_C) == 15
       and AMB_C <= set(apairs) and len(AMB_C) == 8)
@@ -314,16 +329,16 @@ check("false-prohib amb rows pinned: 49/53/55/57/62/66 "
 
 # --- header accounting -----------------------------------------
 check("lean header: compiler23 slice main=67 / "
-      "ambiguous=89 enumerated in Lean, gated residual "
-      "6766/1005 and remaining outside UNADJUDICATED, "
+      "ambiguous=95 enumerated in Lean, gated residual "
+      "6139/1005 and remaining outside UNADJUDICATED, "
       "absence NOT established, no sorry/axiom/"
       "native_decide",
       "round 23 enumerates" in lean_head
       and "gatedSurfaceCandidatePairs (main=\n   67)"
       in lean_head
-      and "ambGatedSurfaceCandidatePairs (ambiguous=\n   89)"
+      and "ambGatedSurfaceCandidatePairs (ambiguous=\n   95)"
       in lean_head
-      and "6766" in lean_head and "1005" in lean_head
+      and "6139" in lean_head and "1005" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -385,9 +400,9 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
       "absorbed; compiler23 gated-surface tier outside "
       "candidate generation enumerated in Lean + "
-      "adjudicated main 67 / amb 89, confirmed "
+      "adjudicated main 67 / amb 95, confirmed "
       "contradictions 0 in that slice; gated residual "
-      "6766/1005 and remaining outside partition counted "
+      "6139/1005 and remaining outside partition counted "
       "in the header and UNADJUDICATED; absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

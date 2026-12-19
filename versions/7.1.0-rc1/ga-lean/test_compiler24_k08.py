@@ -63,10 +63,10 @@ maps .notdef in cmap (281) nor registers U+FFFF (284).
 Scope limits, stated plainly: this is one more tier
 outside candidate generation, NOT a proof of absence of
 obligation contradiction.  The remaining outside
-partition (gated shared-surface residual main 6766 /
+partition (gated shared-surface residual main 6139 /
 ambiguous 1005, share-nothing same-section main 1726 /
 ambiguous 391, share-nothing different-section main
-46086 / ambiguous 12743; round23 integration counts), bare marker-less duties,
+46086 / ambiguous 12741; round23 integration counts), bare marker-less duties,
 ambiguous forms inside marked segments (23), may/should
 pairings and Lean enumeration of the compiler22 slice
 remain UNADJUDICATED / not done.  No GA/freeze/
@@ -153,7 +153,7 @@ check("main slice 841: live must x mustNot, shared "
 check("slice equals the compiler22 partition category "
       "gated_shared_obj pair-for-pair (main 841 / amb 0); "
       "partition and channel counts "
-      "(65+241+292+2301 / 76+355+18+217+1163)",
+      "(65+241+292+2301 / 76+355+19+212+1163)",
       outside["main_partition"]["gated_shared_obj"] == 841
       and outside["amb_partition"].get(
           "gated_shared_obj", 0) == 0
@@ -164,8 +164,8 @@ check("slice equals the compiler22 partition category "
           "nothing_same_section": 1726,
           "channel": 2899, "gated_shared_obj": 841}
       and outside["amb_partition"] == {
-          "nothing_diff_section": 12743, "channel": 1829,
-          "gated_shared_surface": 1094,
+          "nothing_diff_section": 12741, "channel": 1825,
+          "gated_shared_surface": 1100,
           "nothing_same_section": 391,
           "nothing_same_line": 23}
       and (len(analysis["pairs"]),
@@ -178,7 +178,7 @@ check("slice equals the compiler22 partition category "
            len(amb_an["rare_pairs"]),
            len(amb_an["weak_surface_pairs"]),
            len(amb_an["overflow_pairs"]))
-      == (76, 355, 18, 217, 1163))
+      == (76, 355, 19, 212, 1163))
 check("slice shape: 133 must / 44 mustNot, cond classes "
       "[334,430,68,9], same-line 4, same-section 54, "
       "coded side must-only 290 / mustNot-only 267 / "
@@ -587,13 +587,13 @@ check("adjudication categories snapshot C 69 / D 772, "
 # --- header accounting -----------------------------------------
 check("lean header: compiler24 slice main=841 / "
       "ambiguous=0 enumerated in Lean, gated-surface "
-      "residual 6766/1005 and remaining outside "
+      "residual 6139/1005 and remaining outside "
       "UNADJUDICATED, absence NOT established, no "
       "sorry/axiom/native_decide",
       "round 24" in lean_head
       and "(main=841," in lean_head
       and "841, ambiguous=\n   0" in lean_head
-      and "6766" in lean_head and "1005" in lean_head
+      and "6139" in lean_head and "1005" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -663,7 +663,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "tier outside candidate generation enumerated in "
       "Lean + adjudicated main 841 / amb 0, C 69 / "
       "D 772, confirmed contradictions 0 in that slice; "
-      "gated-surface residual 6766/1005 and remaining "
+      "gated-surface residual 6139/1005 and remaining "
       "outside partition counted in the header and "
       "UNADJUDICATED; absence of contradiction "
       "unproven; no GA/freeze declaration)")
