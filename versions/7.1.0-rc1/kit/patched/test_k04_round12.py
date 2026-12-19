@@ -193,16 +193,18 @@ check("compiler14: deadlock pairs resolved "
       "(55 superseding, 0 pending duplicates)",
       len(multi) == 55 and len(dup_pending) == 0,
       f"superseding={len(multi)} pending={len(dup_pending)}")
-# compiler15 pin, with reason: one further budget-440s
-# continuation run resolved 2,160 more glyphs (Tangut 720,
-# Sazanami 1,440) with no new duplicate/pending records, so
-# effective records are 15,278 and censored-by-budget
-# unstarted glyphs (absent from the data, counted in
-# reports/compiler15-k04.md) fell 4,265 -> 2,105.  A further
-# continuation run must update this pin with its reason.
-check("compiler15: continuation resolved 2160 more "
-      "(15278 effective, 0 DIFFERENT/unknown)",
-      len(r12) == 15278
+# compiler16 pin, with reason: the final continuation run
+# (3 workers, batch 60, 30s guard, budget 1200s; reports/
+# compiler16-k04.md) resolved the last 2,105 censored
+# glyphs (Tangut 1,420, Sazanami 685) with no new
+# duplicate/pending records, so effective records are
+# 17,383 = all round11-unmeasured Tangut/Sazanami glyphs
+# and censored-by-budget unstarted glyphs fell 2,105 -> 0
+# for these two fonts.  (compiler15 pin was 15,278
+# effective after resolving 2,160, censored 4,265 -> 2,105.)
+check("compiler16: censored exhausted "
+      "(17383 effective, 0 DIFFERENT/unknown)",
+      len(r12) == 17383
       and sum(r["comparison"] == "DIFFERENT" for r in r12) == 0
       and sum("unknown" in r["comparison"] for r in r12) == 0,
       f"effective={len(r12)}")

@@ -4,25 +4,25 @@
    "population_contour_glyphs": 6893,
    "round11_measured": 1373,
    "round11_unmeasured": 5520,
-   "round12_records": 4100,
-   "round12_raw_records": 4100,
+   "round12_records": 5520,
+   "round12_raw_records": 5520,
    "superseding_records": 0,
    "categories": {
-    "same": 4100
+    "same": 5520
    },
-   "resolved": 4100,
+   "resolved": 5520,
    "different": 0,
    "unknown": 0,
-   "censored_by_budget_unstarted": 1420,
-   "censored_total": 1420,
-   "exposed_both_versions_run": 4100,
-   "exposed_edges": 84592,
-   "multi_exposed_edges": 62836,
-   "cpu_cur_s": 935.3,
-   "cpu_old_s": 920.4,
-   "cpu_screen_s": 79.8,
+   "censored_by_budget_unstarted": 0,
+   "censored_total": 0,
+   "exposed_both_versions_run": 5520,
+   "exposed_edges": 111101,
+   "multi_exposed_edges": 82473,
+   "cpu_cur_s": 1216.5,
+   "cpu_old_s": 1198.2,
+   "cpu_screen_s": 106.8,
    "bins_resolved": {
-    "100-199": 2812,
+    "100-199": 4232,
     "200-399": 1139,
     "50-99": 149
    },
@@ -32,40 +32,40 @@
    "population_contour_glyphs": 13525,
    "round11_measured": 1662,
    "round11_unmeasured": 11863,
-   "round12_records": 11178,
-   "round12_raw_records": 11233,
+   "round12_records": 11863,
+   "round12_raw_records": 11918,
    "superseding_records": 55,
    "categories": {
     "dup_resolved": 299,
-    "identical_by_alpha0_or_no_curve_edge": 172,
-    "same": 10707
+    "identical_by_alpha0_or_no_curve_edge": 173,
+    "same": 11391
    },
-   "resolved": 11178,
+   "resolved": 11863,
    "different": 0,
    "unknown": 0,
-   "censored_by_budget_unstarted": 685,
-   "censored_total": 685,
-   "exposed_both_versions_run": 10707,
-   "exposed_edges": 147171,
-   "multi_exposed_edges": 1647,
-   "cpu_cur_s": 1309.3,
-   "cpu_old_s": 1339.3,
-   "cpu_screen_s": 120.7,
+   "censored_by_budget_unstarted": 0,
+   "censored_total": 0,
+   "exposed_both_versions_run": 11391,
+   "exposed_edges": 154601,
+   "multi_exposed_edges": 1698,
+   "cpu_cur_s": 1376.1,
+   "cpu_old_s": 1406.4,
+   "cpu_screen_s": 127.1,
    "bins_resolved": {
     "0-19": 155,
     "100-199": 4107,
     "20-49": 1159,
-    "50-99": 5757
+    "50-99": 6442
    },
    "max_cur_cpu_s": 1.255
   }
  },
  "total": {
   "round11_unmeasured": 17383,
-  "resolved": 15278,
+  "resolved": 17383,
   "different": 0,
   "unknown": 0,
-  "censored_total": 2105,
-  "exposed_both_versions_run": 14807
+  "censored_total": 0,
+  "exposed_both_versions_run": 16911
  }
 }
