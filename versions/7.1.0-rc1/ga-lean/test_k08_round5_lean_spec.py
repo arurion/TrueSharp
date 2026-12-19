@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:17000]  # widened round 12, compiler21
+head = main[:19000]  # widened round 12, compiler21/27
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -172,11 +172,19 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # gated shared-backtick slice predicate, live lists,
 # chunked pair-list proof and non-vacuity; the two
 # synthetic witnesses are private defs and not counted
-# by the anchored ^def count; reports/compiler24-k08.md).
-check("header declaration snapshot 321/527/54/43/1 = 946 matches",
-      decl == {"theorem": 321, "def": 527, "inductive": 54,
+# by the anchored ^def count; reports/compiler24-k08.md)
+# and 938 -> 946 in compiler26 (theorem +5 / def +3:
+# gated coded-surface df 2..5 slice predicate, chunked
+# pair-list proof and non-vacuity; reports/
+# compiler26-k08.md) and 946 -> 961 in compiler27
+# (theorem +9 / def +6: gated band-surface df 6..8
+# slice predicates, chunked pair-list proofs and
+# non-vacuity, main and ambiguous; reports/
+# compiler27-k08.md).
+check("header declaration snapshot 330/533/54/43/1 = 961 matches",
+      decl == {"theorem": 330, "def": 533, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "321/527/54/43/1 = 946" in head, str(decl))
+      and "330/533/54/43/1 = 961" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

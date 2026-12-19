@@ -2936,11 +2936,14 @@ def _is_unknown_raw(node) -> bool:
 # (分岐合流の和集合)、GC[]/MD[] を px、同単位同士の除算を
 # int、同じ raw 内で全経路書込み済みの既知スロットへの
 # RS[] をその書込み型、候補全てが型証明できる動的
-# CINDEX/MINDEX を候補型の和集合として追跡する。GETINFO は
-# 計画段の固定効果表 (storage_plan._RAW_EFFECT) が VM 意味論
-# (1 pop/1 push) と食い違う (0 pop/1 push) ため、型付き
-# 由来にすると計画段 TH116 との診断順序が形依存で変わるので
-# 対象外のまま残す。GPV/GFV (F2Dot14 成分) はスカラー型に
+# CINDEX/MINDEX を候補型の和集合として追跡する。compiler27 で
+# GETINFO = int を加えた: 計画段 (storage_plan._RAW_EFFECT) と
+# ガード生成 (ws_guard._EFFECT) の固定効果表が VM 意味論
+# (1 pop/1 push) と食い違う (0 pop/1 push) 誤りを是正したため、
+# 計画段 TH116・ガード分類・型診断が同じスタックモデルで
+# 一致する (是正前は正当形の誤 TH116 と、既存スロットへの
+# 無ガード書込みを受理する形があった)。GPV/GFV (F2Dot14
+# 成分) はスカラー型に
 # 対応が無いため対象外である。書込み値の
 # 型が証明できない WS[] (定数・上記以外の RS[] 由来等。定数 0
 # はゼロ多相で自由型になるため含む)・スタック効果が証明
@@ -3185,6 +3188,12 @@ def _raw_may_write_uncached(code: bytes):
                 return None
             stack.append((None, frozenset({'px'})))
         elif opc in (0x4B, 0x4C):                  # MPPEM/MPS = int
+            stack.append((None, frozenset({'int'})))
+        elif opc == 0x88:                          # GETINFO = int
+            # selector を pop し情報ビット列を push する
+            # (compiler27。計画段・ガード表の是正と同時)。
+            if pops(1) is None:
+                return None
             stack.append((None, frozenset({'int'})))
         elif opc == 0x20:                          # DUP
             if not stack:

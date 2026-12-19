@@ -21,9 +21,9 @@ may-write 代替として追跡する (スロット論理同一性は従来ど�
 ゼロ多相で自由型であり、代替にしても存在量化の最終値検査では
 制約を作れない。int と決め付けると単位ゼロ書込みを誤拒否
 する)、注釈なし素通り (既定変更は後方互換を壊すため
-strict_types オプトインのまま)、GETINFO 由来 (計画段の固定
-効果表が VM 意味論と食い違い TH116 診断順序が形依存になる)、
-GPV/GFV 由来 (F2Dot14 成分に対応するスカラー型が無い)、
+strict_types オプトインのまま)、GPV/GFV 由来 (F2Dot14
+成分に対応するスカラー型が無い。GETINFO 由来は compiler27
+で計画段・ガード表を是正し int として追跡対象へ移した)、
 定数・未知 RS[] 由来、片枝のみ書込み済みスロットへの RS[]。
 
 生成バイト列は不変 (代表13件の payload ハッシュを
@@ -174,11 +174,13 @@ BASELINE = {
 def main() -> int:
     may = gen._raw_may_write
     # --- 解析そのもの ---
-    check("解析: GC/MD 由来は px、GETINFO/GPV 由来は対象外",
+    check("解析: GC/MD 由来は px、GPV 由来は対象外"
+          " (GETINFO は compiler27 で int 追跡)",
           may(WS_GC[1]) == (frozenset({'px'}), frozenset({153}))
           and may(WS_MD[1]) == (frozenset({'px'}),
                                  frozenset({153}))
-          and may(WS_GETINFO[1]) is None
+          and may(WS_GETINFO[1]) == (frozenset({'int'}),
+                                      frozenset({153}))
           and may(WS_GPV[1]) is None)
     check("解析: 分岐合流の型集合和集合と証明不能合流",
           may(WS_MERGE[1]) == (frozenset({'int', 'px'}),
