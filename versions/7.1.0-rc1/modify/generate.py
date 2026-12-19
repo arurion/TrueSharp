@@ -1543,33 +1543,38 @@ def _evaluate_constraints(ctx: _AstCtx, what):
                 if not all(_key_current(ctx, k) for k in vars_):
                     continue        # stale な束縛は落とす
                 slot_tys = [_slot_type(ctx, k) for k in vars_]
-                if any(ty is not None for ty in slot_tys):
+                known = [(i, ty) for i, ty in enumerate(slot_tys)
+                         if ty is not None]
+                if known:
                     poss = [p for p in poss
-                            if all(ty is None or ty == t
-                                   for ty, t in zip(slot_tys, p))]
+                            if all(p[i] == ty for i, ty in known)]
                 if not poss:
                     _bad(f"{what} 乗除剰余の型可能性が尽きた "
                          f"({[k[1] if k[0] != 'expr' else '式結果' for k in vars_]})",
                          code='TH104')
                 kept.append([cid, vars_, poss])
-                type_sets = [set() for _ in vars_]
-                for p in poss:
-                    for i, t in enumerate(p):
-                        type_sets[i].add(t)
+                # compiler20: 列単位で処理する (変数対ごとの
+                # 全可能性走査は端点数の多い射影制約で
+                # 変数数^2×可能性数になるため)。列が完全一致
+                # する変数対だけが全可能性で型一致する。
+                columns = list(zip(*poss)) if vars_ else []
                 for i, key in enumerate(vars_):
-                    types = type_sets[i]
+                    types = set(columns[i])
                     if len(types) == 1 \
                             and slot_tys[i] is None:
                         _refine_slot(ctx, key, next(iter(types)),
                                      what)
                         changed = True
                 labels = [_origin_labels(ctx, k) for k in vars_]
-                for i in range(len(vars_)):
-                    for j in range(i + 1, len(vars_)):
-                        if labels[i] and labels[j] and all(
-                                p[i] == p[j] for p in poss):
-                            for a in labels[i]:
-                                for b in labels[j]:
+                by_column: dict = {}
+                for i, column in enumerate(columns):
+                    if labels[i]:
+                        by_column.setdefault(column, []).append(i)
+                for group in by_column.values():
+                    for x in range(len(group)):
+                        for y in range(x + 1, len(group)):
+                            for a in labels[group[x]]:
+                                for b in labels[group[y]]:
                                     if a != b:
                                         ctx.param_eq_seen.add(
                                             frozenset((a, b)))
@@ -1652,9 +1657,13 @@ def _add_general_constraint(ctx: _AstCtx, vars_, poss, what,
         return
     # 同一変数・同一可能性集合の重複登録は避ける (入れ子式の
     # 検証・dest 結び付け・文脈絞込で同じ制約が繰り返し現れる)。
-    poss_set = frozenset(poss)
+    poss_set = None
     for _cid, cvars, cposs in ctx.constraints:
-        if cvars == vars_ and frozenset(cposs) == poss_set:
+        if cvars != vars_:
+            continue
+        if poss_set is None:
+            poss_set = frozenset(poss)
+        if frozenset(cposs) == poss_set:
             _evaluate_constraints(ctx, what)
             return
     ctx.constraints.append(
@@ -1751,13 +1760,18 @@ def _union_constraint_projected(endpoints, poss, var_endpoints,
     if not any(alt_rows):
         return list(range(len(var_endpoints))), []
 
+    # compiler20: 代替ごとの被覆端点集合は保持端点の削減で
+    # 変わらないため先に求める (見積りは削減のたびに走る)。
+    alt_covered = [set(rows[0]) if rows else set()
+                   for rows in alt_rows]
+
     def estimate(kept_eps):
         total = 0
-        for rows in alt_rows:
+        for rows, covered in zip(alt_rows, alt_covered):
             if not rows:
                 continue
-            covered = set(rows[0]) & kept_eps
-            total += len(rows) * 5 ** len(kept_eps - covered)
+            free = len(kept_eps) - len(kept_eps & covered)
+            total += len(rows) * 5 ** free
             if total > cap:
                 return total
         return total
@@ -1776,19 +1790,16 @@ def _union_constraint_projected(endpoints, poss, var_endpoints,
             # 見積り超過は重複分だけであるためそのまま進む。
             break
         kept_pos.remove(droppable[-1])
-    kept_eps = {var_endpoints[i] for i in kept_pos}
     from itertools import product
     projected: set = set()
+    kept_var_eps = [var_endpoints[i] for i in kept_pos]
     for rows in alt_rows:
         for values in rows:
-            free_eps = [ei for ei in kept_eps
-                        if ei not in values]
-            for free in product(_ALL_TYPES,
-                                repeat=len(free_eps)):
-                assign = dict(values)
-                assign.update(zip(free_eps, free))
-                projected.add(tuple(
-                    assign[var_endpoints[i]] for i in kept_pos))
+            # 保持位置ごとに、代替行で定まる型か全型かを
+            # 選択肢として直積を取る (従来の自由展開と同値)。
+            choices = [(values[ei],) if ei in values
+                       else _ALL_TYPES for ei in kept_var_eps]
+            projected.update(product(*choices))
     return kept_pos, sorted(projected)
 
 
@@ -3431,7 +3442,13 @@ def _free_part():
 # 可能性数上限により別途打ち切る)。そのため端点数だけは
 # 指数的爆発の要因にならず、16 から 32 へ広げても
 # 代替64・総可能性16,384の上限が作業量を抑える。
-_UNION_MAX_EPS = 32
+# compiler20: 消費側のうち端点数に比例しない作業
+# (最終値射影の自明判定・構築、遅延制約評価の変数対走査、
+# 呼出側射影の見積り・自由展開) を意味論不変で抑えた上で
+# 端点上限を 64 へ広げる。代替64・総可能性16,384は不変で、
+# 端点×代替は高々4,096、射影制約は最大6端点・可能性
+# 16,384件に抑えられる。
+_UNION_MAX_EPS = 64
 _UNION_MAX_ALTS = 64
 _UNION_MAX_POSS = 16384
 
@@ -3641,6 +3658,9 @@ def _keep_candidates(parts, eps, max_keep):
             if ep in freq:
                 freq[ep] += w / max(1, len(part_eps))
     order = {ep: i for i, ep in enumerate(eps)}
+    # compiler20: part 端点集合は候補生成中不変のため先に
+    # 求める (端点×part の内側で集合を組み直さない)。
+    part_ep_sets = [set(part_eps) for part_eps, _poss in parts]
 
     def coverage_greedy(seed=()):
         keep = list(dict.fromkeys(
@@ -3653,13 +3673,13 @@ def _keep_candidates(parts, eps, max_keep):
                 if ep in keep_set:
                     continue
                 gain = 0.0
-                for (part_eps, _poss), w in zip(parts, weights):
+                for part_eps, w in zip(part_ep_sets, weights):
                     if ep not in part_eps or not w:
                         continue
-                    hit = keep_set.intersection(part_eps)
+                    hit = keep_set & part_eps
                     if not hit:
                         gain += w
-                    elif hit | {ep} >= set(part_eps):
+                    elif hit | {ep} >= part_eps:
                         gain += 0.5 * w
                     else:
                         gain += 0.25 * w
@@ -3958,7 +3978,8 @@ def _alts_part(alts):
     10,505件で上限内)。compiler18: 6〜32個は端点全体へ
     展開せず、各代替端点との対角 part の和集合形式として
     保持する (展開した可能性集合と等しく、選ばれなかった
-    端点は代替ごとに自由である)。33個以上は None。"""
+    端点は代替ごとに自由である)。compiler20 で64個まで
+    広げ、65個以上は None。"""
     alts = sorted(set(alts), key=repr)
     if not alts or len(alts) > _UNION_MAX_EPS:
         return None
@@ -5398,19 +5419,18 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                 if len(poss) > poss_cap:
                     return None
                 continue
-            free_assigns = list(product(
-                _ALL_TYPES, repeat=len(free_pos)))
+            # compiler20: 位置ごとに、射影行で定まる型か
+            # 全型かを選択肢として直積を取る (従来の自由
+            # 展開と同値。上限超過は base ごとに判定する)。
+            present_pos = [i for i, _j in present]
             for base in bases:
-                row = [None] * len(subset)
-                row[-1] = base[-1]
-                for (i, _j), ty in zip(present, base):
-                    row[i] = ty
-                for free in free_assigns:
-                    for i, ty in zip(free_pos, free):
-                        row[i] = ty
-                    poss.add(tuple(row))
-                    if len(poss) > poss_cap:
-                        return None
+                choices: list = [_ALL_TYPES] * len(subset)
+                for i, ty in zip(present_pos, base):
+                    choices[i] = (ty,)
+                choices[-1] = (base[-1],)
+                poss.update(product(*choices))
+                if len(poss) > poss_cap:
+                    return None
         if not poss or len(poss) >= 5 ** len(subset):
             return None
         # 端点順は既存選言シグネチャと同じ正規形へ揃える
@@ -5444,6 +5464,15 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
     total_poss = sum(len(part_poss) for _e, part_poss in parts)
     part_result_types = [
         {p[-1] for p in part_poss} for _e, part_poss in parts]
+    # compiler20: 自明判定・順位付けで繰り返し使う part
+    # 端点集合と、全型に及ぶ代替の端点集合を先に求める。
+    # 部分集合の列挙数は端点数に対して組合せ的に増える
+    # ため、自明判定は全型代替が無い形では即座に偽とする。
+    part_ep_sets = [set(part_eps) for part_eps, _p in parts]
+    trivial_ep_sets = [
+        ep_set for ep_set, result_types
+        in zip(part_ep_sets, part_result_types)
+        if len(result_types) >= len(_ALL_TYPES)]
 
     def subsets(extra):
         """dst + (pre) + extra 個の他端点の部分集合列。"""
@@ -5464,19 +5493,19 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
         # 代替がある射影は自明になるため構築しない
         # (呼出前値代替を含む部分集合で呼出前端点を
         # 含まないもの等)。
-        return any(
-            not set(part_eps) & set(subset[:-1])
-            and len(result_types) >= len(_ALL_TYPES)
-            for (part_eps, _poss), result_types
-            in zip(parts, part_result_types))
+        if not trivial_ep_sets:
+            return False
+        chosen = set(subset[:-1])
+        return any(not ep_set & chosen
+                   for ep_set in trivial_ep_sets)
 
     def subset_score(subset):
         """代替 part の被覆による部分集合の順位付け。"""
         chosen = set(subset[:-1])
         score = 0.0
-        for (part_eps, _poss), result_types in zip(
-                parts, part_result_types):
-            inter = len(chosen.intersection(part_eps))
+        for (part_eps, _poss), ep_set, result_types in zip(
+                parts, part_ep_sets, part_result_types):
+            inter = len(chosen & ep_set)
             if part_eps and inter == len(part_eps):
                 score += 2.0
             elif inter:

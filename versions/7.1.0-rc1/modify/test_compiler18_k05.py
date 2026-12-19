@@ -240,20 +240,24 @@ def main() -> int:
           and materialized[0] == tuple(eps6)
           and set(materialized[1]) == brute,
           f"({len(brute)}件)")
-    check("代替33個コピー part は追跡不能 (None)",
-          gen._alts_part([('param', i) for i in range(33)])
-          is None)
+    # compiler20: 端点上限64へ拡張したため代替33個は
+    # 和集合形式で追跡する (旧残FAILの追随)。
+    check("代替33個コピー part は和集合形式 (compiler20)",
+          gen._is_union_part(
+              gen._alts_part([('param', i) for i in range(33)])))
     part5 = gen._alts_part([('param', i) for i in range(5)])
     check("代替5個コピー part は従来の展開形のまま",
           not gen._is_union_part(part5)
           and len(part5[1]) == 10505)
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 互いに素18枝戻り値 "
-              "(端点数が和集合形式の上限32超え)",
-              disjoint(18, USE_FR))
-    expect_ok("残FAIL: 枝違いコピー33代替戻り値",
-              copy_prog(33, USE_FR))
+    # compiler20: 端点上限64へ拡張したため互いに素18枝・
+    # 代替33個コピーは TH104 になる (旧残FAILの追随。
+    # 新しい上限超えは test_compiler20_k05.py で明示)。
+    expect_error("互いに素18枝戻り値 (compiler20で追跡)",
+                 "TH104", disjoint(18, USE_FR))
+    expect_error("枝違いコピー33代替戻り値 (compiler20で追跡)",
+                 "TH104", copy_prog(33, USE_FR))
     expect_ok("残FAIL: 未知書込みが残る条件付き最終値",
               fn_g([('if', COND, [('raw', b'\x00')],
                      [A('g', BIN('*', V('p'), V('q')))]),

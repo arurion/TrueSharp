@@ -30,17 +30,16 @@ import check_lean_split as c  # noqa: E402
 def main():
     report, parsed, _main = c.analyse()
 
-    # compiler18 integration: generated tables regenerated/synced
-    # after the 5.7.6.4 alternative-union endpoint-cap spec edit
+    # compiler20 integration: generated tables regenerated/synced
+    # after the 5.7.6.4 endpoint-cap 32->64 spec edit
     # (main still 13136 lines, clauses 526, amb 66; candidate pair
-    # sets and shared-token df identical to compiler17, so no
-    # moved pair and residual stays 1685/922, per
-    # reports/compiler18.md; generated-table diff is the spec
-    # hash line only);
+    # sets identical, no moved pair, residual stays 1685/922,
+    # per reports/compiler20.md; generated-table diff is the
+    # spec hash line only);
     # pin follows the current file identity only.
     assert report["main_lines"] == 13136, report["main_lines"]
     assert report["main_sha256"] == (
-        "a042fdfe3e89f9288f0b1fc494ec959c59604bca2098c28f3045393f42ef3937")
+        "526a80dae5a312dbc6bc371833cac2ea0db6d14b2c4ad40a4225070963fdc7c2")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {
