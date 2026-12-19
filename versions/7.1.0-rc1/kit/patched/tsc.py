@@ -75,7 +75,7 @@ _fx((0x5A, 0x5B), 2, 1)               # AND/OR
 _fx((0x5C,), 1, 1)                    # NOT
 _fx((0x5E, 0x5F), 1, 0)               # SDB/SDS
 _fx(range(0x60, 0x64), 2, 1)          # ADD/SUB/DIV/MUL
-_fx(range(0x64, 0x68), 1, 1)          # NEG/ABS/FLOOR/CEILING
+_fx(range(0x64, 0x68), 1, 1)          # ABS/NEG/FLOOR/CEILING
 _fx(range(0x68, 0x70), 1, 1)          # ROUND/NROUND
 _fx((0x70,), 2, 0)                    # WCVTF
 _fx((0x76, 0x77), 1, 0)               # SROUND/S45ROUND
@@ -117,14 +117,31 @@ def _fold_fixed(b, vals):
     """Exact constant fold for count determination, or None.
 
     vals are popped top-first.  Only operations whose VM result
-    is exact integer arithmetic are folded; MUL/DIV (F26Dot6
-    rounding is implementation-defined) and ODD/EVEN stay
-    unknown, so a count derived from them remains MayLeakAsm.
+    is exact integer arithmetic are folded.  MUL/DIV are
+    F26Dot6 operations whose rounding is implementation-defined
+    (spec 7.3.2), so they fold only when the mathematical
+    result is exact -- (c*a) divisible by 64 for MUL, (c*64)
+    divisible by a for DIV -- and the intermediate product
+    fits in signed 32 bits, so no rounding or intermediate
+    overflow convention can change the value (compiler30).
+    A non-exact MUL/DIV count stays unknown (MayLeakAsm), as
+    do ODD/EVEN and ROUND/NROUND (round state / unspecified
+    rounding), whose results are not exact integer arithmetic.
     """
     if any(v is None for v in vals):
         return None
     if len(vals) == 2:
         a, c = vals          # a = top, c = below it
+        if b == 0x63:                    # MUL: (c * a) / 64
+            p = c * a
+            if p % 64 == 0 and abs(p) <= 2 ** 31 - 1:
+                return p // 64
+            return None
+        if b == 0x62:                    # DIV: (c * 64) / a
+            if a and (c * 64) % a == 0 \
+                    and abs(c * 64) <= 2 ** 31 - 1:
+                return (c * 64) // a
+            return None
         r = {0x50: int(c < a), 0x51: int(c <= a),
              0x52: int(c > a), 0x53: int(c >= a),
              0x54: int(c == a), 0x55: int(c != a),
@@ -141,28 +158,36 @@ def _fold_fixed(b, vals):
     return None
 
 
-def raw_may_leak(code):
-    """True if a raw asm byte column may leak or reset the stack.
+def _raw_may_leak_state(code, entry_loop=None):
+    """(may_leak, exit_loop) for a raw asm byte column.
 
     Abstract interpretation over a constant stack (int or None
     for unknown) plus the loop register.  The entry loop value
-    is unknown (a preceding raw block or generated column may
-    have left any value; only the fn entry/exit GS restore
-    pins it), so a loop consumer is resolved only when an
-    in-column constant SLOOP (k >= 1) established the count on
-    every path; after consumption loop is 1.  A delta count
-    must be an in-column constant n >= 0.  CINDEX/MINDEX are
-    self-contained only with a constant in-range index (spec
-    E09 dynamic-index rule); a dynamic or out-of-range index
-    can read/move caller stack elements and is MayLeakAsm.
-    Anything not provably balanced and self-contained (final
-    depth 0, never popping below the column's own pushes,
-    branch depths matched) is MayLeakAsm.
+    is unknown unless the caller proves it (compiler30:
+    may_leak_fns passes the exit loop of an immediately
+    preceding raw statement in the same fn body, with no
+    intervening statement; a preceding raw block separated by
+    generated code, or a call, may have left any value, and
+    only the fn entry/exit GS restore pins it, so the fn-entry
+    value is not assumed here -- standalone tsc generation has
+    no entry restore).  A loop consumer is resolved only when
+    the count is a proven constant >= 1 on every path; after
+    consumption loop is 1.  A delta count must be an in-column
+    constant n >= 0.  CINDEX/MINDEX are self-contained only
+    with a constant in-range index (spec E09 dynamic-index
+    rule); a dynamic or out-of-range index can read/move
+    caller stack elements and is MayLeakAsm.  Anything not
+    provably balanced and self-contained (final depth 0, never
+    popping below the column's own pushes, branch depths
+    matched) is MayLeakAsm.  exit_loop is the proven loop
+    value at column exit (int >= 1) or None; it is meaningful
+    only when may_leak is False.
     """
     if not isinstance(code, (bytes, bytearray)):
-        return True
+        return True, None
     stack = []       # int constants or None, bottom..top
-    loop = None      # int >= 1 or None (unknown)
+    loop = entry_loop if isinstance(entry_loop, int) \
+        and entry_loop >= 1 else None
     # frames: [entry_stack, entry_loop, then_stack|None, then_loop]
     frames = []
     i, n = 0, len(code)
@@ -170,21 +195,21 @@ def raw_may_leak(code):
         b = code[i]; i += 1
         if 0xB0 <= b <= 0xB7:
             k = b - 0xB0 + 1
-            if i + k > n: return True
+            if i + k > n: return True, None
             stack.extend(code[i:i + k]); i += k
         elif 0xB8 <= b <= 0xBF:
             k = b - 0xB8 + 1
-            if i + 2 * k > n: return True
+            if i + 2 * k > n: return True, None
             for j in range(k):
                 stack.append(int.from_bytes(
                     code[i + 2 * j:i + 2 * j + 2], 'big',
                     signed=True))
             i += 2 * k
         elif b in (0x40, 0x41):
-            if i >= n: return True
+            if i >= n: return True, None
             k = code[i]; i += 1
             w = 1 if b == 0x40 else 2
-            if i + w * k > n: return True
+            if i + w * k > n: return True, None
             for j in range(k):
                 stack.append(code[i + j] if w == 1 else
                              int.from_bytes(
@@ -192,71 +217,76 @@ def raw_may_leak(code):
                                  'big', signed=True))
             i += w * k
         elif b == 0x58:                    # IF
-            if not stack: return True
+            if not stack: return True, None
             stack.pop()
             frames.append([list(stack), loop, None, None])
         elif b == 0x1B:                    # ELSE
-            if not frames or frames[-1][2] is not None: return True
+            if not frames or frames[-1][2] is not None: return True, None
             frames[-1][2] = list(stack); frames[-1][3] = loop
             stack = list(frames[-1][0]); loop = frames[-1][1]
         elif b == 0x59:                    # EIF
-            if not frames: return True
+            if not frames: return True, None
             entry, entry_loop, then, then_loop = frames.pop()
             other = then if then is not None else entry
             other_loop = then_loop if then is not None \
                 else entry_loop
-            if len(other) != len(stack): return True
+            if len(other) != len(stack): return True, None
             stack = [x if x == y else None
                      for x, y in zip(other, stack)]
             loop = other_loop if other_loop == loop else None
         elif b == 0x17:                    # SLOOP
-            if not stack: return True
+            if not stack: return True, None
             v = stack.pop()
             loop = v if isinstance(v, int) and v >= 1 else None
         elif b in _LOOP_POPS:
-            if loop is None: return True
+            if loop is None: return True, None
             pops = loop + _LOOP_POPS[b]
-            if len(stack) < pops: return True
+            if len(stack) < pops: return True, None
             del stack[len(stack) - pops:]
             loop = 1
         elif b in _DELTA_OPS:
-            if not stack: return True
+            if not stack: return True, None
             v = stack.pop()
             if not isinstance(v, int) or v < 0 \
                     or len(stack) < 2 * v:
-                return True
+                return True, None
             del stack[len(stack) - 2 * v:]
         elif b == 0x20:                    # DUP
-            if not stack: return True
+            if not stack: return True, None
             stack.append(stack[-1])
         elif b == 0x23:                    # SWAP
-            if len(stack) < 2: return True
+            if len(stack) < 2: return True, None
             stack[-1], stack[-2] = stack[-2], stack[-1]
         elif b == 0x24:                    # DEPTH (caller depth)
             stack.append(None)
         elif b in (0x25, 0x26):            # CINDEX / MINDEX
-            if not stack: return True
+            if not stack: return True, None
             idx = stack.pop()
             if not isinstance(idx, int) \
                     or not 1 <= idx <= len(stack):
-                return True
+                return True, None
             if b == 0x25:
                 stack.append(stack[-idx])
             else:
                 stack.append(stack.pop(-idx))
         elif b == 0x8A:                    # ROLL
-            if len(stack) < 3: return True
+            if len(stack) < 3: return True, None
             a, c, d = stack.pop(), stack.pop(), stack.pop()
             stack.extend([c, a, d])
         elif b in _RAW_FIXED:
             pops, pushes = _RAW_FIXED[b]
-            if len(stack) < pops: return True
+            if len(stack) < pops: return True, None
             vals = [stack.pop() for _ in range(pops)]
             result = _fold_fixed(b, vals) if pushes == 1 else None
             stack.extend([result] * pushes)
         else:
-            return True
-    return bool(frames) or bool(stack)
+            return True, None
+    return bool(frames) or bool(stack), loop
+
+def raw_may_leak(code):
+    """True if a raw asm byte column may leak or reset the stack,
+    with unknown entry loop (see _raw_may_leak_state)."""
+    return _raw_may_leak_state(code)[0]
 
 def _ast_nodes(node):
     if isinstance(node, tuple):
@@ -273,13 +303,38 @@ def may_leak_fns(functions):
     functions: name -> dict with 'body' (scalar AST) or the body
     list itself.  A function qualifies when its body contains a
     raw_may_leak asm column or calls a qualifying function.
+
+    Compiler30: consecutive top-level raw statements carry the
+    proven exit loop of one into the entry of the next (no
+    generated code intervenes between adjacent raw statements,
+    so the register value is exactly the preceding column's
+    exit value).  Any intervening statement, and any nested
+    raw (inside if/while/...), breaks the chain: its entry
+    loop is unknown again.  The fn-entry loop is not assumed
+    to be 1 (standalone generation has no entry GS restore).
     """
     direct, calls = set(), {}
     for name, fn in (functions or {}).items():
         body = fn.get('body') if isinstance(fn, dict) else fn
         calls[name] = set()
+        judged = set()
+        if isinstance(body, list):
+            entry_loop = None
+            for st in body:
+                if isinstance(st, tuple) and len(st) >= 2 \
+                        and st[0] == 'raw':
+                    leak, exit_loop = _raw_may_leak_state(
+                        st[1], entry_loop)
+                    judged.add(id(st))
+                    if leak:
+                        direct.add(name)
+                        entry_loop = None
+                    else:
+                        entry_loop = exit_loop
+                else:
+                    entry_loop = None
         for node in _ast_nodes(body or []):
-            if not node:
+            if not node or id(node) in judged:
                 continue
             if node[0] == 'raw' and len(node) >= 2 \
                     and raw_may_leak(node[1]):

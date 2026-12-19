@@ -1312,6 +1312,12 @@ class Compiler:
         # glyph (Phase 4 when batches) are peak-accounted on
         # top of d_cur instead of at entry depth 0.
         self._asm_residual = {}
+        # (ctx, gi, fn) -> asm loop/ZP state tracking record
+        # (compiler30): proven (loop, zp) exit state of the
+        # preceding asm block in the context, its structure
+        # path/span/body, and structure-entry states for else
+        # siblings.  See stab_asm_stage.
+        self._asm_state = {}
         # (ctx, gi, fn) -> [(asm_pos, residual_after), ...] in
         # source order, so expression/tape floors in the same
         # context compose on the residual depth at their own
@@ -6346,15 +6352,25 @@ class Compiler:
 
     # ---------- stab / asm validation ----------
     def _scan_blocks(self, body, want):
-        """Yield (inner_toks, flags, pos, context) for want blocks at any
-        nesting; context in glyph/compute/control/prep/fn/unsafe."""
+        """Yield (inner_toks, flags, pos, context, path, span) for
+        want blocks at any nesting; context in
+        glyph/compute/control/prep/fn/unsafe.  path is the tuple
+        of enclosing structure elements (kind, body_index) with
+        kind in if/while/for/else/when/stab/compose (compiler30:
+        asm loop/ZP state tracking across blocks needs to know
+        branch entry, sibling else, merge and loop-body
+        placement); span is the block's (start, end) token index
+        range in body, so the caller can inspect the tokens
+        between consecutive blocks.  compute/unsafe do not add
+        path elements (scalar stream / permission wrapper)."""
         out = []
-        def walk(toks, flags, context):
+        def walk(toks, flags, context, path=(), base=0):
             i = 0
             while i < len(toks):
                 t = toks[i]
                 if t.text in ('unsafe', 'compute', 'if', 'while', 'for',
-                              'else') or t.text == want:
+                              'else', 'when', 'stab', 'compose') \
+                        or t.text == want:
                     j = i + 1
                     fl = set(flags)
                     if t.text == 'unsafe' and j < len(toks) \
@@ -6371,7 +6387,8 @@ class Compiler:
                                 fl.add(toks[j].text)
                             j += 1
                         j += 1
-                    if t.text in ('if', 'while', 'for') and j < len(toks) \
+                    if t.text in ('if', 'while', 'for', 'when') \
+                            and j < len(toks) \
                             and toks[j].text == '(':
                         depth = 0
                         while j < len(toks):
@@ -6385,18 +6402,121 @@ class Compiler:
                             return
                         inner = toks[j + 1:end - 1]
                         if t.text == want:
-                            out.append((inner, fl, t.pos, context))
+                            out.append((inner, fl, t.pos, context,
+                                        path,
+                                        (base + i, base + end)))
                         else:
                             ctx = context
                             if t.text == 'compute':
                                 ctx = 'compute'
-                            elif t.text in ('if', 'while', 'for', 'else'):
+                            elif t.text in ('if', 'while', 'for',
+                                            'else'):
                                 ctx = 'control'
-                            walk(inner, fl, ctx)
+                            sub = path
+                            if t.text in ('if', 'while', 'for',
+                                          'else', 'when', 'stab',
+                                          'compose'):
+                                sub = path + ((t.text, base + i),)
+                            walk(inner, fl, ctx, sub,
+                                 base + j + 1)
                         i = end
                         continue
                 i += 1
         return walk, out
+
+    # Proven asm entry state at a context head: loop=1,
+    # ZP=[1,1,1].  prep/top starts from the VM initial GS
+    # (fpgm only defines functions); a glyph Phase 3 scalar
+    # stream starts after the prep-exit GS restore (or the VM
+    # initial GS) and Phase 1/2 geometry, whose SLOOP batches
+    # are always consumed (loop back to 1) and which issues no
+    # SZP except the GS restore itself; a direct-asm fn starts
+    # with RestoreDefaultGS at entry.  Unknown state is
+    # (None, (None, None, None)).
+    _ASM_STATE_INIT = (1, (1, 1, 1))
+    _ASM_STATE_UNKNOWN = (None, (None, None, None))
+
+    def _asm_gap_transition(self, gap, state, asm_fns,
+                            allow_control=0):
+        """Loop/ZP state after the non-asm tokens between two
+        asm blocks (compiler30).  Scalar statements, geometry
+        statements (Phase 2/4/5, never interleaved into the
+        Phase 3 scalar stream; their SLOOP batches are consumed
+        and they issue no SZP) and calls to non-asm functions /
+        helpers (no SLOOP/SZP in generated scalar code) leave
+        the state unchanged.  A Shift statement in a direct-asm
+        glyph and a call to a direct-asm fn both re-issue
+        SZPS 1 / SLOOP 1 (Shift reset column, fn entry/exit GS
+        restore), resetting the state.  A return, or a control
+        structure in the gap beyond the allow_control structure
+        headers being entered, makes the state unknown: which
+        branch ran is not tracked here."""
+        if gap is None:
+            return self._ASM_STATE_UNKNOWN
+        for idx, tok in enumerate(gap):
+            text = tok.text
+            if text == 'return':
+                return self._ASM_STATE_UNKNOWN
+            if text in ('if', 'while', 'for', 'else', 'when',
+                        'stab', 'compose'):
+                if allow_control > 0:
+                    allow_control -= 1
+                    continue
+                return self._ASM_STATE_UNKNOWN
+            prev = gap[idx - 1].text if idx else None
+            nxt = gap[idx + 1].text if idx + 1 < len(gap) else None
+            if text in ('Shift', 'ShiftX', 'ShiftY') \
+                    and prev == '.' and nxt == '(':
+                state = self._ASM_STATE_INIT
+            elif tok.kind == 'ident' and text in asm_fns \
+                    and prev != '.' and nxt == '(':
+                state = self._ASM_STATE_INIT
+        return state
+
+    def _asm_block_entry(self, rkey, body, path, span, asm_fns):
+        """Proven loop/ZP entry state for one asm block, from
+        the preceding block in the same context (compiler30).
+
+        Formerly every block was analysed from loop=1/ZP=[1,1,1]
+        regardless of what a preceding block left behind, so
+        `asm { PUSHB[0] 2; SLOOP[]; } asm { PUSHB[0] 0; SHP[1]; }`
+        was accepted although the second block pops 2 at
+        runtime, the balanced 2-point form was TH115, and a
+        preceding SZP2=0 was forgotten for twilight accounting.
+        Rules (conservative; unproven is unknown, never assumed
+        1): same structure path carries the exit state through
+        the gap transition; entering a nested structure carries
+        it through the header gap and records the entry state;
+        an else sibling re-enters from the recorded structure
+        entry state; leaving a structure (merge) and every
+        other path change is unknown, because branch exits are
+        not joined here."""
+        rec = self._asm_state.get(rkey)
+        if rec is None:
+            if path:
+                self._asm_state[rkey] = {
+                    'state': self._ASM_STATE_UNKNOWN,
+                    'path': path, 'span': span, 'body': body,
+                    'entry': {path[:-1]: self._ASM_STATE_INIT}}
+            return self._ASM_STATE_INIT
+        prev_path = rec['path']
+        gap = None
+        if rec['body'] is body and rec['span'][1] <= span[0]:
+            gap = body[rec['span'][1]:span[0]]
+        if path == prev_path:
+            return self._asm_gap_transition(
+                gap, rec['state'], asm_fns)
+        if prev_path == path[:len(prev_path)]:
+            entry = self._asm_gap_transition(
+                gap, rec['state'], asm_fns,
+                allow_control=len(path) - len(prev_path))
+            rec['entry'][path[:-1]] = entry
+            return entry
+        if path and prev_path and path[:-1] == prev_path[:-1] \
+                and path[-1][0] == 'else':
+            return rec['entry'].get(
+                path[:-1], self._ASM_STATE_UNKNOWN)
+        return self._ASM_STATE_UNKNOWN
 
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
@@ -6416,31 +6536,74 @@ class Compiler:
             contexts.append((body, flags, ctx, gi, None))
         for fn in self.fns.values():
             contexts.append((fn.body, set(), 'fn', None, fn.name))
+        asm_fns = {name for name, fn in self.fns.items()
+                   if any(t.text == 'asm' for t in fn.body)}
         for body, flags, ctx, gi, fn_name in contexts:
             walk, found = self._scan_blocks(body, 'asm')
             walk(body, flags, ctx)
-            for inner, fl, pos, _c in found:
+            for inner, fl, pos, _c, path, span in found:
                 if 'AllowStackGlitch' not in fl:
                     self.diag('TH048', pos, glyph=gi)
+                rkey = (ctx, gi, fn_name)
                 try:
                     self._encode_asm(inner)
                 except ValueError:
                     self.diag('TH001', pos, glyph=gi)
+                    # An unencodable block breaks state tracking:
+                    # the next block must not inherit a proven
+                    # state across it.
+                    rec = self._asm_state.setdefault(
+                        rkey, {'entry': {}})
+                    rec.update(state=self._ASM_STATE_UNKNOWN,
+                               path=path, span=span, body=body)
                     continue
-                accesses = []
-                unknown = []
-                zstate = {'zp': [1, 1, 1], 'zone0': []}
+                # Loop/ZP entry state proven from the preceding
+                # block in this context (compiler30; formerly
+                # every block restarted at loop=1/ZP=[1,1,1]).
+                entry_loop, entry_zp = self._asm_block_entry(
+                    rkey, body, path, span, asm_fns)
                 # Compose sequentially within the context: the
                 # entry depth is the residual left by preceding
                 # asm blocks (compute/geo statements between
                 # them are depth-neutral), so peak is absolute
                 # and net is relative to that entry (K06 round7).
-                rkey = (ctx, gi, fn_name)
                 entry_depth = self._asm_residual.get(rkey, 0)
-                net, peak, known, under, final_depth = \
-                    self._asm_stack_effect(
-                        inner, accesses, unknown, zstate,
-                        entry_depth=entry_depth)
+
+                def analyse(loop_in, zp_in):
+                    accesses = []
+                    unknown = []
+                    zstate = {'zp': list(zp_in), 'zone0': []}
+                    net, peak, known, under, final_depth, \
+                        exit_loop = self._asm_stack_effect(
+                            inner, accesses, unknown, zstate,
+                            entry_depth=entry_depth,
+                            entry_loop=loop_in)
+                    exit_state = (exit_loop, tuple(zstate['zp'])) \
+                        if known else self._ASM_STATE_UNKNOWN
+                    return (net, peak, known, under, final_depth,
+                            accesses, unknown, zstate, exit_state)
+
+                (net, peak, known, under, final_depth, accesses,
+                 unknown, zstate, exit_state) = analyse(
+                     entry_loop, entry_zp)
+                if any(kind in ('while', 'for')
+                       for kind, _i in path) \
+                        and exit_state != (entry_loop, entry_zp) \
+                        and (entry_loop, entry_zp) \
+                        != self._ASM_STATE_UNKNOWN:
+                    # Loop body: the entry state of later
+                    # iterations is this block's exit state, so a
+                    # proven entry is sound only as a fixed
+                    # point.  Otherwise re-analyse from unknown
+                    # (the block may still be provably balanced
+                    # independent of the entry loop).
+                    (net, peak, known, under, final_depth,
+                     accesses, unknown, zstate,
+                     exit_state) = analyse(
+                         None, self._ASM_STATE_UNKNOWN[1])
+                rec = self._asm_state.setdefault(rkey, {'entry': {}})
+                rec.update(state=exit_state, path=path, span=span,
+                           body=body)
                 self._asm_residual[rkey] = final_depth
                 self._asm_timeline.setdefault(rkey, []).append(
                     (pos, final_depth))
@@ -6481,7 +6644,7 @@ class Compiler:
             compose = any(t.text == 'compose' for t in body)
             if len(found) > 1:
                 self.diag('TH046', found[1][2], glyph=gi)
-            for inner, fl, spos, ctx in found[:1]:
+            for inner, fl, spos, ctx, _p, _s in found[:1]:
                 if compose:
                     pass  # TH032 from geometry Checker
                 elif ctx in ('compute', 'control'):
@@ -6501,12 +6664,12 @@ class Compiler:
             if label == 'prep':
                 walk, found = self._scan_blocks(body, 'stab')
                 walk(body, set(), 'prep')
-                for _i, _f, spos, _c in found:
+                for _i, _f, spos, _c, _p, _s in found:
                     self.diag('TH022', spos)
         for fn in self.fns.values():
             walk, found = self._scan_blocks(fn.body, 'stab')
             walk(fn.body, set(), 'fn')
-            for _i, _f, spos, _c in found:
+            for _i, _f, spos, _c, _p, _s in found:
                 self.diag('TH022', spos)
 
     def _parse_stab(self, toks, pos, gi, flags):
@@ -6836,7 +6999,15 @@ class Compiler:
         zp = zstate['zp'] if zstate is not None else [1, 1, 1]
 
         def zone0_ref(zone, point):
-            if zstate is not None and zp[zone] == 0 \
+            # compiler30: an unknown zone register (dynamic SZP
+            # value, or an entry state that could not be proven
+            # across asm blocks / control flow) cannot exclude
+            # Zone 0, so the twilight requirement is counted
+            # (over-counting is the safe direction for TH109
+            # accounting; under-counting leaves Zone 0 points
+            # unallocated).  A dynamic point number still cannot
+            # be counted and remains a residual gap.
+            if zstate is not None and zp[zone] in (0, None) \
                     and isinstance(point, int) and point >= 0:
                 zstate['zone0'].append(point + 1)
         def pop(n=1):
@@ -7045,22 +7216,54 @@ class Compiler:
                     isinstance(v, int) for v in vals):
                 a = vals[0]
                 b = vals[1] if len(vals) > 1 else None
-                # vals[0] is top of stack, vals[1] below it
+                # vals[0] is top of stack, vals[1] below it.
+                # compiler30: fold only exact integer arithmetic,
+                # matching tsc._fold_fixed.  MUL/DIV are F26Dot6
+                # operations with implementation-defined rounding
+                # (spec 7.3.2), so they fold only when the
+                # mathematical result is exact and the
+                # intermediate product fits in signed 32 bits;
+                # the former floor/trunc fold accepted a
+                # non-exact count as proven (e.g. MUL(12,12)
+                # as SLOOP 2), which another VM may round to a
+                # different pop count.  ADD/SUB/NEG/ABS wrap to
+                # signed 32 bits, as in tsc.
+                def wrap32(v):
+                    return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
                 try:
-                    result = {
-                        'ADD': b + a, 'SUB': b - a,
-                        'MUL': (b * a) >> 6,
-                        'DIV': int((b << 6) / a) if a else None,
-                        'EQ': int(b == a), 'NEQ': int(b != a),
-                        'LT': int(b < a), 'LTEQ': int(b <= a),
-                        'GT': int(b > a), 'GTEQ': int(b >= a),
-                        'AND': int(bool(b) and bool(a)),
-                        'OR': int(bool(b) or bool(a)),
-                        'MAX': max(b, a), 'MIN': min(b, a),
-                        'NOT': int(not a), 'NEG': -a, 'ABS': abs(a),
-                        'FLOOR': (a >> 6) << 6,
-                        'CEILING': -((-a >> 6) << 6),
-                    }.get(name)
+                    if name == 'MUL':
+                        p = b * a
+                        result = p // 64 if p % 64 == 0 \
+                            and abs(p) <= 2 ** 31 - 1 else None
+                    elif name == 'DIV':
+                        result = (b * 64) // a if a \
+                            and (b * 64) % a == 0 \
+                            and abs(b * 64) <= 2 ** 31 - 1 \
+                            else None
+                    elif pops == 2:
+                        result = {
+                            'ADD': wrap32(b + a),
+                            'SUB': wrap32(b - a),
+                            'EQ': int(b == a), 'NEQ': int(b != a),
+                            'LT': int(b < a), 'LTEQ': int(b <= a),
+                            'GT': int(b > a), 'GTEQ': int(b >= a),
+                            'AND': int(bool(b) and bool(a)),
+                            'OR': int(bool(b) or bool(a)),
+                            'MAX': max(b, a), 'MIN': min(b, a),
+                        }.get(name)
+                    else:
+                        # Unary folds.  (The former single dict
+                        # evaluated b+a with b=None for unary ops
+                        # and the TypeError discarded every unary
+                        # fold; compiler30 splits by pops so
+                        # NOT/NEG/ABS/FLOOR/CEILING fold as in
+                        # tsc._fold_fixed.)
+                        result = {
+                            'NOT': int(not a),
+                            'NEG': wrap32(-a), 'ABS': wrap32(abs(a)),
+                            'FLOOR': (a >> 6) << 6,
+                            'CEILING': -((-a >> 6) << 6),
+                        }.get(name)
                 except Exception:
                     result = None
             for _ in range(pushes):
@@ -7069,16 +7272,23 @@ class Compiler:
         return stack, loop_const, known, under, peak
 
     def _asm_stack_effect(self, toks, accesses=None, unknown=None,
-                          zstate=None, entry_depth=0):
-        """-> (net, peak, known, underflow, final_depth), with
-        net relative to entry_depth and peak/final_depth
-        absolute (K06 round7 sequential composition; CLEAR[]
-        resets the composed depth, popping into the residual
-        is consumption, not underflow). Abstract
-        interpretation; BYTE streams are decoded, dynamic
-        opcodes resolved when their operands are statically
-        constant. WS[]/RS[] accesses are appended to accesses
-        when given as (kind, slot|None)."""
+                          zstate=None, entry_depth=0,
+                          entry_loop=1):
+        """-> (net, peak, known, underflow, final_depth,
+        exit_loop), with net relative to entry_depth and
+        peak/final_depth absolute (K06 round7 sequential
+        composition; CLEAR[] resets the composed depth, popping
+        into the residual is consumption, not underflow).
+        Abstract interpretation; BYTE streams are decoded,
+        dynamic opcodes resolved when their operands are
+        statically constant. WS[]/RS[] accesses are appended to
+        accesses when given as (kind, slot|None).  entry_loop is
+        the proven loop register at block entry (int >= 1 or
+        None for unknown; compiler30 block-to-block state
+        tracking in stab_asm_stage) and exit_loop the proven
+        value at block exit (None when not proven).  The entry
+        ZP registers arrive via zstate['zp'] and the exit values
+        are left there."""
         instrs, i = [], 0
         while i < len(toks):
             name = toks[i].text; i += 1
@@ -7108,11 +7318,11 @@ class Compiler:
                     instrs += decoded
             else:
                 instrs.append((name, args))
-        stack, _loop, known, under, peak = self._asm_analyze(
-            instrs, [None] * entry_depth, 1, accesses, unknown,
-            zstate)
+        stack, exit_loop, known, under, peak = self._asm_analyze(
+            instrs, [None] * entry_depth, entry_loop, accesses,
+            unknown, zstate)
         return (len(stack) - entry_depth, peak, known, under,
-                len(stack))
+                len(stack), exit_loop)
 
     def _encode_asm(self, toks):
         """Structured asm subset -> bytes. ValueError on TH001 forms."""

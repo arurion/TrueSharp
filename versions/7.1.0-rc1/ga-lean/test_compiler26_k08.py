@@ -617,13 +617,13 @@ check("adjudication categories snapshot C 60 / D 567, "
 # --- header accounting -----------------------------------------
 check("lean header: compiler26 slice main=627 / "
       "ambiguous=0 enumerated in Lean, gated-surface "
-      "residual 4530/761 (after compiler29 df 12..16 tier, no df 2..16 token) and "
+      "residual 3953/694 (after compiler30 df 17..18 tier, no df 2..18 token) and "
       "outside UNADJUDICATED, absence NOT established, "
       "no sorry/axiom/native_decide",
       "round 26" in lean_head
       and "gatedCodedSurfaceCandidatePairs (main=" in lean_head
       and "627, ambiguous=" in lean_head
-      and "4530" in lean_head and "761" in lean_head
+      and "3953" in lean_head and "694" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -704,7 +704,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "tier outside candidate generation enumerated in "
       "Lean + adjudicated main 627 / amb 0, C 60 / "
       "D 567, confirmed contradictions 0 in that slice; "
-      "gated-surface residual 4530/761 (after compiler29, no df 2..16 "
+      "gated-surface residual 3953/694 (after compiler30, no df 2..18 "
       "dictionary token) "
       "and remaining outside partition counted in the "
       "header and UNADJUDICATED; absence of "

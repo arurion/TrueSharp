@@ -184,11 +184,14 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # (theorem +9 / def +7: gated band2-surface df 9..11
 # slice; reports/compiler28-k08.md) and 977 -> 993 in
 # compiler29 (theorem +9 / def +7: gated band3-surface
-# df 12..16 slice; reports/compiler29-k08.md).
-check("header declaration snapshot 348/547/54/43/1 = 993 matches",
-      decl == {"theorem": 348, "def": 547, "inductive": 54,
+# df 12..16 slice; reports/compiler29-k08.md) and
+# 993 -> 1009 in compiler30 (theorem +9 / def +7:
+# gated band4-surface df 17..18 slice;
+# reports/compiler30-k08.md).
+check("header declaration snapshot 357/554/54/43/1 = 1009 matches",
+      decl == {"theorem": 357, "def": 554, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "348/547/54/43/1 = 993" in head, str(decl))
+      and "357/554/54/43/1 = 1009" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 
