@@ -3425,6 +3425,17 @@ def _free_part():
     return (), tuple((ty,) for ty in _ALL_TYPES)
 
 
+# compiler18: 代替和集合形式の保持上限。保持・消費とも代替
+# ごとの処理であり、作業量は代替数・総可能性数と
+# 端点数×代替数に比例する (端点全体への展開は消費側で
+# 可能性数上限により別途打ち切る)。そのため端点数だけは
+# 指数的爆発の要因にならず、16 から 32 へ広げても
+# 代替64・総可能性16,384の上限が作業量を抑える。
+_UNION_MAX_EPS = 32
+_UNION_MAX_ALTS = 64
+_UNION_MAX_POSS = 16384
+
+
 def _is_union_part(part) -> bool:
     """代替和集合形式の part か (compiler17)。
 
@@ -3894,8 +3905,10 @@ def _union_parts(parts):
         key=_endpoint_order_key)
 
     def overflow():
-        if len(eps) <= 16 and len(uniq) <= 64 \
-                and sum(len(p[1]) for p in uniq) <= 16384:
+        if len(eps) <= _UNION_MAX_EPS \
+                and len(uniq) <= _UNION_MAX_ALTS \
+                and sum(len(p[1]) for p in uniq) \
+                <= _UNION_MAX_POSS:
             return tuple(eps), ('union', tuple(uniq))
         return _best_projected_union(uniq, eps)
 
@@ -3942,10 +3955,17 @@ def _alts_part(alts):
 
     代替が3〜5つの枝違いコピー等も、選ばれなかった端点を
     自由として追跡する (compiler12 で5つまで。可能性は
-    10,505件で上限内)。6つ以上は可能性が膨らむため None。"""
+    10,505件で上限内)。compiler18: 6〜32個は端点全体へ
+    展開せず、各代替端点との対角 part の和集合形式として
+    保持する (展開した可能性集合と等しく、選ばれなかった
+    端点は代替ごとに自由である)。33個以上は None。"""
     alts = sorted(set(alts), key=repr)
-    if not alts or len(alts) > 5:
+    if not alts or len(alts) > _UNION_MAX_EPS:
         return None
+    if len(alts) > 5:
+        diag = tuple((ty, ty) for ty in _ALL_TYPES)
+        return tuple(alts), ('union', tuple(
+            ((ep,), diag) for ep in alts))
     if len(alts) == 1:
         return (tuple(alts),
                 tuple((ty, ty) for ty in _ALL_TYPES))
@@ -5345,8 +5365,10 @@ def _final_value_constraints(ctx, alternatives, nodes, dst_ep, index,
                    or chosen.intersection(part_eps)
                    for part_eps, _p in parts):
                 return constraints
-        if len(eps) > 16 or len(parts) > 64 \
-                or sum(len(p[1]) for p in parts) > 16384:
+        if len(eps) > _UNION_MAX_EPS \
+                or len(parts) > _UNION_MAX_ALTS \
+                or sum(len(p[1]) for p in parts) \
+                > _UNION_MAX_POSS:
             return constraints
         union = (tuple(eps), ('union', dst_ep, tuple(parts)))
         if union in constraints:

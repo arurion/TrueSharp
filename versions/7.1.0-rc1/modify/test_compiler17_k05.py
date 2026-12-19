@@ -293,9 +293,11 @@ def main() -> int:
               prep_call_prog(None))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: 互いに素10枝戻り値 "
-              "(端点数が和集合形式の上限16超え)",
-              disjoint(10, USE_FR))
+    # compiler18: 端点上限16→32で互いに素10枝は追跡対象に
+    # なったため TH104 期待へ追随する (残FAILは compiler18
+    # テストの互いに素18枝で明示)。
+    expect_error("互いに素10枝戻り値: y frames (compiler18)",
+                 "TH104", disjoint(10, USE_FR))
     expect_ok("残FAIL: 未知書込みが残る条件付き最終値",
               fn_g([('if', COND, [('raw', b'\x00')],
                      [A('g', BIN('*', V('p'), V('q')))]),
