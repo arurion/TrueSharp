@@ -131,34 +131,39 @@ lean = open(LEAN, encoding="utf-8").read()
 lean_head = lean[:12000]
 
 # --- universe partition ---------------------------------------
-check("main universe 58175 = channel 2899 + thEmit 27 + "
-      "gated obj 841 + gated surface 6763 + nothing "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# same-line slice unchanged by identity (tables remapped);
+# partition counts follow measured values (new clause 429
+# adds thEmit 1 / gated-surface 70 / diff-section 254;
+# new amb segments + clause 429 grow the amb universe).
+check("main universe 58500 = channel 2899 + thEmit 28 + "
+      "gated obj 841 + gated surface 6833 + nothing "
       "same-line 87 / same-section 1726 / diff-section "
-      "45832",
-      outside["main_universe"] == 58175
+      "46086",
+      outside["main_universe"] == 58500
       and outside["main_partition"] == {
-          "channel": 2899, "th_emit": 27,
+          "channel": 2899, "th_emit": 28,
           "gated_shared_obj": 841,
-          "gated_shared_surface": 6763,
+          "gated_shared_surface": 6833,
           "nothing_same_line": 87,
           "nothing_same_section": 1726,
-          "nothing_diff_section": 45832},
+          "nothing_diff_section": 46086},
       str(outside["main_partition"]))
-check("amb universe 15205 = channel 1799 + gated surface "
-      "1067 + nothing same-line 23 / same-section 381 / "
-      "diff-section 11935 (gated obj/thEmit 0: rare "
+check("amb universe 16080 = channel 1829 + gated surface "
+      "1094 + nothing same-line 23 / same-section 391 / "
+      "diff-section 12743 (gated obj/thEmit 0: rare "
       "dictionary partitions backtick tokens)",
-      outside["amb_universe"] == 15205
+      outside["amb_universe"] == 16080
       and outside["amb_partition"] == {
-          "channel": 1799, "gated_shared_surface": 1067,
+          "channel": 1829, "gated_shared_surface": 1094,
           "nothing_same_line": 23,
-          "nothing_same_section": 381,
-          "nothing_diff_section": 11935},
+          "nothing_same_section": 391,
+          "nothing_diff_section": 12743},
       str(outside["amb_partition"]))
 check("channel counts match existing channels "
-      "(65+241+292+2301 / 75+355+18+199+1152), disjoint",
+      "(65+241+292+2301 / 76+355+18+217+1163), disjoint",
       65 + 241 + 292 + 2301 == 2899
-      and 75 + 355 + 18 + 199 + 1152 == 1799
+      and 76 + 355 + 18 + 217 + 1163 == 1829
       and (len(analysis["pairs"]),
            len(analysis["generic_pairs"]),
            len(analysis["surface_pairs"]),
@@ -169,7 +174,7 @@ check("channel counts match existing channels "
            len(amb_an["rare_pairs"]),
            len(amb_an["weak_surface_pairs"]),
            len(amb_an["overflow_pairs"]))
-      == (75, 355, 18, 199, 1152))
+      == (76, 355, 18, 217, 1163))
 
 # --- slice definition -----------------------------------------
 mpairs, apairs = outside["main_pairs"], outside["amb_pairs"]
@@ -235,9 +240,9 @@ MAIN_C = {
     (157, 159), (167, 168), (174, 175), (210, 212),
     (224, 223), (257, 258), (297, 298), (341, 343),
     (425, 427), (425, 428), (426, 427), (426, 428),
-    (447, 449), (447, 450), (448, 449), (448, 450),
-    (461, 462), (505, 506), (505, 507), (508, 510),
-    (509, 510), (512, 513), (514, 513)}
+    (448, 450), (448, 451), (449, 450), (449, 451),
+    (462, 463), (506, 507), (506, 508), (509, 511),
+    (510, 511), (513, 514), (515, 514)}
 # Compiler23 integration: the K05 spec edit adds amb
 # segment 59 (raw-asm no-write proof, ambPermit); amb
 # indices >= 59 are remapped +1 by segment identity
@@ -248,7 +253,7 @@ MAIN_C = {
 AMB_C = {
     (13, 82), (13, 83), (16, 111), (16, 113), (19, 142),
     (19, 143), (32, 231), (32, 232), (32, 233), (48, 404),
-    (52, 445), (61, 461), (65, 508)}
+    (53, 446), (64, 462), (68, 509)}
 check("adjudication covers slice exactly once: main "
       "C 56 / D 31, amb C 13 / D 10, confirmed "
       "contradictions 0 in this slice",

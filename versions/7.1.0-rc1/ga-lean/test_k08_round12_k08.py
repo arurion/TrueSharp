@@ -177,12 +177,17 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2301 / amb 1152, subset 616 / 227, "
-      "section-only 137 / 58, residual 1685 / 925",
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# section-only pairs unchanged by identity (137/58, tables
+# remapped); amb overflow 1152 -> 1163 and signal subset
+# 227 -> 231 (4 band pairs in round11), residual 925 ->
+# 932 (adjudicated slices, compiler12-20).
+check("overflow main 2301 / amb 1163, subset 616 / 231, "
+      "section-only 137 / 58, residual 1685 / 932",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2301, 1152, 616, 227, 137, 58)
+       len(msec), len(asec)) == (2301, 1163, 616, 231, 137, 58)
       and len(mo) - len(msub) == 1685
-      and len(ao) - len(asub) == 925)
+      and len(ao) - len(asub) == 932)
 check("section-only classification snapshot main",
       classify(msec, clauses, clauses)["cond"]
       == [sum(1 for a, b, _t in msec
@@ -242,15 +247,15 @@ check("subset is exactly the signal pairs; residual is "
               and amb[a]["line"] != clauses[b]["line"]
               and amb[a]["sec_idx"] != clauses[b]["sec_idx"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1685, 925))
+      and (len(mres), len(ares)) == (1685, 932))
 check("round11 subset is the band/multi/line part "
-      "(479 / 169) and disjoint from section-only",
+      "(479 / 173) and disjoint from section-only",
       sum(1 for a, b, t in msub
           if set(signal(a, b, t, clauses, clauses))
           - {"section"}) == 479
       and sum(1 for a, b, t in asub
               if set(signal(a, b, t, amb, clauses))
-              - {"section"}) == 169)
+              - {"section"}) == 173)
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -444,11 +449,11 @@ MAIN_ADJ = {
     417: ("allocation must not overlap other locals/"
           "scratch/tape; displacement derivation duty "
           "different action", {}),
-    466: ("existing code reference targets must not "
+    467: ("existing code reference targets must not "
           "change; Keep+Append allocation-base duty "
-          "complementary", {"C": [465]}),
-    467: ("duplicate marker row of 464; same "
-          "adjudication", {"C": [465]}),
+          "complementary", {"C": [466]}),
+    468: ("duplicate marker row of 464; same "
+          "adjudication", {"C": [466]}),
 }
 
 # --- amb section-only adjudication (58 pairs, 16 groups) -------
@@ -510,13 +515,13 @@ AMB_ADJ = {
     45: ("component placement/bbox/flag encoding "
          "definition; implicit contour-access "
          "prohibition complementary", {"C": [376]}),
-    54: ("compiler7: causes not removable by glyph "
+    55: ("compiler7: causes not removable by glyph "
          "removal mixed in means no partial removal, "
          "TH073; the same-section isolated-reference "
          "duty (unprovable absence of reference is "
          "TH073, duplicate marker rows) is complementary",
-         {"C": [447, 448]}),
-    66: ("recommendation of BMP-ascending declaration "
+         {"C": [448, 449]}),
+    69: ("recommendation of BMP-ascending declaration "
          "for large fonts, not a duty; no-broken/partial-"
          "output prohibition different action", {}),
 }
@@ -617,7 +622,7 @@ for script in ("extract_semantic71.py",
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
       "absorbed; section-only 137/58 adjudicated, former "
-      "residual 1685/925 adjudicated in compiler12-20 and "
+      "residual 1685/932 adjudicated in compiler12-20 and "
       "folded into the generator in compiler21 (header "
       "residual 0/0); absence of contradiction unproven; "
       "no GA/freeze declaration)")

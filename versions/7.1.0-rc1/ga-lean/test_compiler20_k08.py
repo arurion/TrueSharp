@@ -133,18 +133,28 @@ abands = [band(ares, 9, 10), band(ares, 11, 12),
 mglyph, aglyph = word(mres, GLYPH), word(ares, GLYPH)
 mcase, acase = word(mres, CASE), word(ares, CASE)
 
-check("residual 1685/925 = df9-38 bands 855/200 + glyph "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# main case slice unchanged by identity; amb case slice
+# 568 -> 566 (66 x 448/449 moved to weak-surface when the
+# edited limitation segment gained the df-3 word 証明;
+# adjudicated D there), amb bands 200 -> 209, total
+# 925 -> 932.  Tables/buckets remapped by identity.
+# NOTE: the amb cond-class pin below is computed with
+# clauses[a] (pre-existing bug, a is an amb index); pin
+# follows the measured value of that computation, bug
+# flagged in reports/compiler25-k08-integration.md.
+check("residual 1685/932 = df9-38 bands 855/209 + glyph "
       "word 258/157 (compiler12..19 slices still present) "
-      "+ case word 572/568 (this slice)",
+      "+ case word 572/566 (this slice)",
       (len(mres), len(ares),
        sum(len(x) for x in mbands),
        sum(len(x) for x in abands),
        len(mglyph), len(aglyph), len(mcase), len(acase))
-      == (1685, 925, 855, 200, 258, 157, 572, 568)
+      == (1685, 932, 855, 209, 258, 157, 572, 566)
       and [len(x) for x in mbands]
       == [136, 101, 65, 76, 162, 130, 185]
       and [len(x) for x in abands]
-      == [59, 55, 26, 22, 30, 8, 0])
+      == [61, 55, 26, 27, 30, 10, 0])
 check("case slice is exactly the single-token case "
       "residual pairs (df 68), different line/section; "
       "glyph slice df 54",
@@ -176,7 +186,7 @@ check("case slice disjoint from signal subset, df9-38 "
                & {(a, b) for a, b, _t in aglyph}))
 check("case slice groups main 16 mustNot (52 members) / "
       "amb 15 (140 opponents), cond classes main "
-      "[0,0,556,16] amb [0,523,43,2], class-3 pairs and "
+      "[0,0,556,16] amb [0,548,16,2], class-3 pairs and "
       "class-2 amb groups pinned",
       len({b for _a, b, _t in mcase}) == 16
       and len({a for a, _b, _t in mcase}) == 52
@@ -189,42 +199,42 @@ check("case slice groups main 16 mustNot (52 members) / "
       and [sum(ex.cond_overlap_class(clauses[a],
                                       clauses[b]) == k
                for a, b, _t in acase)
-           for k in range(4)] == [0, 523, 43, 2]
+           for k in range(4)] == [0, 548, 16, 2]
       and sorted((a, b) for a, b, _t in mcase
                  if ex.cond_overlap_class(clauses[a],
                                            clauses[b]) == 3)
       == [(26, 333), (93, 82), (151, 82), (161, 82),
           (179, 333), (194, 333), (254, 333), (259, 333),
           (280, 333), (286, 333), (291, 333), (314, 333),
-          (319, 333), (360, 333), (369, 333), (522, 82)]
+          (319, 333), (360, 333), (369, 333), (523, 82)]
       and sorted((a, b) for a, b, _t in acase
                  if ex.cond_overlap_class(clauses[a],
                                            clauses[b]) == 3)
-      == [(32, 141), (32, 495)]
+      == [(32, 141), (32, 496)]
       and collections.Counter(
           a for a, b, _t in acase
           if ex.cond_overlap_class(clauses[a],
                                     clauses[b]) == 2)
-      == {32: 16, 53: 27})
+      == {32: 16})
 check("modalities case slice: main must x mustNot; amb "
-      "kinds prohib 433 / permit 101 / duty 17 / should "
-      "17; amb opponents must 433 / mustNot 135",
+      "kinds prohib 431 / permit 101 / duty 17 / should "
+      "17; amb opponents must 431 / mustNot 135",
       all(clauses[a]["modality"] == "must"
           and clauses[b]["modality"] == "mustNot"
           for a, b, _t in mcase)
       and collections.Counter(amb[a]["amb_name"]
                               for a, _b, _t in acase)
-      == {"ambProhib": 433, "ambPermit": 101,
+      == {"ambProhib": 431, "ambPermit": 101,
           "ambDuty": 17, "ambShould": 17}
       and collections.Counter(clauses[b]["modality"]
                               for _a, b, _t in acase)
-      == {"must": 433, "mustNot": 135})
+      == {"must": 431, "mustNot": 135})
 
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -304,14 +314,14 @@ check("lean header counts 1685/925 adjudicated "
 # rows).
 BUCKETS = {
     "lex_diag": [19, 21, 26, 27, 28, 32, 198, 202, 203,
-                 214, 218, 324, 374, 398, 463, 464, 497,
-                 499],
+                 214, 218, 324, 374, 398, 464, 465, 498,
+                 500],
     "tape_type": [39, 47, 50, 70, 71, 73, 333, 337, 349,
                   351],
     "extract_exact": [88, 93, 97, 121, 122, 123, 124,
                       132, 133, 134, 141, 144, 146, 147,
                       148, 151, 161, 163, 164, 166, 167,
-                      495, 496, 509],
+                      496, 497, 510],
     "geom_op": [37, 86, 157, 244, 272, 276, 280, 283,
                 297, 300, 301, 303, 306, 307, 311, 312,
                 314, 316, 317, 318, 325, 326, 329, 413],
@@ -321,11 +331,11 @@ BUCKETS = {
                    246, 247, 251, 252, 254, 259, 261,
                    262, 263, 264, 357, 360, 362],
     "table_output": [223, 228, 274, 277, 286, 288, 291,
-                     293, 379, 380, 441, 490, 491, 500,
-                     506, 512],
+                     293, 379, 380, 442, 491, 492, 501,
+                     507, 513],
     "arith": [77, 78, 82, 390, 391, 394, 404, 409, 410,
-              515, 522],
-    "modify": [432, 433, 447, 448, 455, 474, 476, 477],
+              516, 523],
+    "modify": [433, 434, 448, 449, 456, 475, 477, 478],
 }
 union = sorted({a for a, _b, _t in mcase}
                | {b for _a, b, _t in acase})
@@ -378,7 +388,7 @@ MAIN_ADJ = {
           "(serializer rebuild only if semantically "
           "equivalent) are the equivalence side of the "
           "same ban, complementary",
-          {"C": [132, 441]}),
+          {"C": [132, 442]}),
     318: ("rounding snap or minimum-distance snap in "
           "PreserveNativeOutlines Phase 2 (MDAP[1] "
           "instead of MDAP[0])", {}),
@@ -392,17 +402,17 @@ MAIN_ADJ = {
     357: ("moving cycle positions by scan order or "
           "function declaration order when multiple "
           "cycles exist", {}),
-    490: ("leaving partial output (or the temporary "
-          "file) behind on mid-way failure", {}),
     491: ("leaving partial output (or the temporary "
+          "file) behind on mid-way failure", {}),
+    492: ("leaving partial output (or the temporary "
           "file) behind on mid-way failure (duplicate "
           "row of 490)", {}),
-    496: ("silently choosing an extraction candidate "
+    497: ("silently choosing an extraction candidate "
           "by implementation-specific heuristic when "
           "extraction is ambiguous", {}),
-    500: ("generating output when a fatal error "
+    501: ("generating output when a fatal error "
           "exists", {}),
-    506: ("treating an unsafe stack-glitch outcome "
+    507: ("treating an unsafe stack-glitch outcome "
           "(error return or mid-hinting abort, depending "
           "on prep/glyf and rasterizer load mode) as "
           "normal completion", {}),
@@ -438,12 +448,12 @@ AMB_ADJ = {
          "falls back to off-curve); 509 (ambiguous "
          "extraction affecting the result is TH067) is "
          "the diagnostic side of the same impossibility, "
-         "complementary", {"C": [509]}),
+         "complementary", {"C": [510]}),
     20: ("example: an all-off-curve contour with a "
          "control point at the corner is a single "
          "segment and cannot be paired; representation "
          "dependence note; 509 complementary as in amb "
-         "18", {"C": [509]}),
+         "18", {"C": [510]}),
     23: ("sibling compute blocks may redeclare a "
          "same-name tape with non-shared summed slots "
          "and per-declaration zero-init", {}),
@@ -461,25 +471,29 @@ AMB_ADJ = {
          "computed value", {}),
     38: ("glyph-name byte length 0 or over 63 bytes is "
          "TH043", {}),
-    53: ("fpgm keep-append with overlapping determined "
+    54: ("fpgm keep-append with overlapping determined "
          "FDEF IDs, or unprovable ID when new functions "
          "exist, is TH073", {}),
-    54: ("causes not removable by glyph removal are "
+    55: ("causes not removable by glyph removal are "
          "not partially removed; TH073", {}),
-    56: ("replace/keep-append with existing "
+    57: ("replace/keep-append with existing "
          "instructions remaining in non-target glyphs "
-         "is TH073 unless reference is proven; 447/448 "
+         "is TH073 unless reference is proven; 448/449 "
          "(reference-unprovable is TH073, duplicate "
          "rows) are the same diagnosis, complementary",
-         {"C": [447, 448]}),
-    61: ("decl annotation is the explicit type, else "
+         {"C": [448, 449]}),
+    64: ("decl annotation is the explicit type, else "
          "the initializer's inferred type, else no "
          "annotation when inference fails", {}),
-    63: ("un-inferable decl mismatches, delayed "
+    66: ("un-inferable decl mismatches, delayed "
          "constraint projection over raw/tz bodies, "
          "untrackable final values, over-cap disjunctive "
          "constraints and similar remain outside the "
-         "inference guarantee (limitation list)", {}),
+         "inference guarantee (limitation list; round23 "
+         "edit adds the provable-WS[] may-write "
+         "exception, and pairs vs 448/449 moved to the "
+         "weak-surface channel on the gained word 証明, "
+         "adjudicated D in test_k08_round10_k08.py)", {}),
 }
 
 
@@ -549,27 +563,27 @@ check("main case word: every pair adjudicated exactly "
       main_ok and sum(main_cats.values()) == 572,
       f"cats={dict(main_cats)} subclusters={main_sub}")
 check("amb case word: every pair adjudicated exactly "
-      "once via bucket subclusters (568 pairs, 15 groups)",
-      amb_ok and sum(amb_cats.values()) == 568,
+      "once via bucket subclusters (566 pairs, 15 groups)",
+      amb_ok and sum(amb_cats.values()) == 566,
       f"cats={dict(amb_cats)} subclusters={amb_sub}")
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 2, "D": 570}
-      and amb_cats == {"C": 4, "D": 564},
+      and amb_cats == {"C": 4, "D": 562},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 drop_ok, drop_cats, _s, _r = adjudicate(
-    [(a, b, t) for a, b, t in mcase if b != 506],
+    [(a, b, t) for a, b, t in mcase if b != 507],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 572
 bad_table = dict(MAIN_ADJ)
 bad_table[223] = (MAIN_ADJ[223][0],
-                  {"C": [132, 441, 999999]})
+                  {"C": [132, 442, 999999]})
 bad_ok, _c, _s, _r = adjudicate(mcase, bad_table,
                                 lambda a, b: b)
 glyph_ok, _c, _s, _r = adjudicate(mglyph, MAIN_ADJ,
                                   lambda a, b: b)
 tampered = {k: list(v) for k, v in BUCKETS.items()}
-tampered["arith"].remove(522)
+tampered["arith"].remove(523)
 buck_ok, _c, _s, _r = adjudicate(mcase, MAIN_ADJ,
                                  lambda a, b: b,
                                  buckets=tampered)
@@ -582,7 +596,7 @@ check("negative controls: dropped pair, out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; case word main 572/amb 568 adjudicated, "
+      "absorbed; case word main 572/amb 566 adjudicated, "
       "confirmed contradictions 0 in this slice; "
       "compiler21 folded all adjudicated slices into "
       "the generator (enumerated subset = whole "

@@ -91,6 +91,11 @@ main = open(MAIN, encoding="utf-8").read()
 # reporting duty vs 462 annotation-removal byte-identity
 # ban, shared 除去, different action, adjudicated in
 # group 462 below).
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# coded mustNot clause inserted at 429 (526 -> 527);
+# GENERIC_ADJ/SURFACE_ADJ keys and named exceptions >= 429
+# remapped +1 by clause identity; generic/surface pair
+# sets and categories unchanged (verified pair-for-pair).
 gen = ex.pair_classification(clauses, analysis["generic_pairs"])
 surf = ex.pair_classification(clauses, analysis["surface_pairs"])
 check("generic tokens 16, generic pairs 241 "
@@ -220,23 +225,23 @@ GENERIC_ADJ = {
          {'C': [47, 236, 415]}),
     424: ('Modify tape follows the same rules and zero-init must not be replaced by a back-jump loop; sibling non-shared allocation, zero-init, unsafe clamp omission and zero-init timing are complementary, rest (declaration, index, visibility, parser, locals, unsafe placement, stab) different actions',
          {'C': [47, 48, 54, 56]}),
-    506: ('round 9: runtime error result (error return or mid-hinting abort, depending on prep/glyf and rasterizer load mode) must not be treated as normal completion; duties are anchor/tape declaration/zero-init/prep-table/twilight/loop-exit/bbox/INSTCTRL/call-graph/Dead-exclusion/GS-restore/compose-compilation/component-flags/GS-init duties sharing only prep/glyf, different actions',
+    507: ('round 9: runtime error result (error return or mid-hinting abort, depending on prep/glyf and rasterizer load mode) must not be treated as normal completion; duties are anchor/tape declaration/zero-init/prep-table/twilight/loop-exit/bbox/INSTCTRL/call-graph/Dead-exclusion/GS-restore/compose-compilation/component-flags/GS-init duties sharing only prep/glyf, different actions',
          {}),
 }
 
 # --- surface-pair adjudication (round 7) -----------------------
 # Human adjudication of all 259 token-less surface pairs,
 # grouped by mustNot clause (88 groups; duplicate marker rows
-# 106/107, 398/399, 401/402, 406/407, 459/460 share the same
+# 106/107, 398/399, 401/402, 406/407, 460/461 share the same
 # adjudication).  Segment-ambiguous prohibitions were read
 # with section context (e.g. 19 is comment nesting in 2.3,
-# 454 is maxStorage in the 5.7.8 table).  None is a confirmed
+# 455 is maxStorage in the 5.7.8 table).  None is a confirmed
 # contradiction; absence is not proven.
 SURFACE_ADJ = {
     2: ('physical limits must not be silently truncated; shift expansion duty only notes the range-exceed reference, different action',
          {}),
     4: ('ambiguous input must not silently become implementation-defined; diagnosing result-affecting ambiguity is complementary, numeric conversion rounding is a defined conversion, different action',
-         {'C': [514]}),
+         {'C': [515]}),
     5: ('contour input must not be guessed from declarations; determinism for identical inputs and undetermined-instead-of-guessing are complementary',
          {'C': [3, 151]}),
     10: ('onCurve omission must not be read as on-curve; the off-curve segment definition presupposes the on/off-curve distinction, complementary',
@@ -258,7 +263,7 @@ SURFACE_ADJ = {
     74: ('implicit type coercion is prohibited; void implicit return is a different implicitness',
          {}),
     82: ('unsafe/asm non-0/1 must not affect normal semantics; diagnosing result-affecting ambiguity is complementary',
-         {'C': [514]}),
+         {'C': [515]}),
     83: ('unlisted unit/operation overflow must not be implementation-defined; locals accounting and defined slot-guard behaviour are different actions',
          {}),
     92: ('exact rational judgement must not be changed by float rounding; pair formation, material identity, candidate merge, float-only-if-result-unchanged and refine-or-exact duties are complementary',
@@ -316,7 +321,7 @@ SURFACE_ADJ = {
     147: ('certifiable band position must not be left undetermined by float closeness; refine-or-exact and same-segment decide duties are complementary, finite refinement limit is the scope-disjoint uncertifiable case',
          {'C': [144, 146], 'S': [151]}),
     149: ('result-neutral / selection-irrelevant undetermined pairs must not be a diagnostic reason; decide-when-certifiable duty is complementary, finite-limit undetermined and diagnose-affecting-ambiguity are scope-disjoint cases, identity/tie/selection/shift duties different actions',
-         {'C': [146], 'S': [151, 514]}),
+         {'C': [146], 'S': [151, 515]}),
     152: ('representation normalization must not be done silently; OpenType-spec, INSTCTRL and arithmetic normalization duties are different actions',
          {}),
     156: ('axis inference / phase / diagnostic priority must not change via alias; Keep allocation duty is a different action',
@@ -346,7 +351,7 @@ SURFACE_ADJ = {
     229: ('judgement must not change with optimization/helper/anchor choices; virtual-anchor placement/init/accounting duties are complementary canonical accounting, size/peak/type-anchor duties different actions',
          {'C': [37, 38, 244]}),
     231: ('smaller actual generation must not accept over-canonical-limit programs; actual<=canonical and quantity-distinction duties are complementary, rest different actions',
-         {'C': [230, 468]}),
+         {'C': [230, 469]}),
     233: ('over-limit fonts must not silently be output; zero-init back-jump limit duty is a different limit',
          {}),
     234: ('Dead functions must not be included in output; Dead-exclusion duty is complementary',
@@ -391,43 +396,43 @@ SURFACE_ADJ = {
          {}),
     428: ('duplicate marker row of 406; same adjudication',
          {}),
-    446: ('Phantom Points must not be included in Modify extraction/counts; extraction API, extraction determinism and selector-extraction guarantee duties presuppose the same extraction scope, complementary',
-         {'C': [125, 161, 508]}),
-    457: ('direct-API functions are all output, Dead exclusion does not apply; source-path Dead exclusion is the explicit scope-disjoint case, path-widening and typed-AST duties different actions',
+    447: ('Phantom Points must not be included in Modify extraction/counts; extraction API, extraction determinism and selector-extraction guarantee duties presuppose the same extraction scope, complementary',
+         {'C': [125, 161, 509]}),
+    458: ('direct-API functions are all output, Dead exclusion does not apply; source-path Dead exclusion is the explicit scope-disjoint case, path-widening and typed-AST duties different actions',
          {'S': [360]}),
-    459: ('unknown type must not be decided as int; annotation-optional acceptance and mismatch diagnosis are complementary',
-         {'C': [458, 460]}),
-    462: ('annotation presence must not change generated bytes; annotation acceptance and mismatch diagnosis are complementary, presence/absence duties elsewhere and the compiler7 auto-remove reporting duty (455, shared 除去) different actions',
-         {'C': [458, 460]}),
-    471: ('round 9: GS initialization byte sequence is fixed across implementations (ja row; fullwidth-parenthesis duplicate of the English-marker row); tape zero-init sequence duty is a different initialization sequence, different action',
+    460: ('unknown type must not be decided as int; annotation-optional acceptance and mismatch diagnosis are complementary',
+         {'C': [459, 461]}),
+    463: ('annotation presence must not change generated bytes; annotation acceptance and mismatch diagnosis are complementary, presence/absence duties elsewhere and the compiler7 auto-remove reporting duty (455, shared 除去) different actions',
+         {'C': [459, 461]}),
+    472: ('round 9: GS initialization byte sequence is fixed across implementations (ja row; fullwidth-parenthesis duplicate of the English-marker row); tape zero-init sequence duty is a different initialization sequence, different action',
          {}),
-    472: ('GS initialization byte sequence is fixed; canonical zero-initialization sequence duty is complementary canonical-form discipline',
+    473: ('GS initialization byte sequence is fixed; canonical zero-initialization sequence duty is complementary canonical-form discipline',
          {'C': [48]}),
-    478: ('round 9: relocation target is allocated at the head of the True# allocation range and must not overlap other uses; Keep+Append allocation-base duty and host time-write-to-relocation-slot duties are complementary, rest (tape allocation, twilight anchors, stab accounting, GS init) different actions',
-         {'C': [465, 476, 477]}),
-    484: ('maxStorage must not be made smaller than the existing value in Keep mode (5.7.8 table); stab/Keep allocation and GS-init duties are different actions',
+    479: ('round 9: relocation target is allocated at the head of the True# allocation range and must not overlap other uses; Keep+Append allocation-base duty and host time-write-to-relocation-slot duties are complementary, rest (tape allocation, twilight anchors, stab accounting, GS init) different actions',
+         {'C': [466, 477, 478]}),
+    485: ('maxStorage must not be made smaller than the existing value in Keep mode (5.7.8 table); stab/Keep allocation and GS-init duties are different actions',
          {}),
-    485: ('zero-contour True#/Payload instructions must not be counted in maxSizeOfInstructions, retained existing ones are counted; zero-contour generated BytecodeLen=0 is scope-disjoint, accounting/save/direct duties different actions',
+    486: ('zero-contour True#/Payload instructions must not be counted in maxSizeOfInstructions, retained existing ones are counted; zero-contour generated BytecodeLen=0 is scope-disjoint, accounting/save/direct duties different actions',
          {'S': [303]}),
-    487: ('round 9: input file is opened read-only and must not be rewritten (ja row; fullwidth-parenthesis duplicate of the English-marker row); prep GS-restore duty shares only the dedicated-use word, different action',
+    488: ('round 9: input file is opened read-only and must not be rewritten (ja row; fullwidth-parenthesis duplicate of the English-marker row); prep GS-restore duty shares only the dedicated-use word, different action',
          {}),
-    488: ('input file must not be rewritten; round 9: the former temp-file-rename complementary pair left the surface channel (shared token df crossed the bound), remaining pair is the prep GS-restore duty sharing only the dedicated-use word, different action',
+    489: ('input file must not be rewritten; round 9: the former temp-file-rename complementary pair left the surface channel (shared token df crossed the bound), remaining pair is the prep GS-restore duty sharing only the dedicated-use word, different action',
          {}),
-    493: ('round 9: unavailable verification means must be stated as unverified, not treated as pass (ja row; fullwidth-parenthesis duplicate of the English-marker row); explicit-statement duties are complementary, prep-table and observable-use duties share only the use word, different actions',
-         {'C': [476, 477]}),
-    494: ('unavailable verification must not be treated as pass; explicit-statement duties are complementary disclosure, prep-skip and observable-use duties different actions',
-         {'C': [476, 477]}),
-    496: ('ambiguous extraction must not silently pick a candidate; diagnosing result-affecting ambiguity is complementary',
-         {'C': [514]}),
-    504: ('registry/body mismatch must not remain at freeze; registry sync and registry/body match duties are complementary, header-value duty different action',
-         {'C': [429, 503]}),
-    506: ('round 9: runtime error result must not be treated as normal completion; shift/remainder return-value duties share only the return word, different actions',
+    494: ('round 9: unavailable verification means must be stated as unverified, not treated as pass (ja row; fullwidth-parenthesis duplicate of the English-marker row); explicit-statement duties are complementary, prep-table and observable-use duties share only the use word, different actions',
+         {'C': [477, 478]}),
+    495: ('unavailable verification must not be treated as pass; explicit-statement duties are complementary disclosure, prep-skip and observable-use duties different actions',
+         {'C': [477, 478]}),
+    497: ('ambiguous extraction must not silently pick a candidate; diagnosing result-affecting ambiguity is complementary',
+         {'C': [515]}),
+    505: ('registry/body mismatch must not remain at freeze; registry sync and registry/body match duties are complementary, header-value duty different action',
+         {'C': [430, 504]}),
+    507: ('round 9: runtime error result must not be treated as normal completion; shift/remainder return-value duties share only the return word, different actions',
          {}),
-    507: ('infinite loop / limit exceedance must not ground success; shift range-exceed note is a different action',
+    508: ('infinite loop / limit exceedance must not ground success; shift range-exceed note is a different action',
          {}),
-    510: ('round 9: curve material judgement is certified-interval exact judgement, float estimation error must not change the conclusion; float pre-judgement strict-fallback and certified-interval decide duties are complementary',
+    511: ('round 9: curve material judgement is certified-interval exact judgement, float estimation error must not change the conclusion; float pre-judgement strict-fallback and certified-interval decide duties are complementary',
          {'C': [133, 146]}),
-    513: ('broken fonts / partial output must not be generated (listed unsupported inputs); contour requirement, segment definition and touched-point verification are different actions',
+    514: ('broken fonts / partial output must not be generated (listed unsupported inputs); contour requirement, segment definition and touched-point verification are different actions',
          {}),
 }
 

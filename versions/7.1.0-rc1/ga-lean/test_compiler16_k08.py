@@ -137,15 +137,21 @@ mprev4, aprev4 = band(mres, 15, 16), band(ares, 15, 16)
 mnext, anext = band(mres, 17, 18), band(ares, 17, 18)
 mrest, arest = band(mres, 19, 10 ** 9), band(ares, 19, 10 ** 9)
 
-check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
-      "+ df13-14 65/26 + df15-16 76/22 (compiler12/13/14/15 "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# this band's pairs unchanged by identity (tables
+# remapped); earlier/later amb slice counts and the
+# former-residual total follow measured values
+# (amb df9-10 61, df15-16 27, df19-25 10, case 566;
+# total 932).
+check("residual 1685/932 = df9-10 136/61 + df11-12 101/55 "
+      "+ df13-14 65/26 + df15-16 76/27 (compiler12/13/14/15 "
       "slices still present) + df17-18 162/30 + remaining "
       "df>=19 1145/733",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mprev4), len(aprev4), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 925, 136, 59, 101, 55, 65, 26, 76, 22,
+      == (1685, 932, 136, 61, 101, 55, 65, 26, 76, 27,
           162, 30, 1145, 733))
 check("df17-18 band is exactly the df 17/18 residual "
       "pairs; rest is single token df>=19, different "
@@ -215,10 +221,10 @@ check("amb kinds and clause modalities df17-18 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -406,14 +412,14 @@ MAIN_ADJ = {
           "duplicate rows) and same-directory rename (489) "
           "none replaces zero-init with a loop or changes "
           "tape rules, different actions", {}),
-    443: ("head.unitsPerEm and original metadata must not be "
+    444: ("head.unitsPerEm and original metadata must not be "
           "overwritten with Standalone fixed values; Modify "
           "guard replacement (338) and out-of-scope Modify "
           "diagnosis (425/426 duplicate rows) none overwrites "
           "metadata, different actions", {}),
-    444: ("duplicate row of 443 (same segment); same "
+    445: ("duplicate row of 443 (same segment); same "
           "adjudication", {}),
-    457: ("passed-in functions are all output targets "
+    458: ("passed-in functions are all output targets "
           "regardless of reachability; source-path dead-"
           "function exclusion (5.2) does not apply; the "
           "applicability duties (58/67 zero-polymorphism, 76 "
@@ -422,7 +428,7 @@ MAIN_ADJ = {
           "composite inapplicability, 315 INSTCTRL, 317 "
           "MDAP[0], 325 when first-match) none is the dead-"
           "function exclusion, different actions", {}),
-    466: ("existing code's reference targets must not be "
+    467: ("existing code's reference targets must not be "
           "changed; overflow-safe equivalent code (76), "
           "PreserveNativeOutlines adjustment (316, generated "
           "code for the attributed glyph, not existing-code "
@@ -430,7 +436,7 @@ MAIN_ADJ = {
           "(437/438 duplicate rows) and diagnostic-code "
           "agreement (503) none retargets existing code, "
           "different actions", {}),
-    467: ("duplicate row of 466 (same segment); same "
+    468: ("duplicate row of 466 (same segment); same "
           "adjudication", {}),
 }
 
@@ -508,7 +514,7 @@ AMB_ADJ = {
          "complementary is diagnostic-code table/body "
          "agreement (503), which the registration must "
          "satisfy",
-         {"C": [503]}),
+         {"C": [504]}),
 }
 
 
@@ -558,11 +564,11 @@ check("adjudication categories snapshot main/amb",
 # df15-16 band adjudicated against this band's table, so a
 # stale or band-confused table cannot pass by accident.
 drop_ok, drop_cats = adjudicate(
-    [(a, b, t) for a, b, t in mnext if b != 467],
+    [(a, b, t) for a, b, t in mnext if b != 468],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 162
 bad_table = dict(AMB_ADJ)
-bad_table[48] = (AMB_ADJ[48][0], {"C": [503, 999999]})
+bad_table[48] = (AMB_ADJ[48][0], {"C": [504, 999999]})
 bad_ok, _ = adjudicate(anext, bad_table, lambda a, b: a)
 prev_ok, _ = adjudicate(mprev4, MAIN_ADJ, lambda a, b: b)
 check("negative controls: dropped pair, out-of-group "

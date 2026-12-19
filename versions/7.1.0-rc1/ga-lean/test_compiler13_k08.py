@@ -143,12 +143,18 @@ mprev, aprev = band(mres, 9, 10), band(ares, 9, 10)
 mnext, anext = band(mres, 11, 12), band(ares, 11, 12)
 mrest, arest = band(mres, 13, 10 ** 9), band(ares, 13, 10 ** 9)
 
-check("residual 1685/925 = df9-10 136/59 (compiler12 slice "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# this band's pairs unchanged by identity (tables
+# remapped); earlier/later amb slice counts and the
+# former-residual total follow measured values
+# (amb df9-10 61, df15-16 27, df19-25 10, case 566;
+# total 932).
+check("residual 1685/932 = df9-10 136/61 (compiler12 slice "
       "still present) + df11-12 101/55 + remaining df>=13 "
-      "1448/811",
+      "1448/816",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mnext), len(anext), len(mrest), len(arest))
-      == (1685, 925, 136, 59, 101, 55, 1448, 811))
+      == (1685, 932, 136, 61, 101, 55, 1448, 816))
 check("df11-12 band is exactly the df 11/12 residual pairs; "
       "rest is single token df>=13, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (11, 12)
@@ -216,10 +222,10 @@ check("amb kinds and clause modalities df11-12 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -265,7 +271,7 @@ MAIN_ADJ = {
          "under 3.5.1) are the complementary defined "
          "side, stack-leak POP is a different overflow "
          "domain, different action",
-         {"C": [400, 401, 437, 438, 520, 521, 522]}),
+         {"C": [400, 401, 438, 439, 521, 522, 523]}),
     135: ("work limits must not change acceptance or "
           "diagnosis; diagnosing result-affecting "
           "ambiguity even outside the guarantee is "
@@ -273,7 +279,7 @@ MAIN_ADJ = {
           "diagnosis duties (Modify unspecified/"
           "unsupported, type mismatch, registry "
           "consistency), different actions",
-          {"C": [514]}),
+          {"C": [515]}),
     139: ("curve_extreme is a single extraction API, no "
           "per-path semantics; shift-range definition "
           "different action", {}),
@@ -343,7 +349,7 @@ MAIN_ADJ = {
           "kept whole in Storage; keeping distinct "
           "candidate edges separate is a different keep "
           "object, different action", {}),
-    485: ("zero-contour generated payload is not saved/"
+    486: ("zero-contour generated payload is not saved/"
           "counted, embedded existing instructions are; "
           "candidate-keep, void ENDF, stack-leak POP, "
           "asm stack-depth accounting, P_asm definition "
@@ -387,26 +393,26 @@ AMB_ADJ = {
          "exclusion and overflow-free-normalization "
          "guarantee duties are different guarantees, "
          "different actions", {}),
-    51: ("target glyph specifiable by gid/name/unicode; "
+    52: ("target glyph specifiable by gid/name/unicode; "
          "contour input not inferred shares only the "
          "target word, different action", {}),
-    52: ("uninterpretable embedding is TH070, not "
+    53: ("uninterpretable embedding is TH070, not "
          "silently discarded; range duties (Unicode "
          "scalar, candidate merge, constituent, 32-bit "
          "signed, contour index) share only the range "
          "word, different actions", {}),
-    53: ("fpgm keep-append ID overlap / unprovable ID "
+    54: ("fpgm keep-append ID overlap / unprovable ID "
          "is TH073; keeping distinct candidate edges "
          "separate is a different keep object, different "
          "action", {}),
-    54: ("mixed unresolvable causes are TH073 without "
+    55: ("mixed unresolvable causes are TH073 without "
          "partial removal; same candidate-keep duty as "
          "53, different action", {}),
-    55: ("composite geometric operation is TH032, only "
+    56: ("composite geometric operation is TH032, only "
          "pure-computation instructions addable; MIRP "
          "instruction flag ban shares only the "
          "instruction word, different action", {}),
-    63: ("direct-API type-check limitation list, "
+    66: ("direct-API type-check limitation list, "
          "non-claim of exhaustiveness (compiler12 "
          "segment expansion); candidate-merge projection "
          "range and 32-bit signed range duties share "
@@ -421,7 +427,7 @@ AMB_ADJ = {
          "separate neither permits an untracked type "
          "mismatch nor exempts this limitation list, "
          "different actions", {}),
-    65: ("pathological coverage near the undetermined "
+    68: ("pathological coverage near the undetermined "
          "band edge is outside the guarantee; the "
          "extraction duty explicitly placed under the "
          "7.2 item-10 guarantee range is complementary, "
@@ -479,11 +485,11 @@ check("adjudication categories snapshot main/amb",
 # df9-10 band adjudicated against this band's table, so a
 # stale or band-confused table cannot pass by accident.
 drop_ok, drop_cats = adjudicate(
-    [(a, b, t) for a, b, t in mnext if b != 485],
+    [(a, b, t) for a, b, t in mnext if b != 486],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 101
 bad_table = dict(MAIN_ADJ)
-bad_table[83] = (MAIN_ADJ[83][0], {"C": [437, 999999]})
+bad_table[83] = (MAIN_ADJ[83][0], {"C": [438, 999999]})
 bad_ok, _ = adjudicate(mnext, bad_table, lambda a, b: b)
 prev_ok, _ = adjudicate(mprev, MAIN_ADJ, lambda a, b: b)
 check("negative controls: dropped pair, out-of-group "

@@ -529,8 +529,12 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # を含まず呼出・ジャンプ・再定義・未知 opcode・IF/ELSE/EIF
 # 不整合も含まない raw は Storage スロットを書かないと証明
 # できるため未知書込みとして扱わず、等式・最終値・選言
-# シグネチャ・到達定義の追跡を切らないようにした (WS[] を
-# 含む raw・tz_* が最終値として残る経路は残FAILのまま)。
+# シグネチャ・到達定義の追跡を切らないようにした。compiler25
+# で、WS[] 書込み値の型由来とスタック効果が証明できる raw を
+# 型付き may-write 代替 (入力代替・従来定義との和集合) として
+# 最終値・到達定義で弱めて追跡するようにした (既知スロットの
+# 論理同一性は割当計画依存のため決め付けない。書込み値の型が
+# 証明できない raw・tz_* が最終値として残る経路は残FAIL)。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
 # 同士、未知書込みで上書きされ得る最終値等、上記の
 # 安全範囲外の経由、raw asm 内の単位そのもの、生値境界
@@ -2907,6 +2911,316 @@ def _is_unknown_raw(node) -> bool:
         and node[0] == 'raw' \
         and not _raw_no_storage_write(node[1])
 
+
+# compiler25: WS[] 入り raw の型付き may-write 代替。
+# 型検証は割当計画より前であり、既知 WS[] スロットの絶対番号が
+# どの論理スロット (大域・仮引数・局所・tape 要素) に対応するかは
+# BaseStorage・shadow サイズ・フレーム割当に依存して型検証時点
+# では決まらない。スロット同一性を決め付ける追跡は誤拒否になる
+# ため採らない。代わりに、書込み値の型由来が証明できる raw は
+# 「任意のスロットをその型の値で書き得る (書かないこともある)」
+# may-write として弱めて追跡する: 最終値代替では入力代替と
+# ('fixed', 型) 代替の和集合、到達定義では従来定義と raw 書込み
+# 定義の和集合とする。動的スロット WS[] も生成時ガードで許可
+# 区間外が no-op になるため同じ may-write 代替で sound である。
+# 条件分岐内の WS[] も may-write の和集合に含まれる。書込み値の
+# 型が証明できない WS[] (定数・RS[] 由来等。定数 0 はゼロ多相で
+# 自由型になるため含む)・スタック効果が証明できない形 (入口
+# スタックへの underflow、分岐合流の深度不一致、loop 個数依存
+# 命令、迂回命令、IF/ELSE/EIF 不整合) は従来どおり未知書込みで
+# ある。常時 TH116 になる既知スロット (0 以下・65535 超) への
+# WS[] と範囲外既知 RS[] は、計画段の TH116 を型診断で前倒し
+# しないため追跡対象から外す。等式 epoch・大域書込み集合
+# ('ALL')・選言シグネチャ射影の除外は従来どおり保守的に保つ。
+_RAW_MAY_WRITE_CACHE: dict = {}
+
+# 特殊処理しない固定スタック効果 opcode -> (pops, pushes)。
+# stackpeak._EFFECT と同じ値である (loop 個数依存命令と
+# DELTAP/DELTAC は含めず、現れたら追跡対象外とする)。
+_RAW_FIXED_EFFECT = {}
+for _op in (list(range(0x06, 0x0C)) + [0x27, 0x3A, 0x3B, 0x3E,
+            0x3F, 0x44, 0x48, 0x70, 0x81, 0x82, 0x86, 0x87, 0x8E]
+            + list(range(0xE0, 0x100))):
+    _RAW_FIXED_EFFECT[_op] = (2, 0)
+_RAW_FIXED_EFFECT[0x0F] = (5, 0)                    # ISECT
+for _op in (list(range(0x10, 0x18))
+            + [0x1A, 0x1D, 0x1E, 0x1F, 0x21, 0x29, 0x2E, 0x2F,
+               0x34, 0x35, 0x36, 0x37, 0x5E, 0x5F, 0x76, 0x77,
+               0x7E, 0x7F, 0x85, 0x8D]
+            + list(range(0xC0, 0xE0))):
+    _RAW_FIXED_EFFECT[_op] = (1, 0)
+for _op in (list(range(0x00, 0x06))
+            + [0x0E, 0x18, 0x19, 0x30, 0x31, 0x3D, 0x4D, 0x4E,
+               0x7A, 0x7C, 0x7D]):
+    _RAW_FIXED_EFFECT[_op] = (0, 0)
+for _op in (0x46, 0x47, 0x88):                      # GC/GETINFO
+    _RAW_FIXED_EFFECT[_op] = (1, 1)
+for _op in (0x49, 0x4A):                            # MD
+    _RAW_FIXED_EFFECT[_op] = (2, 1)
+for _op in (0x0C, 0x0D):                            # GPV/GFV
+    _RAW_FIXED_EFFECT[_op] = (0, 2)
+del _op
+
+
+def _raw_may_write(code):
+    """raw の型付き may-write (書込み値型集合, スロット集合)。
+
+    追跡できない場合は None。スロット集合の要素は既知スロット
+    番号、動的スロットは None である。WS[] が無ければ型集合は
+    空である (compiler23 の書込み無し判定が優先する)。
+    """
+    if not isinstance(code, (bytes, bytearray)):
+        return None
+    code = bytes(code)
+    hit = _RAW_MAY_WRITE_CACHE.get(code, False)
+    if hit is not False:
+        return hit
+    result = _raw_may_write_uncached(code)
+    if len(_RAW_MAY_WRITE_CACHE) >= 1024:
+        _RAW_MAY_WRITE_CACHE.clear()
+    _RAW_MAY_WRITE_CACHE[code] = result
+    return result
+
+
+def _raw_may_write_uncached(code: bytes):
+    if _splan.raw_bypass_reason(code) is not None:
+        return None
+    unknown = (None, None)      # (定数値, 型) の抽象値
+
+    def wrap(v):
+        v &= 0xFFFFFFFF
+        return v - 0x100000000 if v >= 0x80000000 else v
+
+    def add_type(a, b):
+        # 加減算・MIN/MAX: 同型同士、または型付き値と定数。
+        if a[1] is not None and a[1] == b[1] and a[1] != 'bool':
+            return a[1]
+        if a[1] not in (None, 'bool') and b[0] is not None:
+            return a[1]
+        if b[1] not in (None, 'bool') and a[0] is not None:
+            return b[1]
+        return None
+
+    def mul_type(a, b):
+        # 乗算: int 型または定数のスカラー倍だけ型を保つ。
+        for scalar, other in ((a, b), (b, a)):
+            if other[1] not in (None, 'bool') and (
+                    scalar[1] == 'int' or scalar[0] is not None):
+                return other[1]
+        return None
+
+    stack: list = []
+    frames: list = []           # [IF入口スタック, then終了|None]
+    types: set = set()
+    slots: set = set()
+    i = 0
+
+    def pops(n):
+        if len(stack) < n:
+            return None
+        vals = stack[len(stack) - n:] if n else []
+        del stack[len(stack) - n:]
+        return vals
+
+    while i < len(code):
+        opc = code[i]
+        i += 1
+        if 0xB0 <= opc <= 0xB7:                    # PUSHB[n]
+            n = opc - 0xAF
+            if i + n > len(code):
+                return None
+            stack.extend((v, None) for v in code[i:i + n])
+            i += n
+        elif 0xB8 <= opc <= 0xBF:                  # PUSHW[n]
+            n = opc - 0xB7
+            if i + 2 * n > len(code):
+                return None
+            for k in range(n):
+                stack.append((int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big',
+                    signed=True), None))
+            i += 2 * n
+        elif opc in (0x40, 0x41):                  # NPUSHB/NPUSHW
+            if i >= len(code):
+                return None
+            n = code[i]
+            i += 1
+            w = 1 if opc == 0x40 else 2
+            if i + w * n > len(code):
+                return None
+            for k in range(n):
+                v = code[i + k] if w == 1 else int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big',
+                    signed=True)
+                stack.append((v, None))
+            i += w * n
+        elif opc == 0x58:                          # IF
+            if pops(1) is None:
+                return None
+            frames.append([list(stack), None])
+        elif opc == 0x1B:                          # ELSE
+            if not frames or frames[-1][1] is not None:
+                return None
+            frames[-1][1] = list(stack)
+            stack = list(frames[-1][0])
+        elif opc == 0x59:                          # EIF
+            if not frames:
+                return None
+            entry, then = frames.pop()
+            other = then if then is not None else entry
+            if len(other) != len(stack):
+                return None
+            stack = [(a[0] if a[0] == b[0] else None,
+                      a[1] if a[1] == b[1] else None)
+                     for a, b in zip(other, stack)]
+        elif opc == 0x42:                          # WS[]
+            vals = pops(2)
+            if vals is None:
+                return None
+            slot, value = vals
+            if value[1] is None:
+                return None     # 書込み値の型が証明できない
+            if slot[0] is not None and not 1 <= slot[0] <= 65535:
+                return None     # 常時 TH116 の前倒し回避
+            types.add(value[1])
+            slots.add(slot[0])
+        elif opc == 0x43:                          # RS[]
+            vals = pops(1)
+            if vals is None:
+                return None
+            if vals[0][0] is not None \
+                    and not 0 <= vals[0][0] <= 65535:
+                return None
+            stack.append(unknown)
+        elif opc == 0x45:                          # RCVT[] = px
+            if pops(1) is None:
+                return None
+            stack.append((None, 'px'))
+        elif opc in (0x4B, 0x4C):                  # MPPEM/MPS = int
+            stack.append((None, 'int'))
+        elif opc == 0x20:                          # DUP
+            if not stack:
+                return None
+            stack.append(stack[-1])
+        elif opc == 0x22:                          # CLEAR
+            stack = []
+        elif opc == 0x23:                          # SWAP
+            if len(stack) < 2:
+                return None
+            stack[-1], stack[-2] = stack[-2], stack[-1]
+        elif opc == 0x24:                          # DEPTH = int
+            stack.append((len(stack), 'int'))
+        elif opc == 0x25:                          # CINDEX
+            vals = pops(1)
+            if vals is None:
+                return None
+            idx = vals[0][0]
+            stack.append(stack[-idx] if idx is not None
+                         and 1 <= idx <= len(stack) else unknown)
+        elif opc == 0x26:                          # MINDEX
+            vals = pops(1)
+            if vals is None:
+                return None
+            idx = vals[0][0]
+            if idx is not None and 1 <= idx <= len(stack):
+                stack.append(stack.pop(-idx))
+            else:
+                stack = [unknown] * len(stack)
+        elif opc == 0x8A:                          # ROLL
+            if len(stack) < 3:
+                return None
+            stack[-3], stack[-2], stack[-1] = \
+                stack[-2], stack[-1], stack[-3]
+        elif opc in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
+                     0x5A, 0x5B, 0x60, 0x61, 0x62, 0x63,
+                     0x8B, 0x8C):                  # 二項演算
+            vals = pops(2)
+            if vals is None:
+                return None
+            a, b = vals
+            const = None
+            if a[0] is not None and b[0] is not None:
+                if opc == 0x60:
+                    const = wrap(a[0] + b[0])
+                elif opc == 0x61:
+                    const = wrap(a[0] - b[0])
+                elif opc == 0x63:
+                    const = wrap((a[0] * b[0]) >> 6)
+                elif opc == 0x62:
+                    const = wrap(int((a[0] << 6) / b[0])) \
+                        if b[0] else None
+                elif opc == 0x8B:
+                    const = max(a[0], b[0])
+                elif opc == 0x8C:
+                    const = min(a[0], b[0])
+                elif opc in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55):
+                    const = int({0x50: a[0] < b[0],
+                                 0x51: a[0] <= b[0],
+                                 0x52: a[0] > b[0],
+                                 0x53: a[0] >= b[0],
+                                 0x54: a[0] == b[0],
+                                 0x55: a[0] != b[0]}[opc])
+                else:
+                    const = int(bool(a[0]) and bool(b[0])) \
+                        if opc == 0x5A else \
+                        int(bool(a[0]) or bool(b[0]))
+            if opc in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
+                       0x5A, 0x5B):
+                ty = 'bool'
+            elif opc in (0x60, 0x61, 0x8B, 0x8C):
+                ty = add_type(a, b)
+            elif opc == 0x63:
+                ty = mul_type(a, b)
+            else:                                  # DIV
+                ty = a[1] if a[1] not in (None, 'bool') and (
+                    b[1] == 'int' or b[0] is not None) else None
+            if const is not None and a[1] is None and b[1] is None \
+                    and opc not in (0x50, 0x51, 0x52, 0x53, 0x54,
+                                    0x55, 0x5A, 0x5B):
+                ty = None       # 定数同士の算術結果は型不明の定数
+            stack.append((const, ty))
+        elif opc in (0x56, 0x57, 0x5C, 0x64, 0x65, 0x66, 0x67,
+                     0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E,
+                     0x6F):                        # 単項演算
+            vals = pops(1)
+            if vals is None:
+                return None
+            v = vals[0]
+            const = None
+            if v[0] is not None:
+                if opc == 0x56:
+                    const = int(bool(v[0] & 1))
+                elif opc == 0x57:
+                    const = int(not v[0] & 1)
+                elif opc == 0x5C:
+                    const = int(not v[0])
+                elif opc == 0x64:
+                    const = wrap(abs(v[0]))
+                elif opc == 0x65:
+                    const = wrap(-v[0])
+                elif opc == 0x66:
+                    const = (v[0] // 64) * 64
+                elif opc == 0x67:
+                    const = -((-v[0]) // 64) * 64
+            if opc in (0x56, 0x57, 0x5C):
+                ty = 'bool'
+            else:
+                ty = v[1] if v[1] != 'bool' else None
+            if const is not None and v[1] is None \
+                    and opc not in (0x56, 0x57, 0x5C):
+                ty = None
+            stack.append((const, ty))
+        elif opc in _RAW_FIXED_EFFECT:
+            npop, npush = _RAW_FIXED_EFFECT[opc]
+            if pops(npop) is None:
+                return None
+            stack.extend([unknown] * npush)
+        else:
+            return None         # loop 個数依存命令等
+    if frames:
+        return None
+    return frozenset(types), frozenset(slots)
+
 def _scan_global_writes(node, globals_declared, global_tapes,
                         writes, calls):
     """AST 中の大域書込みキーと呼出先を集める (round9、保守的)。
@@ -3491,6 +3805,14 @@ def _final_write_alternatives(body, gkey, params, fn_writes,
             # WS[] 無しと証明できる raw は最終値を変えない
             # (compiler23)。
             return {'normal': {state}}
+        if kind == 'raw' and len(st) >= 2:
+            # 書込み値の型由来が証明できる raw は、入力代替と
+            # 型付き書込み代替の和集合として弱めて追跡する
+            # (compiler25。スロット同一性は決め付けない)。
+            may = _raw_may_write(st[1])
+            if may is not None and may[0]:
+                return {'normal': {state} | {
+                    ('fixed', ty) for ty in may[0]}}
         if kind == 'raw' or may_write(st) or _contains_return(st):
             return {'normal': {('unknown',)}}
         return {'normal': {state}}
@@ -5224,6 +5546,16 @@ def _reaching_defs(body, params, globals_declared, global_tapes,
                     # WS[] 無しと証明できる raw は到達定義を
                     # 変えない (compiler23)。
                     return {'normal': state}
+                may = _raw_may_write(st[1]) if len(st) >= 2 \
+                    else None
+                if may is not None and may[0]:
+                    # 型付き may-write (compiler25): 従来定義と
+                    # raw 書込み定義の和集合として弱める。
+                    return {'normal': {
+                        k: state.get(
+                            k, frozenset({('init', k)}))
+                        | {('rawdef', k, may[0])}
+                        for k in tracked}}
                 return {'normal': {k: frozenset(
                     {('unknown', k)}) for k in tracked}}
             # tape 宣言・未知文等: 安全側に全て未知とする。
@@ -5276,6 +5608,9 @@ def _def_alt_part(ctx, alt, defs, index, writable, sig, forbidden,
     """到達定義1件の part。追跡不能は自由 part (弱める方向)。"""
     if alt[0] == 'unknown':
         return _free_part()
+    if alt[0] == 'rawdef':
+        # 型付き may-write raw の書込み定義 (compiler25)。
+        return (), tuple((ty,) for ty in sorted(alt[2]))
     if alt[0] == 'init':
         key = alt[1]
         if key[0] == 'var':

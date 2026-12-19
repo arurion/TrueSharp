@@ -431,6 +431,103 @@ def _embedded_zero_contour(font: TTFont) -> dict[int, bytes]:
     return embedded
 
 
+def _check_dsig_raw(raw: bytes | None) -> None:
+    """実署名付き DSIG を TH070 で止める (compiler25 裁定)。
+
+    DSIG の署名はフォント全体 (DSIG 自体と checkSumAdjustment を
+    除く) に対するもので、Modify で内容を変えれば必ず陳腐化する。
+    バイト保持すれば無効な署名を「署名済み」の見かけのまま出力し、
+    黙って除去すれば保持規則 (§5.1) の例外を警告なしに作る。
+    警告には新規診断コードの登録が要るため、現行では安全側に
+    倒して非対応入力として拒否する (TH070 再利用、新規コードなし)。
+    署名数0のダミー DSIG (実フォントの大半) は署名が無く陳腐化も
+    しないため、従来どおりバイト保持で受理する。署名の暗号学的
+    検証はしない: 署名レコードが1件でもあれば、既に無効な署名でも
+    拒否する (有効性を証明できないため)。構造として署名数0と
+    確定できない DSIG (短すぎる・未知 version) も TH070 とする。
+    """
+    if raw is None:
+        return
+    if len(raw) < 8:
+        raise ModifyError(
+            TH070,
+            f"DSIG テーブルが短すぎる ({len(raw)}B): "
+            "署名の有無を確定できないため非対応")
+    version, num_sigs, _flags = struct.unpack(">IHH", raw[:8])
+    if version != 1:
+        raise ModifyError(
+            TH070,
+            f"DSIG version {version} は非対応: "
+            "署名の有無を確定できないため処理しない")
+    if num_sigs >= 1:
+        raise ModifyError(
+            TH070,
+            f"DSIG に実署名が {num_sigs} 件あるフォントは非対応: "
+            "Modify 後の署名は無効になるため、署名を保持したまま"
+            "出力しない。DSIG を除去した未署名フォントを入力し、"
+            "必要なら出力後に再署名してください")
+
+
+def _raw_table(data: bytes, tag: str) -> bytes | None:
+    """sfnt 生バイト列から指定テーブルの生バイト列を取り出す。"""
+    num_tables = struct.unpack(">H", data[4:6])[0]
+    for i in range(num_tables):
+        entry = 12 + 16 * i
+        if data[entry:entry + 4].decode("latin-1") != tag:
+            continue
+        _cs, offset, length = struct.unpack(
+            ">III", data[entry + 4:entry + 16])
+        return data[offset:offset + length]
+    return None
+
+
+def _check_dsig_font(font: TTFont) -> None:
+    """TTFont 経由でも実署名 DSIG を止める (open_input 迂回対策)。
+
+    open_input 経由では生バイト列が font に付いており、それを見る
+    (lazy テーブルを展開するとダミー DSIG のバイト保持が壊れ得る
+    ため)。直接 TTFont を渡された場合は reader の生バイト列を
+    展開なしで読み、reader が無い場合のみテーブルオブジェクトを
+    見る。open_input 後に DSIG が差し替え・追加された場合
+    (font.tables に実体化している) は現在のオブジェクトを優先する。
+    """
+    tables = getattr(font, "tables", {}) or {}
+    if "DSIG" in tables and tables["DSIG"] is not None:
+        table = tables["DSIG"]
+        num = getattr(table, "usNumSigs", None)
+        records = getattr(table, "signatureRecords", None)
+        if (isinstance(num, int) and num >= 1) or records:
+            _check_dsig_raw(struct.pack(
+                ">IHH", 1, max(num or 0, len(records or [])), 0))
+        if num == 0 and not records:
+            return
+        _check_dsig_raw(table.compile(font))
+        return
+    stashed = getattr(font, "_ts_dsig_raw", None)
+    if stashed is not None:
+        _check_dsig_raw(stashed)
+        return
+    if "DSIG" not in font:
+        return
+    reader = getattr(font, "reader", None)
+    entry = getattr(reader, "tables", {}).get("DSIG") \
+        if reader is not None else None
+    if entry is not None:
+        try:
+            pos = reader.file.tell()
+            try:
+                reader.file.seek(entry.offset)
+                raw = reader.file.read(entry.length)
+            finally:
+                reader.file.seek(pos)
+        except Exception:
+            raw = None
+        if raw is not None and len(raw) == entry.length:
+            _check_dsig_raw(raw)
+            return
+    _check_dsig_raw(font["DSIG"].compile(font))
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -454,6 +551,12 @@ def open_input(path: str | Path,
             "テーブルチェックサム不一致: "
             + ", ".join(repr(t) for t in mismatched)
             + " (継続には allow_checksum_mismatch の明示許可が必要)")
+    # 実署名付き DSIG は非対応 (compiler25)。allow_checksum_mismatch
+    # の許可でも継続できない。署名数0のダミーはバイト保持で受理し、
+    # 生バイト列を font に付けて make_plan/apply_modify でも同じ
+    # 判定ができるようにする (lazy 展開で保持を壊さないため)。
+    dsig_raw = _raw_table(data, "DSIG")
+    _check_dsig_raw(dsig_raw)
     try:
         font = TTFont(str(path), lazy=True, recalcBBoxes=False,
                       recalcTimestamp=False)  # head.created/modified 保持 (B13)
@@ -494,6 +597,7 @@ def open_input(path: str | Path,
     # 輪郭数0グリフ埋め込み命令は fontTools 展開で消えるため、生
     # バイト列のうちに捕捉する。解釈できない埋め込みは TH070。
     font._ts_zero_contour_instr = _scan_zero_contour_embedded(data)
+    font._ts_dsig_raw = dsig_raw
     return font
 
 
@@ -1441,6 +1545,9 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
 
 
 def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
+    # 実署名 DSIG は入力受付 (open_input) と同じく TH070。直接
+    # TTFont を渡す経路でも無効署名を保持出力しない (compiler25)。
+    _check_dsig_font(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -1734,9 +1841,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     """font を破壊的に変更する (入力ファイル自体は開き直しで保護される)。"""
     modes = plan.modes
 
-    # make_plan を経ない直接呼び出しでも、輪郭数0グリフへの命令を
-    # 黙って落とさない (TH069)。変更を始める前に判定し、部分変更を
+    # make_plan を経ない直接呼び出しでも、実署名 DSIG を保持出力
+    # せず (TH070、compiler25)、輪郭数0グリフへの命令を黙って
+    # 落とさない (TH069)。変更を始める前に判定し、部分変更を
     # 残さない。keep の対象指定競合 (TH073) も同じ理由で先に判定する。
+    _check_dsig_font(font)
     _check_zero_contour_glyph_instr(font, modes["glyph_instr"], payload)
     if modes["glyph_instr"] == "keep" and any(payload.glyph_instr.values()):
         raise ModifyError(TH073, "glyph_instr=keep で対象グリフ命令が与えられた")

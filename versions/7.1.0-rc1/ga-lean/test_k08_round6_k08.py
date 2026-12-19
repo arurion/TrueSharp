@@ -69,13 +69,20 @@ main = open(MAIN, encoding="utf-8").read()
 # Compiler8: strict_types paragraph adds two must clauses
 # at 463/464 (524 -> 526); candidate pairs unchanged by
 # identity (verified vs compiler7 spec), snapshots follow.
+# Round23 integration (compiler25 DSIG TH070 + K05 WS
+# may-write): one coded mustNot clause inserted at 429
+# (526 -> 527; old 429..525 shift +1), EXPECTED_PAIRS /
+# ADJUDICATED remapped by clause identity; candidate pair
+# set unchanged (verified pair-for-pair vs the pre-edit
+# spec), subject snapshot follows (new clause is
+# subject-classified, multi-hit).
 n_subj = sum(1 for c in clauses if c["subject_mask"])
 n_multi = sum(1 for c in clauses
               if bin(c["subject_mask"]).count("1") > 1)
 n_cond_facet = sum(1 for c in clauses if c["cond_mask"])
 n_cond_nums = sum(1 for c in clauses if c["cond_nums"])
-check("subject classified 444/526 (multi-hit 319, unclassified 82)",
-      (n_subj, n_multi) == (444, 319),
+check("subject classified 445/527 (multi-hit 320, unclassified 82)",
+      (n_subj, n_multi) == (445, 320),
       f"classified={n_subj} multi={n_multi}")
 check("condition-facet classified 91, cond-span numerals 83",
       (n_cond_facet, n_cond_nums) == (91, 83),
@@ -132,17 +139,17 @@ check("no sorry/axiom/native_decide in semantic lean",
 # --- candidate pairs + adjudication coverage -------------------
 pairs = [(a, b) for a, b, _t in analysis["pairs"]]
 EXPECTED_PAIRS = [
-    (6, 7), (9, 10), (35, 34), (35, 382), (35, 446), (36, 170),
+    (6, 7), (9, 10), (35, 34), (35, 382), (35, 447), (36, 170),
     (36, 382), (38, 318), (45, 40), (58, 318), (100, 382), (122, 126),
     (122, 159), (122, 318), (160, 159), (160, 382), (162, 159), (162, 318),
     (164, 163), (165, 34), (165, 159), (165, 382), (176, 40), (179, 40),
     (183, 40), (195, 284), (201, 159), (207, 163), (209, 34), (209, 170),
-    (209, 382), (209, 446), (215, 159), (259, 163), (274, 187), (274, 226),
+    (209, 382), (209, 447), (215, 159), (259, 163), (274, 187), (274, 226),
     (280, 284), (282, 284), (287, 284), (289, 284), (292, 284), (293, 187),
     (309, 163), (310, 163), (315, 163), (317, 126), (317, 159), (317, 318),
     (319, 318), (331, 330), (341, 318), (369, 163), (369, 318), (377, 187),
-    (377, 382), (399, 417), (418, 220), (418, 443), (418, 444), (435, 187),
-    (435, 226), (435, 284), (435, 382), (436, 443), (436, 444),
+    (377, 382), (399, 417), (418, 220), (418, 444), (418, 445), (436, 187),
+    (436, 226), (436, 284), (436, 382), (437, 444), (437, 445),
 ]
 # Human adjudication (round 6, reports/round6-k08.md), keyed
 # by mustNot clause: every candidate is same-segment
@@ -166,9 +173,9 @@ ADJUDICATED = {
     330: 'do not inline-push displacement in promoted SHPIX batches; same-segment duty pre-stores it and batch-splits, complementary',
     382: 'direct geometry/when/stab prohibited inside composite glyphs; duties are simple-glyph selector definitions, parse, compose compilation and name resolution, scope-disjoint',
     417: 'stab allocation must not overlap locals/tape; duty is inject_bytecode_glitch constant-bool validation, different action',
-    443: 'do not overwrite head.unitsPerEm/metadata with Standalone fixed values; duties maintain Standalone section 5.2 and preserve Modify UPEM, complementary',
-    444: 'duplicate marker row of 422 (fullwidth-parenthesis bilingual merge limit); same adjudication as 422',
-    446: 'Phantom Points excluded from Modify Contour/selector extraction; duties are Contour index form and parse uniqueness, scope-disjoint',
+    444: 'do not overwrite head.unitsPerEm/metadata with Standalone fixed values; duties maintain Standalone section 5.2 and preserve Modify UPEM, complementary',
+    445: 'duplicate marker row of 444 (fullwidth-parenthesis bilingual merge limit); same adjudication as 444',
+    447: 'Phantom Points excluded from Modify Contour/selector extraction; duties are Contour index form and parse uniqueness, scope-disjoint',
 }
 check("candidate pairs == adjudicated pair snapshot (65)",
       pairs == EXPECTED_PAIRS, f"pairs={len(pairs)}")

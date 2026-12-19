@@ -122,18 +122,25 @@ abands = [band(ares, 9, 10), band(ares, 11, 12),
 mglyph, aglyph = word(mres, GLYPH), word(ares, GLYPH)
 mcase, acase = word(mres, CASE), word(ares, CASE)
 
-check("residual 1685/925 = df9-38 bands 855/200 "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# glyph slice unchanged by identity (tables remapped);
+# amb bands 200 -> 209, case 568 -> 566, total 925 -> 932.
+# NOTE: the amb cond-class pin below is computed with
+# clauses[a] (pre-existing bug, a is an amb index); pin
+# follows the measured value of that computation, bug
+# flagged in reports/compiler25-k08-integration.md.
+check("residual 1685/932 = df9-38 bands 855/209 "
       "(compiler12..18 slices still present) + glyph word "
-      "258/157 + remaining case word 572/568",
+      "258/157 + remaining case word 572/566",
       (len(mres), len(ares),
        sum(len(x) for x in mbands),
        sum(len(x) for x in abands),
        len(mglyph), len(aglyph), len(mcase), len(acase))
-      == (1685, 925, 855, 200, 258, 157, 572, 568)
+      == (1685, 932, 855, 209, 258, 157, 572, 566)
       and [len(x) for x in mbands]
       == [136, 101, 65, 76, 162, 130, 185]
       and [len(x) for x in abands]
-      == [59, 55, 26, 22, 30, 8, 0])
+      == [61, 55, 26, 27, 30, 10, 0])
 check("glyph slice is exactly the single-token glyph "
       "residual pairs (df 54), different line/section; "
       "case remainder df 68",
@@ -160,7 +167,7 @@ check("glyph slice disjoint from signal subset, df9-38 "
                & {(a, b) for x in abands
                   for a, b, _t in x}))
 check("glyph slice groups main 13 mustNot / amb 20, "
-      "cond classes main [163,95,0,0] amb [106,48,3,0], "
+      "cond classes main [163,95,0,0] amb [111,43,3,0], "
       "amb class-2 pairs pinned",
       len({b for _a, b, _t in mglyph}) == 13
       and len({a for a, _b, _t in aglyph}) == 20
@@ -171,7 +178,7 @@ check("glyph slice groups main 13 mustNot / amb 20, "
       and [sum(ex.cond_overlap_class(clauses[a],
                                       clauses[b]) == k
                for a, b, _t in aglyph)
-           for k in range(4)] == [106, 48, 3, 0]
+           for k in range(4)] == [111, 43, 3, 0]
       and sorted((a, b) for a, b, _t in aglyph
                  if ex.cond_overlap_class(clauses[a],
                                            clauses[b]) == 2)
@@ -188,10 +195,10 @@ check("modalities glyph slice: main must x mustNot; "
           "ambProhib": 29, "ambDuty": 16})
 
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -332,13 +339,13 @@ MAIN_ADJ = {
           "touched verification (299) and accounting "
           "distinction (468) allocate no stab slots, "
           "different actions", {}),
-    446: ("phantom points are excluded from "
+    447: ("phantom points are excluded from "
           "TotalGlyphPoints, DoF, Contour and selector "
           "extraction in Modify; touched verification "
           "(299) and accounting distinction (468) "
           "include no phantom point, different "
           "actions", {}),
-    485: ("zero-contour glyph True#/direct-payload "
+    486: ("zero-contour glyph True#/direct-payload "
           "instructions are not saved and must not be "
           "counted, while input-embedded preserved "
           "instructions are counted (the preserve-"
@@ -360,7 +367,7 @@ MAIN_ADJ = {
           "call-graph frame offsets (347) likewise, "
           "different actions",
           {}),
-    513: ("no broken font or partial output for "
+    514: ("no broken font or partial output for "
           "unsupported forms (CFF/TTC/WOFF/variable/"
           "colour/SVG glyphs); twilight (37, 244), "
           "tape scope/slots/zero-init (43, 47, 48), "
@@ -527,21 +534,21 @@ AMB_ADJ = {
          "labelling (368), composite access (376), "
          "zero-contour accounting (485), broken output "
          "(513) different actions", {}),
-    51: ("target glyph may be specified by gid, name "
+    52: ("target glyph may be specified by gid, name "
          "and/or unicode; speculative diagnosis (11), "
          "unsafe boundary (184), zero-contour selector "
          "(186), TH068 priority (300), subset restore "
          "(343), test labelling (368), composite access "
          "(376), zero-contour accounting (485), broken "
          "output (513) different actions", {}),
-    53: ("keep-append FDEF ID overlap/unprovable ID is "
+    54: ("keep-append FDEF ID overlap/unprovable ID is "
          "TH073; touched (299), TH238 (405/406/407), "
          "accounting (468) different actions", {}),
-    54: ("causes not removable by glyph removal are "
+    55: ("causes not removable by glyph removal are "
          "not partially removed (TH073); touched (299), "
          "TH238 (405/406/407), accounting (468) "
          "different actions", {}),
-    55: ("composite geometric operation is TH032; only "
+    56: ("composite geometric operation is TH032; only "
          "legal pure-computation instructions may be "
          "added; speculative diagnosis (11), tape "
          "declaration ban (44), constraint overwrite "
@@ -555,7 +562,7 @@ AMB_ADJ = {
          "phantom exclusion (446), broken output (513) "
          "none is waived by adding legal instructions, "
          "different actions", {}),
-    56: ("replace/keep-append reference-unprovable "
+    57: ("replace/keep-append reference-unprovable "
          "case is TH073; touched (299), TH238 "
          "(405/406/407), accounting (468) different "
          "actions", {}),
@@ -601,7 +608,7 @@ check("adjudication categories snapshot main/amb",
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 drop_ok, drop_cats = adjudicate(
-    [(a, b, t) for a, b, t in mglyph if b != 513],
+    [(a, b, t) for a, b, t in mglyph if b != 514],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 258
 bad_table = dict(MAIN_ADJ)

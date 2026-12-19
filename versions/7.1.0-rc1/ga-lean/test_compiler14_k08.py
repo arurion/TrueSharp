@@ -124,13 +124,19 @@ mprev2, aprev2 = band(mres, 11, 12), band(ares, 11, 12)
 mnext, anext = band(mres, 13, 14), band(ares, 13, 14)
 mrest, arest = band(mres, 15, 10 ** 9), band(ares, 15, 10 ** 9)
 
-check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# this band's pairs unchanged by identity (tables
+# remapped); earlier/later amb slice counts and the
+# former-residual total follow measured values
+# (amb df9-10 61, df15-16 27, df19-25 10, case 566;
+# total 932).
+check("residual 1685/932 = df9-10 136/61 + df11-12 101/55 "
       "(compiler12/13 slices still present) + df13-14 65/26 "
-      "+ remaining df>=15 1383/785",
+      "+ remaining df>=15 1383/790",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 925, 136, 59, 101, 55, 65, 26, 1383, 785))
+      == (1685, 932, 136, 61, 101, 55, 65, 26, 1383, 790))
 check("df13-14 band is exactly the df 13/14 residual pairs; "
       "rest is single token df>=15, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (13, 14)
@@ -194,10 +200,10 @@ check("amb kinds and clause modalities df13-14 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -287,7 +293,7 @@ MAIN_ADJ = {
           "invariant even if other analysis narrows the "
           "range; Zone0 initialization duty shares only "
           "the implementation word, different action", {}),
-    457: ("passed functions are all output targets, "
+    458: ("passed functions are all output targets, "
           "source-path Dead exclusion does not apply "
           "(direct Program API, 5.7.6.4; scope explicitly "
           "disjoint from 234 in the text, the two are "
@@ -299,7 +305,7 @@ MAIN_ADJ = {
           "define function handling and none grants Dead "
           "exclusion for passed functions, different "
           "actions", {}),
-    504: ("registry/body mismatch must not be left at "
+    505: ("registry/body mismatch must not be left at "
           "freeze; minimum_distance 64 and 64-bit "
           "FT_Long notes share only the numeral 64 (from "
           "rc64), different actions", {}),
@@ -338,7 +344,7 @@ AMB_ADJ = {
          "exclusion (direct API) govern output inclusion, "
          "slot sharing neither emits a Dead function nor "
          "excludes a passed one, different actions", {}),
-    65: ("pathological coverage near the undetermined "
+    68: ("pathological coverage near the undetermined "
          "band edge is outside the guarantee; extraction "
          "speedup only on result match is scope-disjoint "
          "by this explicit guarantee carve-out for "
@@ -399,12 +405,12 @@ check("adjudication categories snapshot main/amb",
 # df11-12 band adjudicated against this band's table, so a
 # stale or band-confused table cannot pass by accident.
 drop_ok, drop_cats = adjudicate(
-    [(a, b, t) for a, b, t in mnext if b != 504],
+    [(a, b, t) for a, b, t in mnext if b != 505],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 65
 bad_table = dict(AMB_ADJ)
-# compiler23 remap: old amb 64 -> 65
-bad_table[65] = (AMB_ADJ[65][0], {"S": [132, 999999]})
+# round23 remap: old amb 65 -> 68
+bad_table[68] = (AMB_ADJ[68][0], {"S": [132, 999999]})
 bad_ok, _ = adjudicate(anext, bad_table, lambda a, b: a)
 prev_ok, _ = adjudicate(mprev2, MAIN_ADJ, lambda a, b: b)
 check("negative controls: dropped pair, out-of-group "

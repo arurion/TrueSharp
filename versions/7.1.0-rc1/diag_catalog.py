@@ -245,6 +245,11 @@ def contextual_hint(code: str, line_text: str = "",
         if "対象リスト" in detail:
             return ("[[modify.glyphs]] へ宣言グリフを追加するか、"
                     "対象リスト自体を外してください。")
+    if code == "TH070" and "DSIG" in detail:
+        return ("署名付きフォントはそのまま改造できません。"
+                "DSIG を除去した未署名コピーを入力し、必要なら"
+                "出力後に再署名してください。署名数0のダミー "
+                "DSIG はそのまま使えます。")
     if code in ("TH071", "TH072") and detail:
         return ("[[modify.glyphs]] の unicode/name/gid 指定が"
                 "入力フォントと一致するか確認してください"

@@ -4,7 +4,7 @@
 Compiler22 partitioned the whole opposite-modality pair
 universes; compiler22/23 adjudicated the same-line
 share-nothing tier (87/23) and the both-backticked
-df 2..5 gated-surface slice (67/85).  Compiler24
+df 2..5 gated-surface slice (67/89 after round23).  Compiler24
 adjudicates the gated shared-backtick category itself:
 live must x mustNot pairs sharing a backtick object
 token, sharing no thEmit code, with at least one coded
@@ -27,7 +27,7 @@ D = different action/object sharing only the backtick
 token; confirmed contradictions 0 in this slice):
 C 69 / D 772.  C is concentrated in diagnostic-priority
 and placement counterparts of the context bans
-(214/216/268/324/374/396/397/498 against 267/304/372/
+(214/216/268/324/374/396/397/499 against 267/304/372/
 382/383), tape scope/allocation counterparts (39/43/172
 against 44, 49 against 424),
 return counterparts (176/179/183 against 178), the
@@ -35,18 +35,18 @@ same-segment duplicate rows (307x306, 164x306),
 selector-union definitions (100/160/301 against 129),
 anchor-constraint checks (166 against 86/168), boundary
 counterpart (70 against 73), UPEM anti-default
-diagnosis (78/439/440 against 220), metrics RHS rules
+diagnosis (78/440/441 against 220), metrics RHS rules
 (270/271 against 272), when-delta sequencing (314
 against 87), SHPIX/DELTAP batching (326/329 against
 330), boundary GS/shadow restores against the
 asm-adjacent save/restore ban (243/311/312/364/371
 against 344), stab allocation accounting (414
-against 417) and strict-types annotation (463/464
-against 459).  Spot-checked tension points, all D:
+against 417) and strict-types annotation (464/465
+against 460).  Spot-checked tension points, all D:
 308 (ShiftX emission for raw_pt(-1/65535/70000)) does
 not waive the out-of-range diagnostic priority of 170;
 202/203 (tape<...> >> splitting, incl. cast<tape<...>>)
-and 463/464 (strict-types tape element annotation) do
+and 464/465 (strict-types tape element annotation) do
 not authorize the var/val tape annotation or bare tape
 value banned by 40; 194/195 (prep auto-synthesis /
 zero-byte skip) are compiler output, not a second
@@ -56,17 +56,17 @@ start) do not authorize geometric tape element types
 in prep/fpgm under 372 (39 orders TH022 first); 215/217
 (geometric ExprStmt/ForUpdate calls) do not authorize
 geometry in the contexts banned by 304/372/382/383,
-whose diagnostic priorities 216/498 govern; 288
+whose diagnostic priorities 216/499 govern; 288
 (Format 4 overflow incl. the 0xFFFF sentinel) neither
 maps .notdef in cmap (281) nor registers U+FFFF (284).
 
 Scope limits, stated plainly: this is one more tier
 outside candidate generation, NOT a proof of absence of
 obligation contradiction.  The remaining outside
-partition (gated shared-surface residual main 6696 /
-ambiguous 982, share-nothing same-section main 1726 /
-ambiguous 381, share-nothing different-section main
-45832 / ambiguous 11935), bare marker-less duties,
+partition (gated shared-surface residual main 6766 /
+ambiguous 1005, share-nothing same-section main 1726 /
+ambiguous 391, share-nothing different-section main
+46086 / ambiguous 12743; round23 integration counts), bare marker-less duties,
 ambiguous forms inside marked segments (23), may/should
 pairings and Lean enumeration of the compiler22 slice
 remain UNADJUDICATED / not done.  No GA/freeze/
@@ -146,23 +146,27 @@ check("main slice 841: live must x mustNot, shared "
               for (a, b), (_a, _b, toks)
               in zip(mpairs, pairs))
       and not (set(mpairs) & main_channel))
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# slice pairs unchanged by identity (buckets/table
+# remapped); partition/channel counts follow measured
+# values.
 check("slice equals the compiler22 partition category "
       "gated_shared_obj pair-for-pair (main 841 / amb 0); "
-      "partition and channel counts unchanged "
-      "(65+241+292+2301 / 75+355+18+199+1152)",
+      "partition and channel counts "
+      "(65+241+292+2301 / 76+355+18+217+1163)",
       outside["main_partition"]["gated_shared_obj"] == 841
       and outside["amb_partition"].get(
           "gated_shared_obj", 0) == 0
       and outside["main_partition"] == {
-          "th_emit": 27, "nothing_same_line": 87,
-          "nothing_diff_section": 45832,
-          "gated_shared_surface": 6763,
+          "th_emit": 28, "nothing_same_line": 87,
+          "nothing_diff_section": 46086,
+          "gated_shared_surface": 6833,
           "nothing_same_section": 1726,
           "channel": 2899, "gated_shared_obj": 841}
       and outside["amb_partition"] == {
-          "nothing_diff_section": 11935, "channel": 1799,
-          "gated_shared_surface": 1067,
-          "nothing_same_section": 381,
+          "nothing_diff_section": 12743, "channel": 1829,
+          "gated_shared_surface": 1094,
+          "nothing_same_section": 391,
           "nothing_same_line": 23}
       and (len(analysis["pairs"]),
            len(analysis["generic_pairs"]),
@@ -174,7 +178,7 @@ check("slice equals the compiler22 partition category "
            len(amb_an["rare_pairs"]),
            len(amb_an["weak_surface_pairs"]),
            len(amb_an["overflow_pairs"]))
-      == (75, 355, 18, 199, 1152))
+      == (76, 355, 18, 217, 1163))
 check("slice shape: 133 must / 44 mustNot, cond classes "
       "[334,430,68,9], same-line 4, same-section 54, "
       "coded side must-only 290 / mustNot-only 267 / "
@@ -233,8 +237,8 @@ check("Lean gatedObjCandidatePairs literal (chunked "
 # duties (35/36 index constants, 69/70/71 const contexts
 # and priority, 209 identifier parsing, 214/216 lvalue and
 # context priority, 268 top-level TH022 row, 324 when
-# priority, 374 composite TH032, 397 stab priority, 498
-# context priority, 499 raw_pt argument validation).
+# priority, 374 composite TH032, 397 stab priority, 499
+# context priority, 500 raw_pt argument validation).
 # geom_selector: selector/constraint definition duties
 # (37 anchors, 100/160 representative/constituent, 122
 # tie unit, 162 main/sub edge, 165 Shift axis mapping,
@@ -266,24 +270,24 @@ check("Lean gatedObjCandidatePairs literal (chunked "
 # INSTCTRL, 323/325/326/327 when placement/first-match/
 # conflict/interval, 329 DELTAP batching, 331 SHPIX
 # temp-slot duplicate row).
-# table_modify: table/Modify duties (78/439/440 UPEM
+# table_modify: table/Modify duties (78/440/441 UPEM
 # TH070, 270/271 metrics RHS, 274 kerning GPOS, 277 GPOS
 # offsets, 282 glyph ID order, 288 cmap Format 4, 293
 # header fixed values, 377 compose record, 379/380
-# composite bbox, 435 glyph-name resolution, 463/464
-# strict-types annotation, 469/470 Keep+Append GS init,
-# 474 stab host-time TH073).
+# composite bbox, 436 glyph-name resolution, 464/465
+# strict-types annotation, 470/471 Keep+Append GS init,
+# 475 stab host-time TH073).
 # stab_helper: stab and arithmetic-helper duties (384
 # div guard placement, 391/392/393 shift/bitop helpers,
 # 396 stab placement, 403/410 lerp unroll/helper, 404
 # TH238 cap warning, 414 glitch insertion, 415 stab
-# accounting, 518/519/523/524/525 tdiv/lerp/cast/shl
+# accounting, 519/520/524/525/526 tdiv/lerp/cast/shl
 # helpers).
 BUCKETS = {
     "tape_decl": [39, 43, 45, 47, 48, 49, 54, 56, 172,
                   202, 203],
     "const_diag": [35, 36, 69, 70, 71, 209, 214, 216,
-                   268, 324, 374, 397, 498, 499],
+                   268, 324, 374, 397, 499, 500],
     "geom_selector": [37, 100, 122, 160, 162, 165, 166,
                       201, 215, 217, 301, 321, 412],
     "scope_return": [176, 179, 183, 188, 213, 349],
@@ -298,10 +302,10 @@ BUCKETS = {
                    311, 312, 314, 315, 319, 323, 325, 326,
                    327, 329, 331],
     "table_modify": [78, 270, 271, 274, 277, 282, 288,
-                     293, 377, 379, 380, 435, 439, 440,
-                     463, 464, 469, 470, 474],
+                     293, 377, 379, 380, 436, 440, 441,
+                     464, 465, 470, 471, 475],
     "stab_helper": [384, 391, 392, 393, 396, 403, 404,
-                    410, 414, 415, 518, 519, 523, 524, 525],
+                    410, 414, 415, 519, 520, 524, 525, 526],
 }
 union = sorted({a for a, _b in mpairs})
 flat = [x for v in BUCKETS.values() for x in v]
@@ -385,7 +389,7 @@ ADJ = {
           "498 (diagnostic priorities) are "
           "complementary, 308 emission form does not "
           "waive the range diagnostic",
-          {"C": [216, 498]}),
+          {"C": [216, 499]}),
     173: ("shadowing an outer-scope identifier inside "
           "a block (TH011); 172 (visibility ends at the "
           "block) and 349 (prep forward reference "
@@ -412,7 +416,7 @@ ADJ = {
           "(unitsPerEm=2048, fixed name, OS/2) to a "
           "Modify input font; 78/439/440 (unsupported "
           "UPEM diagnosed TH070, not treated as 2048) "
-          "are complementary", {"C": [78, 439, 440]}),
+          "are complementary", {"C": [78, 440, 441]}),
     226: ("changing preserved Modify GPOS/GSUB "
           "(incl. Lookup order) beyond explicit kerning "
           "insertion", {}),
@@ -426,7 +430,7 @@ ADJ = {
           "priorities, complementary (268 is the same "
           "segment's must row but shares TH032/TH041, "
           "in the th_emit category, not this slice)",
-          {"C": [214, 216, 324, 374, 397, 498]}),
+          {"C": [214, 216, 324, 374, 397, 499]}),
     269: ("passing a constant token as a ConstrainTo "
           "argument or TokenRef binding (TH036)", {}),
     272: ("sending the TH201 overlap warning for a "
@@ -444,7 +448,7 @@ ADJ = {
           "chains (TH056); 201/323 (positive placement) "
           "and 216/324/498 (priorities) are "
           "complementary",
-          {"C": [201, 216, 323, 324, 498]}),
+          {"C": [201, 216, 323, 324, 499]}),
     306: ("emitting SLOOP/SHP for a zero "
           "non-representative-point edge; 164 is the "
           "same rule and 307 the same segment, "
@@ -478,17 +482,17 @@ ADJ = {
           "complementary; 43/47/48 tape scope does not "
           "authorize geometric element types there",
           {"C": [39, 214, 216, 268, 324, 396, 397,
-                 498]}),
+                 499]}),
     382: ("direct geometric selectors, raw_pt, when or "
           "stab in a composite glyph; 216/324/374/397/"
           "498 (priorities) and 396 (stab only in "
           "simple glyphs) are complementary",
-          {"C": [216, 324, 374, 396, 397, 498]}),
+          {"C": [216, 324, 374, 396, 397, 499]}),
     383: ("treating geometry written before compose "
           "as simple-glyph code once compositeness is "
           "known (all TH032); 216/324/374/397/498 and "
           "396 complementary as in 382",
-          {"C": [216, 324, 374, 396, 397, 498]}),
+          {"C": [216, 324, 374, 396, 397, 499]}),
     387: ("propagating guard omission outside unsafe "
           "into normal code", {}),
     417: ("overlapping the stab allocation with other "
@@ -503,14 +507,14 @@ ADJ = {
           "(47/48/54 against 424 are both-code-less, "
           "in the code-less channels)",
           {"C": [49]}),
-    446: ("including Phantom Points in Modify "
+    447: ("including Phantom Points in Modify "
           "TotalGlyphPoints, DoF, Contour or selector "
           "extraction", {}),
-    459: ("treating unannotated/None/uninferable as "
+    460: ("treating unannotated/None/uninferable as "
           "int; 463/464 (strict-types annotation "
           "required, None not allowed) are "
-          "complementary", {"C": [463, 464]}),
-    506: ("treating an unsafe stack-glitch outcome "
+          "complementary", {"C": [464, 465]}),
+    507: ("treating an unsafe stack-glitch outcome "
           "as normal completion", {}),
 }
 
@@ -583,13 +587,13 @@ check("adjudication categories snapshot C 69 / D 772, "
 # --- header accounting -----------------------------------------
 check("lean header: compiler24 slice main=841 / "
       "ambiguous=0 enumerated in Lean, gated-surface "
-      "residual 6696/982 and remaining outside "
+      "residual 6766/1005 and remaining outside "
       "UNADJUDICATED, absence NOT established, no "
       "sorry/axiom/native_decide",
       "round 24" in lean_head
       and "(main=841," in lean_head
       and "841, ambiguous=\n   0" in lean_head
-      and "6696" in lean_head and "982" in lean_head
+      and "6766" in lean_head and "1005" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -629,7 +633,7 @@ check("synthetic amb: shared-token pair outside the "
       [(a, b) for a, b, _t in g["amb_pairs"]]
       == [(0, 2), (0, 4), (1, 2), (1, 4)])
 drop_ok, drop_cats, _s, _r = adjudicate(
-    [p for p in pairs if p[1] != 506], ADJ)
+    [p for p in pairs if p[1] != 507], ADJ)
 drop_ok = drop_ok and sum(drop_cats.values()) == 841
 bad_table = dict(ADJ)
 bad_table[44] = (ADJ[44][0], {"C": [39, 43, 172, 999999]})
@@ -659,7 +663,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "tier outside candidate generation enumerated in "
       "Lean + adjudicated main 841 / amb 0, C 69 / "
       "D 772, confirmed contradictions 0 in that slice; "
-      "gated-surface residual 6696/982 and remaining "
+      "gated-surface residual 6766/1005 and remaining "
       "outside partition counted in the header and "
       "UNADJUDICATED; absence of contradiction "
       "unproven; no GA/freeze declaration)")

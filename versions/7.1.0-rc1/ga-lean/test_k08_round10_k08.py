@@ -160,13 +160,23 @@ def classify(pairs):
 # 921 -> 922.  The pair is adjudicated D (different
 # action) in test_compiler13_k08.py; no other pair moves.
 # See reports/compiler17.md.
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# clause 429 inserted, amb 49/61/62 inserted, old amb 63
+# edited into 66 (may-write exception added to the
+# limitation list); tables remapped by identity.  Existing
+# weak-generic/rare pairs move 0; weak-surface gains 18
+# pairs (49x510; 61x55/60/115/116/145/223/231/429;
+# 62x49/54/356/391/448/449/524; 66x448/449, the last two
+# moved from amb overflow when the edited segment gained
+# the df-3 surface word 証明), all adjudicated D below.
+# Rare dictionary gains DSIG/RCVT (df0).
 check("weak-generic 355 (18 amb groups, 102 main), "
-      "weak-surface 199 (44 groups, 139 main), rare 18",
-      len(wg) == 355 and len(ws) == 199 and len(rare) == 18
+      "weak-surface 217 (47 groups, 147 main), rare 18",
+      len(wg) == 355 and len(ws) == 217 and len(rare) == 18
       and classify(wg)["amb_groups"] == 18
       and classify(wg)["distinct_main"] == 102
-      and classify(ws)["amb_groups"] == 44
-      and classify(ws)["distinct_main"] == 139)
+      and classify(ws)["amb_groups"] == 47
+      and classify(ws)["distinct_main"] == 147)
 check("weak-generic classification snapshot",
       classify(wg) == dict(
           n=355, cond=[118, 135, 83, 19], same_section=5,
@@ -177,10 +187,10 @@ check("weak-generic classification snapshot",
       str(classify(wg)))
 check("weak-surface classification snapshot",
       classify(ws) == dict(
-          n=199, cond=[98, 90, 6, 5], same_section=29,
-          same_line=6, subject_overlap=95, amb_groups=44,
-          distinct_main=139,
-          kinds={"ambPermit": 70, "ambProhib": 115,
+          n=217, cond=[109, 95, 8, 5], same_section=29,
+          same_line=6, subject_overlap=101, amb_groups=47,
+          distinct_main=147,
+          kinds={"ambPermit": 78, "ambProhib": 125,
                  "ambDuty": 2, "ambShould": 12}),
       str(classify(ws)))
 check("rare classification snapshot",
@@ -201,20 +211,20 @@ for a in amb:
 spec_set = set(analysis["specific"])
 gen_set = set(analysis["generic"])
 rare_set = set(analysis["rare"])
-check("specific/generic/rare partition all 471 backtick "
-      "object tokens (112/16/343, disjoint)",
-      len(all_tokens) == 471
+check("specific/generic/rare partition all 473 backtick "
+      "object tokens (112/16/345, disjoint)",
+      len(all_tokens) == 473
       and (len(spec_set), len(gen_set), len(rare_set))
-      == (112, 16, 343)
+      == (112, 16, 345)
       and not (spec_set & gen_set)
       and not (spec_set & rare_set)
       and not (gen_set & rare_set)
       and spec_set | gen_set | rare_set == all_tokens)
 check("rare tokens are exactly eligible-df 0..1 "
-      "(df0 153 / df1 190)",
+      "(df0 155 / df1 190)",
       collections.Counter(analysis["df"].get(t, 0)
                           for t in rare_set)
-      == {0: 153, 1: 190})
+      == {0: 155, 1: 190})
 check("every clause/amb token carries exactly one "
       "dictionary id",
       all(len(c["specific_obj_token_ids"])
@@ -234,8 +244,8 @@ chan = {
     "ws": {(a, c) for a, c, _t in ws},
 }
 union = set().union(*chan.values())
-check("amb channels disjoint, union 75+355+18+199=647",
-      sum(len(v) for v in chan.values()) == len(union) == 647)
+check("amb channels disjoint, union 76+355+18+217=666",
+      sum(len(v) for v in chan.values()) == len(union) == 666)
 # Independent recomputation of the backtick/thEmit union:
 # every opposite-modality pair sharing a backtick token or a
 # thEmit code must be in strong/wg/rare (df-independent).
@@ -267,17 +277,17 @@ check("weak-surface pairs share no backtick token/thEmit "
           for a, c in chan["ws"]))
 
 # --- overflow + boundary counts --------------------------------
-check("surface overflow counted (main 2301 / amb 1152), "
+check("surface overflow counted (main 2301 / amb 1163), "
       "not enumerated",
       analysis["surface_overflow"] == 2301
-      and amb_an["surface_overflow"] == 1152)
+      and amb_an["surface_overflow"] == 1163)
 check("boundary-dependent pairs main 22/0/102, "
-      "amb 15/10/51",
+      "amb 15/10/52",
       analysis["boundary"] == {"specific": 22, "generic": 0,
                                 "surface": 102}
       and amb_an["boundary"] == {"strong": 15,
                                   "weak_generic": 10,
-                                  "weak_surface": 51},
+                                  "weak_surface": 52},
       f"{analysis['boundary']} {amb_an['boundary']}")
 
 # --- Lean pair lists verbatim ----------------------------------
@@ -400,7 +410,7 @@ WG_ADJ = {
          "are scope-disjoint, rest share only "
          "tape/compute/fpgm, different actions",
          {"S": [44, 304]}),
-    53: ("compiler7: keep-append retained prep/glyph FDEF "
+    54: ("compiler7: keep-append retained prep/glyph FDEF "
          "proven ID overlapping the new function range, or "
          "unprovable ID while new functions exist, is "
          "TH073; duties share only fpgm/prep (tape scope/"
@@ -409,7 +419,7 @@ WG_ADJ = {
          "accounting, Shadow/GS restore, helper lowering, "
          "context priority, Modify GS initialization), "
          "different actions", {}),
-    54: ("compiler7: causes not removable by glyph "
+    55: ("compiler7: causes not removable by glyph "
          "removal (retained prep/fpgm etc.) mixed in means "
          "no partial removal, TH073; duties share only "
          "fpgm/prep (tape scope/zero-init, prep table/GS "
@@ -418,14 +428,14 @@ WG_ADJ = {
          "Shadow/GS restore, helper lowering, context "
          "priority, Modify GS initialization), different "
          "actions", {}),
-    56: ("Modify fpgm=replace example is TH073 unless "
+    57: ("Modify fpgm=replace example is TH073 unless "
          "reference proof exists; fpgm duties (anchor "
          "placement, tape priority, Dead exclusion, "
          "diagnostic priority, locals, frame/call-depth/"
          "peak accounting, GS restore, helper duties, "
          "context priority) share only fpgm, different "
          "actions", {}),
-    63: ("compiler10: direct-API type-check limitation "
+    66: ("compiler10: direct-API type-check limitation "
          "list (uninferred decl route, raw/tz_* disjunctive "
          "signatures, untrackable/unknown-overwritten/"
          "transitive conditional global writes, endpoint/"
@@ -443,7 +453,7 @@ WG_ADJ = {
          "shift lowering, stab placement, Modify GS "
          "initialization, context priority, jump limit), "
          "different actions", {}),
-    64: ("existing CALL/LOOPCALL stack effect is unknown "
+    67: ("existing CALL/LOOPCALL stack effect is unknown "
          "MayLeakAsm, stopped at TH073; generated-expression "
          "MayLeakAsm protection lowering is scope-disjoint, "
          "rest (depth agreement, locals, Shift batching) "
@@ -547,7 +557,7 @@ WS_ADJ = {
     39: ("composite glyph instructions can be saved via "
          "WE_HAVE_INSTRUCTIONS; zero-contour payload non-"
          "saving is scope-disjoint, rest share only "
-         "直接/経路, different actions", {"S": [485]}),
+         "直接/経路, different actions", {"S": [486]}),
     42: ("large prep tape read-only handling recommended; "
          "input-file read-only prohibitions share only 専用, "
          "different object/action", {}),
@@ -560,70 +570,105 @@ WS_ADJ = {
     47: ("stab operating recommendation note; error "
          "prohibitions share only エラー, different "
          "actions", {}),
-    52: ("uninterpretable embedded instructions are TH070; "
+    53: ("uninterpretable embedded instructions are TH070; "
          "zero-contour TH069 duty shares only 命令列, "
          "different diagnostic/action", {}),
-    53: ("compiler7: keep-append retained-FDEF-ID overlap "
+    54: ("compiler7: keep-append retained-FDEF-ID overlap "
          "/ unprovable ID is TH073; the same-section "
          "isolated-reference duty (unprovable absence of "
          "reference is TH073, duplicate marker rows) is "
-         "complementary, sharing 証明", {"C": [447, 448]}),
-    55: ("only legal pure-computation instructions may be "
+         "complementary, sharing 証明", {"C": [448, 449]}),
+    56: ("only legal pure-computation instructions may be "
          "added to composite glyphs; prohibitions share "
          "only 追加, different actions", {}),
-    57: ("scalar unit annotations may be attached; "
+    58: ("scalar unit annotations may be attached; "
          "annotation prohibitions (wildcard not int, bytes "
          "unchanged) are complementary, rest share only "
          "直接/スカラー/API/アンカー, different actions",
-         {"C": [459, 462]}),
-    58: ("void writable only in return_type; prohibitions "
+         {"C": [460, 463]}),
+    59: ("void writable only in return_type; prohibitions "
          "share only 以外/位置, different actions", {}),
-    59: ("compiler23: WS[]-free raw asm proven to write no "
+    49: ("round23: DSIG whose signature count cannot be "
+         "determined to be 0 is TH070 (inability reading, "
+         "diagnostic duty); TH067 selector-ambiguity duty "
+         "510 shares only 未満, different action", {}),
+    60: ("compiler23: WS[]-free raw asm proven to write no "
          "Storage slot, tracking not cut; Safe-access "
          "proof-switch ban (55, shared 証明), placement "
          "equivalence-proof exception ban (223, shared "
          "証明) and acceptance call-program separation "
          "(368, shared 呼出) are different actions", {}),
-    60: ("compiler10: a global write whose final value "
+    61: ("round23: WS[] raw whose stack effect and "
+         "write-value type origin are provable is tracked "
+         "as a typed may-write alternative (slot identity "
+         "not assumed); Safe-access proof-switch ban 55 "
+         "and placement equivalence-proof exception ban "
+         "223 share only 証明 (tape clamp / placement "
+         "order, different mechanisms), scalar/unit "
+         "comparison ban 60 shares only 比較 (bool-typed "
+         "write values presuppose a legal comparison; "
+         "TH038 is not authorized away), 0.25 threshold/"
+         "tie bans 115/116/145 share only the numeral 25 "
+         "(compiler25), over-limit acceptance ban 231 "
+         "shares only 同一性 (byte identity vs slot "
+         "identity), DSIG ban 429 shares only the "
+         "numeral 25; all different actions", {}),
+    62: ("round23: WS[] whose write-value type cannot "
+         "be proved (constant / RS[] origin; fragment "
+         "segment, inability reading) stays outside "
+         "may-write tracking; constant-index TH025 duty "
+         "49, PushConst32 duty 356, constant-shift duty "
+         "391 and cast-helper duty 524 share only 定数, "
+         "unsafe clamp-omission duty 54 and unprovable-"
+         "reference TH073 duties 448/449 share only 証明 "
+         "(tape clamp / reference absence, different "
+         "objects and consequences); all different "
+         "actions", {}),
+    63: ("compiler10: a global write whose final value "
          "cannot be tracked on some path is outside the "
          "disjunctive-signature propagation and accepted "
          "as before (inability/limitation statement, not "
          "a prohibition); the optional-annotation "
-         "acceptance duty (458) is complementary, the "
-         "source-route annotated-AST duty (461) is "
+         "acceptance duty (459) is complementary, the "
+         "source-route annotated-AST duty (462) is "
          "scope-disjoint (source route vs direct API), "
          "rest share only 受理/経路 (ConstExpr/PUSHB/"
          "storage-limit/when-placement/inject-glitch "
          "acceptance, stack-analysis paths, direct-Payload "
          "TH069, TH238 source/direct emission), different "
-         "actions", {"C": [458], "S": [461]}),
-    61: ("decl annotation falls back to inferred type, "
+         "actions", {"C": [459], "S": [462]}),
+    64: ("decl annotation falls back to inferred type, "
          "none if uninferred; optional-annotation duty is "
          "complementary, mismatch-diagnosis duty different "
-         "action", {"C": [458]}),
-    63: ("compiler10: direct-API type-check limitation "
-         "list (see weak-generic group 63), completeness "
-         "not claimed; the inspection-scope duty (460: "
-         "diagnose determined mismatches before planning/"
-         "generation) and the optional-annotation "
-         "acceptance duty (458) are complementary (they "
-         "bound what is diagnosed/accepted vs what stays "
-         "unchecked), the source-route annotated-AST duty "
-         "(461) is scope-disjoint, rest share only 上書/"
-         "経路/本体 (constraint-conflict TH068, direct-"
-         "Payload TH069, for-loop lifetime, TH238 "
-         "emission), different actions",
-         {"C": [458, 460], "S": [461]}),
-    64: ("existing CALL unknown MayLeakAsm stopped at "
+         "action", {"C": [459]}),
+    66: ("compiler10: direct-API type-check limitation "
+         "list (see weak-generic group 66; round23 edit "
+         "adds the provable-WS[] may-write exception), "
+         "completeness not claimed; the inspection-scope "
+         "duty (461: diagnose determined mismatches "
+         "before planning/generation) and the optional-"
+         "annotation acceptance duty (459) are "
+         "complementary (they bound what is diagnosed/"
+         "accepted vs what stays unchecked), the source-"
+         "route annotated-AST duty (462) is scope-"
+         "disjoint, rest share only 上書/経路/本体 "
+         "(constraint-conflict TH068, direct-Payload "
+         "TH069, for-loop lifetime, TH238 emission); "
+         "round23 pairs 448/449 (unprovable reference "
+         "absence is TH073, shared 証明; moved here from "
+         "amb overflow) are a different action/object "
+         "(reference absence vs type-tracking limits)",
+         {"C": [459, 461], "S": [462]}),
+    67: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; duties share only フェーズ, different "
          "actions", {}),
-    65: ("near-band-edge coverage cannot be certified, "
+    68: ("near-band-edge coverage cannot be certified, "
          "treated undetermined/out of guarantee; certify-"
          "when-possible, TH067 and finite-refinement duties "
          "are complementary, rest share only 被覆率/保証"
          "対象外, different actions",
          {"C": [146, 148, 151]}),
-    66: ("BMP ascending declaration recommended; cap "
+    69: ("BMP ascending declaration recommended; cap "
          "prohibitions share only 上限超過, different "
          "actions", {}),
 }
@@ -641,38 +686,38 @@ RARE_ADJ = {
     47: ("stab operating recommendation note; Continuous "
          "RNG/storage prohibition shares only Continuous, "
          "different action", {}),
-    56: ("compiler7: mixed fpgm=replace + glyph_instr="
+    57: ("compiler7: mixed fpgm=replace + glyph_instr="
          "keep-append with remaining instructions is "
          "TH073 unless reference proof exists; the "
          "explicit auto-remove opt-in duty (455, shared "
          "glyph_instr: auto-add referencing glyphs as "
          "empty targets, remove, and report) is the "
          "complementary explicit exception path",
-         {"C": [455]}),
-    58: ("void writable only in return_type; prohibitions "
+         {"C": [456]}),
+    59: ("void writable only in return_type; prohibitions "
          "share only void (protected identifier, implicit "
          "boolean, return consistency), different actions",
          {}),
-    61: ("compiler8: source-route decl annotation may be "
+    64: ("compiler8: source-route decl annotation may be "
          "absent when inference fails; the strict_types "
-         "annotation duty (463/464) is direct-Program-API "
+         "annotation duty (464/465) is direct-Program-API "
          "opt-in only and the source typed AST satisfies "
-         "it, scope-disjoint", {"S": [463, 464]}),
-    62: ("compiler8: default-mode unannotated unit "
+         "it, scope-disjoint", {"S": [464, 465]}),
+    65: ("compiler8: default-mode unannotated unit "
          "mismatch example passes unchecked; the "
-         "strict_types opt-in duty (463/464) is the "
+         "strict_types opt-in duty (464/465) is the "
          "complementary explicit path that closes it",
-         {"C": [463, 464]}),
-    63: ("compiler10: direct-API type-check limitation "
-         "list (see weak-generic group 63), shared decl/"
-         "raw; the strict_types opt-in duty (463/464: all "
+         {"C": [464, 465]}),
+    66: ("compiler10: direct-API type-check limitation "
+         "list (see weak-generic group 66), shared decl/"
+         "raw; the strict_types opt-in duty (464/465: all "
          "decl/lit/tape/param/return/cast2 annotations "
          "mandatory, raw/raw_rs TH104) is the complementary "
          "explicit path that closes the annotation/raw "
          "part in opt-in mode; the default-mode limitation "
          "itself is not withdrawn",
-         {"C": [463, 464]}),
-    64: ("existing CALL unknown MayLeakAsm stopped at "
+         {"C": [464, 465]}),
+    67: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; generated CALL emission duty is scope-"
          "disjoint, rest shares only CALL, different "
          "action", {"S": [363]}),
@@ -704,11 +749,11 @@ def adjudicate(name, pairs, table, total):
 
 
 wg_cats = adjudicate("weak-generic", wg, WG_ADJ, 355)
-ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 199)
+ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 217)
 rare_cats = adjudicate("rare", rare, RARE_ADJ, 18)
 check("adjudication categories snapshot wg/ws/rare",
       wg_cats == {"C": 9, "S": 10, "D": 336}
-      and ws_cats == {"C": 22, "S": 6, "D": 171}
+      and ws_cats == {"C": 22, "S": 6, "D": 189}
       and rare_cats == {"C": 5, "S": 6, "D": 7},
       f"{dict(wg_cats)} {dict(ws_cats)} {dict(rare_cats)}")
 

@@ -79,14 +79,21 @@ main = open(MAIN, encoding="utf-8").read()
 
 # --- lexicon promotion snapshots -------------------------------
 mods = collections.Counter(c["modality"] for c in clauses)
-check("clauses 526 (must 326 / mustNot 181 / may 12 / "
+# Round23 integration (compiler25 DSIG TH070 + K05 WS
+# may-write): coded mustNot clause inserted at 429
+# (526 -> 527, old 429..525 +1) and amb segments inserted
+# at 49/61/62 with old 63 edited into 66 (67 -> 70);
+# tables remapped by identity, pins follow measured
+# values, genuinely new pairs adjudicated in their
+# channel suites (reports/compiler25-k08-integration.md).
+check("clauses 527 (must 326 / mustNot 182 / may 12 / "
       "should 6 / shouldNot 1)",
-      len(clauses) == 526 and mods == {
-          "must": 326, "mustNot": 181, "may": 12,
+      len(clauses) == 527 and mods == {
+          "must": 326, "mustNot": 182, "may": 12,
           "should": 6, "shouldNot": 1}, str(dict(mods)))
-check("diagnostic candidates 16 codes (10 + 9/19/32/41/64/104)",
+check("diagnostic candidates 17 codes (TH070 added: DSIG mustNot 429 x must 513)",
       ex.candidates(clauses) == [4, 9, 19, 25, 32, 41, 64, 67,
-                                 68, 74, 104, 111, 112, 113,
+                                 68, 70, 74, 104, 111, 112, 113,
                                  116, 203],
       str(ex.candidates(clauses)))
 check("pair channels specific 65 / generic 241 / surface 292",
@@ -109,10 +116,10 @@ check("promoted forms are single mustNot markers",
 
 # --- ambiguous inventory snapshots -----------------------------
 amb_counts = collections.Counter(a["amb_name"] for a in amb)
-check("ambClausesS 67 (ambProhib 22 / ambPermit 33 / "
+check("ambClausesS 70 (ambProhib 24 / ambPermit 34 / "
       "ambDuty 5 / ambShould 7), none historical",
-      len(amb) == 67 and amb_counts == {
-          "ambProhib": 22, "ambPermit": 33,
+      len(amb) == 70 and amb_counts == {
+          "ambProhib": 24, "ambPermit": 34,
           "ambDuty": 5, "ambShould": 7}
       and not any(a["historical"] for a in amb),
       str(dict(amb_counts)))
@@ -121,11 +128,11 @@ check("ambiguous forms in marked segments 23 / in 1.2 0 "
       amb_in_marked == 23 and amb_in_mention == 0)
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
-check("strong amb pairs 75, weak generic 355 / "
-      "surface 199 (enumerated+adjudicated round 10)",
-      len(amb_an["strong"]) == 75
+check("strong amb pairs 76, weak generic 355 / "
+      "surface 217 (enumerated+adjudicated round 10)",
+      len(amb_an["strong"]) == 76
       and amb_an["weak_generic"] == 355
-      and amb_an["weak_surface"] == 199,
+      and amb_an["weak_surface"] == 217,
       f"strong={len(amb_an['strong'])}")
 check("strong pairs share specific token or thEmit code, "
       "opposite modality",
@@ -262,13 +269,19 @@ AMB_ADJ = {
          "(inability statement, not a prohibition); select "
          "unroll/interpolation/accounting duties are "
          "different actions", {}),
-    51: ("target glyph may be specified by gid/name/unicode; "
+    49: ("round23: DSIG whose signature count cannot be "
+         "determined to be 0 (<8 bytes / unknown version) "
+         "is also TH070 (確定できない is inability, the "
+         "substance is a diagnostic duty); the general "
+         "unsupported-input TH070 emit duty 513 is the "
+         "same mechanism, complementary", {"C": [513]}),
+    52: ("target glyph may be specified by gid/name/unicode; "
          "name-table fixed-value prohibitions share only "
          "name, different actions", {}),
-    52: ("uninterpretable embedded instructions are TH070, "
+    53: ("uninterpretable embedded instructions are TH070, "
          "not silently dropped; unsupported-profile TH070 "
-         "emit duty is complementary", {"C": [512]}),
-    53: ("compiler7: keep-append retained prep/glyph FDEF "
+         "emit duty is complementary", {"C": [513]}),
+    54: ("compiler7: keep-append retained prep/glyph FDEF "
          "proven ID overlapping the new function range, or "
          "unprovable ID while new functions exist, is "
          "TH073; new-function ID assignment duty is "
@@ -278,7 +291,7 @@ AMB_ADJ = {
          "address, PushConst32 CALL, asm state leak, "
          "FreeType jump limit), different actions",
          {"C": [360]}),
-    66: ("BMP ascending declaration recommended (7.2); "
+    69: ("BMP ascending declaration recommended (7.2); "
          "U+FFFF idRangeOffset reservation is a different "
          "action", {}),
 }
@@ -300,10 +313,10 @@ for ai, mains in by_amb.items():
         cats[cat] += len(lst)
     cats["D"] += len(mains) - len(named)
 check("amb strong: every pair adjudicated exactly once "
-      "(75 pairs, 18 amb groups)",
-      ok and sum(cats.values()) == 75, f"cats={dict(cats)}")
+      "(76 pairs, 19 amb groups)",
+      ok and sum(cats.values()) == 76, f"cats={dict(cats)}")
 check("amb adjudication categories C/S/D snapshot",
-      cats == {"C": 10, "S": 2, "D": 63}, str(cats))
+      cats == {"C": 11, "S": 2, "D": 63}, str(cats))
 
 # --- synthetic injection non-vacuity (python mirror) -----------
 synth_spec = """## 1.1 Synthetic

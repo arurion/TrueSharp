@@ -134,14 +134,19 @@ mprev3, aprev3 = band(mres, 13, 14), band(ares, 13, 14)
 mnext, anext = band(mres, 15, 16), band(ares, 15, 16)
 mrest, arest = band(mres, 17, 10 ** 9), band(ares, 17, 10 ** 9)
 
-check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# main band unchanged by identity; amb band 22 -> 27
+# (36/45/69 x 429 shared フォント df15, 61 x 2/211 shared
+# スタック df16; adjudicated below), former residual
+# 925 -> 932, remaining unchanged 763.  Tables remapped.
+check("residual 1685/932 = df9-10 136/61 + df11-12 101/55 "
       "+ df13-14 65/26 (compiler12/13/14 slices still "
-      "present) + df15-16 76/22 + remaining df>=17 "
+      "present) + df15-16 76/27 + remaining df>=17 "
       "1307/763",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mnext), len(anext), len(mrest), len(arest))
-      == (1685, 925, 136, 59, 101, 55, 65, 26, 76, 22,
+      == (1685, 932, 136, 61, 101, 55, 65, 26, 76, 27,
           1307, 763))
 check("df15-16 band is exactly the df 15/16 residual "
       "pairs; rest is single token df>=17, different "
@@ -170,38 +175,38 @@ check("df15-16 band disjoint from signal subset and from "
       and not ({(a, b) for a, b, _t in anext}
                & {(a, b) for a, b, _t
                   in aprev + aprev2 + aprev3}))
-check("df split main 55/21, amb 22/0 (df15/df16 boundary "
+check("df split main 55/21, amb 25/2 (df15/df16 boundary "
       "dependence counts)",
       (sum(sdf[t[0]] == 15 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 16 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 15 for _a, _b, t in anext),
        sum(sdf[t[0]] == 16 for _a, _b, t in anext))
-      == (55, 21, 22, 0))
+      == (55, 21, 25, 2))
 check("df15-16 band tokens main/amb snapshot",
       collections.Counter(t[0] for _a, _b, t in mnext)
       == {"K:スタック": 21, "K:フォント": 19,
           "K:コンパイル": 14, "J:宣言": 13,
           "J:省略": 5, "J:評価": 4}
       and collections.Counter(t[0] for _a, _b, t in anext)
-      == {"J:宣言": 13, "K:フォント": 9})
-check("df15-16 band groups main 17 mustNot / amb 10, "
-      "cond classes main [62,14,0,0] amb [21,1,0,0]",
+      == {"J:宣言": 13, "K:フォント": 12, "K:スタック": 2})
+check("df15-16 band groups main 17 mustNot / amb 11, "
+      "cond classes main [62,14,0,0] amb [26,1,0,0]",
       len({b for _a, b, _t in mnext}) == 17
-      and len({a for a, _b, _t in anext}) == 10
+      and len({a for a, _b, _t in anext}) == 11
       and [sum(ex.cond_overlap_class(clauses[a], clauses[b])
                == k for a, b, _t in mnext)
            for k in range(4)] == [62, 14, 0, 0]
       and [sum(ex.cond_overlap_class(amb[a], clauses[b])
                == k for a, b, _t in anext)
-           for k in range(4)] == [21, 1, 0, 0])
+           for k in range(4)] == [26, 1, 0, 0])
 check("amb kinds and clause modalities df15-16 band",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in anext)
-      == {"ambShould": 8, "ambPermit": 6,
-          "ambProhib": 5, "ambDuty": 3}
+      == {"ambShould": 10, "ambPermit": 8,
+          "ambProhib": 5, "ambDuty": 4}
       and collections.Counter(clauses[b]["modality"]
                               for _a, b, _t in anext)
-      == {"mustNot": 17, "must": 5}
+      == {"mustNot": 22, "must": 5}
       and all(clauses[a]["modality"] == "must"
               and clauses[b]["modality"] == "mustNot"
               for a, b, _t in mnext))
@@ -211,10 +216,10 @@ check("amb kinds and clause modalities df15-16 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -334,13 +339,13 @@ MAIN_ADJ = {
           "input, different actions", {}),
     428: ("duplicate marker row of 427 (same segment); "
           "same adjudication", {}),
-    513: ("broken fonts and partial output must not be "
+    514: ("broken fonts and partial output must not be "
           "generated for out-of-profile input; "
           "complementary is output-font verification "
           "before finalizing, FAIL on failure (492); "
           "preserving input unitsPerEm (436) is a "
           "different action",
-          {"C": [492]}),
+          {"C": [493]}),
 }
 
 # --- amb df15-16 adjudication (22 pairs, 10 groups) ---------
@@ -389,25 +394,42 @@ AMB_ADJ = {
          "glyphIdArray expansion; the recommendation "
          "neither infers contour input (clause 5) nor "
          "permits silent conversion / broken or partial "
-         "output (427/428 duplicate rows, 513) -- "
-         "overflow remains TH063, different actions", {}),
+         "output (427/428 duplicate rows, 514) -- "
+         "overflow remains TH063; round23 pair vs DSIG "
+         "TH070 ban 429 shares only the font word, the "
+         "declaration-order recommendation does not "
+         "authorize keeping a signed DSIG, different "
+         "action", {}),
     45: ("compose component offset/bbox/flag deterministic "
          "encoding; over-limit silent output ban (233) "
          "and broken-font silent conversion ban (427/428 "
          "duplicate rows) are not waived by encoding "
-         "rules, different actions", {}),
+         "rules; round23 pair vs DSIG TH070 ban 429 "
+         "shares only the font word, component encoding "
+         "does not authorize keeping a signed DSIG, "
+         "different action", {}),
     46: ("pure-computation variable/tape declarations, "
          "compute blocks and fpgm calls are permitted in "
          "a composite glyph; contour-input ban (clause 5) "
          "is a different declaration rule, different "
          "action", {}),
-    66: ("GlyphID >= 1 assigned in source declaration "
+    69: ("GlyphID >= 1 assigned in source declaration "
          "order, large-font ascending declaration "
          "recommended against Format 4 expansion; "
          "over-limit silent output ban (233) and broken-"
          "font silent conversion ban (427/428 duplicate "
-         "rows) are not waived by the recommendation, "
-         "different actions", {}),
+         "rows) are not waived by the recommendation; "
+         "round23 pair vs DSIG TH070 ban 429 shares only "
+         "the font word, different action", {}),
+    61: ("round23: WS[] raw whose stack effect and "
+         "write-value type origin are provable is tracked "
+         "as a typed may-write alternative; the tracking "
+         "precondition itself requires no join depth "
+         "inconsistency, complementary to the ban on "
+         "leaving path-dependent stack depth (211), and "
+         "it does not authorize silent truncation over "
+         "physical limits incl. stack (2), different "
+         "action", {"C": [211]}),
 }
 
 
@@ -444,12 +466,12 @@ check("main df15-16 band: every pair adjudicated exactly "
       main_ok and sum(main_cats.values()) == 76,
       f"cats={dict(main_cats)}")
 check("amb df15-16 band: every pair adjudicated exactly "
-      "once (22 pairs, 10 groups)",
-      amb_ok and sum(amb_cats.values()) == 22,
+      "once (27 pairs, 11 groups)",
+      amb_ok and sum(amb_cats.values()) == 27,
       f"cats={dict(amb_cats)}")
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 5, "S": 1, "D": 70}
-      and amb_cats == {"S": 1, "D": 21},
+      and amb_cats == {"C": 1, "S": 1, "D": 25},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # Negative controls: the coverage check itself must reject
@@ -457,7 +479,7 @@ check("adjudication categories snapshot main/amb",
 # df13-14 band adjudicated against this band's table, so a
 # stale or band-confused table cannot pass by accident.
 drop_ok, drop_cats = adjudicate(
-    [(a, b, t) for a, b, t in mnext if b != 513],
+    [(a, b, t) for a, b, t in mnext if b != 514],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 76
 bad_table = dict(AMB_ADJ)
@@ -471,7 +493,7 @@ check("negative controls: dropped pair, out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; df15-16 band main 76/amb 22 adjudicated, "
+      "absorbed; df15-16 band main 76/amb 27 adjudicated, "
       "confirmed contradictions 0 in this slice; "
       "compiler21 folded all adjudicated slices into "
       "the generator (enumerated subset = whole "

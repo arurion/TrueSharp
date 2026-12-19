@@ -161,18 +161,24 @@ mprev6, aprev6 = band(mres, 19, 25), band(ares, 19, 25)
 mnext, anext = band(mres, 26, 38), band(ares, 26, 38)
 mrest, arest = band(mres, 39, 10 ** 9), band(ares, 39, 10 ** 9)
 
-check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
-      "+ df13-14 65/26 + df15-16 76/22 + df17-18 162/30 "
-      "+ df19-25 130/8 (compiler12..17 slices still "
+# Round23 integration (compiler25 DSIG + K05 WS may-write):
+# this band's pairs unchanged by identity (tables
+# remapped); earlier/later amb slice counts and the
+# former-residual total follow measured values
+# (amb df9-10 61, df15-16 27, df19-25 10, case 566;
+# total 932).
+check("residual 1685/932 = df9-10 136/61 + df11-12 101/55 "
+      "+ df13-14 65/26 + df15-16 76/27 + df17-18 162/30 "
+      "+ df19-25 130/10 (compiler12..17 slices still "
       "present) + df26-38 185/0 + remaining df>=39 "
-      "830/725",
+      "830/723",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mprev4), len(aprev4), len(mprev5), len(aprev5),
        len(mprev6), len(aprev6), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 925, 136, 59, 101, 55, 65, 26, 76, 22,
-          162, 30, 130, 8, 185, 0, 830, 725))
+      == (1685, 932, 136, 61, 101, 55, 65, 26, 76, 27,
+          162, 30, 130, 10, 185, 0, 830, 723))
 check("df26-38 band is exactly the df 26..38 residual "
       "pairs; rest is single token df>=39, different "
       "line/section",
@@ -210,7 +216,7 @@ check("df26-38 band tokens main snapshot, amb empty; "
       and collections.Counter(t[0] for _a, _b, t in mrest)
       == {"J:場合": 572, "K:グリフ": 258}
       and collections.Counter(t[0] for _a, _b, t in arest)
-      == {"J:場合": 568, "K:グリフ": 157})
+      == {"J:場合": 566, "K:グリフ": 157})
 check("df26-38 band groups main 10 mustNot, cond classes "
       "main [85,95,5,0], class-2 pairs pinned",
       len({b for _a, b, _t in mnext}) == 10
@@ -220,8 +226,8 @@ check("df26-38 band groups main 10 mustNot, cond classes "
       and sorted((a, b) for a, b, _t in mnext
                  if ex.cond_overlap_class(clauses[a],
                                           clauses[b]) == 2)
-      == [(250, 330), (250, 417), (331, 500), (515, 330),
-          (522, 417)])
+      == [(250, 330), (250, 417), (331, 501), (516, 330),
+          (523, 417)])
 check("modalities df26-38 band: must x mustNot only",
       all(clauses[a]["modality"] == "must"
           and clauses[b]["modality"] == "mustNot"
@@ -232,10 +238,10 @@ check("modalities df26-38 band: must x mustNot only",
 # (integration folds any band extension into the generator,
 # this test does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/925 adjudicated "
+check("lean header counts 1685/932 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 925" in lean_head
+      and "+ extension 932" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -348,7 +354,7 @@ MAIN_ADJ = {
           "verification (489) and output verification "
           "(492) govern file finalization, not distance-"
           "instruction flags, different actions",
-          {"C": [479, 480]}),
+          {"C": [480, 481]}),
     330: ("promoted EdgeRef SHPIX 32-bit constant "
           "displacement must not be inline-pushed at each "
           "batch end (pre-store in a temporary slot "
@@ -441,7 +447,7 @@ MAIN_ADJ = {
           "(489) -- presuppose supported input and none "
           "authorizes silently converting unsupported "
           "input, different actions", {}),
-    500: ("on a fatal error no output must be generated; "
+    501: ("on a fatal error no output must be generated; "
           "maxZones output (265), cmap Format 4+12 (285), "
           "required tables (290), post output (292), "
           "EdgeRef Shift output (309/310 duplicate "
@@ -499,11 +505,11 @@ check("adjudication categories snapshot main",
 # df19-25 band adjudicated against this band's table, so a
 # stale or band-confused table cannot pass by accident.
 drop_ok, drop_cats = adjudicate(
-    [(a, b, t) for a, b, t in mnext if b != 500],
+    [(a, b, t) for a, b, t in mnext if b != 501],
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 185
 bad_table = dict(MAIN_ADJ)
-bad_table[318] = (MAIN_ADJ[318][0], {"C": [479, 480, 999999]})
+bad_table[318] = (MAIN_ADJ[318][0], {"C": [480, 481, 999999]})
 bad_ok, _ = adjudicate(mnext, bad_table, lambda a, b: b)
 prev_ok, _ = adjudicate(mprev6, MAIN_ADJ, lambda a, b: b)
 check("negative controls: dropped pair, out-of-group "
