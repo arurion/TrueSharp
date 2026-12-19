@@ -21,7 +21,19 @@ ways, and this test pins their premises:
     unmeasured/censored-by-budget, never unchanged; the
     data-file checks below assert record uniqueness, no
     overlap with round11, and that unknown/censored
-    records are not recorded as same.
+    records are not recorded as same;
+  * compiler14 resume fix: seen_outline is populated only
+    from resolved records, and a pending duplicate group
+    with no resolved record and no unrecorded glyph to
+    task (the mutual-reference deadlock found in
+    compiler13: 55 pairs / 110 glyphs) gets one
+    representative requeued.  The data file stays
+    append-only: the representative's new record carries
+    supersedes_pending_dup and counting uses the last
+    record per (font, gid) as the effective record, so
+    raw lines may exceed glyphs by the superseding count
+    while effective (font, gid) stays unique.  Duplicate
+    resolution is by outline_hash.
 
 No GA/completion claim; residual FAILs are in the report.
 """
@@ -94,16 +106,39 @@ logs = os.path.join(os.path.dirname(
 r11 = [json.loads(l) for l in
        open(os.path.join(logs, "round11-k04-data.jsonl"))]
 r12_path = os.path.join(logs, "round12-k04-data.jsonl")
-r12 = [json.loads(l) for l in open(r12_path)] \
+r12_raw = [json.loads(l) for l in open(r12_path)] \
     if os.path.exists(r12_path) else []
+# compiler14: append-only superseding records.  Effective
+# record per glyph = last raw line for its (font, gid).
+r12 = list(R12.effective_records(r12_raw).values())
 keys11 = {(r["font"], r["gid"]) for r in r11}
 keys12 = [(r["font"], r["gid"]) for r in r12]
-check("round12 records unique and disjoint from round11",
+check("round12 effective records unique and disjoint "
+      "from round11",
       len(keys12) == len(set(keys12))
       and not (set(keys12) & keys11),
       f"n={len(keys12)}")
+# Raw duplicates are allowed only as a superseding record
+# appended after a pending duplicate line for the same
+# glyph (existing lines are never rewritten).
+by_key = {}
+for r in r12_raw:
+    by_key.setdefault((r["font"], r["gid"]), []).append(r)
+multi = {k: v for k, v in by_key.items() if len(v) > 1}
+check("raw duplicate lines only as supersedes_pending_dup "
+      "after a pending duplicate",
+      all(len(v) == 2
+          and v[0]["comparison"]
+          == "identical_outline_as_measured"
+          and v[1].get("supersedes_pending_dup") is True
+          and v[1]["comparison"]
+          != "identical_outline_as_measured"
+          for v in multi.values())
+      and len(r12_raw) - len(r12) == len(multi),
+      f"multi={len(multi)} raw={len(r12_raw)} "
+      f"effective={len(r12)}")
 check("round12 fonts are Tangut/Sazanami only",
-      {r["font"] for r in r12}
+      {r["font"] for r in r12_raw}
       <= {"NotoSerifTangut-Regular.ttf",
           "sazanami-gothic.ttf"})
 allowed = {"same", "DIFFERENT", "same_error",
@@ -113,55 +148,92 @@ allowed = {"same", "DIFFERENT", "same_error",
            "unknown_screen_error"}
 check("comparison values in allowed set (unknown never "
       "recorded as same)",
-      all(r["comparison"] in allowed for r in r12),
-      str({r["comparison"] for r in r12} - allowed))
+      all(r["comparison"] in allowed for r in r12_raw),
+      str({r["comparison"] for r in r12_raw} - allowed))
 check("exposed records have cur+old; unexposed/dup have "
       "cur None",
       all((r["cur"] is not None and r["old"] is not None)
           if (r["exposed_edges"] or 0) > 0
           else r["cur"] is None for r in r12))
-# A duplicate whose source outline was itself scheduled
-# in round12 carries "pending_round12" until that source
-# is measured; if the budget cut leaves the source
-# unstarted, the duplicate is censored-by-budget too and
-# the report must not count it resolved.  Resolve here:
-# source measured (round11 or round12, non-unknown) or
-# explicitly pending, nothing else.
-measured = {(r["font"], r["name"]): r["comparison"]
-            for r in r11 + r12
-            if r["comparison"]
-            != "identical_outline_as_measured"}
+# A duplicate resolves iff its outline_hash has a resolved
+# record (round11 or effective round12); otherwise it is
+# pending/censored, never resolved.  (Resolution by hash,
+# not source name: the identical contour list is what
+# carries the comparison over.)
+measured_hash = {(r["font"], r["outline_hash"])
+                 for r in r11 + r12
+                 if r["comparison"] in R12.RESOLVED}
 dup = [r for r in r12
        if r["comparison"] == "identical_outline_as_measured"]
 dup_resolved = [r for r in dup
-                if measured.get((r["font"],
-                                 r["outline_source"]))
-                in allowed - {"unknown_censored_or_error",
-                              "unknown_screen_error",
-                              "identical_outline_as_measured"}]
+                if (r["font"], r["outline_hash"])
+                in measured_hash]
 dup_pending = [r for r in dup
-               if r.get("outline_source_comparison")
-               in ("pending_round12",
-                   # compiler8 resume: duplicate of a duplicate
-                   # whose source outline is itself unmeasured
-                   # is censored too, never resolved.
-                   "identical_outline_as_measured")
-               and r not in dup_resolved]
-check("duplicate-outline records resolve to a measured "
-      "non-unknown source or are explicitly pending "
-      "(censored-by-budget if source unstarted)",
+               if (r["font"], r["outline_hash"])
+               not in measured_hash]
+check("duplicate-outline records resolve by outline_hash "
+      "to a measured non-unknown outline or are pending "
+      "(censored, never resolved)",
       len(dup_resolved) + len(dup_pending) == len(dup),
       f"dup={len(dup)} resolved={len(dup_resolved)} "
       f"pending={len(dup_pending)}")
-print(f"duplicate outlines: {len(dup)} total, "
+print(f"duplicate outlines (effective): {len(dup)} total, "
       f"{len(dup_resolved)} resolved, "
-      f"{len(dup_pending)} pending/censored")
+      f"{len(dup_pending)} pending/censored; "
+      f"superseding records: {len(multi)}")
+# compiler14 pins, with reason: the compiler13 mutual-
+# reference deadlock was 55 pairs / 110 pending glyphs.
+# The fixed resume requeued one representative per pair
+# (55 superseding records) ahead of the stratified tasks,
+# so no pending duplicate remains in the data.  If a
+# future budget cut creates a new pending duplicate whose
+# source glyph is still unrecorded, this pin must be
+# revisited with that reason recorded, not silently.
+check("compiler14: deadlock pairs resolved "
+      "(55 superseding, 0 pending duplicates)",
+      len(multi) == 55 and len(dup_pending) == 0,
+      f"superseding={len(multi)} pending={len(dup_pending)}")
 n_diff = sum(r["comparison"] == "DIFFERENT" for r in r12)
 n_unk = sum("unknown" in r["comparison"] for r in r12)
-print(f"round12 data: {len(r12)} records, "
+print(f"round12 data: {len(r12_raw)} raw lines, "
+      f"{len(r12)} effective glyph records, "
       f"DIFFERENT={n_diff}, unknown/censored={n_unk} "
       f"(budget-unstarted glyphs are absent and counted "
       f"in the report, not here)")
+
+# 5. Deadlock detection / representative selection
+# (synthetic; the compiler13 mutual-reference shape).
+def srec(gid, comp, h="h1"):
+    return {"font": "f", "gid": gid, "name": f"g{gid}",
+            "outline_hash": h, "comparison": comp}
+
+
+pair = [srec(10, R12.DUP), srec(3, R12.DUP)]
+check("mutual-reference pair: one representative requeued",
+      R12.pending_dup_representatives(pair, set(), set())
+      == {("f", 3)})
+check("pending dup with unrecorded source glyph: no "
+      "representative (source is tasked by itself)",
+      R12.pending_dup_representatives(
+          pair, set(), {("f", "h1")}) == set())
+check("pending dup with resolved outline: no "
+      "representative",
+      R12.pending_dup_representatives(
+          pair, {("f", "h1")}, set()) == set())
+sup = pair + [dict(srec(3, "same"),
+                   supersedes_pending_dup=True)]
+check("after superseding record: no representative, "
+      "partner resolves by hash",
+      R12.pending_dup_representatives(
+          sup, {("f", "h1")}, set()) == set()
+      and R12.effective_records(sup)[("f", 3)]["comparison"]
+      == "same")
+unk = pair + [dict(srec(3, "unknown_censored_or_error"),
+                   supersedes_pending_dup=True)]
+check("representative unknown: partner becomes next "
+      "representative (no deadlock)",
+      R12.pending_dup_representatives(unk, set(), set())
+      == {("f", 10)})
 
 print(f"{PASS}/{PASS + FAIL} PASS")
 sys.exit(1 if FAIL else 0)
