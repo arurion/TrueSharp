@@ -177,12 +177,12 @@ def classify(pairs, left, right):
             t[0] for _a, _b, t in pairs).items())))
 
 
-check("overflow main 2301 / amb 1148, subset 616 / 226, "
-      "section-only 137 / 58, residual 1685 / 922",
+check("overflow main 2301 / amb 1152, subset 616 / 227, "
+      "section-only 137 / 58, residual 1685 / 925",
       (len(mo), len(ao), len(msub), len(asub),
-       len(msec), len(asec)) == (2301, 1148, 616, 226, 137, 58)
+       len(msec), len(asec)) == (2301, 1152, 616, 227, 137, 58)
       and len(mo) - len(msub) == 1685
-      and len(ao) - len(asub) == 922)
+      and len(ao) - len(asub) == 925)
 check("section-only classification snapshot main",
       classify(msec, clauses, clauses)["cond"]
       == [sum(1 for a, b, _t in msec
@@ -242,15 +242,15 @@ check("subset is exactly the signal pairs; residual is "
               and amb[a]["line"] != clauses[b]["line"]
               and amb[a]["sec_idx"] != clauses[b]["sec_idx"]
               for a, b, t in ares)
-      and (len(mres), len(ares)) == (1685, 922))
+      and (len(mres), len(ares)) == (1685, 925))
 check("round11 subset is the band/multi/line part "
-      "(479 / 168) and disjoint from section-only",
+      "(479 / 169) and disjoint from section-only",
       sum(1 for a, b, t in msub
           if set(signal(a, b, t, clauses, clauses))
           - {"section"}) == 479
       and sum(1 for a, b, t in asub
               if set(signal(a, b, t, amb, clauses))
-              - {"section"}) == 168)
+              - {"section"}) == 169)
 
 # --- Lean pair lists verbatim + header disclosure --------------
 for name, pairs in (
@@ -452,6 +452,13 @@ MAIN_ADJ = {
 }
 
 # --- amb section-only adjudication (58 pairs, 16 groups) -------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     16: ("pair-formation definition (overlap >= 1/2, "
          "positive facing distance); tie/no-extra-key, "
@@ -509,7 +516,7 @@ AMB_ADJ = {
          "duty (unprovable absence of reference is "
          "TH073, duplicate marker rows) is complementary",
          {"C": [447, 448]}),
-    65: ("recommendation of BMP-ascending declaration "
+    66: ("recommendation of BMP-ascending declaration "
          "for large fonts, not a duty; no-broken/partial-"
          "output prohibition different action", {}),
 }
@@ -610,7 +617,7 @@ for script in ("extract_semantic71.py",
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
       "absorbed; section-only 137/58 adjudicated, former "
-      "residual 1685/922 adjudicated in compiler12-20 and "
+      "residual 1685/925 adjudicated in compiler12-20 and "
       "folded into the generator in compiler21 (header "
       "residual 0/0); absence of contradiction unproven; "
       "no GA/freeze declaration)")

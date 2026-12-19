@@ -365,9 +365,12 @@ def main() -> int:
         'disjoint5_ret_fu':
             '988121e50659c38698d7083e2bf5e90268dc2529d4f00'
             '584cf0ece12978f02fb',
-        'raw_mul_px':
-            'f7ccfb4a4b7fdee3483708f87764721033c8dfd0b1e292'
-            '943513196ea2114d5b',
+        # compiler23: raw_mul_px 形は TH104 になるため、
+        # 型の合う raw_mul_fu 形 (compiler23 開始時点ハッシュ)
+        # へ替える (分母不変)。
+        'raw_mul_fu':
+            '562d8e42cdc0e5938c67d4ce3164e3d965294419b62138a0'
+            'b6536d1b8cd15da2',
     }
     progs = {
         'alt7_cond_fu': altn(7, USE_FU, cond_g=True),
@@ -375,10 +378,10 @@ def main() -> int:
         'alt8_ret_fu': altn(8, USE_FU),
         'disjoint4_cond_fu': disjoint(4, USE_FU, cond_g=True),
         'disjoint5_ret_fu': disjoint(5, USE_FU),
-        'raw_mul_px': fn_g(
+        'raw_mul_fu': fn_g(
             [('raw', b'\x00'),
              A('g', BIN('*', V('p'), V('q'))),
-             ('returnvoid',)], [FU, INT]),
+             ('returnvoid',)], [FU, INT], use=USE_FU),
     }
     for name, prog in progs.items():
         payload = gen.generate_payload(FONT, mp.ModifyConfig(),

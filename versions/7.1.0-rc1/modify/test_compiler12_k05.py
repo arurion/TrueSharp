@@ -286,9 +286,13 @@ def main() -> int:
                           'params': ['p'],
                           'body': [('raw', b'\x00'),
                                    ('returnvoid',)]}}))
-    expect_ok("未知ガード: raw; g=p*q は仮引数関係を作らない",
-              fn_g([('raw', b'\x00'), A('g', MUL),
-                    ('returnvoid',)], [FU, INT]))
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため仮引数関係を作るようになり、旧ガード期待を
+    # TH104 期待へ改める (分母不変)。
+    expect_error("raw後確定: raw; g=p*q, g px (compiler23)",
+                 "TH104",
+                 fn_g([('raw', b'\x00'), A('g', MUL),
+                       ('returnvoid',)], [FU, INT]))
 
     # --- 残FAIL の明示 (意図的受理) ---
     expect_ok("残FAIL: 未知書込みが残る条件付き最終値",
@@ -322,9 +326,12 @@ def main() -> int:
         'branch_alt_fu':
             '0e258864c65d7e088f618f766cf7536cc20cd0a86a11a38'
             '7e96b4bb2d12c18d9',
-        'raw_mul_px':
-            'f7ccfb4a4b7fdee3483708f87764721033c8dfd0b1e29294'
-            '3513196ea2114d5b',
+        # compiler23: raw_mul_px 形は TH104 になるため、
+        # 型の合う raw_mul_fu 形 (compiler23 開始時点ハッシュ)
+        # へ替える (分母不変)。
+        'raw_mul_fu':
+            '562d8e42cdc0e5938c67d4ce3164e3d965294419b62138a0'
+            'b6536d1b8cd15da2',
     }
     branch_local = [D('x', MUL),
                     ('if', COND,
@@ -343,8 +350,9 @@ def main() -> int:
         'branch_alt_fu': fn_g(branch_local, [FU, INT, INT],
                               params=('p', 'q', 'r'),
                               use=USE_FU),
-        'raw_mul_px': fn_g([('raw', b'\x00'), A('g', MUL),
-                            ('returnvoid',)], [FU, INT]),
+        'raw_mul_fu': fn_g([('raw', b'\x00'), A('g', MUL),
+                            ('returnvoid',)], [FU, INT],
+                            use=USE_FU),
     }
     for name, prog in progs.items():
         payload = gen.generate_payload(FONT, mp.ModifyConfig(),

@@ -137,16 +137,16 @@ mprev4, aprev4 = band(mres, 15, 16), band(ares, 15, 16)
 mnext, anext = band(mres, 17, 18), band(ares, 17, 18)
 mrest, arest = band(mres, 19, 10 ** 9), band(ares, 19, 10 ** 9)
 
-check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
+check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
       "+ df13-14 65/26 + df15-16 76/22 (compiler12/13/14/15 "
       "slices still present) + df17-18 162/30 + remaining "
-      "df>=19 1145/732",
+      "df>=19 1145/733",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mprev4), len(aprev4), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 922, 136, 57, 101, 55, 65, 26, 76, 22,
-          162, 30, 1145, 732))
+      == (1685, 925, 136, 59, 101, 55, 65, 26, 76, 22,
+          162, 30, 1145, 733))
 check("df17-18 band is exactly the df 17/18 residual "
       "pairs; rest is single token df>=19, different "
       "line/section",
@@ -215,10 +215,10 @@ check("amb kinds and clause modalities df17-18 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -435,6 +435,13 @@ MAIN_ADJ = {
 }
 
 # --- amb df17-18 adjudication (30 pairs, 12 groups) ---------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     6: ("literal 2147483648 permitted only directly after a "
         "single unary minus (for -2^31); bool arithmetic / "

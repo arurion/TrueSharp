@@ -189,7 +189,11 @@ def main() -> int:
                       glyphs=[glyph([
                           ('exprpop', ('call', 'f', [FU, INT])),
                           USE_PX('g')])]))
-    expect_ok("残FAIL: 未知書込みで上書きされ得る最終値は未追跡",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため追跡対象になり、旧残FAIL期待を TH104 期待へ
+    # 改める (分母不変)。WS[] 入り raw は残FAILのまま。
+    expect_error("WS[]無しrawで上書きされ得る最終値 "
+                 "(compiler23で追跡)", "TH104",
               base(prep_stmts=[D0('g')],
                    functions={
                        'u': {'params': ['p', 'q'], 'body': [
@@ -341,7 +345,11 @@ def main() -> int:
                    prep_call=('f', [10, 10], None)))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: raw を含む本体の片枝書込みは未追跡",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため追跡対象になり、旧残FAIL期待を TH104 期待へ
+    # 改める (分母不変)。WS[] 入り raw は残FAILのまま。
+    expect_error("raw本体の片枝書込み (compiler23で追跡)",
+                 "TH104",
               pre_rel([('raw', b'\x00'),
                        ('if', COND, [A('g', V('p'))], None),
                        ('returnvoid',)], [FU, INT]))

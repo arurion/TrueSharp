@@ -322,8 +322,11 @@ def main() -> int:
           [A('g', BIN('*', V('v0'), V('v1')))]),
          ('returnvoid',)],
         [FU, ('lit', 3, 'int')], ('v0', 'v1'), USE_FR)
-    expect_ok("残FAIL: 未知書込みが残る条件付き最終値",
-              unknown)
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため追跡対象になり、旧残FAIL期待を TH104 期待へ
+    # 改める (分母不変)。WS[] 入り raw は残FAILのまま。
+    expect_error("WS[]無しrawが残る条件付き最終値 "
+                 "(compiler23で追跡)", "TH104", unknown)
     expect_ok("残FAIL: 注釈なし lit のみの単位不一致",
               base(prep_stmts=[D('a', ('lit', 100)),
                                D('b', BIN('+', V('a'),

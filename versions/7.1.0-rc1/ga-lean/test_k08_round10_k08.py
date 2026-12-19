@@ -161,12 +161,12 @@ def classify(pairs):
 # action) in test_compiler13_k08.py; no other pair moves.
 # See reports/compiler17.md.
 check("weak-generic 355 (18 amb groups, 102 main), "
-      "weak-surface 196 (43 groups, 137 main), rare 18",
-      len(wg) == 355 and len(ws) == 196 and len(rare) == 18
+      "weak-surface 199 (44 groups, 139 main), rare 18",
+      len(wg) == 355 and len(ws) == 199 and len(rare) == 18
       and classify(wg)["amb_groups"] == 18
       and classify(wg)["distinct_main"] == 102
-      and classify(ws)["amb_groups"] == 43
-      and classify(ws)["distinct_main"] == 137)
+      and classify(ws)["amb_groups"] == 44
+      and classify(ws)["distinct_main"] == 139)
 check("weak-generic classification snapshot",
       classify(wg) == dict(
           n=355, cond=[118, 135, 83, 19], same_section=5,
@@ -177,10 +177,10 @@ check("weak-generic classification snapshot",
       str(classify(wg)))
 check("weak-surface classification snapshot",
       classify(ws) == dict(
-          n=196, cond=[96, 89, 6, 5], same_section=29,
-          same_line=6, subject_overlap=94, amb_groups=43,
-          distinct_main=137,
-          kinds={"ambPermit": 67, "ambProhib": 115,
+          n=199, cond=[98, 90, 6, 5], same_section=29,
+          same_line=6, subject_overlap=95, amb_groups=44,
+          distinct_main=139,
+          kinds={"ambPermit": 70, "ambProhib": 115,
                  "ambDuty": 2, "ambShould": 12}),
       str(classify(ws)))
 check("rare classification snapshot",
@@ -201,20 +201,20 @@ for a in amb:
 spec_set = set(analysis["specific"])
 gen_set = set(analysis["generic"])
 rare_set = set(analysis["rare"])
-check("specific/generic/rare partition all 468 backtick "
-      "object tokens (112/16/340, disjoint)",
-      len(all_tokens) == 468
+check("specific/generic/rare partition all 471 backtick "
+      "object tokens (112/16/343, disjoint)",
+      len(all_tokens) == 471
       and (len(spec_set), len(gen_set), len(rare_set))
-      == (112, 16, 340)
+      == (112, 16, 343)
       and not (spec_set & gen_set)
       and not (spec_set & rare_set)
       and not (gen_set & rare_set)
       and spec_set | gen_set | rare_set == all_tokens)
 check("rare tokens are exactly eligible-df 0..1 "
-      "(df0 150 / df1 190)",
+      "(df0 153 / df1 190)",
       collections.Counter(analysis["df"].get(t, 0)
                           for t in rare_set)
-      == {0: 150, 1: 190})
+      == {0: 153, 1: 190})
 check("every clause/amb token carries exactly one "
       "dictionary id",
       all(len(c["specific_obj_token_ids"])
@@ -234,8 +234,8 @@ chan = {
     "ws": {(a, c) for a, c, _t in ws},
 }
 union = set().union(*chan.values())
-check("amb channels disjoint, union 75+355+18+196=644",
-      sum(len(v) for v in chan.values()) == len(union) == 644)
+check("amb channels disjoint, union 75+355+18+199=647",
+      sum(len(v) for v in chan.values()) == len(union) == 647)
 # Independent recomputation of the backtick/thEmit union:
 # every opposite-modality pair sharing a backtick token or a
 # thEmit code must be in strong/wg/rare (df-independent).
@@ -267,10 +267,10 @@ check("weak-surface pairs share no backtick token/thEmit "
           for a, c in chan["ws"]))
 
 # --- overflow + boundary counts --------------------------------
-check("surface overflow counted (main 2301 / amb 1148), "
+check("surface overflow counted (main 2301 / amb 1152), "
       "not enumerated",
       analysis["surface_overflow"] == 2301
-      and amb_an["surface_overflow"] == 1148)
+      and amb_an["surface_overflow"] == 1152)
 check("boundary-dependent pairs main 22/0/102, "
       "amb 15/10/51",
       analysis["boundary"] == {"specific": 22, "generic": 0,
@@ -309,6 +309,13 @@ check("lean header: round10 weak/rare/overflow/boundary "
       and "NOT established" in lean[:9000])
 
 # --- weak-generic adjudication (355 pairs, 18 groups) ----------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 WG_ADJ = {
     11: ("strings are declaration-argument only, not usable "
          "in general expressions/asm; duties share only asm "
@@ -418,7 +425,7 @@ WG_ADJ = {
          "peak accounting, GS restore, helper duties, "
          "context priority) share only fpgm, different "
          "actions", {}),
-    62: ("compiler10: direct-API type-check limitation "
+    63: ("compiler10: direct-API type-check limitation "
          "list (uninferred decl route, raw/tz_* disjunctive "
          "signatures, untrackable/unknown-overwritten/"
          "transitive conditional global writes, endpoint/"
@@ -436,7 +443,7 @@ WG_ADJ = {
          "shift lowering, stab placement, Modify GS "
          "initialization, context priority, jump limit), "
          "different actions", {}),
-    63: ("existing CALL/LOOPCALL stack effect is unknown "
+    64: ("existing CALL/LOOPCALL stack effect is unknown "
          "MayLeakAsm, stopped at TH073; generated-expression "
          "MayLeakAsm protection lowering is scope-disjoint, "
          "rest (depth agreement, locals, Shift batching) "
@@ -571,7 +578,13 @@ WS_ADJ = {
          {"C": [459, 462]}),
     58: ("void writable only in return_type; prohibitions "
          "share only 以外/位置, different actions", {}),
-    59: ("compiler10: a global write whose final value "
+    59: ("compiler23: WS[]-free raw asm proven to write no "
+         "Storage slot, tracking not cut; Safe-access "
+         "proof-switch ban (55, shared 証明), placement "
+         "equivalence-proof exception ban (223, shared "
+         "証明) and acceptance call-program separation "
+         "(368, shared 呼出) are different actions", {}),
+    60: ("compiler10: a global write whose final value "
          "cannot be tracked on some path is outside the "
          "disjunctive-signature propagation and accepted "
          "as before (inability/limitation statement, not "
@@ -584,12 +597,12 @@ WS_ADJ = {
          "acceptance, stack-analysis paths, direct-Payload "
          "TH069, TH238 source/direct emission), different "
          "actions", {"C": [458], "S": [461]}),
-    60: ("decl annotation falls back to inferred type, "
+    61: ("decl annotation falls back to inferred type, "
          "none if uninferred; optional-annotation duty is "
          "complementary, mismatch-diagnosis duty different "
          "action", {"C": [458]}),
-    62: ("compiler10: direct-API type-check limitation "
-         "list (see weak-generic group 62), completeness "
+    63: ("compiler10: direct-API type-check limitation "
+         "list (see weak-generic group 63), completeness "
          "not claimed; the inspection-scope duty (460: "
          "diagnose determined mismatches before planning/"
          "generation) and the optional-annotation "
@@ -601,16 +614,16 @@ WS_ADJ = {
          "Payload TH069, for-loop lifetime, TH238 "
          "emission), different actions",
          {"C": [458, 460], "S": [461]}),
-    63: ("existing CALL unknown MayLeakAsm stopped at "
+    64: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; duties share only フェーズ, different "
          "actions", {}),
-    64: ("near-band-edge coverage cannot be certified, "
+    65: ("near-band-edge coverage cannot be certified, "
          "treated undetermined/out of guarantee; certify-"
          "when-possible, TH067 and finite-refinement duties "
          "are complementary, rest share only 被覆率/保証"
          "対象外, different actions",
          {"C": [146, 148, 151]}),
-    65: ("BMP ascending declaration recommended; cap "
+    66: ("BMP ascending declaration recommended; cap "
          "prohibitions share only 上限超過, different "
          "actions", {}),
 }
@@ -640,18 +653,18 @@ RARE_ADJ = {
          "share only void (protected identifier, implicit "
          "boolean, return consistency), different actions",
          {}),
-    60: ("compiler8: source-route decl annotation may be "
+    61: ("compiler8: source-route decl annotation may be "
          "absent when inference fails; the strict_types "
          "annotation duty (463/464) is direct-Program-API "
          "opt-in only and the source typed AST satisfies "
          "it, scope-disjoint", {"S": [463, 464]}),
-    61: ("compiler8: default-mode unannotated unit "
+    62: ("compiler8: default-mode unannotated unit "
          "mismatch example passes unchecked; the "
          "strict_types opt-in duty (463/464) is the "
          "complementary explicit path that closes it",
          {"C": [463, 464]}),
-    62: ("compiler10: direct-API type-check limitation "
-         "list (see weak-generic group 62), shared decl/"
+    63: ("compiler10: direct-API type-check limitation "
+         "list (see weak-generic group 63), shared decl/"
          "raw; the strict_types opt-in duty (463/464: all "
          "decl/lit/tape/param/return/cast2 annotations "
          "mandatory, raw/raw_rs TH104) is the complementary "
@@ -659,7 +672,7 @@ RARE_ADJ = {
          "part in opt-in mode; the default-mode limitation "
          "itself is not withdrawn",
          {"C": [463, 464]}),
-    63: ("existing CALL unknown MayLeakAsm stopped at "
+    64: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; generated CALL emission duty is scope-"
          "disjoint, rest shares only CALL, different "
          "action", {"S": [363]}),
@@ -691,11 +704,11 @@ def adjudicate(name, pairs, table, total):
 
 
 wg_cats = adjudicate("weak-generic", wg, WG_ADJ, 355)
-ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 196)
+ws_cats = adjudicate("weak-surface", ws, WS_ADJ, 199)
 rare_cats = adjudicate("rare", rare, RARE_ADJ, 18)
 check("adjudication categories snapshot wg/ws/rare",
       wg_cats == {"C": 9, "S": 10, "D": 336}
-      and ws_cats == {"C": 22, "S": 6, "D": 168}
+      and ws_cats == {"C": 22, "S": 6, "D": 171}
       and rare_cats == {"C": 5, "S": 6, "D": 7},
       f"{dict(wg_cats)} {dict(ws_cats)} {dict(rare_cats)}")
 
@@ -756,7 +769,7 @@ for pad, want_ws, want_over in ((4, 1, 0), (5, 0, 1)):
           and aa["surface_overflow"] == want_over)
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:15000]  # widened round 12 (header grew)
+head = main[:17000]  # widened round 12, compiler23
 check("main header: round10 weak/rare/union/overflow + "
       "regenerate at integration, not a proof",
       "Round 10 (K08)" in head

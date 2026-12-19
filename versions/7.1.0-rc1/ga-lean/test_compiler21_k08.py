@@ -73,6 +73,13 @@ def pairs_of(rows):
     return [(a, b) for a, b, _t in rows]
 
 
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 # --- partition: signal + adjudicated + residual = overflow ----
 for label, an, left, right in (
         ("main", analysis, clauses, clauses),
@@ -85,7 +92,7 @@ for label, an, left, right in (
     check(f"{label} overflow partition counts",
           (len(over), len(sig), len(adj), len(sub), len(res))
           == ((2301, 616, 1685, 2301, 0) if label == "main"
-              else (1148, 226, 922, 1148, 0)),
+              else (1152, 227, 925, 1152, 0)),
           f"over={len(over)} signal={len(sig)} "
           f"adj={len(adj)} subset={len(sub)} res={len(res)}")
     check(f"{label} subset is whole overflow, in order; "
@@ -119,11 +126,11 @@ def breakdown(rows):
 
 
 check("adjudicated breakdown main band/glyph/case "
-      "855/258/572, amb 197/157/568 (compiler12-20 slices)",
+      "855/258/572, amb 200/157/568 (compiler12-20 slices)",
       breakdown(analysis["overflow_adjudicated_pairs"])
       == {"band": 855, "glyph": 258, "case": 572}
       and breakdown(amb_an["overflow_adjudicated_pairs"])
-      == {"band": 197, "glyph": 157, "case": 568})
+      == {"band": 200, "glyph": 157, "case": 568})
 check("band slice tokens all df 9..38; word df glyph 54, "
       "case 68; no other df>=39 overflow token",
       all(9 <= sdf[t[0]] <= 38
@@ -137,11 +144,11 @@ check("band slice tokens all df 9..38; word df glyph 54, "
       == set(ex.ADJUDICATED_OVERFLOW_TOKENS))
 
 # --- Lean header + mask + pair lists ---------------------------
-check("lean header: adjudicated extension 1685/922, "
+check("lean header: adjudicated extension 1685/925, "
       "residual 0/0, UNADJUDICATED definition retained, "
       "absence NOT established",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "compiler round 21 folds" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "re-enters the residual" in lean_head
@@ -245,7 +252,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
       "absorbed; compiler12-20 adjudicated slices folded "
       "into the generator, enumerated subset = whole "
-      "overflow 2301/1148, header residual 0/0 with the "
+      "overflow 2301/1152, header residual 0/0 with the "
       "residual definition retained; absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

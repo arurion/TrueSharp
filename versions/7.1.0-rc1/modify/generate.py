@@ -503,7 +503,7 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # prep 外で書かれない大域同士の prep 等式・制約の伝播) を入れた。
 # round10 で入れ子の型保存でない式の結果を一時型変数で結ぶ
 # 制約連鎖、乗除剰余制約の仮引数・戻り値・大域への射影による
-# 選言シグネチャ (raw/tz_* を含む本体と書込み大域端点は除く)、
+# 選言シグネチャ (未知書込み raw/tz_* 本体と書込み大域端点は除く)、
 # if/else 全経路で同じ仮引数・大域由来値を書く条件付き大域
 # 書込みの関係を入れた。
 # round11 で生値境界 prep_call へ、明示注釈を種として関係・
@@ -525,7 +525,12 @@ def _merge_when_intervals(intervals, what: str = "when"):
 # 最終値代替の和集合として伝播し、compiler11 で到達定義により
 # 再代入・分岐内・ループ内局所、仮引数再代入、中間大域/tape
 # 経由、代替端点3〜4つ、ループ条件式呼出、raw/tz 本体で
-# 上書き後に確定する書込みまで広げた。
+# 上書き後に確定する書込みまで広げた。compiler23 で、WS[]
+# を含まず呼出・ジャンプ・再定義・未知 opcode・IF/ELSE/EIF
+# 不整合も含まない raw は Storage スロットを書かないと証明
+# できるため未知書込みとして扱わず、等式・最終値・選言
+# シグネチャ・到達定義の追跡を切らないようにした (WS[] を
+# 含む raw・tz_* が最終値として残る経路は残FAILのまま)。
 # ただし直接 API で注釈も確定アンカーも無い単位不一致 (素の lit
 # 同士、未知書込みで上書きされ得る最終値等、上記の
 # 安全範囲外の経由、raw asm 内の単位そのもの、生値境界
@@ -2742,10 +2747,14 @@ def _validate_stmts(stmts, ctx: _AstCtx, what, loop_depth=0, top=True):
             if len(st) != 2 or not isinstance(st[1], (bytes, bytearray)):
                 _bad(f"{what} raw 文 {st!r} は bytes でなければならない")
             # raw 内の単位自体は検査対象外のまま (残FAIL) だが、
-            # 任意スロットを書き得るためコピー等式・仮引数由来は
-            # epoch を切る。これが無いと raw 後の使用絞込が
-            # コピー先へ誤って伝播し得る (round7 安全範囲)。
-            _break_all_alias(ctx)
+            # 未知書込み raw は任意スロットを書き得るため
+            # コピー等式・仮引数由来は epoch を切る。これが
+            # 無いと raw 後の使用絞込がコピー先へ誤って伝播
+            # し得る (round7 安全範囲)。WS[] 無しと証明できる
+            # raw はスロットを書かないため切らない
+            # (compiler23)。
+            if _is_unknown_raw(st):
+                _break_all_alias(ctx)
         elif kind == 'exprpop':
             if len(st) != 2:
                 _bad(f"{what} exprpop 文 {st!r} の形式が不正")
@@ -2823,13 +2832,89 @@ def _validate_config(config):
              "'forbid' または 'relocate' でなければならない")
 
 
+_RAW_NO_WRITE_CACHE: dict = {}
+
+
+def _raw_no_storage_write(code) -> bool:
+    """raw が Storage スロットを一切書かないと証明できるか。
+
+    compiler23: 従来 raw は一律「任意スロットの未知書込み」
+    として最終値・等式・選言シグネチャの追跡を切っていた。
+    しかし WS[] を含まず、呼出・ジャンプ・FDEF/IDEF・未知
+    opcode・切断 push・IF 不整合といった生成時ガード迂回
+    命令も含まない raw (空・SVTCA 等) は、Storage スロット
+    を書かず次文へ落ちることが証明できる (CVT・点・図形
+    状態・スタックへの作用はスロットの単位型を変えない)。
+    その raw は未知書込みとして扱わない。ELSE が IF と
+    対応しない形は、実行が対応 EIF まで後続生成列を飛ばし
+    得るため証明対象から外す。WS[] を1つでも含む raw・
+    迂回命令を含む raw・形式不正な raw は従来どおり未知
+    書込みである (意図的受理の残FAILはその範囲に残る)。
+    """
+    if not isinstance(code, (bytes, bytearray)):
+        return False
+    code = bytes(code)
+    hit = _RAW_NO_WRITE_CACHE.get(code)
+    if hit is not None:
+        return hit
+    result = _raw_no_storage_write_uncached(code)
+    if len(_RAW_NO_WRITE_CACHE) >= 1024:
+        _RAW_NO_WRITE_CACHE.clear()
+    _RAW_NO_WRITE_CACHE[code] = result
+    return result
+
+
+def _raw_no_storage_write_uncached(code: bytes) -> bool:
+    if _splan.raw_bypass_reason(code) is not None:
+        return False
+    # IF/ELSE/EIF の対応を厳密に見る (raw_bypass_reason は
+    # ELSE 単独を検出しない)。push オペランドは読み飛ばす。
+    depth: list = []          # 各 IF について ELSE 済みか
+    i = 0
+    while i < len(code):
+        opc = code[i]
+        i += 1
+        if 0xB0 <= opc <= 0xB7:
+            i += opc - 0xAF
+        elif 0xB8 <= opc <= 0xBF:
+            i += 2 * (opc - 0xB7)
+        elif opc in (0x40, 0x41):
+            if i >= len(code):
+                return False
+            n = code[i]
+            i += 1 + (1 if opc == 0x40 else 2) * n
+        elif opc == 0x58:                    # IF
+            depth.append(False)
+        elif opc == 0x1B:                    # ELSE
+            if not depth or depth[-1]:
+                return False
+            depth[-1] = True
+        elif opc == 0x59:                    # EIF
+            if not depth:
+                return False
+            depth.pop()
+        if i > len(code):
+            return False
+    if depth:
+        return False
+    return all(kind != 'WS'
+               for kind, _slot in _splan.analyze_raw_access(code))
+
+
+def _is_unknown_raw(node) -> bool:
+    """未知書込みとして扱う raw 文か (compiler23)。"""
+    return isinstance(node, tuple) and len(node) >= 2 \
+        and node[0] == 'raw' \
+        and not _raw_no_storage_write(node[1])
+
 def _scan_global_writes(node, globals_declared, global_tapes,
                         writes, calls):
     """AST 中の大域書込みキーと呼出先を集める (round9、保守的)。
 
     局所影束縛と同名の大域への書込みも大域書込みとして数える
-    (関係推論を見送る方向にだけ倒れる)。raw・tz_* は任意
-    スロットを書き得るため 'ALL' を入れる。"""
+    (関係推論を見送る方向にだけ倒れる)。未知書込み raw・
+    tz_* は任意スロットを書き得るため 'ALL' を入れる
+    (WS[] 無しと証明できる raw は入れない。compiler23)。"""
     if isinstance(node, tuple):
         if node and isinstance(node[0], str):
             kind = node[0]
@@ -2841,7 +2926,7 @@ def _scan_global_writes(node, globals_declared, global_tapes,
                     and isinstance(node[1], str) \
                     and node[1] in global_tapes:
                 writes.add(('gtape', node[1], None))
-            elif kind == 'raw':
+            elif kind == 'raw' and _is_unknown_raw(node):
                 writes.add('ALL')
             elif kind == 'call' and len(node) >= 2 \
                     and isinstance(node[1], str):
@@ -2926,8 +3011,10 @@ def _contains_return(node) -> bool:
 
 
 def _contains_raw_tz(node) -> bool:
+    """未知書込み raw・tz_* を含むか (compiler23 で WS[] 無し
+    と証明できる raw は含めない)。"""
     if isinstance(node, tuple):
-        if node and (node[0] == 'raw' or (
+        if node and (_is_unknown_raw(node) or (
                 node[0] == 'hcall' and len(node) >= 2
                 and isinstance(node[1], str)
                 and node[1].startswith('tz_'))):
@@ -3400,6 +3487,10 @@ def _final_write_alternatives(body, gkey, params, fn_writes,
             alt = expr_effect(st[2], state)
             val = st[3] if kind == 'twrite' else st[4]
             return {'normal': {expr_effect(val, alt)}}
+        if kind == 'raw' and not _is_unknown_raw(st):
+            # WS[] 無しと証明できる raw は最終値を変えない
+            # (compiler23)。
+            return {'normal': {state}}
         if kind == 'raw' or may_write(st) or _contains_return(st):
             return {'normal': {('unknown',)}}
         return {'normal': {state}}
@@ -4158,7 +4249,7 @@ def _expr_type_possibilities_inner(ctx, node, index, writable,
     読出し時点の定義だけを見るため、書込み後の再代入や
     分岐合流後の epoch と混同しない。到達定義が自由 part
     になる場合だけ従来の等式成分・遅延制約射影へ戻る
-    (raw/tz 本体では epoch が保証できないため戻らない)。
+    (未知書込み raw/tz 本体では epoch が保証できないため戻らない)。
     変数・tape 読出し
     の端点は、値コピー等式で結ばれた仮引数ラベルと書かない
     大域スロットの「いずれか」として扱う: 枝違いコピー
@@ -4201,8 +4292,9 @@ def _expr_type_possibilities_inner(ctx, node, index, writable,
                     and not _is_free_part(def_part):
                 return def_part
             if defs.get('raw_tz'):
-                # raw/tz 本体では本体検証後の等式成分・スロット型
-                # が読出し時点の値を表す保証がないため、到達定義
+                # 未知書込み raw/tz 本体では本体検証後の等式
+                # 成分・スロット型が読出し時点の値を表す保証が
+                # ないため、到達定義
                 # で追えない読出しは自由 part に留める。
                 return _free_part()
         if not _key_current(ctx, key):
@@ -4809,7 +4901,7 @@ def _reaching_defs(body, params, globals_declared, global_tapes,
     集合を求める。再代入・分岐内代入・ループ内代入・仮引数
     再代入・中間大域/tape 経由を、読出し時点の定義だけで
     評価できるようにするための解析であり、生成には使わない。
-    raw/tz_* は任意スロットの未知書込み、ユーザー呼出は
+    未知書込み raw/tz_* は任意スロットの未知書込み、呼出は
     書込み大域/大域 tape の未知または呼出定義として扱う
     (局所・仮引数は呼出で変わらないという既存モデルに従う)。
     同一文内の呼出が書き得る大域の読出しには、評価順序に
@@ -5128,6 +5220,10 @@ def _reaching_defs(body, params, globals_declared, global_tapes,
                 out, _scan = eval_exprs([st[1]], state)
                 return {'normal': out}
             if kind == 'raw':
+                if not _is_unknown_raw(st):
+                    # WS[] 無しと証明できる raw は到達定義を
+                    # 変えない (compiler23)。
+                    return {'normal': state}
                 return {'normal': {k: frozenset(
                     {('unknown', k)}) for k in tracked}}
             # tape 宣言・未知文等: 安全側に全て未知とする。
@@ -6215,8 +6311,9 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
             # 選言シグネチャ (round10): 本体の遅延制約を仮引数・
             # 戻り値 (単一 return の場合)・書かない大域の端点へ
             # 射影する。内部スロット・一時変数は存在量化する。
-            # raw/tz_* を含む本体は任意スロット書込みの epoch が
-            # 保証できないため抽出しない (残FAIL)。書込み大域
+            # 未知書込み raw/tz_* 本体は任意スロット書込みの
+            # epoch が保証できないため抽出しない (残FAIL)。
+            # 書込み大域
             # 端点も epoch 混同を避けて射影から外す。
             sig_constraints = []
             if not _contains_raw_tz(fn['body']):
@@ -6282,7 +6379,7 @@ def _infer_fn_signatures(program, fn_params, fn_returns,
             # 端点と呼出前大域端点を含む選言制約として
             # 追加する。追跡できない経路が残る場合は
             # 制約を作らない (意図的受理として残る)。
-            # raw/tz 本体でも、到達定義で未知書込みを明示した
+            # 未知書込み raw/tz 本体でも、到達定義で明示した
             # 上で上書き後の確定書込みだけは抽出する
             # (遅延制約射影は従来どおり抽出しない)。
             for dst in all_gkeys:

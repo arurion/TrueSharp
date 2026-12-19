@@ -318,12 +318,17 @@ def main() -> int:
                           D('x', V('g')),
                           ('exprpop', ('call', 'f', [FU, INT])),
                           USE_PX('x'), USE_INT('g')])]))
-    expect_ok("rawガード: raw; g=p*q は仮引数関係を作らない",
-              fn_g([('raw', b'\x00'), A('g', MUL),
-                    ('returnvoid',)], [FU, INT]))
-    expect_ok("rawガード: raw; g=p*q, g int も受理",
-              fn_g([('raw', b'\x00'), A('g', MUL),
-                    ('returnvoid',)], [FU, INT], use=USE_INT))
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため仮引数関係を作るようになり、旧ガード期待を
+    # TH104 期待へ改める (分母不変)。
+    expect_error("raw後確定: raw; g=p*q, g px (compiler23)",
+                 "TH104",
+                 fn_g([('raw', b'\x00'), A('g', MUL),
+                       ('returnvoid',)], [FU, INT]))
+    expect_error("raw後確定: raw; g=p*q, g int (compiler23)",
+                 "TH104",
+                 fn_g([('raw', b'\x00'), A('g', MUL),
+                       ('returnvoid',)], [FU, INT], use=USE_INT))
 
     # --- prep_call 生値境界ガード ---
     expect_ok("prep_callガード: 再代入局所経由の生値",
@@ -380,9 +385,12 @@ def main() -> int:
         'loop_cond_fu':
             '69e7feeb5234ae62d5f84d49ec7ed237adc8cb4426b0708'
             'd7b62d44f5b2694c0',
-        'raw_mul':
-            'f7ccfb4a4b7fdee3483708f87764721033c8dfd0b1e29294'
-            '3513196ea2114d5b',
+        # compiler23: raw_mul (g px 使用) 形は TH104 に
+        # なるため、型の合う raw_mul_fu 形 (compiler23 開始
+        # 時点ハッシュ) へ替える (分母不変)。
+        'raw_mul_fu':
+            '562d8e42cdc0e5938c67d4ce3164e3d965294419b62138a0'
+            'b6536d1b8cd15da2',
         'cond_inter_fu':
             '43f171a8b32aa096125eb6af51420e5081e87f505fd5d431'
             'f525d1f744eeb4c8',
@@ -409,8 +417,9 @@ def main() -> int:
                            ('exprpop',
                             ('call', 'f', [FU, FU])),
                            USE_PX('x'), USE_FU('g')])]),
-        'raw_mul': fn_g([('raw', b'\x00'), A('g', MUL),
-                         ('returnvoid',)], [FU, INT]),
+        'raw_mul_fu': fn_g([('raw', b'\x00'), A('g', MUL),
+                            ('returnvoid',)], [FU, INT],
+                            use=USE_FU),
         'cond_inter_fu': fn_g(cond_inter, [FU, INT],
                               prep=[D0('g'), D0('g2')],
                               pre=[D('x', V('g2'))],

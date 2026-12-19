@@ -308,6 +308,36 @@ Compiler round 22 extension outside candidate generation
   duties, ambiguous forms inside marked segments, and
   may/should pairings remain UNADJUDICATED.
 
+Compiler round 23 extension outside candidate generation
+(reports/compiler23-k08.md):
+- The next tier is the slice of the gated shared-surface
+  category that the surface / weak-surface channels drop
+  ONLY on the token-less gate: both sides carry a backtick
+  object token, no backtick token and no thEmit code is
+  shared, and a df 2..5 surface token is shared (main
+  pairs are code-less on both sides, as the main surface
+  channel requires; ambiguous pairs follow the
+  weak-surface channel, whose clause side may be coded).
+  Main 67 / ambiguous 85 pairs, enumerated in Lean as
+  gatedSurfaceCandidatePairs /
+  ambGatedSurfaceCandidatePairs (the clause rows already
+  carry objTokenCount, the df 2..5 surface mask and the
+  specific/generic/rare token lists this predicate needs,
+  unlike the compiler22 share-nothing slice) and
+  adjudicated in the compiler23 test (confirmed
+  contradictions 0 in that slice).  The slice is
+  df-boundary dependent like the surface channel itself:
+  a shared token crossing df 5 -> 6 moves the pair into
+  the gated residual (main 6763-67=6696 / ambiguous
+  1067-85=982 pairs), which stays UNADJUDICATED, as do
+  gated shared-backtick pairs, share-nothing
+  same-section / different-section pairs, bare
+  marker-less duties, ambiguous forms inside marked
+  segments and may/should pairings.  Candidate
+  generation itself is unchanged: these pairs are a
+  separate enumerated list, not merged into the surface
+  channels.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -1018,6 +1048,64 @@ def outside_same_line_analysis(clauses, amb, analysis,
                 amb_universe=sum(amb_partition.values()))
 
 
+def gated_surface_analysis(clauses, amb, analysis):
+    """Compiler23 slice of the gated shared-surface
+    category: pairs the surface / weak-surface channels
+    drop only on the token-less gate.  Both sides carry a
+    backtick object token, no backtick token and no thEmit
+    code is shared, and a df 2..5 surface token (the
+    surface dictionary) is shared.  Main pairs are
+    code-less must x mustNot, as the main surface channel
+    requires; ambiguous pairs are non-historical segment x
+    live opposite-modality clause, as the weak-surface
+    channel requires (its clause side may be coded).
+    Disjoint from every existing channel by construction
+    (shared backtick/thEmit pairs are in the backtick
+    channels, token-less-side pairs in the surface
+    channels).  The rest of the gated shared-surface
+    category stays UNADJUDICATED.  Membership is
+    df-boundary dependent like the surface channel: a
+    shared token crossing df 5 -> 6 leaves the slice."""
+    surface = set(analysis["surface"])
+    main_pairs = []
+    musts = [i for i in analysis["eligible"]
+             if clauses[i]["modality"] == "must"]
+    mustnots = [i for i in analysis["eligible"]
+                if clauses[i]["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            x, y = clauses[a], clauses[b]
+            if not (x["obj_tokens"] and y["obj_tokens"]):
+                continue
+            if x["obj_tokens"] & y["obj_tokens"]:
+                continue
+            shared = sorted(
+                t for t in x["surface_tokens"]
+                & y["surface_tokens"] if t in surface)
+            if shared:
+                main_pairs.append((a, b, shared))
+    amb_pairs = []
+    for ai, a in enumerate(amb):
+        if a["historical"] or not a["obj_tokens"]:
+            continue
+        opp = AMB_OPPOSITE[a["amb_name"]]
+        for ci, c in enumerate(clauses):
+            if c["modality"] != opp or c["mention"] \
+                    or c["historical"] \
+                    or not c["obj_tokens"]:
+                continue
+            if a["obj_tokens"] & c["obj_tokens"]:
+                continue
+            if set(a["th_emit"]) & set(c["th_emit"]):
+                continue
+            shared = sorted(
+                t for t in a["surface_tokens"]
+                & c["surface_tokens"] if t in surface)
+            if shared:
+                amb_pairs.append((ai, ci, shared))
+    return dict(main_pairs=main_pairs, amb_pairs=amb_pairs)
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -1305,6 +1393,15 @@ def generate(spec_text):
     # outside_same_line_analysis).
     outside = outside_same_line_analysis(
         clauses, amb, analysis, amb_analysis)
+    # Compiler23 gated-surface slice (both sides
+    # backticked, shared df 2..5 surface token): unlike
+    # the compiler22 slice this is enumerated in Lean,
+    # the rows carry every field the predicate needs.
+    gated = gated_surface_analysis(clauses, amb, analysis)
+    gated_pairs_lean = "[" + ", ".join(
+        f"({a}, {b})" for a, b, _t in gated["main_pairs"]) + "]"
+    amb_gated_pairs_lean = "[" + ", ".join(
+        f"({a}, {b})" for a, b, _t in gated["amb_pairs"]) + "]"
     amb_counts = {name: sum(1 for a in amb
                             if a["amb_name"] == name)
                   for name, _p in AMB_MARKERS}
@@ -1805,8 +1902,29 @@ def generate(spec_text):
    contradictions 0 in that slice; membership uses no df
    threshold).  It is NOT enumerated in Lean: the clause
    rows carry only df-banded token masks, not the full
-   token sets the share-nothing predicate needs.  Every
-   other outside category above, plain marker-less
+   token sets the share-nothing predicate needs.  Compiler
+   round 23 enumerates the next tier in Lean: the slice
+   of the gated shared-surface category dropped by the
+   surface / weak-surface channels only on the token-less
+   gate (both sides carry a backtick object token, no
+   shared backtick token or thEmit code, a shared
+   df 2..{SURFACE_DF_MAX} surface token; main pairs code-less on
+   both sides as the main surface channel requires,
+   ambiguous pairs as the weak-surface channel requires)
+   as gatedSurfaceCandidatePairs (main=
+   {len(gated['main_pairs'])}) and
+   ambGatedSurfaceCandidatePairs (ambiguous=
+   {len(gated['amb_pairs'])}), adjudicated in compiler
+   round 23 (reports/compiler23-k08.md; confirmed
+   contradictions 0 in that slice).  The slice is
+   df-boundary dependent like the surface channel: a
+   shared token crossing df {SURFACE_DF_MAX} -> {SURFACE_DF_MAX + 1} moves the
+   pair into the gated residual.  The rest of the gated
+   shared-surface category (main=
+   {outside['main_partition'].get('gated_shared_surface', 0) - len(gated['main_pairs'])},
+   ambiguous=
+   {outside['amb_partition'].get('gated_shared_surface', 0) - len(gated['amb_pairs'])}),
+   every other outside category above, plain marker-less
    する/とする duties, ambiguous forms inside marked
    segments and may/should pairings remain an
    UNADJUDICATED residual outside candidate generation.
@@ -2180,6 +2298,40 @@ theorem surfaceCandidatePairs_eq :
     surfaceCandidatePairs = {surface_pairs_lean} := by
   decide
 
+/-- Compiler round 23 gated-surface slice: the pairs
+    `surfaceConflictPair` drops only on its token-less
+    gate.  A code-less must clause and a code-less
+    mustNot clause, BOTH sides carrying a backtick object
+    token, sharing a df 2..5 surface token and no
+    specific/generic backtick token (equivalently no
+    shared backtick token, as for `surfaceConflictPair`).
+    Enumerated separately, not merged into the surface
+    channel; adjudicated in reports/compiler23-k08.md.
+    The rest of the gated shared-surface category stays
+    UNADJUDICATED, counted in the header.  A candidate is
+    not a contradiction, and absence of candidates would
+    not prove absence of contradiction. -/
+def gatedSurfaceConflictPair (a b : SClause) : Bool :=
+  codelessEligible a && codelessEligible b
+    && a.modality == .must && b.modality == .mustNot
+    && a.objTokenCount != 0 && b.objTokenCount != 0
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+
+def gatedSurfaceCandidatePairs : List (Nat × Nat) :=
+  codelessMusts.flatMap (fun a =>
+    (codelessMustNots.filter (fun b =>
+      gatedSurfaceConflictPair a b)).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem gatedSurfaceCandidatePairs_eq :
+    gatedSurfaceCandidatePairs = {gated_pairs_lean} := by
+  decide
+
 
 /-- Round 11 overflow signal: at least two shared overflow
     tokens (clearing the lowest set bit leaves a bit). -/
@@ -2258,6 +2410,10 @@ private def synthSurfaceDuty : SClause :=
 
 private def synthSurfaceProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 1, 0, 1⟩
+
+private def synthGatedSurfaceDuty : SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 1, 0, 1⟩
 
 /-- Non-vacuity of the round-7 predicates, and disjointness
@@ -2502,6 +2658,43 @@ theorem ambWeakSurfaceCandidatePairs_eq :
     ambWeakSurfaceCandidatePairs = {amb_ws_lean} := by
   decide
 
+/-- Compiler round 23 gated-surface slice, ambiguous
+    side: the pairs `ambWeakSurfaceConflictPair` drops
+    only on its token-less gate.  Opposite modality, BOTH
+    sides carrying a backtick object token, sharing a
+    df 2..5 surface token and no specific/generic/rare
+    backtick token or thEmit code.  Enumerated
+    separately, not merged into the weak-surface channel;
+    adjudicated in reports/compiler23-k08.md.  The rest
+    of the gated shared-surface category stays
+    UNADJUDICATED, counted in the header.  A candidate is
+    not a contradiction, and absence of candidates would
+    not prove absence of contradiction. -/
+def ambGatedSurfaceConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.objTokenCount != 0 && b.objTokenCount != 0
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+def ambGatedSurfaceCandidatePairs : List (Nat × Nat) :=
+  ambClausesS.flatMap (fun a =>
+    ((if a.ambKind == 0 then ambMainMusts
+      else ambMainMustNots).filter (fun b =>
+      ambGatedSurfaceConflictPair a b)).map
+      (fun b => (a.idx, b.idx)))
+
+set_option maxRecDepth 8192 in
+theorem ambGatedSurfaceCandidatePairs_eq :
+    ambGatedSurfaceCandidatePairs = {amb_gated_pairs_lean} := by
+  decide
+
 
 /-- Round 11 ambiguous overflow-subset candidate
     predicate: opposite modality, at least one token-less
@@ -2554,6 +2747,10 @@ private def synthAmbWeakSurface : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 1, 0, 0⟩
 
+private def synthAmbGatedSurface : AClause :=
+  ⟨0, none, 0, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 1, 0, 1⟩
+
 /-- Non-vacuity and channel disjointness of the round-10
     predicates on planted witnesses. -/
 theorem amb_weak_nonvacuous :
@@ -2569,6 +2766,32 @@ theorem amb_weak_nonvacuous :
         synthSurfaceProhib = true ∧
     ambWeakSurfaceConflictPair synthAmbWeakGeneric
         synthGenericProhib = false := by
+  decide
+
+/-- Non-vacuity and gate disjointness of the compiler23
+    gated-surface predicates: a both-backticked pair
+    sharing a df 2..5 surface token fires the gated
+    predicate and not the token-less surface predicate
+    (main and ambiguous), and making one side token-less
+    moves it back to the surface predicate and out of
+    the gated one. -/
+theorem gated_surface_nonvacuous :
+    gatedSurfaceConflictPair synthGatedSurfaceDuty
+        synthSurfaceProhib = true ∧
+    surfaceConflictPair synthGatedSurfaceDuty
+        synthSurfaceProhib = false ∧
+    gatedSurfaceConflictPair synthSurfaceDuty
+        synthSurfaceProhib = false ∧
+    surfaceConflictPair synthSurfaceDuty
+        synthSurfaceProhib = true ∧
+    ambGatedSurfaceConflictPair synthAmbGatedSurface
+        synthSurfaceProhib = true ∧
+    ambWeakSurfaceConflictPair synthAmbGatedSurface
+        synthSurfaceProhib = false ∧
+    ambGatedSurfaceConflictPair synthAmbWeakSurface
+        synthSurfaceProhib = false ∧
+    ambWeakSurfaceConflictPair synthAmbWeakSurface
+        synthSurfaceProhib = true := by
   decide
 
 private def synthOverflowBandDuty : SClause :=

@@ -156,16 +156,16 @@ mprev5, aprev5 = band(mres, 17, 18), band(ares, 17, 18)
 mnext, anext = band(mres, 19, 25), band(ares, 19, 25)
 mrest, arest = band(mres, 26, 10 ** 9), band(ares, 26, 10 ** 9)
 
-check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
+check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
       "+ df13-14 65/26 + df15-16 76/22 + df17-18 162/30 "
       "(compiler12/13/14/15/16 slices still present) "
-      "+ df19-25 130/7 + remaining df>=26 1015/725",
+      "+ df19-25 130/8 + remaining df>=26 1015/725",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mprev3), len(aprev3),
        len(mprev4), len(aprev4), len(mprev5), len(aprev5),
        len(mnext), len(anext), len(mrest), len(arest))
-      == (1685, 922, 136, 57, 101, 55, 65, 26, 76, 22,
-          162, 30, 130, 7, 1015, 725))
+      == (1685, 925, 136, 59, 101, 55, 65, 26, 76, 22,
+          162, 30, 130, 8, 1015, 725))
 check("df19-25 band is exactly the df 19..25 residual "
       "pairs; rest is single token df>=26, different "
       "line/section",
@@ -195,7 +195,7 @@ check("df19-25 band disjoint from signal subset and from "
                & {(a, b) for a, b, _t
                   in aprev + aprev2 + aprev3 + aprev4
                   + aprev5}))
-check("df split main df20 27 / df25 103, amb df20 1 / "
+check("df split main df20 27 / df25 103, amb df20 2 / "
       "df25 6, no df19 or df21-24 pair (boundary "
       "dependence counts)",
       (sum(sdf[t[0]] == 20 for _a, _b, t in mnext),
@@ -204,29 +204,29 @@ check("df split main df20 27 / df25 103, amb df20 1 / "
        sum(sdf[t[0]] == 25 for _a, _b, t in anext),
        sum(sdf[t[0]] in (19, 21, 22, 23, 24)
            for _a, _b, t in mnext + anext))
-      == (27, 103, 1, 6, 0))
+      == (27, 103, 2, 6, 0))
 check("df19-25 band tokens main/amb snapshot",
       collections.Counter(t[0] for _a, _b, t in mnext)
       == {"J:生成": 103, "K:スロット": 27}
       and collections.Counter(t[0] for _a, _b, t in anext)
-      == {"J:生成": 6, "K:スロット": 1})
-check("df19-25 band groups main 16 mustNot / amb 2, "
-      "cond classes main [89,38,3,0] amb [6,1,0,0]",
+      == {"J:生成": 6, "K:スロット": 2})
+check("df19-25 band groups main 16 mustNot / amb 3, "
+      "cond classes main [89,38,3,0] amb [6,2,0,0]",
       len({b for _a, b, _t in mnext}) == 16
-      and len({a for a, _b, _t in anext}) == 2
+      and len({a for a, _b, _t in anext}) == 3
       and [sum(ex.cond_overlap_class(clauses[a], clauses[b])
                == k for a, b, _t in mnext)
            for k in range(4)] == [89, 38, 3, 0]
       and [sum(ex.cond_overlap_class(amb[a], clauses[b])
                == k for a, b, _t in anext)
-           for k in range(4)] == [6, 1, 0, 0])
+           for k in range(4)] == [6, 2, 0, 0])
 check("amb kinds and clause modalities df19-25 band",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in anext)
-      == {"ambPermit": 1, "ambProhib": 6}
+      == {"ambPermit": 2, "ambProhib": 6}
       and collections.Counter(clauses[b]["modality"]
                               for _a, b, _t in anext)
-      == {"mustNot": 1, "must": 6}
+      == {"mustNot": 2, "must": 6}
       and all(clauses[a]["modality"] == "must"
               and clauses[b]["modality"] == "mustNot"
               for a, b, _t in mnext))
@@ -236,10 +236,10 @@ check("amb kinds and clause modalities df19-25 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -415,7 +415,14 @@ MAIN_ADJ = {
           {}),
 }
 
-# --- amb df19-25 adjudication (7 pairs, 2 groups) ----------
+# --- amb df19-25 adjudication (8 pairs, 3 groups) ----------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     23: ("sibling compute blocks may redeclare a same-name "
          "tape, slots non-shared with summed length and "
@@ -434,6 +441,10 @@ AMB_ADJ = {
          "phase order (302) and pre-generation type "
          "diagnosis (460) none waives the cap risk or "
          "guarantees completion, different actions", {}),
+    59: ("compiler23: WS[]-free raw asm proven to write no "
+         "Storage slot; the dynamic-index adjacent-slot "
+         "access ban (50, shared スロット) is a different "
+         "action", {}),
 }
 
 
@@ -470,12 +481,12 @@ check("main df19-25 band: every pair adjudicated exactly "
       main_ok and sum(main_cats.values()) == 130,
       f"cats={dict(main_cats)}")
 check("amb df19-25 band: every pair adjudicated exactly "
-      "once (7 pairs, 2 groups)",
-      amb_ok and sum(amb_cats.values()) == 7,
+      "once (8 pairs, 3 groups)",
+      amb_ok and sum(amb_cats.values()) == 8,
       f"cats={dict(amb_cats)}")
 check("adjudication categories snapshot main/amb",
       main_cats == {"D": 130}
-      and amb_cats == {"D": 7},
+      and amb_cats == {"D": 8},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # Negative controls: the coverage check itself must reject
@@ -497,7 +508,7 @@ check("negative controls: dropped pair, out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; df19-25 band main 130/amb 7 adjudicated, "
+      "absorbed; df19-25 band main 130/amb 8 adjudicated, "
       "confirmed contradictions 0 in this slice; "
       "compiler21 folded all adjudicated slices into "
       "the generator (enumerated subset = whole "

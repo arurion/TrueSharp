@@ -133,18 +133,18 @@ abands = [band(ares, 9, 10), band(ares, 11, 12),
 mglyph, aglyph = word(mres, GLYPH), word(ares, GLYPH)
 mcase, acase = word(mres, CASE), word(ares, CASE)
 
-check("residual 1685/922 = df9-38 bands 855/197 + glyph "
+check("residual 1685/925 = df9-38 bands 855/200 + glyph "
       "word 258/157 (compiler12..19 slices still present) "
       "+ case word 572/568 (this slice)",
       (len(mres), len(ares),
        sum(len(x) for x in mbands),
        sum(len(x) for x in abands),
        len(mglyph), len(aglyph), len(mcase), len(acase))
-      == (1685, 922, 855, 197, 258, 157, 572, 568)
+      == (1685, 925, 855, 200, 258, 157, 572, 568)
       and [len(x) for x in mbands]
       == [136, 101, 65, 76, 162, 130, 185]
       and [len(x) for x in abands]
-      == [57, 55, 26, 22, 30, 7, 0])
+      == [59, 55, 26, 22, 30, 8, 0])
 check("case slice is exactly the single-token case "
       "residual pairs (df 68), different line/section; "
       "glyph slice df 54",
@@ -221,10 +221,10 @@ check("modalities case slice: main must x mustNot; amb "
       == {"must": 433, "mustNot": 135})
 
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -416,6 +416,13 @@ MAIN_ADJ = {
 # waives none of them.  Class-2 groups checked
 # individually: amb 32 (variant cap) and amb 53
 # (keep-append TH073).
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     4: ("non-ASCII characters outside strings/comments "
         "that are not identifiers/operators are TH001",
@@ -465,10 +472,10 @@ AMB_ADJ = {
          "(reference-unprovable is TH073, duplicate "
          "rows) are the same diagnosis, complementary",
          {"C": [447, 448]}),
-    60: ("decl annotation is the explicit type, else "
+    61: ("decl annotation is the explicit type, else "
          "the initializer's inferred type, else no "
          "annotation when inference fails", {}),
-    62: ("un-inferable decl mismatches, delayed "
+    63: ("un-inferable decl mismatches, delayed "
          "constraint projection over raw/tz bodies, "
          "untrackable final values, over-cap disjunctive "
          "constraints and similar remain outside the "

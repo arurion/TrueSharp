@@ -325,7 +325,12 @@ def main() -> int:
                   D0('y'), D0('z'),
                   D('a', ('call', 'f', [V('y'), V('z')])),
                   A('z', PX), A('y', FU)]))
-    expect_ok("ガード: raw 後は等式が切れ旧式再利用を受理",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため等式・制約が切れなくなり、旧ガード期待を
+    # TH104 期待へ改める (分母不変)。WS[] 入り raw では
+    # 従来どおり切れる。
+    expect_error("WS[]無しraw後は等式が残る (compiler23)",
+                 "TH104",
               base(prep_stmts=[
                   D0('y'), D('x', BIN('+', V('y'), ('lit', 0))),
                   ('raw', b'\x00'), USE_PX_Y, A('x', FU)]))

@@ -161,9 +161,9 @@ mprev6, aprev6 = band(mres, 19, 25), band(ares, 19, 25)
 mnext, anext = band(mres, 26, 38), band(ares, 26, 38)
 mrest, arest = band(mres, 39, 10 ** 9), band(ares, 39, 10 ** 9)
 
-check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
+check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
       "+ df13-14 65/26 + df15-16 76/22 + df17-18 162/30 "
-      "+ df19-25 130/7 (compiler12..17 slices still "
+      "+ df19-25 130/8 (compiler12..17 slices still "
       "present) + df26-38 185/0 + remaining df>=39 "
       "830/725",
       (len(mres), len(ares), len(mprev), len(aprev),
@@ -171,8 +171,8 @@ check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
        len(mprev4), len(aprev4), len(mprev5), len(aprev5),
        len(mprev6), len(aprev6), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 922, 136, 57, 101, 55, 65, 26, 76, 22,
-          162, 30, 130, 7, 185, 0, 830, 725))
+      == (1685, 925, 136, 59, 101, 55, 65, 26, 76, 22,
+          162, 30, 130, 8, 185, 0, 830, 725))
 check("df26-38 band is exactly the df 26..38 residual "
       "pairs; rest is single token df>=39, different "
       "line/section",
@@ -232,10 +232,10 @@ check("modalities df26-38 band: must x mustNot only",
 # (integration folds any band extension into the generator,
 # this test does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -244,6 +244,13 @@ check("lean header counts 1685/922 adjudicated "
 # (df 34), the compiler word (df 36) and the output word
 # (df 38); rationales name every member clause.  Duplicate
 # rows are noted as such.
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 MAIN_ADJ = {
     101: ("pairs with overlap ratio below 1/2 or opposing "
           "distance at or below 0 must not be candidates; "

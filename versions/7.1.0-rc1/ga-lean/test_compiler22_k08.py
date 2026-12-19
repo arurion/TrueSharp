@@ -144,21 +144,21 @@ check("main universe 58175 = channel 2899 + thEmit 27 + "
           "nothing_same_section": 1726,
           "nothing_diff_section": 45832},
       str(outside["main_partition"]))
-check("amb universe 15026 = channel 1792 + gated surface "
-      "1061 + nothing same-line 23 / same-section 378 / "
-      "diff-section 11772 (gated obj/thEmit 0: rare "
+check("amb universe 15205 = channel 1799 + gated surface "
+      "1067 + nothing same-line 23 / same-section 381 / "
+      "diff-section 11935 (gated obj/thEmit 0: rare "
       "dictionary partitions backtick tokens)",
-      outside["amb_universe"] == 15026
+      outside["amb_universe"] == 15205
       and outside["amb_partition"] == {
-          "channel": 1792, "gated_shared_surface": 1061,
+          "channel": 1799, "gated_shared_surface": 1067,
           "nothing_same_line": 23,
-          "nothing_same_section": 378,
-          "nothing_diff_section": 11772},
+          "nothing_same_section": 381,
+          "nothing_diff_section": 11935},
       str(outside["amb_partition"]))
 check("channel counts match existing channels "
-      "(65+241+292+2301 / 75+355+18+196+1148), disjoint",
+      "(65+241+292+2301 / 75+355+18+199+1152), disjoint",
       65 + 241 + 292 + 2301 == 2899
-      and 75 + 355 + 18 + 196 + 1148 == 1792
+      and 75 + 355 + 18 + 199 + 1152 == 1799
       and (len(analysis["pairs"]),
            len(analysis["generic_pairs"]),
            len(analysis["surface_pairs"]),
@@ -169,7 +169,7 @@ check("channel counts match existing channels "
            len(amb_an["rare_pairs"]),
            len(amb_an["weak_surface_pairs"]),
            len(amb_an["overflow_pairs"]))
-      == (75, 355, 18, 196, 1148))
+      == (75, 355, 18, 199, 1152))
 
 # --- slice definition -----------------------------------------
 mpairs, apairs = outside["main_pairs"], outside["amb_pairs"]
@@ -238,10 +238,17 @@ MAIN_C = {
     (447, 449), (447, 450), (448, 449), (448, 450),
     (461, 462), (505, 506), (505, 507), (508, 510),
     (509, 510), (512, 513), (514, 513)}
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_C = {
     (13, 82), (13, 83), (16, 111), (16, 113), (19, 142),
     (19, 143), (32, 231), (32, 232), (32, 233), (48, 404),
-    (52, 445), (60, 461), (64, 508)}
+    (52, 445), (61, 461), (65, 508)}
 check("adjudication covers slice exactly once: main "
       "C 56 / D 31, amb C 13 / D 10, confirmed "
       "contradictions 0 in this slice",

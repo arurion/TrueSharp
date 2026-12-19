@@ -143,12 +143,12 @@ mprev, aprev = band(mres, 9, 10), band(ares, 9, 10)
 mnext, anext = band(mres, 11, 12), band(ares, 11, 12)
 mrest, arest = band(mres, 13, 10 ** 9), band(ares, 13, 10 ** 9)
 
-check("residual 1685/922 = df9-10 136/57 (compiler12 slice "
+check("residual 1685/925 = df9-10 136/59 (compiler12 slice "
       "still present) + df11-12 101/55 + remaining df>=13 "
-      "1448/810",
+      "1448/811",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mnext), len(anext), len(mrest), len(arest))
-      == (1685, 922, 136, 57, 101, 55, 1448, 810))
+      == (1685, 925, 136, 59, 101, 55, 1448, 811))
 check("df11-12 band is exactly the df 11/12 residual pairs; "
       "rest is single token df>=13, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (11, 12)
@@ -216,10 +216,10 @@ check("amb kinds and clause modalities df11-12 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -352,6 +352,13 @@ MAIN_ADJ = {
 }
 
 # --- amb df11-12 adjudication (55 pairs, 12 groups) ---------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     17: ("HorizontalBar.Middle selection definition over "
          "the Y range; mandatory static-analysis scope "
@@ -399,7 +406,7 @@ AMB_ADJ = {
          "pure-computation instructions addable; MIRP "
          "instruction flag ban shares only the "
          "instruction word, different action", {}),
-    62: ("direct-API type-check limitation list, "
+    63: ("direct-API type-check limitation list, "
          "non-claim of exhaustiveness (compiler12 "
          "segment expansion); candidate-merge projection "
          "range and 32-bit signed range duties share "
@@ -414,7 +421,7 @@ AMB_ADJ = {
          "separate neither permits an untracked type "
          "mismatch nor exempts this limitation list, "
          "different actions", {}),
-    64: ("pathological coverage near the undetermined "
+    65: ("pathological coverage near the undetermined "
          "band edge is outside the guarantee; the "
          "extraction duty explicitly placed under the "
          "7.2 item-10 guarantee range is complementary, "

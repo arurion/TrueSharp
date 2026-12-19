@@ -260,7 +260,11 @@ def main() -> int:
                    glyphs=[glyph([
                        ('exprpop', ('call', 'h', [FU, INT])),
                        USE_PX('g')])]))
-    expect_ok("残FAIL: raw を含む本体の必須書込みは未追跡",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため追跡対象になり、旧残FAIL期待を TH104 期待へ
+    # 改める (分母不変)。WS[] 入り raw は残FAILのまま。
+    expect_error("raw本体の必須書込み (compiler23で追跡)",
+                 "TH104",
               fn_g([('raw', b'\x00'),
                     A('g', BIN('*', V('p'), V('q'))),
                     ('returnvoid',)], [FU, INT]))

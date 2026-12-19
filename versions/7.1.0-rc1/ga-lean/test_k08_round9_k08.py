@@ -109,10 +109,10 @@ check("promoted forms are single mustNot markers",
 
 # --- ambiguous inventory snapshots -----------------------------
 amb_counts = collections.Counter(a["amb_name"] for a in amb)
-check("ambClausesS 66 (ambProhib 22 / ambPermit 32 / "
+check("ambClausesS 67 (ambProhib 22 / ambPermit 33 / "
       "ambDuty 5 / ambShould 7), none historical",
-      len(amb) == 66 and amb_counts == {
-          "ambProhib": 22, "ambPermit": 32,
+      len(amb) == 67 and amb_counts == {
+          "ambProhib": 22, "ambPermit": 33,
           "ambDuty": 5, "ambShould": 7}
       and not any(a["historical"] for a in amb),
       str(dict(amb_counts)))
@@ -122,10 +122,10 @@ check("ambiguous forms in marked segments 23 / in 1.2 0 "
 check("amb segments carry no main marker (disjoint layer)",
       all(not ex.markers_in(a["segment"]) for a in amb))
 check("strong amb pairs 75, weak generic 355 / "
-      "surface 196 (enumerated+adjudicated round 10)",
+      "surface 199 (enumerated+adjudicated round 10)",
       len(amb_an["strong"]) == 75
       and amb_an["weak_generic"] == 355
-      and amb_an["weak_surface"] == 196,
+      and amb_an["weak_surface"] == 199,
       f"strong={len(amb_an['strong'])}")
 check("strong pairs share specific token or thEmit code, "
       "opposite modality",
@@ -196,6 +196,13 @@ check("ambKindNames + ambConflictPair in lean, no sorry",
 # segments are not deontic at all on reading (inability
 # statement, definition, note recommendation); that is
 # recorded in the rationale, not used to drop the pair.
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     1: ("whitespace outside strings/comments is not "
         "recognized, TH001; TH001 emit duties are "
@@ -271,7 +278,7 @@ AMB_ADJ = {
          "address, PushConst32 CALL, asm state leak, "
          "FreeType jump limit), different actions",
          {"C": [360]}),
-    65: ("BMP ascending declaration recommended (7.2); "
+    66: ("BMP ascending declaration recommended (7.2); "
          "U+FFFF idRangeOffset reservation is a different "
          "action", {}),
 }
@@ -321,7 +328,7 @@ check("synthetic: promoted prohibitions counted, changelog "
       f"amb={[a['amb_name'] for a in synth_amb]}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:15000]  # widened round 12 (header grew)
+head = main[:17000]  # widened round 12, compiler23
 check("main header: round9 promotion + amb layer + residual "
       "UNADJUDICATED + regenerate at integration, not a proof",
       "Round 9 (K08)" in head

@@ -255,7 +255,12 @@ def main() -> int:
                   ('decl', 'x', ('tread', 't', ('lit', 0))),
                   ('twrite', 't', ('lit', 0), PX),
                   ('assign', 'x', FU)]))
-    expect_ok("再利用: raw 後は等式が切れ旧コピー再利用を受理",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため等式・制約が切れなくなり、旧ガード期待を
+    # TH104 期待へ改める (分母不変)。WS[] 入り raw では
+    # 従来どおり切れる。
+    expect_error("再利用: WS[]無しraw後は等式が残る (compiler23)",
+                 "TH104",
               base(prep_stmts=[('decl', 'y', ('lit', 0)),
                                ('decl', 'x', ('var', 'y')),
                                ('raw', b'\x00'),

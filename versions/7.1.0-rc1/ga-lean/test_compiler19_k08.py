@@ -122,18 +122,18 @@ abands = [band(ares, 9, 10), band(ares, 11, 12),
 mglyph, aglyph = word(mres, GLYPH), word(ares, GLYPH)
 mcase, acase = word(mres, CASE), word(ares, CASE)
 
-check("residual 1685/922 = df9-38 bands 855/197 "
+check("residual 1685/925 = df9-38 bands 855/200 "
       "(compiler12..18 slices still present) + glyph word "
       "258/157 + remaining case word 572/568",
       (len(mres), len(ares),
        sum(len(x) for x in mbands),
        sum(len(x) for x in abands),
        len(mglyph), len(aglyph), len(mcase), len(acase))
-      == (1685, 922, 855, 197, 258, 157, 572, 568)
+      == (1685, 925, 855, 200, 258, 157, 572, 568)
       and [len(x) for x in mbands]
       == [136, 101, 65, 76, 162, 130, 185]
       and [len(x) for x in abands]
-      == [57, 55, 26, 22, 30, 7, 0])
+      == [59, 55, 26, 22, 30, 8, 0])
 check("glyph slice is exactly the single-token glyph "
       "residual pairs (df 54), different line/section; "
       "case remainder df 68",
@@ -188,10 +188,10 @@ check("modalities glyph slice: main must x mustNot; "
           "ambProhib": 29, "ambDuty": 16})
 
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -397,6 +397,13 @@ MAIN_ADJ = {
 # stab overlap ban (417), phantom exclusion (446),
 # accounting distinction (468), zero-contour accounting
 # (485), broken-output ban (513).
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     17: ("HorizontalBar.Middle central-band selection "
          "over real contour vertices (phantom points "

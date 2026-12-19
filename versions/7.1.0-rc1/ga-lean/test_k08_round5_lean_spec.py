@@ -164,11 +164,14 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # overflow signal subset; reports/round11-k08.md) and
 # 905 -> 920 in compiler21 (def +3: adjudicated mask +
 # two chunk helpers; theorem +12: chunk decide proofs +
-# append lemmas; reports/compiler21-k08.md).
-check("header declaration snapshot 307/515/54/43/1 = 920 matches",
-      decl == {"theorem": 307, "def": 515, "inductive": 54,
+# append lemmas; reports/compiler21-k08.md) and
+# 920 -> 927 in compiler23 (theorem +3 / def +4:
+# gated-surface slice predicates, pair lists and
+# non-vacuity; reports/compiler23-k08.md).
+check("header declaration snapshot 310/519/54/43/1 = 927 matches",
+      decl == {"theorem": 310, "def": 519, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "307/515/54/43/1 = 920" in head, str(decl))
+      and "310/519/54/43/1 = 927" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

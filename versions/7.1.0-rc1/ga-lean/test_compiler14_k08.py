@@ -124,13 +124,13 @@ mprev2, aprev2 = band(mres, 11, 12), band(ares, 11, 12)
 mnext, anext = band(mres, 13, 14), band(ares, 13, 14)
 mrest, arest = band(mres, 15, 10 ** 9), band(ares, 15, 10 ** 9)
 
-check("residual 1685/922 = df9-10 136/57 + df11-12 101/55 "
+check("residual 1685/925 = df9-10 136/59 + df11-12 101/55 "
       "(compiler12/13 slices still present) + df13-14 65/26 "
-      "+ remaining df>=15 1383/784",
+      "+ remaining df>=15 1383/785",
       (len(mres), len(ares), len(mprev), len(aprev),
        len(mprev2), len(aprev2), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 922, 136, 57, 101, 55, 65, 26, 1383, 784))
+      == (1685, 925, 136, 59, 101, 55, 65, 26, 1383, 785))
 check("df13-14 band is exactly the df 13/14 residual pairs; "
       "rest is single token df>=15, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (13, 14)
@@ -194,10 +194,10 @@ check("amb kinds and clause modalities df13-14 band",
 # folds any band extension into the generator, this test
 # does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -306,6 +306,13 @@ MAIN_ADJ = {
 }
 
 # --- amb df13-14 adjudication (26 pairs, 3 groups) ----------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     40: ("TH068-over-TH002 priority rationale, DoF "
          "diagnosis not confirmable while constraint "
@@ -331,7 +338,7 @@ AMB_ADJ = {
          "exclusion (direct API) govern output inclusion, "
          "slot sharing neither emits a Dead function nor "
          "excludes a passed one, different actions", {}),
-    64: ("pathological coverage near the undetermined "
+    65: ("pathological coverage near the undetermined "
          "band edge is outside the guarantee; extraction "
          "speedup only on result match is scope-disjoint "
          "by this explicit guarantee carve-out for "
@@ -396,7 +403,8 @@ drop_ok, drop_cats = adjudicate(
     MAIN_ADJ, lambda a, b: b)
 drop_ok = drop_ok and sum(drop_cats.values()) == 65
 bad_table = dict(AMB_ADJ)
-bad_table[64] = (AMB_ADJ[64][0], {"S": [132, 999999]})
+# compiler23 remap: old amb 64 -> 65
+bad_table[65] = (AMB_ADJ[65][0], {"S": [132, 999999]})
 bad_ok, _ = adjudicate(anext, bad_table, lambda a, b: a)
 prev_ok, _ = adjudicate(mprev2, MAIN_ADJ, lambda a, b: b)
 check("negative controls: dropped pair, out-of-group "

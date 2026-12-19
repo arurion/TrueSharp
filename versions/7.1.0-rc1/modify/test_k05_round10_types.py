@@ -354,7 +354,12 @@ def main() -> int:
     expect_ok("ガード: 入れ子後 y px 代入・x funits は受理",
               base(prep_stmts=DECL4 + [
                   D('x', NEST), A('y', PX), A('x', FU)]))
-    expect_ok("ガード: 入れ子後 raw で制約が切れる",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため等式・制約が切れなくなり、旧ガード期待を
+    # TH104 期待へ改める (分母不変)。WS[] 入り raw では
+    # 従来どおり切れる。
+    expect_error("入れ子後WS[]無しrawで制約が残る (compiler23)",
+                 "TH104",
               base(prep_stmts=DECL4 + [
                   D('x', NEST), ('raw', b'\x00'),
                   USE_PX('x'), USE_FU('y')]))
@@ -456,7 +461,12 @@ def main() -> int:
                        USE_PX('g1')])]))
 
     # --- 残FAIL の明示 (意図的受理) ---
-    expect_ok("残FAIL: raw を含む本体の選言シグネチャは未追跡",
+    # compiler23: WS[] 無し raw (SVTCA) は書込み無しと証明
+    # できるため等式・制約が切れなくなり、旧ガード期待を
+    # TH104 期待へ改める (分母不変)。WS[] 入り raw では
+    # 従来どおり切れる。
+    expect_error("WS[]無しraw本体の選言シグネチャ "
+                 "(compiler23で追跡)", "TH104",
               base(functions={'f': {
                   'params': ['p', 'q'],
                   'body': [('raw', b'\x00'),

@@ -145,11 +145,11 @@ mrest = [(a, b, t) for a, b, t in mres
 arest = [(a, b, t) for a, b, t in ares
          if (a, b) not in {(x, y) for x, y, _t in anext}]
 
-check("residual 1685/922, next band df9-10 136/57, "
-      "remaining 1549/865",
+check("residual 1685/925, next band df9-10 136/59, "
+      "remaining 1549/866",
       (len(mres), len(ares), len(mnext), len(anext),
        len(mrest), len(arest))
-      == (1685, 922, 136, 57, 1549, 865))
+      == (1685, 925, 136, 59, 1549, 866))
 check("next band is exactly the df 9/10 residual pairs; "
       "rest is single token df>=11, different line/section",
       all(len(t) == 1 and sdf[t[0]] in (9, 10)
@@ -169,13 +169,13 @@ check("next band disjoint from round11/12 signal subset",
       and not ({(a, b) for a, b, _t in anext}
                & {(a, b) for a, b, _t
                   in amb_an["overflow_signal_pairs"]}))
-check("df split main 79/57, amb 33/24 (df9/df10 boundary "
+check("df split main 79/57, amb 33/26 (df9/df10 boundary "
       "dependence counts)",
       (sum(sdf[t[0]] == 9 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 10 for _a, _b, t in mnext),
        sum(sdf[t[0]] == 9 for _a, _b, t in anext),
        sum(sdf[t[0]] == 10 for _a, _b, t in anext))
-      == (79, 57, 33, 24))
+      == (79, 57, 33, 26))
 check("next-band tokens main/amb snapshot",
       collections.Counter(t[0] for _a, _b, t in mnext)
       == {"K:バイト": 21, "K:プロファイル": 14,
@@ -186,31 +186,31 @@ check("next-band tokens main/amb snapshot",
       and collections.Counter(t[0] for _a, _b, t in anext)
       == {"K:バイト": 17, "J:変更": 14, "J:理由": 12,
           "J:候補": 4, "K:プロファイル": 4,
-          "A:Storage": 3, "J:以上": 2, "J:既存": 1})
-check("next-band groups main 37 mustNot / amb 12, "
-      "cond classes main [89,44,3,0] amb [31,26,0,0]",
+          "A:Storage": 5, "J:以上": 2, "J:既存": 1})
+check("next-band groups main 37 mustNot / amb 13, "
+      "cond classes main [89,44,3,0] amb [33,26,0,0]",
       len({b for _a, b, _t in mnext}) == 37
-      and len({a for a, _b, _t in anext}) == 12
+      and len({a for a, _b, _t in anext}) == 13
       and [sum(ex.cond_overlap_class(clauses[a], clauses[b])
                == k for a, b, _t in mnext)
            for k in range(4)] == [89, 44, 3, 0]
       and [sum(ex.cond_overlap_class(amb[a], clauses[b])
                == k for a, b, _t in anext)
-           for k in range(4)] == [31, 26, 0, 0])
+           for k in range(4)] == [33, 26, 0, 0])
 check("amb kinds next band",
       collections.Counter(amb[a]["amb_name"]
                           for a, _b, _t in anext)
-      == {"ambPermit": 34, "ambShould": 11,
+      == {"ambPermit": 36, "ambShould": 11,
           "ambProhib": 10, "ambDuty": 2})
 
 # The generated Lean header still counts this slice inside
 # its residual; pin the known gap (integration folds the
 # band extension into the generator, this test does not).
 lean_head = open(LEAN, encoding="utf-8").read()[:9000]
-check("lean header counts 1685/922 adjudicated "
+check("lean header counts 1685/925 adjudicated "
       "extension, residual 0/0 (compiler21 fold-in)",
       "adjudicated extension 1685" in lean_head
-      and "+ extension 922" in lean_head
+      and "+ extension 925" in lean_head
       and "UNADJUDICATED residual" in lean_head
       and "compiler round 21 folds" in lean_head)
 
@@ -371,7 +371,14 @@ MAIN_ADJ = {
           "only the result word, different actions", {}),
 }
 
-# --- amb next-band adjudication (57 pairs, 12 groups) ----------
+# --- amb next-band adjudication (59 pairs, 13 groups) ----------
+# Compiler23 integration: the K05 spec edit adds amb
+# segment 59 (raw-asm no-write proof, ambPermit); amb
+# indices >= 59 are remapped +1 by segment identity
+# (existing pairs move 0, mechanically verified) and
+# count pins follow measured values.  Segment-59 pairs
+# are adjudicated D in their channel suites
+# (reports/compiler23-k08.md).
 AMB_ADJ = {
     13: ("saturation is no excuse to permit statically "
          "checkable out-of-range; ambiguous-input and "
@@ -418,11 +425,16 @@ AMB_ADJ = {
          "silently discarded; canonical guard replacement "
          "and guard-length accounting share only the byte "
          "word, different actions", {}),
-    63: ("existing CALL unknown MayLeakAsm stopped at "
+    59: ("compiler23: WS[]-free raw asm proven to write no "
+         "Storage slot; physical-limit no-truncation (2) "
+         "and optional-choice judgement invariance (229) "
+         "share only the Storage word, different "
+         "actions", {}),
+    64: ("existing CALL unknown MayLeakAsm stopped at "
          "TH073; determinism, canonical generation, "
          "runtime write guard and host-time profile duties "
          "different actions", {}),
-    65: ("BMP ascending declaration recommended against "
+    66: ("BMP ascending declaration recommended against "
          "the Format 4 byte limit; same four bans as 37, "
          "different actions", {}),
     # compiler13 integration: group 62 removed -- amb 62
@@ -464,12 +476,12 @@ check("main next band: every pair adjudicated exactly "
       main_ok and sum(main_cats.values()) == 136,
       f"cats={dict(main_cats)}")
 check("amb next band: every pair adjudicated exactly "
-      "once (57 pairs, 12 groups)",
-      amb_ok and sum(amb_cats.values()) == 57,
+      "once (59 pairs, 13 groups)",
+      amb_ok and sum(amb_cats.values()) == 59,
       f"cats={dict(amb_cats)}")
 check("adjudication categories snapshot main/amb",
       main_cats == {"C": 11, "S": 2, "D": 123}
-      and amb_cats == {"C": 8, "D": 49},
+      and amb_cats == {"C": 8, "D": 51},
       f"{dict(main_cats)} {dict(amb_cats)}")
 
 # Negative controls: the coverage check itself must reject
@@ -488,7 +500,7 @@ check("negative controls: dropped pair and out-of-group "
 
 print(f"RESULT: {count - len(fails)}/{count} PASS, "
       f"{len(fails)} FAIL (FAIL = unadjudicated/stale, not "
-      "absorbed; df9-10 band main 136/amb 57 adjudicated, "
+      "absorbed; df9-10 band main 136/amb 59 adjudicated, "
       "confirmed contradictions 0 in this slice; "
       "compiler21 folded all adjudicated slices into "
       "the generator (enumerated subset = whole "
