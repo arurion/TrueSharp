@@ -79,6 +79,9 @@ class Payload:
     # (replace 指定と矛盾するため TH073)、空リストは gasp テーブル削除。
     gasp: list[tuple[int, int]] | None = None
     new_functions: int = 0
+    # 保持 prep/glyph 内 FDEF の確定最大ID (_check_orphan_references
+    # が設定。maxFunctionDefs 算定用。無ければ -1)
+    retained_max_fdef: int = -1
     new_storage: int = 0
     uses_stab: bool = False
     max_stack: int = 0
@@ -140,6 +143,13 @@ class ModifyConfig:
     # Baseline/CapHeight 帯域半幅の明示指定 (funits、仕様3.6.1-9)。
     # None は UPEM 比例式。指定時は非負整数でなければならない。
     selector_band: int | None = None
+    # [[modify.glyphs]] 対象グリフ指定 (仕様5.7.2/5.7.3)。各要素は
+    # {'unicode':int} / {'name':str} / {'gid':int} の併記可 dict。
+    # 空 = ソース宣言のみが対象。非空時は対象リストとして扱い、
+    # ソース宣言はその部分集合でなければならず (TH073)、宣言の
+    # 無い指定グリフは空操作の対象になる (replace では命令除去、
+    # keep-append では無操作)。重複は除去する (5.7.3-6)。
+    glyphs: list = field(default_factory=list)
 
     def component_mode(self, name: str) -> str:
         if name in self.components:
@@ -590,9 +600,8 @@ def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
             name = _OP_NAMES.get(op, f"予約 opcode 0x{op:02X}")
             return f"{label}: {name} を含むため参照の無さを証明できない"
         if op == 0x2C:                            # FDEF
-            if fpgm_replaced and not is_fpgm:
-                return (f"{label}: FDEF が新 fpgm の関数番号と"
-                        "衝突し得るため証明できない")
+            # 保持 prep/glyph 内 FDEF の衝突判定は ID 範囲証明
+            # (_retained_fdef_ids) が別途行う。ここでは対応だけ見る。
             fdef_depth += 1
             continue
         if op == 0x2D:                            # ENDF
@@ -613,6 +622,77 @@ def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
     if fdef_depth:
         return f"{label}: FDEF が ENDF で閉じていない"
     return None
+
+
+_JUMP_OPS = {0x1C, 0x78, 0x79}                  # JMPR, JROT, JROF
+
+
+def _retained_fdef_ids(label: str, bc: bytes):
+    """保持 prep/glyph 命令列内の FDEF ID を証明可能な範囲で抽出する。
+
+    戻り値 (ids, error)。証明条件: ジャンプ/IDEF が無く、FDEF の
+    直前が PUSH 系で最終オペランドが ID (0..65534)、FDEF/ENDF 対応
+    あり、PUSH 切断なし。満たさない FDEF があれば error (証明不能)。
+    FDEF が無ければ ([], None)。compiler4: 従来は fpgm=keep-append
+    で保持 FDEF が無検査のまま新規関数範囲と衝突し得た (無言上書き)。
+    """
+    if 0x2C not in bc:
+        return [], None
+    ids: list[int] = []
+    i = 0
+    depth = 0
+    prev_push: list[int] | None = None
+    has_jump_or_idef = False
+    while i < len(bc):
+        op = bc[i]
+        i += 1
+        if 0xB0 <= op <= 0xB7:
+            n = op - 0xAF
+            if i + n > len(bc):
+                return [], f"{label}: PUSHB オペランドが切断している"
+            prev_push = list(bc[i:i + n]); i += n; continue
+        if 0xB8 <= op <= 0xBF:
+            n = op - 0xB7
+            if i + 2 * n > len(bc):
+                return [], f"{label}: PUSHW オペランドが切断している"
+            prev_push = [struct.unpack(">h", bc[i + 2 * k:i + 2 * k + 2])[0]
+                         for k in range(n)]
+            i += 2 * n; continue
+        if op in (0x40, 0x41):
+            if i >= len(bc):
+                return [], f"{label}: NPUSH の要素数が切断している"
+            n = bc[i]; i += 1
+            size = n * (1 if op == 0x40 else 2)
+            if i + size > len(bc):
+                return [], f"{label}: NPUSH オペランドが切断している"
+            if op == 0x40:
+                prev_push = list(bc[i:i + n])
+            else:
+                prev_push = [struct.unpack(
+                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0] for k in range(n)]
+            i += size; continue
+        if op in _JUMP_OPS or op == 0x89:        # JMPR/JROT/JROF/IDEF
+            has_jump_or_idef = True
+        if op == 0x2C:                            # FDEF
+            if prev_push is None or not prev_push:
+                return [], (f"{label}: FDEF の直前が PUSH でなく"
+                            "関数IDを証明できない")
+            fid = prev_push[-1]
+            if not (0 <= fid <= 65534):
+                return [], f"{label}: FDEF ID {fid} が範囲外で証明できない"
+            ids.append(fid)
+            depth += 1
+        elif op == 0x2D:                          # ENDF
+            if depth == 0:
+                return [], f"{label}: 対応する FDEF のない ENDF がある"
+            depth -= 1
+        prev_push = None
+    if depth:
+        return [], f"{label}: FDEF が ENDF で閉じていない"
+    if ids and has_jump_or_idef:
+        return [], (f"{label}: ジャンプ/IDEF を含むため FDEF ID の"
+                    "到達時スタックを証明できない")
+    return ids, None
 
 
 def _retained_chunks(font: TTFont, modes: dict[str, str],
@@ -669,9 +749,37 @@ def _check_orphan_references(font: TTFont, plan: "Plan",
             for c in ("fpgm", "prep", "glyph_instr"))
         and (font["maxp"].maxStorage > 0 or payload.new_storage > 0
              or payload.uses_stab))
+    targets = set(payload.glyph_instr.keys())
+    # 保持 prep/glyph 内 FDEF の衝突ガード (compiler4): 新規関数
+    # 範囲 [lo, lo+new_functions) と重なる確定ID、または証明不能
+    # FDEF (new_functions>0 の場合) は TH073。範囲外の確定IDは
+    # 受理し、maxFunctionDefs へ反映する。fpgm 自身の FDEF は
+    # BaseFDEF 算定の対象でありここでは見ない。
+    lo = plan.base_fdef if modes["fpgm"] == "keep-append" else 0
+    hi = lo + payload.new_functions
+    retained_max = -1
+    for label, bc, is_fpgm in _retained_chunks(font, modes, targets):
+        if is_fpgm or bc is None:
+            continue
+        ids, error = _retained_fdef_ids(label, bc)
+        if error is not None:
+            # fpgm 置換時は maxFunctionDefs を確定できないため
+            # 新規関数が無くても証明不能 FDEF は止める。
+            if payload.new_functions > 0 or fpgm_replaced:
+                raise ModifyError(
+                    TH073, "保持 FDEF の衝突を証明できない: " + error)
+            continue
+        for fid in ids:
+            retained_max = max(retained_max, fid)
+            if lo <= fid < hi:
+                raise ModifyError(
+                    TH073,
+                    f"保持 FDEF が新規関数範囲と衝突する: {label}: "
+                    f"FDEF ID {fid} が [{lo}, {hi}) 内 "
+                    "(対象に含めて除去するか、関数追加をやめること)")
+    payload.retained_max_fdef = retained_max
     if not (fpgm_replaced or cvt_replaced or storage_reset):
         return
-    targets = set(payload.glyph_instr.keys())
     for label, bc, is_fpgm in _retained_chunks(font, modes, targets):
         if bc is None:
             reason = (f"{label}: WE_HAVE_INSTRUCTIONS があるが"
@@ -748,9 +856,10 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
     判定は「適用されれば消える実効追加長」で行う:
     - replace: Payload 命令列自体。空列は BytecodeLen_g = 0
       そのもので副作用がないため受理する。
-    - keep-append: GS 初期化列 (42B) が常に追加されるため、
-      Payload が空でも実効追加長は 42B で TH069 とする
-      (対象指定自体を取り除くよう誘導する)。
+    - keep-append: 非空 Payload には GS 初期化列 (42B) が
+      追加される。空 Payload は空操作対象として GS 初期化も
+      付けず無操作にするため実効追加長 0 で受理する
+      ([[modify.glyphs]] の宣言なし指定)。
     - keep: 命令は適用されず、対象指定との競合として既存の
       TH073 で止まるため、ここでは判定しない。
     複合グリフ (numberOfContours < 0) は対象外であり、
@@ -771,7 +880,7 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
         if glyph.numberOfContours != 0:
             continue
         added_len = len(payload.glyph_instr[gid])
-        effective_len = added_len if mode == "replace" \
+        effective_len = added_len if mode == "replace" or not added_len \
             else len(GS_INIT) + added_len
         if effective_len:
             raise ModifyError(
@@ -1071,7 +1180,7 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 黙って落とさない (TH069)。変更を始める前に判定し、部分変更を
     # 残さない。keep の対象指定競合 (TH073) も同じ理由で先に判定する。
     _check_zero_contour_glyph_instr(font, modes["glyph_instr"], payload)
-    if modes["glyph_instr"] == "keep" and payload.glyph_instr:
+    if modes["glyph_instr"] == "keep" and any(payload.glyph_instr.values()):
         raise ModifyError(TH073, "glyph_instr=keep で対象グリフ命令が与えられた")
 
     # Existing-part residual composition for maxStackElements
@@ -1186,6 +1295,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     glyf = font["glyf"]
     for gid, instr in payload.glyph_instr.items():
         glyph = glyf[order[gid]]
+        if not instr and modes["glyph_instr"] != "replace":
+            # 空操作対象: keep-append では GS 初期化も付けず無操作、
+            # keep とも矛盾しない。replace では下で空列に置換する
+            # (既存命令の明示除去)。
+            continue
         if modes["glyph_instr"] == "replace":
             new = instr
         elif modes["glyph_instr"] == "keep-append":
@@ -1258,9 +1372,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     maxp = font["maxp"]
     if modes["fpgm"] == "keep-append":
         maxp.maxFunctionDefs = max(maxp.maxFunctionDefs,
-                                   plan.base_fdef + payload.new_functions)
+                                   plan.base_fdef + payload.new_functions,
+                                   payload.retained_max_fdef + 1)
     elif modes["fpgm"] == "replace":
-        maxp.maxFunctionDefs = payload.new_functions
+        maxp.maxFunctionDefs = max(payload.new_functions,
+                                   payload.retained_max_fdef + 1)
     if plan.base_storage:
         maxp.maxStorage = max(maxp.maxStorage,
                               plan.base_storage + payload.new_storage)

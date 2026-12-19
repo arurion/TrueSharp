@@ -871,3 +871,18 @@ READMEへ反映し、同一ソースの両拡張子で出力TTFバイト同一�
 test_cli 60/60 で確認。旧使用例の `.ts` は廃止。
 報告は `reports/compiler4-extensions.md`。
 UNINTEGRATED 3件ほか残FAILは不変。GA・完了宣言ではない。
+
+## コンパイラ第四弾（2026-12-19、実用不足改善）
+
+報告は `reports/compiler6-practical.md`。`[[modify.glyphs]]`
+対象リスト対応（空操作対象による replace 明示除去含む）、
+`--no-*` による設定 true 上書きと `--selector-band none`、
+文脈依存の具体策 hint、保持 FDEF の ID 範囲証明による
+replace 緩和＋keep-append 衝突ガード、実フォント6書体追加
+実測（serif 系は TH067 安全停止＋Extremes 代替で成功）。
+新規 `test_compiler4.py` 28/28、test_cli 60/60、受け入れ
+PASS 31 / FAIL 0 / 全31件。ただし
+`ga-lean/test_k08_round12_k08.py` は仕様編集で表層ペア集合が
+動き 13/18 PASS（FAIL 5件、新規ペア裁定未実施）であり、
+合格とは主張しない。UNINTEGRATED 3件ほか残FAILは不変。
+GA・凍結・完了宣言ではない。

@@ -160,3 +160,94 @@ class Catalog:
         return {"name": name,
                 "message": self.messages.get(code, ""),
                 "hint": hint}
+
+
+# --- contextual hints (compiler4) -------------------------------------------
+# The per-code hint above is static.  contextual_hint() adds a
+# source-specific next step when the offending line makes one
+# determinable (did-you-mean for selector/member/type/flag names,
+# concrete alternatives for TH004/TH067/TH032/TH073/TH071).
+# It returns None when nothing specific can be said; it never
+# invents a diagnosis beyond the code already reported.
+
+import difflib as _difflib
+
+_SELECTOR_HEADS = ["VerticalPair", "HorizontalBar", "Baseline",
+                   "CapHeight", "Contour", "Tokens"]
+_SELECTOR_MEMBERS = ["Leftmost", "Rightmost", "Middle", "Top",
+                     "Bottom", "Extremes", "Width", "Height",
+                     "AlignToGrid", "ConstrainTo", "Shift", "ShiftX",
+                     "ShiftY", "Touch", "InterpolateBetween"]
+_TYPE_NAMES = ["int", "px", "funits", "bool", "frames", "void",
+               "PointRef", "EdgeRef", "StemPair", "VerticalStemPair",
+               "HorizontalStemPair", "Selector", "TokenRef"]
+_UNSAFE_FLAGS = ["IgnoreDof", "RawPoints", "AllowStackGlitch",
+                 "AllowCorruptor"]
+
+
+def _close(word: str, candidates: list[str]) -> str | None:
+    hits = _difflib.get_close_matches(word, candidates, n=1, cutoff=0.6)
+    return hits[0] if hits and hits[0] != word else None
+
+
+def contextual_hint(code: str, line_text: str = "",
+                    detail: str = "") -> str | None:
+    text = line_text or ""
+    chain = re.findall(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+",
+                        text)
+    words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text)
+    if code in ("TH004", "TH014", "TH059", "TH067"):
+        for c in chain:
+            parts = c.split(".")
+            fix = _close(parts[0], _SELECTOR_HEADS)
+            if fix:
+                return (f"`{parts[0]}` は既知のセレクタではありません。"
+                        f"もしかして `{fix}` ですか。")
+            for part in parts[1:]:
+                fix = _close(part, _SELECTOR_MEMBERS)
+                if fix:
+                    return (f"`{c}` の `{part}` は既知のメンバーでは"
+                            f"ありません。もしかして `{fix}` ですか。")
+        if code == "TH004":
+            return ("その要素が輪郭に無い場合は、Contour[i].Extremes.* "
+                    "または unsafe(RawPoints) の raw_pt(...) で"
+                    "直接指定できます。")
+        if code == "TH067":
+            return ("候補が複数あります。Contour[i].Extremes.* や "
+                    "raw_pt(...) で対象を一意に絞ってください。")
+    if code == "TH051":
+        for w in words:
+            fix = _close(w, _TYPE_NAMES)
+            if fix:
+                return f"`{w}` は既知の型ではありません。もしかして `{fix}` ですか。"
+    if code == "TH012":
+        for w in words:
+            fix = _close(w, _UNSAFE_FLAGS)
+            if fix:
+                return (f"unsafe フラグ `{w}` は未知です。"
+                        f"もしかして `{fix}` ですか。")
+    if code == "TH032":
+        return ("複合グリフ自体ではなく、コンポーネント側の単純"
+                "グリフを対象に宣言してください。")
+    if code == "TH002":
+        return ("未拘束の軸が残っています。反対側セレクタへの"
+                "AlignToGrid/ConstrainTo を追加するか、意図的なら "
+                "unsafe(IgnoreDof) で明示してください。")
+    if code == "TH073" and detail:
+        if "孤立" in detail or "参照" in detail:
+            return ("replace で孤立する参照が残っています。"
+                    "[[modify.glyphs]] に対象グリフを列挙して"
+                    "命令除去を明示するか、keep-append に"
+                    "戻してください。")
+        if "対象リスト" in detail:
+            return ("[[modify.glyphs]] へ宣言グリフを追加するか、"
+                    "対象リスト自体を外してください。")
+    if code in ("TH071", "TH072") and detail:
+        return ("[[modify.glyphs]] の unicode/name/gid 指定が"
+                "入力フォントと一致するか確認してください"
+                "（併記時は全指定が同一 gid 必須）。")
+    if code == "TH104" and ".px" in text:
+        return ("px リテラルが混ざっています。cast<int>(...) / "
+                "cast<funits>(...) で明示変換するか、左辺を px 型に"
+                "してください。")
+    return None

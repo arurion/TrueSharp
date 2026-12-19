@@ -3,7 +3,7 @@
 # tree (ELF binaries, kit/tools, ga-lean, logs, reports, generated
 # files) stays out.  Keep in sync with the allowlist in setup.py.
 include pyproject.toml setup.py README.md MANIFEST.in
-include truesharp.py test_cli.py test_outline_cli.py
+include truesharp.py test_cli.py test_outline_cli.py test_compiler4.py
 include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
 include spec/truesharp-spec-7.1.0-rc1-draft.md

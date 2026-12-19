@@ -12,9 +12,12 @@ Payload 命令は、glyf 形式に命令列の置き場が無いため長さに�
   (EmptyGlyphSideEffectDisallowed)。仕様5.3節の空白グリフ副作用
   禁止と同一条件であり、TH073 (モード競合等) へは潰さない。
 - replace の空列は BytecodeLen_g = 0 そのものなので受理する。
-- keep-append は GS 初期化列 42B が常に追加されるため、Payload
-  空でも TH069 とする。
-- keep の対象指定は適用されないため従来どおり TH073。
+- keep-append の非空 Payload には GS 初期化列 42B が追加される。
+  空 Payload は compiler4 の空操作対象 ([[modify.glyphs]] 宣言
+  なし指定) として GS 初期化も付けず無操作で受理する (旧期待
+  TH069 は対象指定手段が無かった時点の保守判定)。
+- keep の非空対象指定は適用されないため従来どおり TH073。
+  空列は無操作として受理する。
 - TH069 は資源算定 (TH111) より先に判定する (仕様7.1節の
   フェーズ順)。65536B でも TH111 ではなく TH069。
 - 複合グリフは対象外 (WE_HAVE_INSTRUCTIONS で保存できる)。
@@ -105,8 +108,8 @@ def main() -> int:
         "Replace nonbreakingspace 1B は TH069")
     run("keep-append", {space_gid: NOP}, mp.TH069,
         "Keep+Append space 1B は TH069")
-    run("keep-append", {space_gid: b""}, mp.TH069,
-        "Keep+Append space 空列も GS初期化列分で TH069")
+    run("keep-append", {space_gid: b""}, None,
+        "Keep+Append space 空列は空操作対象として受理 (compiler4)")
     run("replace", {a_gid: NOP, space_gid: NOP}, mp.TH069,
         "有輪郭と混在しても space 分で TH069")
 
@@ -136,8 +139,8 @@ def main() -> int:
     # --- keep は従来どおり TH073 (適用されないため TH069 でない) ---
     run("keep", {space_gid: NOP}, mp.TH073,
         "Keep space 1B は TH073")
-    run("keep", {space_gid: b""}, mp.TH073,
-        "Keep space 空列も対象指定競合で TH073")
+    run("keep", {space_gid: b""}, None,
+        "Keep space 空列は空操作対象として受理 (compiler4)")
 
     # --- 範囲外 gid は従来どおり TH071 ---
     run("replace", {len(order) + 100: NOP}, mp.TH071,

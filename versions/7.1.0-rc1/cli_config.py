@@ -25,9 +25,12 @@ CLI-level extensions documented in README.md):
     fpgm = "keep-append"        # keep | replace | keep-append
     gasp = "keep"               # keep | replace
 
-[[modify.glyphs]] from spec 5.7.2 is NOT supported by this CLI
-(target glyphs come from source declarations); its presence is an
-explicit error, never silently ignored.
+[[modify.glyphs]] from spec 5.7.2/5.7.3 is supported: each entry
+takes unicode / name / gid (combined entries must agree, TH072).
+When present it is the target list: source declarations must be a
+subset (else TH073), and listed glyphs without a declaration become
+empty-operation targets (replace: explicit instruction removal;
+keep-append: no-op). Duplicates are removed.
 
 Precedence: CLI argument > config file > built-in default.
 Relative input/output paths in the config resolve against the
@@ -184,9 +187,38 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               f"got {_typename(section)} {section!r}")
         _unknown(path, "modify.", set(section), _MODIFY_KEYS)
         if "glyphs" in section:
-            raise _fail(path, "'modify.glyphs' is not supported by this "
-                              "CLI (target glyphs come from source "
-                              "declarations); remove it")
+            glyphs = section["glyphs"]
+            if not isinstance(glyphs, list) or not glyphs:
+                raise _fail(path, "'modify.glyphs' must be a non-empty "
+                                  "array of tables ([[modify.glyphs]])")
+            parsed = []
+            for i, entry in enumerate(glyphs):
+                where = f"modify.glyphs[{i}]"
+                if not isinstance(entry, dict) or not entry:
+                    raise _fail(path, f"'{where}' must be a table with "
+                                      "unicode, name, and/or gid")
+                _unknown(path, where + ".", set(entry),
+                         {"unicode", "name", "gid"})
+                item = {}
+                if "unicode" in entry:
+                    v = entry["unicode"]
+                    if isinstance(v, bool) or not isinstance(v, int) \
+                            or not (0 <= v <= 0x10FFFF) \
+                            or 0xD800 <= v <= 0xDFFF:
+                        raise _fail(path, f"'{where}.unicode' must be a "
+                                          f"valid code point, got {v!r}")
+                    item["unicode"] = v
+                if "gid" in entry:
+                    v = entry["gid"]
+                    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+                        raise _fail(path, f"'{where}.gid' must be a "
+                                          f"non-negative integer, got {v!r}")
+                    item["gid"] = v
+                if "name" in entry:
+                    item["name"] = _str(path, f"{where}.name",
+                                        entry["name"])
+                parsed.append(item)
+            modify["glyphs"] = parsed
         if "input" in section:
             modify["input"] = resolve(
                 _str(path, "modify.input", section["input"]))
@@ -229,6 +261,8 @@ def load(path: Path, _tomllib=tomllib) -> dict:
 
 def merge(args, cfg: dict, cli_format) -> tuple[str, dict]:
     """Apply config under CLI values on argparse namespace `args`.
+    Boolean CLI flags use BooleanOptionalAction with default None,
+    so --no-check etc. explicitly override a true config value.
 
     CLI (non-None) > config > built-in default.  Returns
     (effective profile, modify components).  [modify] input/output
@@ -273,4 +307,4 @@ def merge(args, cfg: dict, cli_format) -> tuple[str, dict]:
         args.output = (modify.get("output")
                        if profile == "modify" else None) \
             or top.get("output")
-    return profile, modify.get("components", {})
+    return profile, modify.get("components", {}), modify.get("glyphs", [])

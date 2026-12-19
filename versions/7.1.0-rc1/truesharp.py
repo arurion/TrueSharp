@@ -53,7 +53,8 @@ def _catalog() -> diag_catalog.Catalog:
         ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md")
 
 
-def _explain(catalog, code: str) -> list[str]:
+def _explain(catalog, code: str, line_text: str = "",
+             detail: str = "") -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -61,11 +62,15 @@ def _explain(catalog, code: str) -> list[str]:
         lines.append(f"  説明: {info['message']}")
     if info["hint"]:
         lines.append(f"  修正提案: {info['hint']}")
+    ctx = diag_catalog.contextual_hint(code, line_text, detail)
+    if ctx:
+        lines.append(f"  具体策: {ctx}")
     return lines
 
 
 def _diag_entry(catalog, code: str, severity: str, phase=None,
-                line=None, column=None, detail=None) -> dict:
+                line=None, column=None, detail=None,
+                line_text: str = "") -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -77,6 +82,9 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
     entry["hint"] = info["hint"] or None
     if detail:
         entry["detail"] = detail
+    ctx = diag_catalog.contextual_hint(code, line_text, detail or "")
+    if ctx:
+        entry["context_hint"] = ctx
     return entry
 
 
@@ -100,7 +108,7 @@ def _format_diag(src_name: str, src: str, d, catalog) -> str:
     if text.strip():
         out.append(f"  {text.rstrip()}")
         out.append("  " + " " * (col - 1) + "^")
-    out.extend(_explain(catalog, d.code))
+    out.extend(_explain(catalog, d.code, text))
     return "\n".join(out)
 
 
@@ -118,6 +126,17 @@ def _atomic_write(path: Path, data: bytes) -> None:
         except OSError:
             pass
         raise
+
+
+def _selector_band(text: str):
+    """int, or False for 'none' (explicitly clear a config value)."""
+    if text.lower() == "none":
+        return False
+    try:
+        return int(text, 10)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"selector-band must be an integer or 'none', got {text!r}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -144,6 +163,8 @@ def build_parser() -> argparse.ArgumentParser:
             "and the source directory (--config PATH to specify, "
             "--no-config to disable). CLI arguments override config "
             "values. See examples/truesharp.toml.example.\n\n"
+            "boolean flags accept --no-... to override a true config "
+            "value (e.g. --no-check).\n\n"
             "exit codes: 0 ok (warnings allowed), 1 compile diagnostic, "
             "2 usage/IO/config, 3 internal error"),
         formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -173,24 +194,29 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("keep-append", "replace"),
                    help="Modify: keep existing instructions and append "
                         "(default), or replace them")
-    p.add_argument("--allow-checksum-mismatch", action="store_true",
-                   default=None,
+    p.add_argument("--allow-checksum-mismatch",
+                   action=argparse.BooleanOptionalAction, default=None,
                    help="Modify: continue despite table checksum mismatch "
                         "(structural corruption still fails)")
-    p.add_argument("--selector-band", type=int, metavar="FUNITS",
+    p.add_argument("--selector-band", type=_selector_band,
+                   metavar="FUNITS|none",
                    help="Modify: Baseline/CapHeight band half-width "
-                        "(default: UPEM-proportional)")
+                        "(default: UPEM-proportional; 'none' overrides "
+                        "a config value back to the default)")
     p.add_argument("--stab-host-time", choices=("forbid", "relocate"),
                    help="Modify: Storage[0]/stab host-time coexistence "
                         "(default: forbid)")
-    p.add_argument("--check", action="store_true", default=None,
+    p.add_argument("--check", action=argparse.BooleanOptionalAction,
+                   default=None,
                    help="validate and generate, but write no output file")
     p.add_argument("--format", choices=("text", "json"),
                    help="diagnostic/summary format (default: text; "
                         "json: one object on stdout)")
-    p.add_argument("-q", "--quiet", action="store_true", default=None,
+    p.add_argument("-q", "--quiet",
+                   action=argparse.BooleanOptionalAction, default=None,
                    help="suppress the success summary (diagnostics still shown)")
-    p.add_argument("--verbose", action="store_true", default=None,
+    p.add_argument("--verbose",
+                   action=argparse.BooleanOptionalAction, default=None,
                    help="show traceback on internal error")
     p.add_argument("--version", action="version", version=VERSION)
     return p
@@ -237,7 +263,9 @@ def main(argv: list[str] | None = None) -> int:
             except cli_config.ConfigError as e:
                 return usage_error(str(e))
             summary["config"] = str(cfg_path.resolve())
-    profile, components = cli_config.merge(args, cfg, cli_format)
+    profile, components, config_glyphs = cli_config.merge(args, cfg, cli_format)
+    if args.selector_band is False:  # --selector-band none
+        args.selector_band = None
 
     # --- read source -------------------------------------------------
     if args.source == "-":
@@ -313,10 +341,12 @@ def main(argv: list[str] | None = None) -> int:
                                    contours=contours)
             for d in result.diagnostics:
                 line, col, _ = _line_col(src, d.pos or 0)
+                _ln, _cl, _txt = _line_col(src, d.pos or 0)
                 summary["diagnostics"].append(_diag_entry(
                     catalog, d.code,
                     "warning" if d.is_warning else "error",
-                    phase=d.phase, line=line, column=col))
+                    phase=d.phase, line=line, column=col,
+                    line_text=_txt))
                 if args.format == "text":
                     print(_format_diag(src_name, src, d, catalog),
                           file=sys.stderr)
@@ -342,11 +372,14 @@ def main(argv: list[str] | None = None) -> int:
                 "allow_checksum_mismatch": args.allow_checksum_mismatch,
                 "selector_band": args.selector_band,
                 "stab_host_time": args.stab_host_time,
+                "glyphs": config_glyphs,
             }
             summary["input_font"] = args.input_font
             summary["mode"] = args.mode
             if components:
                 summary["components"] = components
+            if config_glyphs:
+                summary["config_glyphs"] = config_glyphs
             # Modify route writes the file itself (atomic in modify_proto).
             # For --check, generate into a temp file and discard it, so
             # validation is the real generation path, not a weaker check.
@@ -372,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
                 summary["glyph_gids"] = {
                     str(k): v for k, v in
                     sorted((gen.glyph_gids or {}).items())}
+                summary["target_gids"] = list(
+                    getattr(gen, "target_gids", []) or [])
                 summary["helpers"] = list(getattr(gen, "helpers", []) or [])
                 summary["bytes"] = target.stat().st_size
                 if out_path is not None:
@@ -392,7 +427,8 @@ def main(argv: list[str] | None = None) -> int:
                 label = f"{code} {catalog.describe(code)['name']}".strip()
                 print("\n".join(
                     [f"{src_name}: error: {label}: {msg}"]
-                    + _explain(catalog, code)), file=sys.stderr)
+                    + _explain(catalog, code, detail=msg)),
+                    file=sys.stderr)
             return emit(1)
         if args.verbose:
             raise

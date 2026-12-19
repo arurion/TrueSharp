@@ -80,7 +80,7 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
   （`--profile` で明示も可）。入力フォントは上書きしない。
 - 診断は `file:line:col: error: TH104 TypeMismatch` 形式で
   ソース行とキャレット付き。続けて仕様7.1節の日本語説明本文
-  （`説明:`）と修正提案（`修正提案:`）を表示する。全92コード
+  （`説明:`）と修正提案（`修正提案:`）を表示する。文脈で確定できる場合は具体策（`具体策:`、セレクタ/メンバー/型/unsafeフラグの did-you-mean、TH004/TH067 の代替指定、TH073 の回避策等）も表示し、JSON では `context_hint` に入る。全92コード
   網羅をテストで機械確認済み。`--format json` では診断ごとに
   `message`（説明本文）・`hint`（修正提案）・`detail`
   （Modify側の具体的理由、ある場合）を含む機械可読サマリ。
@@ -92,8 +92,13 @@ ZIP同梱物はELFを除外するため、ZIP単体では PASS まで実行で�
   selector_band）、トップレベルは profile/output/outline_json/
   outline_font/format/check/quiet/verbose。相対パスは設定
   ファイルのディレクトリ基準。未知キー・型不正・列挙値不正は
-  キー名付きで exit 2。`[[modify.glyphs]]` は未対応として
-  明示的に拒否する（対象グリフはソース宣言で指定）。
+  キー名付きで exit 2。`[[modify.glyphs]]`（仕様5.7.2/5.7.3、
+  unicode/name/gid 併記可・不一致は TH072・不在は TH071）は
+  対象リストとして扱う: ソース宣言は部分集合でなければ TH073、
+  宣言の無い指定は空操作対象（replace では既存命令の明示除去、
+  keep-append/keep では無操作）。真偽値フラグは `--no-check` 等で
+  設定の true を上書きでき、`--selector-band none` で設定値を
+  既定へ戻せる。
   例は `examples/truesharp.toml.example`。読み取りは標準
   `tomllib`（Python 3.11+）または `tomli` バックポート
   （Python 3.10向けに条件付き依存として宣言）で行う。

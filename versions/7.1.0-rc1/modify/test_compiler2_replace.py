@@ -163,7 +163,9 @@ def test_synthetic(tmp):
         "GETVARIATION": bytes([0x91, 0x21]),
         "切断PUSHB": bytes([0xB2, 0x01]),
         "切断NPUSHW": bytes([0x41, 0x02, 0x00]),
-        "保持内FDEF": bytes([0xB0, 0, 0x2C, 0x01, 0x2D]),
+        # compiler4: 確定IDが新規範囲外の保持FDEFは受理する。
+        # ここでは証明不能形 (MPPEM;FDEF) を TH073 として固定する。
+        "保持内FDEF証明不能": bytes([0x4B, 0x2C, 0x01, 0x2D]),
         "対応なしENDF": bytes([0x2D]),
         "未閉FDEF": bytes([0xB0, 0, 0x2C, 0x01]),
     }

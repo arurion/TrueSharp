@@ -149,7 +149,10 @@ class GlyphProgram:
         # s_tmp 事前格納+254頂点 SHPIX バッチ、仕様5.4(5)) で
         # 生成する。警告は操作ごとに多重度を保持する。
     """
-    unicode_cp: int
+    # 対象指定は unicode_cp / gid / name のいずれか (併記時は全て
+    # 同一 gid を指さなければならない、仕様5.7.3-2 TH072)。
+    # 従来形式 unicode_cp のみもそのまま有効。
+    unicode_cp: int | None = None
     ops: list = field(default_factory=list)
     ignore_dof: bool = False
     # stab 本体: dict(interval, select, stepping, default, exceptions,
@@ -160,6 +163,13 @@ class GlyphProgram:
     # ('dyn_shift', pts_tuple, axis, arg_ast[, direct_asm]) として
     # 文ストリーム内の位置 (条件付き含む) で生成する (C10)
     scalar_stmts: list = field(default_factory=list)
+    gid: int | None = None
+    name: str | None = None
+
+
+def _resolve_gp(font, gp) -> int:
+    return mp.resolve_glyph(font, gid=gp.gid, name=gp.name,
+                            unicode_cp=gp.unicode_cp)
 
 
 @dataclass
@@ -199,7 +209,8 @@ class Program:
 class Generated:
     payload: mp.Payload
     plan: mp.Plan
-    glyph_gids: dict[int, int]     # unicode -> gid
+    glyph_gids: dict[int, int]     # unicode -> gid (unicode指定分のみ)
+    target_gids: list[int] = field(default_factory=list)  # 全対象gid
     warnings: list[str] = field(default_factory=list)
     helpers: list[str] = field(default_factory=list)
     static_stack_peak: int = 0
@@ -2454,7 +2465,7 @@ def _validate_config(config):
     _check_no_extra_attrs(
         config,
         ('mode', 'components', 'stab_host_time',
-         'allow_checksum_mismatch', 'selector_band'),
+         'allow_checksum_mismatch', 'selector_band', 'glyphs'),
         "config")
     if not isinstance(config.components, dict):
         _bad(f"config.components {config.components!r} は辞書でなければならない")
@@ -2468,6 +2479,25 @@ def _validate_config(config):
     if config.selector_band is not None and (
             not _is_int(config.selector_band) or config.selector_band < 0):
         _bad(f"selector_band {config.selector_band!r} は非負整数でなければならない")
+    if not isinstance(config.glyphs, (list, tuple)):
+        _bad("config.glyphs はリストでなければならない")
+    for i, g in enumerate(config.glyphs):
+        if not isinstance(g, dict) or not g or \
+                set(g) - {'unicode', 'name', 'gid'}:
+            _bad(f"config.glyphs[{i}] {g!r} は unicode/name/gid の"
+                 "いずれかを含む dict でなければならない")
+        if 'unicode' in g and (not _is_int(g['unicode']) or
+                               not (0 <= g['unicode'] <= 0x10FFFF) or
+                               0xD800 <= g['unicode'] <= 0xDFFF):
+            _bad(f"config.glyphs[{i}].unicode {g['unicode']!r} が範囲外",
+                 code=mp.TH071)
+        if 'gid' in g and (not _is_int(g['gid']) or g['gid'] < 0):
+            _bad(f"config.glyphs[{i}].gid {g['gid']!r} が範囲外",
+                 code=mp.TH071)
+        if 'name' in g and (not isinstance(g['name'], str)
+                            or not g['name']):
+            _bad(f"config.glyphs[{i}].name {g['name']!r} は"
+                 "非空文字列でなければならない")
     if config.stab_host_time not in ("forbid", "relocate"):
         _bad(f"stab_host_time {config.stab_host_time!r} は "
              "'forbid' または 'relocate' でなければならない")
@@ -3562,17 +3592,26 @@ def _validate_program(program, num_glyphs):
             _bad(f"{what} {gp!r} は GlyphProgram でなければならない")
         _check_no_extra_attrs(
             gp, ('unicode_cp', 'ops', 'ignore_dof', 'stab',
-                 'scalar_stmts'), what)
-        if not _is_int(gp.unicode_cp):
-            _bad(f"{what} unicode_cp {gp.unicode_cp!r} は整数でなければならない")
-        if not (0 <= gp.unicode_cp <= 0x10FFFF) \
-                or 0xD800 <= gp.unicode_cp <= 0xDFFF:
-            _bad(f"{what} unicode_cp {gp.unicode_cp} が範囲外",
+                 'scalar_stmts', 'gid', 'name'), what)
+        if gp.unicode_cp is None and gp.gid is None and gp.name is None:
+            _bad(f"{what} 対象指定 (unicode_cp/gid/name) が空",
                  code=mp.TH071)
-        if gp.unicode_cp in seen_cps:
-            _bad(f"{what} unicode_cp U+{gp.unicode_cp:04X} が重複している "
-                 "(後のグリフが前の生成を上書きする)")
-        seen_cps.add(gp.unicode_cp)
+        if gp.unicode_cp is not None:
+            if not _is_int(gp.unicode_cp):
+                _bad(f"{what} unicode_cp {gp.unicode_cp!r} は整数でなければならない")
+            if not (0 <= gp.unicode_cp <= 0x10FFFF) \
+                    or 0xD800 <= gp.unicode_cp <= 0xDFFF:
+                _bad(f"{what} unicode_cp {gp.unicode_cp} が範囲外",
+                     code=mp.TH071)
+            if gp.unicode_cp in seen_cps:
+                _bad(f"{what} unicode_cp U+{gp.unicode_cp:04X} が重複している "
+                     "(後のグリフが前の生成を上書きする)")
+            seen_cps.add(gp.unicode_cp)
+        if gp.gid is not None and (not _is_int(gp.gid) or gp.gid < 0):
+            _bad(f"{what} gid {gp.gid!r} が範囲外", code=mp.TH071)
+        if gp.name is not None and (not isinstance(gp.name, str)
+                                    or not gp.name):
+            _bad(f"{what} name {gp.name!r} は非空文字列でなければならない")
         if not isinstance(gp.ignore_dof, bool):
             _bad(f"{what} ignore_dof {gp.ignore_dof!r} は bool でなければならない")
         _check_seq(gp.ops, f"{what} ops")
@@ -4849,7 +4888,7 @@ def _glyph_needs_shift(gp: GlyphProgram, font=None,
         if font is None:
             return True
         try:
-            gid = mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)
+            gid = _resolve_gp(font, gp)
             contours, contour_flags = extract_outline(font, gid)
             flagged = [[(x, y, contour_flags[ci][k])
                         for k, (x, y) in enumerate(c)]
@@ -5107,13 +5146,27 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
     gids: dict[int, int] = {}
     warnings: list[str] = list(program.warnings)
     for gi, gp in enumerate(program.glyphs):
-        gid = mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)
+        gid = _resolve_gp(font, gp)
         if gid in glyph_instr:
             raise GenerateError(
                 mp.TH073,
-                f"glyphs[{gi}] U+{gp.unicode_cp:04X} は gid={gid} へ"
-                "写り、前のグリフ生成を上書きする")
-        gids[gp.unicode_cp] = gid
+                f"glyphs[{gi}] は gid={gid} へ写り、"
+                "前のグリフ生成を上書きする")
+        if gp.unicode_cp is not None:
+            gids[gp.unicode_cp] = gid
+        if not gp.ops and not gp.scalar_stmts and gp.stab is None \
+                and program.stab_shift is None:
+            # 空操作対象 ([[modify.glyphs]] の宣言なし指定等):
+            # 幾何拘束が無いので DoF 判定対象にしない。生成列は
+            # 空 (replace では既存命令の明示除去、keep-append では
+            # 無操作)。shadow 復元対象なら復元列だけは出す。
+            code = b''
+            if splan.shadow_targets and gi in splan.restore_glyphs:
+                code = _shadow_restore_code(splan)
+                for gslot, shadow in splan.shadow_targets:
+                    used_slots.update((gslot, shadow))
+            glyph_instr[gid] = code
+            continue
         contours, contour_flags = extract_outline(font, gid)
         starts = []
         acc = 0
@@ -5513,7 +5566,7 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     for gp in program.glyphs:
         npts = 0
         if gp.stab is not None:
-            gid0 = mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)
+            gid0 = _resolve_gp(font, gp)
             c0, _f0 = extract_outline(font, gid0)
             npts = sum(len(c) for c in c0)
         glyph_plan_inputs.append({
@@ -5622,6 +5675,7 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
                 bases.stab_slot):
         raise GenerateError(mp.TH073, "生成時計画と書出時計画のベースが食い違う")
     return Generated(payload=payload, plan=plan, glyph_gids=gids,
+                     target_gids=sorted(payload.glyph_instr),
                      warnings=warnings, helpers=helpers,
                      static_stack_peak=peak, storage_plan=splan,
                      used_slots=frozenset(used_slots))

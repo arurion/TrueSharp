@@ -30,5 +30,11 @@ stab_host_time = "forbid" # forbid | relocate
 # glyph_instr = "keep-append"
 # gasp        = "keep"
 
-# [[modify.glyphs]] is not supported by this CLI (target glyphs come
-# from source declarations); specifying it is an explicit error.
+# Target glyph list (spec 5.7.2/5.7.3). Source declarations must be
+# a subset; listed glyphs without a declaration are empty-operation
+# targets (replace: explicit instruction removal).
+# [[modify.glyphs]]
+# unicode = 0x48
+# name = "H"          # combined entries must agree (TH072)
+# [[modify.glyphs]]
+# name = ".notdef"

@@ -225,8 +225,10 @@ def main():
             ("enum: mode", '[modify]\nmode = "append"\n', "mode"),
             ("enum: gasp component",
              '[modify.components]\ngasp = "keep-append"\n', "gasp"),
-            ("glyphs unsupported",
-             '[[modify.glyphs]]\nunicode = 65\n', "glyphs"),
+            # compiler4: [[modify.glyphs]] is supported; a bad
+            # entry shape is still an explicit config error.
+            ("glyphs bad entry",
+             '[[modify.glyphs]]\nunicode = "A"\n', "glyphs"),
             ("TOML syntax", 'format = \n', "invalid TOML"),
         ]
         for label, text, needle in bad_configs:

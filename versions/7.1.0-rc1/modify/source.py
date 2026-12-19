@@ -870,6 +870,33 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
             _top_elem.setdefault(_decl[0], _decl[3])
     top_tapes = [(name, n, _top_elem[name]) if name in _top_elem
                  else (name, n) for name, n in comp.top_tapes]
+    # [[modify.glyphs]] (仕様5.7.2/5.7.3): 非空時は対象リスト。
+    # ソース宣言は部分集合でなければ TH073。宣言の無い指定は
+    # 空操作対象として追加する (replace=命令除去の明示指定、
+    # keep-append=無操作)。重複指定は除去する (5.7.3-6)。
+    if config is not None and getattr(config, 'glyphs', None):
+        order = font.getGlyphOrder()
+        wanted: list[int] = []
+        for spec_g in config.glyphs:
+            gid = mp.resolve_glyph(
+                font, gid=spec_g.get('gid'), name=spec_g.get('name'),
+                unicode_cp=spec_g.get('unicode'))
+            if gid not in wanted:
+                wanted.append(gid)
+        declared = {}
+        for gp in glyphs:
+            declared[mp.resolve_glyph(font, unicode_cp=gp.unicode_cp)] = gp
+        extra_declared = [g for g in declared if g not in wanted]
+        if extra_declared:
+            raise gen.GenerateError(
+                mp.TH073,
+                "ソース宣言グリフ "
+                + ", ".join(f"{order[g]!r}(gid={g})"
+                            for g in extra_declared)
+                + " が [[modify.glyphs]] 対象リストに無い")
+        for gid in wanted:
+            if gid not in declared:
+                glyphs.append(gen.GlyphProgram(gid=gid))
     return gen.Program(
         glyphs=glyphs, cvt=cvt, functions=functions,
         prep_stmts=prep_stmts, top_tapes=top_tapes,
