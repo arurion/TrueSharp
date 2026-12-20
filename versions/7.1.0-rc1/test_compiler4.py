@@ -216,9 +216,17 @@ name = ".notdef"
     import modify_proto as mp
     ids, err = mp._retained_fdef_ids("x", bytes([0xB0, 5, 0x2C, 0x01, 0x2D]))
     check("FDEF id extraction proven", ids == [5] and err is None)
+    # compiler52: a jump inside the FDEF body cannot change the ID
+    # popped at FDEF, so it is proven now (was unprovable); a jump
+    # before the FDEF in the same segment stays unprovable.
+    ids, err = mp._retained_fdef_ids(
+        "x", bytes([0xB0, 5, 0x2C, 0xB0, 0, 0x1C, 0x2D]))
+    check("FDEF id proven despite jump in body",
+          ids == [5] and err is None)
     for label, bc in [
             ("dynamic id", bytes([0x4B, 0x2C, 0x01, 0x2D])),
-            ("jump in chunk", bytes([0xB0, 5, 0x2C, 0xB0, 0, 0x1C, 0x2D])),
+            ("jump before FDEF",
+             bytes([0xB0, 0, 0x1C, 0xB0, 5, 0x2C, 0x01, 0x2D])),
             ("unclosed", bytes([0xB0, 5, 0x2C, 0x01]))]:
         ids, err = mp._retained_fdef_ids("x", bc)
         check(f"FDEF id unprovable: {label}", err is not None)

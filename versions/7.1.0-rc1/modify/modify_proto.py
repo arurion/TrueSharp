@@ -642,48 +642,347 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
 
 
 # --- 既存 FDEF 最大ID -------------------------------------------------------
+#
+# compiler52: 保持 FDEF ID の証明範囲拡大。従来は既存 fpgm の最大IDを
+# PUSH だけを模擬する粗い走査で数え (ADD/SWAP/POP/MPPEM 等を無視する
+# ため、50+50 の FDEF ID 100 を 50 と数え、SWAP 後の ID 100 を 1 と
+# 数え、動的 ID の下に残った定数を ID と誤認した)、保持 prep/グリフの
+# FDEF は直前 PUSH の最終オペランドでなければ証明不能としていた。
+# そのため計算で決まる ID 100 の保持 FDEF が maxFunctionDefs・
+# BaseFDEF に反映されず宣言不足・新規関数との衝突があり得て、新規
+# 関数を足す場合は衝突しない形でも TH073 になっていた (実測)。
+# ここでは定数スタック模擬で証明できる ID だけを確定とする。入口
+# スタックは仮定せず未知とし、呼出・ジャンプ・再定義 opcode の実行・
+# 分岐合流で証明が切れる形、動的・範囲外 ID は証明不能として残す
+# (残FAIL)。FDEF/IDEF 本体は入口未知の新セグメントとして走査し、
+# 定義自体は外側スタックを変えない。ジャンプは本体セグメント内なら
+# ID 証明に影響しないが、同一セグメントでジャンプ以後の FDEF は
+# 着地位置が確定しないため証明不能とする。
 
-def existing_max_fdef(font: TTFont) -> int:
-    """既存 fpgm 内 FDEF の最大ID。なければ -1。
+def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
+                   blocked_all: bool = False):
+    """命令列内の FDEF ID を定数スタック模擬で証明する。
 
-    バイトコードを直接走査する。TrueType 命令は全て1バイト opcode で、
-    即値は PUSH 系命令でのみ現れる。FDEF はスタックトップを関数IDとして
-    消費し、ENDF でスタックは FDEF 突入前 (ID消費後) の深さへ戻るとみなす。
+    戻り値は (ids, error, idef_defined_ops, idef_dynamic)。ids は
+    証明できた ID (0..65534) の一覧で、証明できない FDEF があっても
+    証明済み分は返す (宣言修復に使う)。error は証明できない FDEF・
+    対応しない ENDF・閉じていない FDEF/IDEF・切断 PUSH・復号が
+    確定しない IDEF 以後の FDEF がある場合の理由 (無ければ None)。
+    blocked_ops は他コンポーネント/Payload の IDEF で再定義され得る
+    opcode で、その実行はスタックを未知化する (PUSH 系/IDEF 自体や
+    IF/ELSE/EIF/ENDF の再定義は復号・構造が確定しないため、FDEF
+    バイトを含む命令列では証明不能とする。FDEF 自体の再定義では
+    0x2C は定義ではないため ID は生じない)。idef_defined_ops は
+    定数 opcode の IDEF 定義集合、idef_dynamic は動的 opcode の
+    IDEF・PUSH 系/IDEF 自体の再定義の有無で、呼出側が他命令列の
+    証明を止めるために使う。固定スタック効果表 _CONST_EFFECT は
+    compiler50 の定数資源走査と共用する (後方で定義、呼出時参照)。
     """
-    if "fpgm" not in font:
-        return -1
-    bc = font["fpgm"].program.getBytecode()
-    stack: list[int] = []
-    depth_at_fdef: list[int] = []
-    max_id = -1
+    ids: list[int] = []
+    defined: set[int] = set()
+    idef_dynamic = False
+    error: str | None = None
+
+    def fail(msg: str) -> None:
+        nonlocal error
+        if error is None:
+            error = msg
+
+    if 0x2C not in bc and 0x89 not in bc:
+        return ids, None, frozenset(), False
+    push_ops = {0x40, 0x41} | set(range(0xB0, 0xC0))
+    if blocked_all or blocked_ops & (push_ops | {0x89}):
+        if 0x2C in bc:
+            fail("他コンポーネントの IDEF で復号が確定しないため"
+                 "FDEF ID を証明できない")
+        return ids, error, frozenset(), True
+    structural = blocked_ops & {0x1B, 0x58, 0x59, 0x2D}
+    if structural and 0x2C in bc \
+            and any(op in bc for op in structural):
+        fail("他コンポーネントの IDEF で構造 opcode が再定義され"
+             "得るため FDEF ID を証明できない")
+        return ids, error, frozenset(), False
+
+    stack: list[int | None] = []
+    # FDEF/IDEF 本体へ入る前の (stack, IF フレーム, jump_seen) 退避。
+    saved: list[tuple] = []
+    # IF フレーム: [入口 stack, then 出口 stack, 入口 jump, then jump]。
+    if_frames: list[list] = []
+    jump_seen = False
+
+    def pad(n: int) -> None:
+        if len(stack) < n:
+            stack[:0] = [None] * (n - len(stack))
+
     i = 0
     while i < len(bc):
         op = bc[i]
         i += 1
-        if 0xB0 <= op <= 0xB7:            # PUSHB[n]
+        if op in defined or op in blocked_ops:
+            # 再定義され得る opcode の実行は効果不明。PUSH 系は
+            # IDEF 時点で打ち切るため通常ここへ来ないが念のため。
+            if op in push_ops:
+                if 0x2C in bc[i:]:
+                    fail("PUSH 系再定義以後の FDEF ID を証明できない")
+                break
+            stack = []
+            continue
+        if 0xB0 <= op <= 0xB7:                  # PUSHB[n]
             n = op - 0xAF
-            stack.extend(bc[i:i + n]); i += n
-        elif 0xB8 <= op <= 0xBF:          # PUSHW[n]
+            if i + n > len(bc):
+                fail("PUSHB オペランドが切断している")
+                break
+            stack.extend(bc[i:i + n])
+            i += n
+            continue
+        if 0xB8 <= op <= 0xBF:                  # PUSHW[n]
             n = op - 0xB7
+            if i + 2 * n > len(bc):
+                fail("PUSHW オペランドが切断している")
+                break
             for k in range(n):
-                stack.append(struct.unpack(">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+                stack.append(struct.unpack(
+                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
             i += 2 * n
-        elif op == 0x40:                  # NPUSHB
-            n = bc[i]; i += 1
-            stack.extend(bc[i:i + n]); i += n
-        elif op == 0x41:                  # NPUSHW
-            n = bc[i]; i += 1
-            for k in range(n):
-                stack.append(struct.unpack(">h", bc[i + 2 * k:i + 2 * k + 2])[0])
-            i += 2 * n
-        elif op == 0x2C:                  # FDEF
-            if stack:
-                max_id = max(max_id, stack.pop())
-            depth_at_fdef.append(len(stack))
-        elif op == 0x2D:                  # ENDF
-            if depth_at_fdef:
-                del stack[depth_at_fdef.pop():]
-    return max_id
+            continue
+        if op in (0x40, 0x41):                  # NPUSHB / NPUSHW
+            if i >= len(bc):
+                fail("NPUSH の要素数が切断している")
+                break
+            n = bc[i]
+            i += 1
+            size = n if op == 0x40 else 2 * n
+            if i + size > len(bc):
+                fail("NPUSH オペランドが切断している")
+                break
+            if op == 0x40:
+                stack.extend(bc[i:i + n])
+            else:
+                for k in range(n):
+                    stack.append(struct.unpack(
+                        ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+            i += size
+            continue
+        if op == 0x89:                          # IDEF
+            pad(1)
+            opcode = stack.pop()
+            if opcode is None:
+                idef_dynamic = True
+                if 0x2C in bc[i:]:
+                    fail("動的 IDEF 以後の FDEF ID を証明できない")
+                break
+            defined.add(opcode)
+            if opcode in push_ops or opcode == 0x89:
+                idef_dynamic = True
+                if 0x2C in bc[i:]:
+                    fail("PUSH 系/IDEF 再定義以後の FDEF ID を"
+                         "証明できない")
+                break
+            if opcode in (0x1B, 0x58, 0x59, 0x2D):
+                # 構造 opcode の再定義以後は分岐・本体終端の
+                # 対応が確定しないため保守的に証明不能とする。
+                if 0x2C in bc[i:]:
+                    fail("構造 opcode 再定義以後の FDEF ID を"
+                         "証明できない")
+                    break
+            saved.append((stack, if_frames, jump_seen))
+            stack = []
+            if_frames = []
+            jump_seen = False
+            continue
+        if op == 0x2C:                          # FDEF
+            pad(1)
+            fid = stack.pop()
+            if jump_seen:
+                fail("ジャンプ以後の FDEF ID を証明できない")
+            elif fid is None:
+                fail("FDEF ID を証明できない (動的 ID 等)")
+            elif not 0 <= fid <= 65534:
+                fail(f"FDEF ID {fid} が範囲外で証明できない")
+            else:
+                ids.append(fid)
+            saved.append((stack, if_frames, jump_seen))
+            stack = []
+            if_frames = []
+            jump_seen = False
+            continue
+        if op == 0x2D:                          # ENDF
+            if saved:
+                stack, if_frames, jump_seen = saved.pop()
+            else:
+                fail("対応する FDEF/IDEF のない ENDF がある")
+                stack = []
+                if_frames = []
+            continue
+        if op == 0x58:                          # IF
+            pad(1)
+            stack.pop()
+            if_frames.append([list(stack), None, jump_seen, None])
+            continue
+        if op == 0x1B:                          # ELSE
+            if if_frames and if_frames[-1][1] is None:
+                if_frames[-1][1] = list(stack)
+                if_frames[-1][3] = jump_seen
+                stack = list(if_frames[-1][0])
+                jump_seen = if_frames[-1][2]
+            else:
+                stack = []
+            continue
+        if op == 0x59:                          # EIF: 両枝一致分のみ保持
+            if if_frames:
+                entry, then_exit, entry_jump, then_jump = \
+                    if_frames.pop()
+                then_stack = then_exit if then_exit is not None \
+                    else entry
+                then_j = then_jump if then_exit is not None \
+                    else entry_jump
+                jump_seen = jump_seen or bool(then_j)
+                if len(then_stack) == len(stack):
+                    stack = [a if a == b else None
+                             for a, b in zip(then_stack, stack)]
+                else:
+                    stack = []
+            else:
+                stack = []
+            continue
+        if op in (0x1C, 0x78, 0x79):            # JMPR/JROT/JROF
+            jump_seen = True
+            stack = []
+            continue
+        if op in (0x2A, 0x2B, 0x91):            # LOOPCALL/CALL/GETVARIATION
+            stack = []
+            continue
+        if op in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x5A, 0x5B,
+                  0x60, 0x61, 0x62, 0x63, 0x8B, 0x8C):
+            # 二項演算。MUL/DIV は 26.6 固定小数で、数学的に exact
+            # な場合だけ畳む (compiler30 の規則と同一)。ADD/SUB の
+            # int32 溢れは巻き戻りに依存しないよう未知化する。
+            pad(2)
+            a = stack.pop()
+            c = stack.pop()
+            value = None
+            if a is not None and c is not None:
+                if op == 0x63:                  # MUL: (c * a) / 64
+                    prod = c * a
+                    if prod % 64 == 0 and abs(prod) <= 2**31 - 1:
+                        value = prod // 64
+                elif op == 0x62:                # DIV: (c * 64) / a
+                    if a and (c * 64) % a == 0 \
+                            and abs(c * 64) <= 2**31 - 1:
+                        value = (c * 64) // a
+                elif op in (0x60, 0x61):
+                    value = c + a if op == 0x60 else c - a
+                    if not -2**31 <= value < 2**31:
+                        value = None
+                else:
+                    value = {0x50: int(c < a), 0x51: int(c <= a),
+                             0x52: int(c > a), 0x53: int(c >= a),
+                             0x54: int(c == a), 0x55: int(c != a),
+                             0x5A: int(bool(c) and bool(a)),
+                             0x5B: int(bool(c) or bool(a)),
+                             0x8B: max(c, a), 0x8C: min(c, a)}[op]
+            stack.append(value)
+            continue
+        if op in (0x5C, 0x64, 0x65, 0x66, 0x67):
+            # NOT/ABS/NEG/FLOOR/CEILING。ODD/EVEN・ROUND/NROUND は
+            # 丸め状態・エンジン補償に依存するため畳まない。
+            pad(1)
+            a = stack.pop()
+            value = None
+            if a is not None:
+                if op == 0x5C:
+                    value = int(not a)
+                elif op in (0x64, 0x65):
+                    if a != -2**31:
+                        value = abs(a) if op == 0x64 else -a
+                elif op == 0x66:                # FLOOR (26.6)
+                    value = (a >> 6) << 6
+                else:                           # CEILING (26.6)
+                    ceil = -((-a >> 6) << 6)
+                    value = ceil if ceil <= 2**31 - 1 else None
+            stack.append(value)
+            continue
+        if op == 0x20:                          # DUP
+            pad(1)
+            stack.append(stack[-1])
+            continue
+        if op == 0x21:                          # POP
+            pad(1)
+            stack.pop()
+            continue
+        if op == 0x22:                          # CLEAR
+            stack = []
+            continue
+        if op == 0x23:                          # SWAP
+            pad(2)
+            stack[-1], stack[-2] = stack[-2], stack[-1]
+            continue
+        if op == 0x24:                          # DEPTH
+            stack.append(None)
+            continue
+        if op == 0x25:                          # CINDEX
+            pad(1)
+            k = stack[-1]
+            stack[-1] = stack[-1 - k] if (
+                k is not None and 1 <= k < len(stack)) else None
+            continue
+        if op == 0x26:                          # MINDEX
+            pad(1)
+            k = stack.pop()
+            if k is not None and 1 <= k <= len(stack):
+                stack.append(stack.pop(len(stack) - k))
+            else:
+                stack = []
+            continue
+        if op == 0x8A:                          # ROLL
+            pad(3)
+            stack[-3], stack[-2], stack[-1] = \
+                stack[-2], stack[-1], stack[-3]
+            continue
+        if op in (0x5D, 0x71, 0x72, 0x73, 0x74, 0x75):
+            # DELTAP/DELTAC: 頂上が件数 k、その下に k 組。
+            pad(1)
+            k = stack[-1]
+            if k is None or k < 0 or len(stack) < 2 * k + 1:
+                stack = []
+            else:
+                del stack[len(stack) - (2 * k + 1):]
+            continue
+        if op in (0x32, 0x33, 0x38, 0x39, 0x3C, 0x80):
+            # loop 点群 (SHP/SHPIX/IP/ALIGNRP/FLIPPT): 個数が
+            # 入口 loop に依存し得るためスタックを未知化する。
+            stack = []
+            continue
+        effect = _CONST_EFFECT.get(op)
+        if effect is None:
+            # 予約・未知 opcode: 1 バイトとして読み飛ばし未知化。
+            stack = []
+            continue
+        pops, pushes = effect
+        pad(pops)
+        if pops:
+            del stack[len(stack) - pops:]
+        stack.extend([None] * pushes)
+    if saved:
+        fail("FDEF/IDEF が ENDF で閉じていない")
+    return ids, error, frozenset(defined), idef_dynamic
+
+
+def existing_max_fdef(font: TTFont) -> int:
+    """既存 fpgm 内 FDEF の証明できる最大ID。なければ -1。
+
+    compiler52: 定数スタック模擬 (_scan_fdef_ids) で証明できる ID
+    だけを数える。証明できない FDEF (動的 ID 等) は数えず、その分
+    BaseFDEF・maxFunctionDefs が実態より小さい可能性は残FAILと
+    する (keep-append で新規関数を足す場合は _collect_orphan_
+    references が TH073 で止める)。他コンポーネントの IDEF は
+    fpgm 実行後に定義されるため既存 fpgm の ID 証明には影響しない。
+    """
+    if "fpgm" not in font:
+        return -1
+    ids, _error, _defined, _dynamic = _scan_fdef_ids(
+        font["fpgm"].program.getBytecode())
+    return max(ids, default=-1)
 
 
 def _raw_glyph_instructions(glyph):
@@ -1167,75 +1466,25 @@ def _scan_retained_chunk(label: str, bc: bytes, *, is_fpgm: bool,
         add("unprovable", f"{label}: FDEF が ENDF で閉じていない")
     return reasons
 
-_JUMP_OPS = {0x1C, 0x78, 0x79}                  # JMPR, JROT, JROF
+def _retained_fdef_ids(label: str, bc: bytes, blocked_ops=frozenset(),
+                       blocked_all: bool = False):
+    """保持命令列内の FDEF ID を証明可能な範囲で抽出する。
 
-
-def _retained_fdef_ids(label: str, bc: bytes):
-    """保持 prep/glyph 命令列内の FDEF ID を証明可能な範囲で抽出する。
-
-    戻り値 (ids, error)。証明条件: ジャンプ/IDEF が無く、FDEF の
-    直前が PUSH 系で最終オペランドが ID (0..65534)、FDEF/ENDF 対応
-    あり、PUSH 切断なし。満たさない FDEF があれば error (証明不能)。
-    FDEF が無ければ ([], None)。compiler4: 従来は fpgm=keep-append
-    で保持 FDEF が無検査のまま新規関数範囲と衝突し得た (無言上書き)。
+    戻り値 (ids, error)。compiler52: 定数スタック模擬
+    (_scan_fdef_ids) で証明できる ID を確定とする (直前 PUSH の
+    最終オペランドに限らず、定数演算・スタック操作・両枝一致の
+    分岐合流で決まる ID を含む)。証明できない FDEF があれば
+    error を返しつつ証明済み ids も返す。FDEF バイトが無ければ
+    ([], None)。blocked_ops/blocked_all は実行順序上先に定義
+    され得る他コンポーネント/Payload の IDEF 再定義である。
+    compiler4: 従来は fpgm=keep-append で保持 FDEF が無検査の
+    まま新規関数範囲と衝突し得た (無言上書き)。
     """
     if 0x2C not in bc:
         return [], None
-    ids: list[int] = []
-    i = 0
-    depth = 0
-    prev_push: list[int] | None = None
-    has_jump_or_idef = False
-    while i < len(bc):
-        op = bc[i]
-        i += 1
-        if 0xB0 <= op <= 0xB7:
-            n = op - 0xAF
-            if i + n > len(bc):
-                return [], f"{label}: PUSHB オペランドが切断している"
-            prev_push = list(bc[i:i + n]); i += n; continue
-        if 0xB8 <= op <= 0xBF:
-            n = op - 0xB7
-            if i + 2 * n > len(bc):
-                return [], f"{label}: PUSHW オペランドが切断している"
-            prev_push = [struct.unpack(">h", bc[i + 2 * k:i + 2 * k + 2])[0]
-                         for k in range(n)]
-            i += 2 * n; continue
-        if op in (0x40, 0x41):
-            if i >= len(bc):
-                return [], f"{label}: NPUSH の要素数が切断している"
-            n = bc[i]; i += 1
-            size = n * (1 if op == 0x40 else 2)
-            if i + size > len(bc):
-                return [], f"{label}: NPUSH オペランドが切断している"
-            if op == 0x40:
-                prev_push = list(bc[i:i + n])
-            else:
-                prev_push = [struct.unpack(
-                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0] for k in range(n)]
-            i += size; continue
-        if op in _JUMP_OPS or op == 0x89:        # JMPR/JROT/JROF/IDEF
-            has_jump_or_idef = True
-        if op == 0x2C:                            # FDEF
-            if prev_push is None or not prev_push:
-                return [], (f"{label}: FDEF の直前が PUSH でなく"
-                            "関数IDを証明できない")
-            fid = prev_push[-1]
-            if not (0 <= fid <= 65534):
-                return [], f"{label}: FDEF ID {fid} が範囲外で証明できない"
-            ids.append(fid)
-            depth += 1
-        elif op == 0x2D:                          # ENDF
-            if depth == 0:
-                return [], f"{label}: 対応する FDEF のない ENDF がある"
-            depth -= 1
-        prev_push = None
-    if depth:
-        return [], f"{label}: FDEF が ENDF で閉じていない"
-    if ids and has_jump_or_idef:
-        return [], (f"{label}: ジャンプ/IDEF を含むため FDEF ID の"
-                    "到達時スタックを証明できない")
-    return ids, None
+    ids, error, _defined, _dynamic = _scan_fdef_ids(
+        bc, blocked_ops, blocked_all)
+    return ids, f"{label}: {error}" if error is not None else None
 
 
 def _retained_chunks(font: TTFont, modes: dict[str, str],
@@ -1318,32 +1567,97 @@ def _collect_orphan_references(font: TTFont, plan: "Plan",
     # 範囲 [lo, lo+new_functions) と重なる確定ID、または証明不能
     # FDEF (new_functions>0、fpgm 置換時は新規関数が無くても) は
     # 原因として列挙する。範囲外の確定IDは受理し、maxFunctionDefs
-    # へ反映する。fpgm 自身の FDEF は BaseFDEF 算定の対象であり
-    # ここでは見ない。
+    # へ反映する。証明済み ID は証明不能 FDEF が混ざっても宣言
+    # 修復用に fdef_maxima へ残す (compiler52)。
+    # compiler52: 既存 fpgm 自身も、keep-append で新規関数を足す
+    # 場合は証明不能 FDEF があると BaseFDEF が実態より小さく
+    # 新規関数と衝突し得るため原因として列挙する (従来は粗い
+    # 最大ID走査の値を無検査で使っていた)。新規関数が無い場合の
+    # 証明不能分は宣言不足のまま残FAILとする。
+    # 他コンポーネント/Payload の IDEF 再定義は実行順序で遮断する:
+    # prep は保持/生成 fpgm の IDEF、グリフは保持/生成の全
+    # コンポーネント (自身の IDEF は命令列内順序で処理するため
+    # 除く) の IDEF が先に定義され得る。保持 fpgm 自身は他
+    # コンポーネントより先に実行されるため遮断しない。
     lo = plan.base_fdef if modes["fpgm"] == "keep-append" else 0
     hi = lo + payload.new_functions
     references: list[dict] = []
     fdef_maxima: list[tuple[int | None, int]] = []
-    for label, bc, is_fpgm, gid, name in _retained_chunks(
-            font, modes, targets):
+    chunks = list(_retained_chunks(font, modes, targets))
+    chunk_idef: list[tuple[frozenset, bool]] = []
+    for _label, bc, _is_fpgm, _gid, _name in chunks:
+        if bc is not None and 0x89 in bc:
+            _i, _e, defined, dynamic = _scan_fdef_ids(bc)
+            chunk_idef.append((defined, dynamic))
+        else:
+            chunk_idef.append((frozenset(), False))
+    payload_idef: dict[str, tuple[set, bool]] = {
+        "fpgm": (set(), False), "prep": (set(), False),
+        "glyph": (set(), False)}
+    payload_chunks = []
+    if modes["fpgm"] != "keep" and payload.fpgm:
+        payload_chunks.append(("fpgm", payload.fpgm))
+    if modes["prep"] != "keep" and payload.prep:
+        payload_chunks.append(("prep", payload.prep))
+    if modes["glyph_instr"] != "keep":
+        payload_chunks.extend(
+            ("glyph", bc) for bc in payload.glyph_instr.values() if bc)
+    for kind, bc in payload_chunks:
+        if 0x89 not in bc:
+            continue
+        _i, _e, defined, dynamic = _scan_fdef_ids(bc)
+        payload_idef[kind][0].update(defined)
+        payload_idef[kind] = (payload_idef[kind][0],
+                              payload_idef[kind][1] or dynamic)
+    retained_fpgm_idef = next(
+        (chunk_idef[n] for n, c in enumerate(chunks) if c[2]),
+        (frozenset(), False))
+    for chunk_index, (label, bc, is_fpgm, gid, name) in \
+            enumerate(chunks):
         found: list[tuple[str, str]] = []
-        if not is_fpgm and bc is not None:
-            ids, error = _retained_fdef_ids(label, bc)
+        if bc is not None and is_fpgm:
+            if modes["fpgm"] == "keep-append" \
+                    and payload.new_functions > 0:
+                _ids, error = _retained_fdef_ids(label, bc)
+                if error is not None:
+                    found.append(
+                        ("fdef", "保持 fpgm の FDEF ID 衝突を"
+                                 "証明できない: " + error))
+        elif bc is not None:
+            if gid is None:                     # prep
+                blocked = set(retained_fpgm_idef[0]) \
+                    | payload_idef["fpgm"][0]
+                blocked_all = retained_fpgm_idef[1] \
+                    or payload_idef["fpgm"][1]
+            else:                               # glyph
+                own_defined, own_dynamic = chunk_idef[chunk_index]
+                blocked = set()
+                for n, (defined, _dyn) in enumerate(chunk_idef):
+                    if n != chunk_index:
+                        blocked |= defined
+                for kind in ("fpgm", "prep", "glyph"):
+                    blocked |= payload_idef[kind][0]
+                blocked_all = payload_idef["fpgm"][1] \
+                    or payload_idef["prep"][1] \
+                    or payload_idef["glyph"][1] or any(
+                        dyn for n, (_d, dyn) in enumerate(chunk_idef)
+                        if n != chunk_index)
+            ids, error = _retained_fdef_ids(
+                label, bc, frozenset(blocked), blocked_all)
+            if ids:
+                fdef_maxima.append((gid, max(ids)))
             if error is not None:
                 if payload.new_functions > 0 or fpgm_replaced:
                     found.append(
                         ("fdef", "保持 FDEF の衝突を証明できない: "
                                  + error))
-            else:
-                if ids:
-                    fdef_maxima.append((gid, max(ids)))
-                colliding = [fid for fid in ids if lo <= fid < hi]
-                if colliding:
-                    found.append(
-                        ("fdef",
-                         f"保持 FDEF が新規関数範囲と衝突する: {label}: "
-                         f"FDEF ID {colliding[0]} が [{lo}, {hi}) 内 "
-                         "(対象に含めて除去するか、関数追加をやめること)"))
+            colliding = [fid for fid in ids if lo <= fid < hi]
+            if colliding:
+                found.append(
+                    ("fdef",
+                     f"保持 FDEF が新規関数範囲と衝突する: {label}: "
+                     f"FDEF ID {colliding[0]} が [{lo}, {hi}) 内 "
+                     "(対象に含めて除去するか、関数追加をやめること)"))
         if scan_active:
             if bc is None:
                 found.append(
