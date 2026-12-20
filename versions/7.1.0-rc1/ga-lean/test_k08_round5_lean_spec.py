@@ -195,11 +195,15 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # sub-tier; reports/compiler32-k08.md) and
 # 1041 -> 1050 in compiler33 (theorem +6 / def +3:
 # gated band6 token-less-surface df 39..54 remainder,
-# main only; reports/compiler33-k08.md).
-check("header declaration snapshot 381/571/54/43/1 = 1050 matches",
-      decl == {"theorem": 381, "def": 571, "inductive": 54,
+# main only; reports/compiler33-k08.md) and
+# 1050 -> 1073 in compiler34 (theorem +16 / def +7:
+# gated band7-surface df > 54 both-backticked
+# sub-tier, chunk target 100; reports/
+# compiler34-k08.md).
+check("header declaration snapshot 397/578/54/43/1 = 1073 matches",
+      decl == {"theorem": 397, "def": 578, "inductive": 54,
                "structure": 43, "abbrev": 1}
-      and "381/571/54/43/1 = 1050" in head, str(decl))
+      and "397/578/54/43/1 = 1073" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

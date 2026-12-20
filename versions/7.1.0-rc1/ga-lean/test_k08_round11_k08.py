@@ -947,7 +947,7 @@ for pad, want in ((4, "weak-surface"), (7, "subset"),
           got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:20000]  # round12/compiler21 header, widened compiler26
+head = main[:24000]  # widened compiler34 (header grew)  # round12/compiler21 header, widened compiler26
 check("main header: round11 subset/residual + regenerate "
       "at integration, not a proof",
       "Round 11 (K08)" in head

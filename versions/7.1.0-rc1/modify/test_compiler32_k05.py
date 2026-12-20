@@ -390,10 +390,12 @@ def main() -> int:
              G + f'glyph("A") {{ {S2} compute '
              f'{{ var y: int = g(); }} {SHP2} {ALIGN} }}',
              ['TH115']),
-            ('推移呼出_SHP1均衡形TH115保守',
+            # compiler34: g は全経路で f を呼ぶため常時
+            # リセットが証明でき、均衡形は受理化する。
+            ('推移呼出_SHP1均衡形受理',
              G + f'glyph("A") {{ {S2} compute '
              f'{{ var y: int = g(); }} {SHP1} {ALIGN} }}',
-             ['TH115']),
+             []),
             ('推移2段呼出_SHP2_TH115',
              H + f'glyph("A") {{ {S2} compute '
              f'{{ var y: int = h(); }} {SHP2} {ALIGN} }}',
@@ -401,10 +403,11 @@ def main() -> int:
             ('直接呼出_SHP1受理維持',
              F + f'glyph("A") {{ {S2} compute '
              f'{{ var y: int = f(); }} {SHP1} {ALIGN} }}', []),
-            ('ROFF_推移呼出_RTG形TH115保守',
+            # compiler34: 同上、丸めも RTG へ常時戻る。
+            ('ROFF_推移呼出_RTG形受理',
              G + f'glyph("A") {{ {wrap("ROFF[];")} compute '
              f'{{ var y: int = g(); }} {ODD100_RTG} '
-             f'{ALIGN} }}', ['TH115']),
+             f'{ALIGN} }}', []),
             ('ROFF_推移呼出_ROFF形TH115保守',
              G + f'glyph("A") {{ {wrap("ROFF[];")} compute '
              f'{{ var y: int = g(); }} {ODD100} {ALIGN} }}',

@@ -6460,15 +6460,39 @@ class Compiler:
         rnd = a[2] if a[2] == b[2] else None
         return (loop, zp, rnd)
 
+    @staticmethod
+    def _asm_apply_summary_comp(comp, cur, reset):
+        """One component of a proven fn summary applied to a
+        caller component (compiler34): ('const', v) is the
+        value on every returning path, 'id' preserves the
+        caller value on every returning path, 'may' is the
+        compiler32 join of the caller value with the reset
+        value (the restore may or may not have run), and
+        'unknown' proves nothing."""
+        if comp == 'id':
+            return cur
+        if comp == 'may':
+            return cur if cur == reset else None
+        if comp == 'unknown':
+            return None
+        return comp[1]
+
     def _asm_gap_token(self, gap, idx, state, asm_fns):
         """State after one non-structure gap token.  asm_fns
         maps fn name -> 'always' (direct-asm fn: entry/exit
-        RestoreDefaultGS runs on every call) or 'may' (a fn
+        RestoreDefaultGS runs on every call), 'may' (a fn
         that may transitively call a direct-asm fn, so the
         restore may or may not have run; compiler32 -- the
         former direct-only set preserved loop=2 across a
         transitive call and accepted the leaking SHP 2-point
-        form while rejecting the balanced 1-point form).
+        form while rejecting the balanced 1-point form), or
+        a proven summary tuple (compiler34, see
+        _asm_refine_fn_summaries) whose components are
+        applied individually, so a callee that resets on
+        every returning path pins loop/ZP/round exactly
+        like a direct-asm call while an unproven component
+        keeps the 'may' join and never widens the caller
+        state beyond it.
         Scalar statements, geometry statements (Phase 2/4/5,
         never interleaved into the Phase 3 scalar stream;
         their SLOOP batches are consumed and they issue no
@@ -6493,7 +6517,118 @@ class Compiler:
             if kind == 'may':
                 return self._asm_join_state(
                     state, self._ASM_STATE_RESET)
+            if isinstance(kind, tuple):
+                apply = self._asm_apply_summary_comp
+                reset = self._ASM_STATE_RESET
+                return (
+                    apply(kind[0], state[0], reset[0]),
+                    tuple(apply(c, cur, rst) for c, cur, rst
+                          in zip(kind[1], state[1], reset[1])),
+                    apply(kind[2], state[2], reset[2]))
         return state
+
+    def _asm_refine_fn_summaries(self, asm_fns):
+        """Refine 'may' entries of asm_fns in place to proven
+        per-component summaries (compiler34).
+
+        A 'may' fn (transitively calls a direct-asm fn, no
+        asm block of its own) was joined with the reset
+        state at every call site, so `g() { return f(); }`
+        under a proven loop=2 rejected both the leaking
+        SHP 2-point form and the balanced 1-point form even
+        though f's RestoreDefaultGS runs on every path
+        through g.  Here the fn body is evaluated with the
+        same exit-kind gap model (_asm_seq_exits) under
+        three entry states -- unknown, an alternate state
+        differing from reset in every component, and reset
+        itself.  Every modelled transition maps a component
+        to itself, to a constant, to the may-join of the two,
+        or to unknown (unmodelled structure), and components
+        never interact (a may body holds no asm block), so
+        the three outputs identify the component summary:
+        a known output from the unknown entry is a constant
+        on every returning path; alternate->alternate with
+        reset->reset is identity; alternate->unknown with
+        reset->reset is the may-join; anything else (in
+        particular an unmodelled when/stab/compose or an
+        unparseable structure, which unknowns every output)
+        proves nothing and keeps the previous component, so
+        no caller state is ever widened or narrowed beyond
+        the compiler32 'may' join on an unproven component.
+        Summaries only refine ('may' -> constant/identity,
+        at most once per component), so the caller worklist
+        terminates even for recursive/mutual call graphs
+        (recursion itself is TH019 elsewhere); a refinement
+        is accepted only against the current, already sound
+        over-approximation of every callee."""
+        may = [n for n, k in asm_fns.items() if k == 'may']
+        if not may:
+            return
+        callers = {n: set() for n in may}
+        for name in may:
+            body = self.fns[name].body
+            for i, t in enumerate(body):
+                if t.kind == 'ident' and t.text in callers \
+                        and (i == 0 or body[i - 1].text != '.') \
+                        and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    callers[t.text].add(name)
+        alt = (2, (0, 0, 0), 'ROFF')
+        flat_alt = (2, 0, 0, 0, 'ROFF')
+        flat_reset = (1, 1, 1, 1, 'RTG')
+        queue = list(may)
+        queued = set(queue)
+        while queue:
+            name = queue.pop()
+            queued.discard(name)
+            old = asm_fns[name]
+            old_comps = ['may'] * 5 if old == 'may' else \
+                [old[0], *old[1], old[2]]
+            outs = []
+            for entry in (self._ASM_STATE_UNKNOWN, alt,
+                          self._ASM_STATE_RESET):
+                exits = self._asm_seq_exits(
+                    self.fns[name].body, entry, asm_fns)
+                out = self._asm_join_maybe(
+                    exits['fall'], exits['return'])
+                if out is None or exits['break'] is not None \
+                        or exits['continue'] is not None:
+                    outs = None
+                    break
+                outs.append((out[0], *out[1], out[2]))
+            if outs is None:
+                continue
+            new_comps = []
+            for i in range(5):
+                unk, alt_out, reset_out = (outs[0][i],
+                                           outs[1][i],
+                                           outs[2][i])
+                if unk is not None:
+                    comp = ('const', unk) \
+                        if alt_out == unk \
+                        and reset_out == unk else 'unknown'
+                elif alt_out == flat_alt[i] \
+                        and reset_out == flat_reset[i]:
+                    comp = 'id'
+                elif alt_out is None \
+                        and reset_out == flat_reset[i]:
+                    comp = 'may'
+                else:
+                    comp = 'unknown'
+                if comp == 'unknown' or (
+                        old_comps[i] != 'may'
+                        and comp != old_comps[i]):
+                    comp = old_comps[i]
+                new_comps.append(comp)
+            if new_comps == old_comps:
+                continue
+            asm_fns[name] = (new_comps[0],
+                             tuple(new_comps[1:4]),
+                             new_comps[4])
+            for caller in callers[name]:
+                if caller not in queued:
+                    queue.append(caller)
+                    queued.add(caller)
 
     @classmethod
     def _asm_join_maybe(cls, a, b):
@@ -7344,6 +7479,10 @@ class Compiler:
         # may not have reset it (compiler32: the former
         # direct-only set preserved a proven loop across a
         # transitive call, accepting the leaking form).
+        # Compiler34 then refines each 'may' entry to a
+        # proven per-component summary when the callee body
+        # resets (or preserves) on every returning path;
+        # unproven components keep the 'may' join.
         asm_fns = {name: 'always'
                    for name, fn in self.fns.items()
                    if any(t.text == 'asm' for t in fn.body)}
@@ -7361,6 +7500,7 @@ class Compiler:
                        for i, t in enumerate(body)):
                     asm_fns[name] = 'may'
                     changed = True
+        self._asm_refine_fn_summaries(asm_fns)
         for body, flags, ctx, gi, fn_name in contexts:
             walk, found = self._scan_blocks(body, 'asm')
             walk(body, flags, ctx)

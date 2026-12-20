@@ -201,11 +201,13 @@ def main() -> int:
              f'{{ var cnt: int = 0; for (cnt = f(); ; '
              f'cnt = cnt + 1) {{ if (cnt == 2) {{ break; }} '
              f'cnt = cnt + 1; }} }} {SHP1} {ALIGN} }}', []),
-            ('while_cond_may呼出_SHP1_TH115保守',
+            # compiler34: g は全経路で f を呼ぶため常時
+            # リセットが証明でき、条件出口で固定される。
+            ('while_cond_推移常時呼出_SHP1受理',
              G + f'glyph("A") {{ {S2} compute '
              f'{{ var cnt: int = 1; while (g() == 1) '
              f'{{ cnt = cnt + 1; }} }} {SHP1} {ALIGN} }}',
-             ['TH115']),
+             []),
             ('for_update_may呼出_SHP2_TH115保守',
              G + f'glyph("A") {{ {S2} compute '
              f'{{ var cnt: int = 0; for (cnt = 0; cnt < 3; '
