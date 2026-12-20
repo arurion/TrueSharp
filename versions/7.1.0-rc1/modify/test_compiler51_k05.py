@@ -212,8 +212,10 @@ def main() -> int:
           scan_twilight(both) == 101)
     one = (PUSHB(1) + bytes([0x58]) + PUSHB(0) + bytes([0x15, 0x59])
            + PUSHB(100) + bytes([0x46, 0x21]))
-    check('IF片枝のみSZP2=0 合流後GC点100 -> 要求0 (残FAIL)',
-          scan_twilight(one) == 0)
+    # compiler54 追随: ZP可能集合の和集合合流で片枝のみの
+    # SZP2=0 も計上されるようになった (期待緩和ではなく計上強化)。
+    check('IF片枝のみSZP2=0 合流後GC点100 -> 要求101 (compiler54)',
+          scan_twilight(one) == 101)
     inside = (PUSHB(1) + bytes([0x58]) + PUSHB(0) + bytes([0x15])
               + PUSHB(100) + bytes([0x46, 0x21, 0x59]))
     check('IF枝内SZP2=0 GC点100 -> 要求101',

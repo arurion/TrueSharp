@@ -215,14 +215,26 @@ def main() -> int:
           ok and (f['maxp'].maxTwilightPoints,
                   f['maxp'].maxZones) == (200, 2), f"({detail})")
 
+    # --- 上界だけ証明できる形 (compiler54 追随: 区間計上で
+    # 宣言修復されるようになった。期待緩和ではなく計上強化) ---
+    bounded = [
+        ('非exact MUL RS (商範囲上界99)', PUSHB(100, 63)
+         + bytes([0x63, 0x43, 0x21]), 100),
+        ('ODD由来RS ([0,1])', PUSHW(6400) + bytes([0x56, 0x43, 0x21]),
+         2),
+        ('両枝不一致RS (合流上界100)', PUSHB(1) + bytes([0x58])
+         + PUSHB(100) + bytes([0x1B]) + PUSHB(99)
+         + bytes([0x59, 0x43, 0x21]), 101),
+    ]
+    for label, bc, want in bounded:
+        ok, detail, f = modify_src(GLYPH_SRC, prep_bc=bc, maxStorage=1)
+        check(f'保持prep {label}/宣言1 -> maxStorage={want} '
+              f'(compiler54)',
+              ok and f['maxp'].maxStorage == want, f"({detail})")
     # --- 証明できない形は従来どおり数えない (残FAIL) ---
     unproven = [
         ('動的RS (MPPEM)', bytes([0x4B, 0x43, 0x21])),
-        ('非exact MUL RS', PUSHB(100, 63) + bytes([0x63, 0x43, 0x21])),
-        ('ODD由来RS', PUSHW(6400) + bytes([0x56, 0x43, 0x21])),
         ('ROUND由来RS', PUSHW(6400) + bytes([0x68, 0x43, 0x21])),
-        ('両枝不一致RS', PUSHB(1) + bytes([0x58]) + PUSHB(100)
-         + bytes([0x1B]) + PUSHB(99) + bytes([0x59, 0x43, 0x21])),
         ('片枝のみPUSH RS', PUSHB(1) + bytes([0x58]) + PUSHB(100)
          + bytes([0x59, 0x43, 0x21])),
     ]
@@ -288,13 +300,12 @@ def main() -> int:
         got = scan(bc)[3]
         check(f'証明 twilight: {label} -> {want}', got == want,
               f"(got={got})")
+    # compiler54 追随: 非exact MUL・ODD・両枝不一致は区間上界で
+    # 数えられるようになったため zero_forms から外し、上界形は
+    # test_compiler54_k05 で固定する。
     zero_forms = [
-        ('非exact MUL RS', PUSHB(100, 63) + bytes([0x63, 0x43])),
         ('DIV 0除算 RS', PUSHB(100, 0) + bytes([0x62, 0x43])),
-        ('ODD由来RS', PUSHW(6400) + bytes([0x56, 0x43])),
         ('ROUND由来RS', PUSHW(6400) + bytes([0x68, 0x43])),
-        ('両枝不一致RS', PUSHB(1) + bytes([0x58]) + PUSHB(100)
-         + bytes([0x1B]) + PUSHB(99) + bytes([0x59, 0x43])),
         ('深さ不一致合流RS', PUSHB(1) + bytes([0x58]) + PUSHB(100)
          + bytes([0x1B]) + PUSHB(100, 7) + bytes([0x59, 0x43])),
         ('片枝POP分岐前PUSH RS', PUSHB(100, 1)

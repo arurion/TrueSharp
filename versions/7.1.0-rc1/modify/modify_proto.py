@@ -701,6 +701,453 @@ def _fold_unary(op: int, a: int | None) -> int | None:
     return ceil if ceil <= 2**31 - 1 else None
 
 
+# --- 証明区間 (compiler54) --------------------------------------------------
+#
+# compiler54: 保持コードの2走査 (_scan_fdef_ids と
+# _scan_constant_resources) は定数 exact のみを追跡していたため、
+# 上界だけ証明できる添字・点番号 (両枝不一致の合流 100/99、
+# ODD/EVEN 結果 [0,1]、MIN(MPPEM,100)、MIN(ROUND[..],100) の
+# クランプ、非 exact MUL/DIV の商範囲) や、単点へ潰れる区間
+# (MAX(MIN(MPPEM,100),100) 等の SZP/SLOOP/SRP/IDEF opcode/
+# FDEF ID/デルタ個数) が要求量・確定値へ反映されず、宣言不足・
+# 割当ベース衝突・全面停止のまま受理されていた (実測は
+# test_compiler54_k05)。生成側 asm/raw 解析は compiler41-45 で
+# 証明区間 [lo, hi] (端が None は未証明) を持ち、保持側だけが
+# exact のみだった規則乖離が根本原因である。本弾は両走査の
+# スタック要素を区間とし (exact は単点区間)、資源要求量は
+# 証明済み上界 hi で数え、ID/opcode/個数等の確定が要る箇所は
+# 単点区間だけを確定とする。区間規則は生成側と同一
+# (storage_plan._ml_interval_fixed の複写。modify_proto は
+# storage_plan へ依存しないため複写し、一致は
+# test_compiler54_k05 が照合する。ABS/NEG の -2^31 単点だけは
+# _fold_unary に合わせて複写元より厳しく未証明とする)。
+# ODD/EVEN は [0,1]、列内 setter で証明できた平坦丸めモード
+# 下で同点でなければ単点。ROUND/NROUND 自体はエンジン補償が
+# 固定されないため未証明のままで、クランプで上界が証明できる
+# 場合だけ要求量へ入る。MPPEM の下界 0 (仕様7.3.4節1項) は
+# 呼出側が与え、MPS/GETINFO/GC/MD/RS/RCVT は未証明のまま。
+# 入口スタック・入口状態は仮定しない。
+
+_UNKNOWN_IV = (None, None)
+# 区間を更新する単項演算 (ODD/EVEN を含む)。ROUND/NROUND
+# (0x68..0x6F) は結果未証明として別に扱う。
+_UNARY_INTERVAL_OPS = _UNARY_FOLD_OPS | frozenset((0x56, 0x57))
+
+
+def _iv_exact(iv) -> int | None:
+    """単点区間の正確値。単点でなければ None。"""
+    lo, hi = iv
+    return lo if lo is not None and lo == hi else None
+
+
+def _iv_union(a, b):
+    """分岐合流の区間和集合。未証明端は未証明のまま。"""
+    lo = min(a[0], b[0]) if a[0] is not None and b[0] is not None \
+        else None
+    hi = max(a[1], b[1]) if a[1] is not None and b[1] is not None \
+        else None
+    return (lo, hi)
+
+
+def _wrap32(v):
+    return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
+
+
+# tsc._ROUND_MODES / tsc._round_value の複写 (compiler31)。
+_ROUND_MODES = {0x18: 'RTG', 0x19: 'RTHG', 0x3D: 'RTDG',
+                   0x7C: 'RUTG', 0x7D: 'RDTG', 0x7A: 'ROFF'}
+
+
+def _round_value(mode, v):
+    """tsc._round_value の複写: 平坦な丸めモードでの丸め値、
+    モード未知・同点 (tie) では None。"""
+    if mode == 'RTG':
+        if v % 64 == 32: return None
+        r = ((v + 32) // 64) * 64
+    elif mode == 'RTHG':
+        if v % 64 == 0: return None
+        r = (v // 64) * 64 + 32
+    elif mode == 'RTDG':
+        if v % 32 == 16: return None
+        r = ((v + 16) // 32) * 32
+    elif mode == 'RUTG':
+        r = -((-v) // 64) * 64
+    elif mode == 'RDTG':
+        r = (v // 64) * 64
+    elif mode == 'ROFF':
+        r = v
+    else:
+        return None
+    return _wrap32(r)
+
+
+def _interval_fixed(b, x, y=None, round_mode=None):
+    """Proven interval (lo, hi) of one raw result
+    (compiler42; either end may be None = unproven).
+
+    x is the operand interval (lo, hi); for a binary op
+    y is the top-of-stack operand and x the one below
+    it.  This extends the compiler41 upper-bound stack
+    with lower bounds, so a value clamped on both sides
+    (MAX(MIN(v, 5), 0) and the like) keeps a proven
+    interval through ABS/NEG/ADD/SUB/MUL/DIV, and an
+    interval that collapses to one point
+    (MAX(MIN(v, 2), 2), MUL by 0, AND with 0, a
+    comparison the intervals decide, ...) proves the
+    exact value even though the operand is dynamic --
+    including a ROUND/NROUND or SROUND-ODD result
+    clamped to a single point, whose own value stays
+    unproven.  Only rules that hold for every operand
+    value, signed-32-bit wrap included, are used: an
+    ADD/SUB interval needs the whole sum/difference
+    range inside int32 (otherwise wrap can carry the
+    result past either end), apart from the one-sided
+    constant-sign rules of compiler41 and their lower
+    mirrors; ABS/NEG prove nothing when the operand
+    may be -2**31 (its negation wraps); MUL/DIV need
+    an intermediate product inside int32, and the
+    result is bracketed by floor/ceil of the exact
+    F26Dot6 quotient range, so no rounding
+    convention (nearest, truncating, floor or
+    ceiling) can leave the interval.  compiler44:
+    an ADD/SUB end proven on both operands, a MUL
+    end attained at a corner of proven operand ends,
+    and a DIV with a proven-sign divisor (the
+    dividend interval itself proven) also prove
+    their end when only the other end is unproven:
+    the unproven end is read as the int32 extreme
+    it cannot pass for the wrap/intermediate check
+    only, and that implicit extreme is never itself
+    claimed as an end (MPPEM itself still has no
+    upper bound; the DIV far corner quotient has
+    absolute value below 1 by the intermediate
+    bound, so the end it determines is only the
+    -1/0/1 sign end).
+    ROUND/NROUND prove no interval (engine
+    compensation is not fixed); the one proven
+    measurement bound, MPPEM >= 0 (spec 7.3.4 item 1),
+    is supplied by the caller for the 0-pop MPPEM
+    result.  MPS/GETINFO/GC/MD/RS/RCVT and DEPTH (entry
+    depth is not assumed in the retained scans) stay
+    unproven.
+    tsc._interval_fixed の複写 (compiler42)。
+    fullpath._asm_interval と同一規則。"""
+    name = {0x50: 'LT', 0x51: 'LTEQ', 0x52: 'GT',
+            0x53: 'GTEQ', 0x54: 'EQ', 0x55: 'NEQ',
+            0x56: 'ODD', 0x57: 'EVEN', 0x5A: 'AND',
+            0x5B: 'OR', 0x5C: 'NOT', 0x60: 'ADD',
+            0x61: 'SUB', 0x62: 'DIV', 0x63: 'MUL',
+            0x64: 'ABS', 0x65: 'NEG', 0x66: 'FLOOR',
+            0x67: 'CEILING', 0x8B: 'MAX',
+            0x8C: 'MIN'}.get(b)
+    if name is None:
+        return (None, None)
+    xlo, xhi = x
+    wrap = _wrap32
+    single = lambda iv: iv[0] is not None and iv[0] == iv[1]
+    nonzero = lambda iv: (iv[0] is not None and iv[0] > 0) \
+        or (iv[1] is not None and iv[1] < 0)
+    if y is None:
+        if name in ('ODD', 'EVEN'):
+            if single(x):
+                rv = _round_value(
+                    round_mode, xlo)
+                if rv is not None:
+                    odd = (rv >> 6) & 1
+                    v = int(odd if name == 'ODD'
+                            else not odd)
+                    return (v, v)
+            return (0, 1)
+        if name == 'NOT':
+            if single(x) and xlo == 0:
+                return (1, 1)
+            if nonzero(x):
+                return (0, 0)
+            return (0, 1)
+        if name == 'ABS':
+            if single(x):
+                if xlo == -2 ** 31:
+                    # compiler54: wrap か飽和か固定されないため
+                    # _fold_unary と同じく証明しない (複写元より厳しい)。
+                    return (None, None)
+                v = wrap(abs(xlo))
+                return (v, v)
+            if xlo is not None and xlo >= 0:
+                return (xlo, xhi)
+            if xlo is not None and xlo > -2 ** 31:
+                if xhi is not None and xhi <= 0:
+                    return (-xhi, -xlo)
+                if xhi is not None:
+                    return (0, max(-xlo, xhi))
+                return (0, None)
+            return (None, None)
+        if name == 'NEG':
+            if single(x):
+                if xlo == -2 ** 31:
+                    return (None, None)  # ABS と同じく証明しない
+                v = wrap(-xlo)
+                return (v, v)
+            if xlo is not None and xlo > -2 ** 31:
+                return (-xhi if xhi is not None else None,
+                        -xlo)
+            return (None, None)
+        if name == 'FLOOR':
+            # compiler43: upper end floor64(xhi), so
+            # FLOOR of [64, 127] is the single point 64.
+            return ((xlo >> 6) << 6
+                    if xlo is not None else None,
+                    (xhi >> 6) << 6
+                    if xhi is not None else None)
+        if name == 'CEILING':
+            # compiler43: ceil64 of both ends (CEILING
+            # of [65, 128] is 128), only when no input
+            # can overflow int32 (ceil64(2**31 - 1) is
+            # 2**31; wrap vs saturate is not fixed, so
+            # a possibly-overflowing interval proves
+            # neither end).
+            if xhi is None or -((-xhi >> 6) << 6) \
+                    > 2 ** 31 - 1:
+                return (None, None)
+            return (-((-xlo >> 6) << 6)
+                    if xlo is not None else None,
+                    -((-xhi >> 6) << 6))
+        return (None, None)
+    ylo, yhi = y
+    if name == 'MIN':
+        his = [v for v in (xhi, yhi) if v is not None]
+        return (min(xlo, ylo)
+                if xlo is not None and ylo is not None
+                else None,
+                min(his) if his else None)
+    if name == 'MAX':
+        los = [v for v in (xlo, ylo) if v is not None]
+        return (max(los) if los else None,
+                max(xhi, yhi)
+                if xhi is not None and yhi is not None
+                else None)
+    if name == 'ADD':
+        # compiler44: a proven end on each operand
+        # (xhi and yhi, or xlo and ylo) proves that
+        # end of the sum when the whole sum range,
+        # with an unproven end read as the int32
+        # extreme it cannot pass, stays inside
+        # int32, so no wrap can carry the result
+        # past the claimed end.  The implicit
+        # extreme itself is never claimed.  The
+        # former rule needed both intervals or a
+        # single constant operand, so e.g.
+        # MIN(MPPEM, 5) + MIN(MPS, 0) (<= 5) had
+        # no upper bound and its MAX(..., 0) Zone 0
+        # point was counted as zero twilight.  The
+        # single-constant rules are kept and merged
+        # so no formerly proven end is lost.
+        lo = hi = None
+        if xlo is not None and ylo is not None \
+                and xlo + ylo >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                + (yhi if yhi is not None
+                   else 2 ** 31 - 1) <= 2 ** 31 - 1:
+            lo = xlo + ylo
+        if xhi is not None and yhi is not None \
+                and xhi + yhi <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                + (ylo if ylo is not None
+                   else -2 ** 31) >= -2 ** 31:
+            hi = xhi + yhi
+        for civ, oiv in ((x, y), (y, x)):
+            if single(civ):
+                c = civ[0]
+                if c >= 0 and oiv[1] is not None \
+                        and oiv[1] + c <= 2 ** 31 - 1:
+                    v = oiv[1] + c
+                    hi = v if hi is None else min(hi, v)
+                if c <= 0 and oiv[0] is not None \
+                        and oiv[0] + c >= -2 ** 31:
+                    v = oiv[0] + c
+                    lo = v if lo is None else max(lo, v)
+        return (lo, hi)
+    if name == 'SUB':
+        # compiler44: as for ADD, xhi - ylo (or
+        # xlo - yhi) is proven when both ends are
+        # proven and the whole difference range,
+        # unproven ends read as int32 extremes,
+        # stays inside int32.  The former rule
+        # needed both intervals or a single
+        # subtrahend, so 5 - MPPEM (<= 5, since
+        # MPPEM >= 0) had no upper bound and its
+        # MAX(..., 0) Zone 0 point was counted as
+        # zero twilight, and MAX(5 - MPPEM, 5)
+        # did not collapse to the single point 5.
+        # The single-subtrahend rules are kept and
+        # merged so no formerly proven end is lost.
+        lo = hi = None
+        if xlo is not None and yhi is not None \
+                and xlo - yhi >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                - (ylo if ylo is not None
+                   else -2 ** 31) <= 2 ** 31 - 1:
+            lo = xlo - yhi
+        if xhi is not None and ylo is not None \
+                and xhi - ylo <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                - (yhi if yhi is not None
+                   else 2 ** 31 - 1) >= -2 ** 31:
+            hi = xhi - ylo
+        if single(y):
+            c = ylo
+            if c <= 0 and xhi is not None \
+                    and xhi - c <= 2 ** 31 - 1:
+                v = xhi - c
+                hi = v if hi is None else min(hi, v)
+            if c >= 0 and xlo is not None \
+                    and xlo - c >= -2 ** 31:
+                v = xlo - c
+                lo = v if lo is None else max(lo, v)
+        return (lo, hi)
+    if name in ('LT', 'LTEQ', 'GT', 'GTEQ', 'EQ', 'NEQ'):
+        if name == 'LT':
+            t = xhi is not None and ylo is not None \
+                and xhi < ylo
+            f = xlo is not None and yhi is not None \
+                and xlo >= yhi
+        elif name == 'LTEQ':
+            t = xhi is not None and ylo is not None \
+                and xhi <= ylo
+            f = xlo is not None and yhi is not None \
+                and xlo > yhi
+        elif name == 'GT':
+            t = xlo is not None and yhi is not None \
+                and xlo > yhi
+            f = xhi is not None and ylo is not None \
+                and xhi <= ylo
+        elif name == 'GTEQ':
+            t = xlo is not None and yhi is not None \
+                and xlo >= yhi
+            f = xhi is not None and ylo is not None \
+                and xhi < ylo
+        elif name == 'EQ':
+            t = single(x) and single(y) and xlo == ylo
+            f = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+        else:
+            t = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+            f = single(x) and single(y) and xlo == ylo
+        if t:
+            return (1, 1)
+        if f:
+            return (0, 0)
+        return (0, 1)
+    if name == 'AND':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        if nonzero(x) and nonzero(y):
+            return (1, 1)
+        return (0, 1)
+    if name == 'OR':
+        if nonzero(x) or nonzero(y):
+            return (1, 1)
+        if single(x) and xlo == 0 \
+                and single(y) and ylo == 0:
+            return (0, 0)
+        return (0, 1)
+    if name == 'MUL':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        # compiler44: the product range is taken
+        # over the operand rectangles with an
+        # unproven end read as the int32 extreme
+        # it cannot pass, for the intermediate
+        # product check; an end of the result is
+        # claimed only when the extreme product
+        # is attained at a corner whose both
+        # coordinates are proven operand ends, so
+        # the implicit extreme's magnitude is
+        # never claimed (MIN(MPPEM, 1) * MPPEM
+        # proves lo = 0 but no upper bound, and
+        # its MIN(..., 5) ABS Zone 0 point is now
+        # counted; formerly both intervals had to
+        # be proven and it counted as zero).
+        xs = [(xlo, True) if xlo is not None
+              else (-2 ** 31, False),
+              (xhi, True) if xhi is not None
+              else (2 ** 31 - 1, False)]
+        ys = [(ylo, True) if ylo is not None
+              else (-2 ** 31, False),
+              (yhi, True) if yhi is not None
+              else (2 ** 31 - 1, False)]
+        corners = [(a * b, pa and pb)
+                   for a, pa in xs for b, pb in ys]
+        pmin = min(p for p, _pr in corners)
+        pmax = max(p for p, _pr in corners)
+        if abs(pmin) <= 2 ** 31 - 1 \
+                and abs(pmax) <= 2 ** 31 - 1:
+            lo = pmin // 64 if any(
+                p == pmin and pr
+                for p, pr in corners) else None
+            hi = -((-pmax) // 64) if any(
+                p == pmax and pr
+                for p, pr in corners) else None
+            return (lo, hi)
+        return (None, None)
+    if name == 'DIV':
+        if single(x) and xlo == 0 and nonzero(y):
+            return (0, 0)
+        # compiler44: the divisor needs only a
+        # proven sign (ylo > 0 or yhi < 0); its
+        # unproven far end is read as the int32
+        # extreme it cannot pass for the quotient
+        # range.  That far corner quotient has
+        # absolute value below 1 (the numerator
+        # is below 2**31 in absolute value by
+        # the intermediate bound), so the end it
+        # determines is only the -1/0/1 sign end,
+        # never the implicit extreme's magnitude.
+        # The dividend interval itself must still
+        # be proven on both ends (an unproven end
+        # could overflow x * 64).  Formerly both
+        # intervals had to be proven, so e.g.
+        # MIN(MPPEM, 5) / MAX(MPPEM, 1) (<= 320)
+        # had no upper bound and its Zone 0
+        # point was counted as zero twilight.
+        if xlo is not None and xhi is not None \
+                and ((ylo is not None and ylo > 0)
+                     or (yhi is not None
+                         and yhi < 0)) \
+                and xlo >= -(2 ** 31 - 1) // 64 \
+                and xhi <= (2 ** 31 - 1) // 64:
+            # Exact quotient range of (x * 64) / y over
+            # the corners, as (num, den) with den > 0.
+            corners = []
+            for a in (xlo * 64, xhi * 64):
+                for b in (ylo if ylo is not None
+                          else -2 ** 31,
+                          yhi if yhi is not None
+                          else 2 ** 31 - 1):
+                    corners.append((a, b) if b > 0
+                                   else (-a, -b))
+            lo = min(n // d for n, d in corners)
+            hi = max(-((-n) // d) for n, d in corners)
+            if all(n % d == 0 for n, d in corners) \
+                    and len({n // d
+                             for n, d in corners}) == 1:
+                v = corners[0][0] // corners[0][1]
+                return (v, v)
+            return (lo, hi)
+        return (None, None)
+    return (None, None)
+
+
 # --- 既存 FDEF 最大ID -------------------------------------------------------
 #
 # compiler52: 保持 FDEF ID の証明範囲拡大。従来は既存 fpgm の最大IDを
@@ -737,6 +1184,10 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
     IDEF・PUSH 系/IDEF 自体の再定義の有無で、呼出側が他命令列の
     証明を止めるために使う。固定スタック効果表 _CONST_EFFECT は
     compiler50 の定数資源走査と共用する (後方で定義、呼出時参照)。
+    compiler54: スタック要素は証明区間とし、単点へ潰れる区間
+    (クランプ・ODD/EVEN・分岐合流等) の ID/opcode/個数も確定と
+    する。非単点区間の ID は上界が証明できても確定とはせず
+    証明不能のまま残す (衝突判定の誤拒否を増やさない)。
     """
     ids: list[int] = []
     defined: set[int] = set()
@@ -763,16 +1214,19 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
              "得るため FDEF ID を証明できない")
         return ids, error, frozenset(), False
 
-    stack: list[int | None] = []
-    # FDEF/IDEF 本体へ入る前の (stack, IF フレーム, jump_seen) 退避。
+    stack: list[tuple] = []                     # 証明区間の列
+    # FDEF/IDEF 本体へ入る前の (stack, IF フレーム, jump_seen,
+    # 丸めモード) 退避。
     saved: list[tuple] = []
-    # IF フレーム: [入口 stack, then 出口 stack, 入口 jump, then jump]。
+    # IF フレーム: [入口 stack, then 出口 stack, 入口 jump,
+    # then jump, 入口丸め, then 丸め]。
     if_frames: list[list] = []
     jump_seen = False
+    round_mode: str | None = None               # 入口は仮定しない
 
     def pad(n: int) -> None:
         if len(stack) < n:
-            stack[:0] = [None] * (n - len(stack))
+            stack[:0] = [_UNKNOWN_IV] * (n - len(stack))
 
     i = 0
     while i < len(bc):
@@ -786,13 +1240,14 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
                     fail("PUSH 系再定義以後の FDEF ID を証明できない")
                 break
             stack = []
+            round_mode = None
             continue
         if 0xB0 <= op <= 0xB7:                  # PUSHB[n]
             n = op - 0xAF
             if i + n > len(bc):
                 fail("PUSHB オペランドが切断している")
                 break
-            stack.extend(bc[i:i + n])
+            stack.extend((v, v) for v in bc[i:i + n])
             i += n
             continue
         if 0xB8 <= op <= 0xBF:                  # PUSHW[n]
@@ -801,8 +1256,9 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
                 fail("PUSHW オペランドが切断している")
                 break
             for k in range(n):
-                stack.append(struct.unpack(
-                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+                v = struct.unpack(
+                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0]
+                stack.append((v, v))
             i += 2 * n
             continue
         if op in (0x40, 0x41):                  # NPUSHB / NPUSHW
@@ -816,16 +1272,17 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
                 fail("NPUSH オペランドが切断している")
                 break
             if op == 0x40:
-                stack.extend(bc[i:i + n])
+                stack.extend((v, v) for v in bc[i:i + n])
             else:
                 for k in range(n):
-                    stack.append(struct.unpack(
-                        ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+                    v = struct.unpack(
+                        ">h", bc[i + 2 * k:i + 2 * k + 2])[0]
+                    stack.append((v, v))
             i += size
             continue
         if op == 0x89:                          # IDEF
             pad(1)
-            opcode = stack.pop()
+            opcode = _iv_exact(stack.pop())
             if opcode is None:
                 idef_dynamic = True
                 if 0x2C in bc[i:]:
@@ -845,14 +1302,15 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
                     fail("構造 opcode 再定義以後の FDEF ID を"
                          "証明できない")
                     break
-            saved.append((stack, if_frames, jump_seen))
+            saved.append((stack, if_frames, jump_seen, round_mode))
             stack = []
             if_frames = []
             jump_seen = False
+            round_mode = None
             continue
         if op == 0x2C:                          # FDEF
             pad(1)
-            fid = stack.pop()
+            fid = _iv_exact(stack.pop())
             if jump_seen:
                 fail("ジャンプ以後の FDEF ID を証明できない")
             elif fid is None:
@@ -861,69 +1319,87 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
                 fail(f"FDEF ID {fid} が範囲外で証明できない")
             else:
                 ids.append(fid)
-            saved.append((stack, if_frames, jump_seen))
+            saved.append((stack, if_frames, jump_seen, round_mode))
             stack = []
             if_frames = []
             jump_seen = False
+            round_mode = None
             continue
         if op == 0x2D:                          # ENDF
             if saved:
-                stack, if_frames, jump_seen = saved.pop()
+                stack, if_frames, jump_seen, round_mode = saved.pop()
             else:
                 fail("対応する FDEF/IDEF のない ENDF がある")
                 stack = []
                 if_frames = []
+                round_mode = None
             continue
         if op == 0x58:                          # IF
             pad(1)
             stack.pop()
-            if_frames.append([list(stack), None, jump_seen, None])
+            if_frames.append([list(stack), None, jump_seen, None,
+                              round_mode, None])
             continue
         if op == 0x1B:                          # ELSE
             if if_frames and if_frames[-1][1] is None:
                 if_frames[-1][1] = list(stack)
                 if_frames[-1][3] = jump_seen
+                if_frames[-1][5] = round_mode
                 stack = list(if_frames[-1][0])
                 jump_seen = if_frames[-1][2]
+                round_mode = if_frames[-1][4]
             else:
                 stack = []
+                round_mode = None
             continue
-        if op == 0x59:                          # EIF: 両枝一致分のみ保持
+        if op == 0x59:                          # EIF: 区間和集合で合流
             if if_frames:
-                entry, then_exit, entry_jump, then_jump = \
-                    if_frames.pop()
+                (entry, then_exit, entry_jump, then_jump,
+                 entry_round, then_round) = if_frames.pop()
                 then_stack = then_exit if then_exit is not None \
                     else entry
                 then_j = then_jump if then_exit is not None \
                     else entry_jump
+                then_r = then_round if then_exit is not None \
+                    else entry_round
                 jump_seen = jump_seen or bool(then_j)
+                round_mode = then_r if then_r == round_mode else None
                 if len(then_stack) == len(stack):
-                    stack = [a if a == b else None
+                    stack = [_iv_union(a, b)
                              for a, b in zip(then_stack, stack)]
                 else:
                     stack = []
             else:
                 stack = []
+                round_mode = None
             continue
         if op in (0x1C, 0x78, 0x79):            # JMPR/JROT/JROF
             jump_seen = True
             stack = []
+            round_mode = None
             continue
         if op in (0x2A, 0x2B, 0x91):            # LOOPCALL/CALL/GETVARIATION
             stack = []
+            round_mode = None
             continue
         if op in _BINARY_FOLD_OPS:
-            # 二項演算の定数畳み込み (規則は _fold_binary、資源
-            # 走査と共用)。
+            # 二項演算の区間更新 (compiler54。exact は単点区間と
+            # して _fold_binary と一致し、非 exact MUL/DIV 等は
+            # 商範囲の区間になる。資源走査と共用)。
             pad(2)
             a = stack.pop()
             c = stack.pop()
-            stack.append(_fold_binary(op, c, a))
+            stack.append(_interval_fixed(op, c, a))
             continue
-        if op in _UNARY_FOLD_OPS:
-            # NOT/ABS/NEG/FLOOR/CEILING (規則は _fold_unary)。
+        if op in _UNARY_INTERVAL_OPS:
+            # NOT/ABS/NEG/FLOOR/CEILING・ODD/EVEN の区間更新。
             pad(1)
-            stack.append(_fold_unary(op, stack.pop()))
+            stack.append(_interval_fixed(
+                op, stack.pop(), round_mode=round_mode))
+            continue
+        if 0x68 <= op <= 0x6F:                  # ROUND/NROUND: 未証明
+            pad(1)
+            stack[-1] = _UNKNOWN_IV
             continue
         if op == 0x20:                          # DUP
             pad(1)
@@ -941,17 +1417,24 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
             stack[-1], stack[-2] = stack[-2], stack[-1]
             continue
         if op == 0x24:                          # DEPTH
-            stack.append(None)
+            stack.append(_UNKNOWN_IV)
             continue
         if op == 0x25:                          # CINDEX
             pad(1)
-            k = stack[-1]
-            stack[-1] = stack[-1 - k] if (
-                k is not None and 1 <= k < len(stack)) else None
+            klo, khi = stack[-1]
+            if klo is not None and khi is not None \
+                    and 1 <= klo <= khi < len(stack):
+                # 候補全ての区間和集合 (単点 k は従来どおり)。
+                cand = stack[-1 - klo]
+                for k in range(klo + 1, khi + 1):
+                    cand = _iv_union(cand, stack[-1 - k])
+                stack[-1] = cand
+            else:
+                stack[-1] = _UNKNOWN_IV
             continue
         if op == 0x26:                          # MINDEX
             pad(1)
-            k = stack.pop()
+            k = _iv_exact(stack.pop())
             if k is not None and 1 <= k <= len(stack):
                 stack.append(stack.pop(len(stack) - k))
             else:
@@ -965,7 +1448,7 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
         if op in (0x5D, 0x71, 0x72, 0x73, 0x74, 0x75):
             # DELTAP/DELTAC: 頂上が件数 k、その下に k 組。
             pad(1)
-            k = stack[-1]
+            k = _iv_exact(stack[-1])
             if k is None or k < 0 or len(stack) < 2 * k + 1:
                 stack = []
             else:
@@ -980,12 +1463,19 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
         if effect is None:
             # 予約・未知 opcode: 1 バイトとして読み飛ばし未知化。
             stack = []
+            round_mode = None
             continue
         pops, pushes = effect
         pad(pops)
         if pops:
             del stack[len(stack) - pops:]
-        stack.extend([None] * pushes)
+        if op in _ROUND_MODES:
+            round_mode = _ROUND_MODES[op]
+        elif op in (0x76, 0x77):                # SROUND/S45ROUND
+            round_mode = None
+        # MPPEM は下界 0 のみ証明できる (仕様7.3.4節1項)。
+        stack.extend([(0, None)] if op == 0x4B
+                     else [_UNKNOWN_IV] * pushes)
     if saved:
         fail("FDEF/IDEF が ENDF で閉じていない")
     return ids, error, frozenset(defined), idef_dynamic
@@ -1830,6 +2320,23 @@ def _check_orphan_references(font: TTFont, plan: "Plan",
 # Zone 0 計上は全面停止でなく当該 opcode の遮断だけになる)。
 # 非 exact MUL/DIV・ODD/EVEN・ROUND/NROUND・動的値・両枝
 # 不一致・深さ不一致合流は従来どおり数えない (残FAIL)。
+#
+# compiler54: 生成側 asm/raw 解析 (compiler41-45) が証明区間
+# [lo, hi] を持つのに保持側だけが exact のみだったため、上界
+# だけ証明できる添字・点番号 (両枝不一致 100/99 の合流、
+# ODD/EVEN [0,1]、MIN(MPPEM,100)、MIN(ROUND[..],100) 等の
+# クランプ、非 exact MUL/DIV の商範囲) と単点区間の
+# SZP/SLOOP/SRP/IDEF opcode が宣言へ反映されず素通しした
+# (実測: いずれも要求量0)。スタック要素を証明区間とし
+# (規則は _interval_fixed、FDEF ID 証明と共用)、要求量は
+# 証明済み上界で数える。ZP は明示 SZP* で証明できる可能集合
+# ({0}・{1}・{0,1})、RP/loop は証明済み有限上界を追跡し、
+# 分岐合流は可能集合の和集合・上界の最大とする (片枝のみの
+# SZP2=0 や両枝 0/1 でも Zone 0 参照を数える。入口・呼出・
+# ジャンプ越しの状態は従来どおり数えない)。loop 消費命令の
+# 後は loop=1 へ戻ることが証明できるため、未知 loop の消費
+# 後でも次の点群を数える。ROUND/NROUND 自体・上界の証明
+# できない動的値・深さ不一致合流は従来どおり数えない。
 
 # 定数資源走査の対象 opcode が命令列に現れるかの高速ゲート。
 # MIRP (0xE0..0xFF) は最大バイトで見る。
@@ -1910,23 +2417,25 @@ def _scan_constant_resources(
         bc: bytes, twilight_blocked_ops=frozenset(),
         twilight_blocked_all: bool = False,
 ) -> tuple[int, int, int, int, frozenset, bool]:
-    """命令列の定数資源要求。
+    """命令列の資源要求。
 
     戻り値は (storage_req, cvt_req, idef_count, twilight_req,
-    idef_defined_ops, idef_dynamic)。定数スタック (int または
-    未知 None) を模擬し、WS/RS・CVT 参照・MIRP・DELTAC の
-    定数添字と IDEF の個数を数える (compiler50)。あわせて
-    ZP0/1/2・RP0/1/2・loop の証明状態を追跡し、該当 Zone
-    レジスタが明示 SZP* で 0 と証明でき点番号が非負定数の
-    Zone 0 参照だけを twilight_req へ数える (compiler51。
-    入口状態は仮定せず未知。呼出・ジャンプ・再定義 opcode の
-    実行・分岐合流で証明が切れた状態は未知化する。FDEF/IDEF
-    本体は入口未知の新セグメントとして走査し、定義自体は
-    外側状態を変えない)。証明できない形 (動的添字/点番号、
-    未知化したスタック、予約 opcode 以後、他コンポーネント
-    等の IDEF で再定義され得る opcode) は数えずに落とす
-    (過小側のみ)。要求量は添字/点番号+1 を 65,535 で頭打ち
-    とする (それ以上は uint16 宣言では賄えず残FAIL)。
+    idef_defined_ops, idef_dynamic)。証明区間スタックを模擬し、
+    WS/RS・CVT 参照・MIRP・DELTAC の添字上界と IDEF の個数を
+    数える (compiler50/54)。あわせて ZP0/1/2 の可能集合・
+    RP0/1/2・loop の証明済み上界・平坦丸めモードを追跡し、
+    明示 SZP* で Zone レジスタが 0 になり得ると証明でき
+    点番号上界が証明できる Zone 0 参照だけを twilight_req へ
+    数える (compiler51/54。入口状態は仮定せず未知。呼出・
+    ジャンプ・再定義 opcode の実行で証明が切れた状態は
+    未知化し、分岐合流は可能集合の和集合・上界の最大とする。
+    FDEF/IDEF 本体は入口未知の新セグメントとして走査し、
+    定義自体は外側状態を変えない)。証明できない形 (上界の
+    証明できない動的添字/点番号、未知化したスタック、予約
+    opcode 以後、他コンポーネント等の IDEF で再定義され得る
+    opcode) は数えずに落とす (過小側のみ)。要求量は上界+1 を
+    65,535 で頭打ちとする (それ以上は uint16 宣言では賄えず
+    残FAIL)。
     idef_defined_ops は定数 opcode の IDEF 定義集合、
     idef_dynamic は動的 opcode の IDEF・PUSH 系/IDEF 自体の
     再定義・走査打ち切り後に残る IDEF の有無で、呼出側が
@@ -1935,62 +2444,85 @@ def _scan_constant_resources(
     _fold_binary/_fold_unary (exact MUL/DIV・FLOOR/CEILING・
     比較/論理・NOT を含む) で、分岐合流では状態に加えて
     stack も両枝一致分だけ保持する。
+    compiler54: スタック要素は証明区間 (_interval_fixed、
+    FDEF ID 証明と共用) で、分岐合流は区間和集合、状態は
+    ZP 可能集合の和集合と RP/loop 上界の最大で合流する。
     """
     if not bc or (max(bc) < 0xE0
                   and not any(op in bc for op in _RESOURCE_OPS)):
         return (0, 0, 0, 0, frozenset(), False)
     storage_req = cvt_req = idef_count = twilight_req = 0
-    stack: list[int | None] = []
+    stack: list[tuple] = []                     # 証明区間の列
     # FDEF/IDEF 本体へ入る前の (stack, 状態, IF フレーム) 退避。
     saved: list[tuple] = []
     defined: set[int] = set()
     idef_dynamic = False
-    # 証明状態。入口は仮定せず未知 (None)。
-    zp: list[int | None] = [None, None, None]
-    rp: list[int | None] = [None, None, None]
-    loop: int | None = None
+    # 証明状態 (compiler54)。入口は仮定せず未知とする。
+    # zp は明示 SZP* で証明できる可能集合 (空集合は未知・
+    # 0/1 のどちらとも証明できない状態で、Zone 0 計上しない)。
+    # rp_hi/loop_hi は証明済み有限上界の最大 (None は数えられる
+    # 上界が無い状態)。要求量は最大値の計上なので、片枝でだけ
+    # 証明できる上界も合流後に残してよい。
+    zp: list[frozenset] = [frozenset()] * 3
+    rp_hi: list[int | None] = [None, None, None]
+    loop_hi: int | None = None
+    round_mode: str | None = None
     # IF フレーム: [入口状態, then 出口状態 (ELSE 前は None),
     # 入口 stack, then 出口 stack (ELSE 前は None)]。
     # compiler53: 状態だけでなく stack も両枝合流する (従来は
     # ELSE/EIF で stack を捨てていたため、両枝で同じ添字・点番号を
     # 積む形や分岐前に積んだ添字を分岐後に使う形を数えられず
     # 宣言不足のまま素通しした。FDEF ID 証明の合流と同形)。
+    # compiler54: 合流は区間和集合・ZP 可能集合の和集合・
+    # RP/loop 上界の最大とする。
     if_frames: list[list] = []
     # 動的 IDEF 以後は標準 opcode の意味が証明できないため
     # Zone 0 計上を止める (Storage/CVT 計上は従来どおり)。
     twilight_dead = twilight_blocked_all
 
-    def record(req: int, idx: int | None) -> int:
-        if idx is not None and idx >= 0:
-            return min(65535, max(req, idx + 1))
+    def record(req: int, iv) -> int:
+        hi = iv[1]
+        if hi is not None and hi >= 0:
+            return min(65535, max(req, hi + 1))
         return req
 
     def pad(n: int) -> None:
         if len(stack) < n:
-            stack[:0] = [None] * (n - len(stack))
+            stack[:0] = [_UNKNOWN_IV] * (n - len(stack))
 
     def snapshot():
-        return (list(zp), list(rp), loop)
+        return (list(zp), list(rp_hi), loop_hi, round_mode)
 
     def restore(snap) -> None:
-        nonlocal loop
+        nonlocal loop_hi, round_mode
         zp[:] = snap[0]
-        rp[:] = snap[1]
-        loop = snap[2]
+        rp_hi[:] = snap[1]
+        loop_hi = snap[2]
+        round_mode = snap[3]
 
     def invalidate() -> None:
-        nonlocal loop
-        zp[:] = [None, None, None]
-        rp[:] = [None, None, None]
-        loop = None
+        nonlocal loop_hi, round_mode
+        zp[:] = [frozenset()] * 3
+        rp_hi[:] = [None, None, None]
+        loop_hi = None
+        round_mode = None
 
-    def count_point(zone: int, point: int | None) -> None:
+    def count_point(zone: int, iv) -> None:
         nonlocal twilight_req
-        if zp[zone] == 0:
-            twilight_req = record(twilight_req, point)
+        if 0 in zp[zone]:
+            twilight_req = record(twilight_req, iv)
 
     def count_rp(zone: int, index: int) -> None:
-        count_point(zone, rp[index])
+        if rp_hi[index] is not None:
+            count_point(zone, (None, rp_hi[index]))
+
+    def zp_possible(iv) -> frozenset:
+        # 区間が [0, 1] 内に収まる場合だけ可能集合を証明する。
+        # 未知・範囲外を含む値は未知 (空集合) とし計上しない。
+        lo, hi = iv
+        if lo is not None and hi is not None and 0 <= lo and hi <= 1:
+            return frozenset(v for v in (0, 1) if lo <= v <= hi)
+        return frozenset()
 
     i = 0
     while i < len(bc):
@@ -2001,7 +2533,7 @@ def _scan_constant_resources(
             if i + n > len(bc):
                 idef_dynamic = idef_dynamic or 0x89 in bc[i:]
                 break
-            stack.extend(bc[i:i + n])
+            stack.extend((v, v) for v in bc[i:i + n])
             i += n
             continue
         if 0xB8 <= op <= 0xBF:                  # PUSHW[n]
@@ -2010,8 +2542,9 @@ def _scan_constant_resources(
                 idef_dynamic = idef_dynamic or 0x89 in bc[i:]
                 break
             for k in range(n):
-                stack.append(struct.unpack(
-                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+                v = struct.unpack(
+                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0]
+                stack.append((v, v))
             i += 2 * n
             continue
         if op in (0x40, 0x41):                  # NPUSHB / NPUSHW
@@ -2024,11 +2557,12 @@ def _scan_constant_resources(
                 idef_dynamic = idef_dynamic or 0x89 in bc[i:]
                 break
             if op == 0x40:
-                stack.extend(bc[i:i + n])
+                stack.extend((v, v) for v in bc[i:i + n])
             else:
                 for k in range(n):
-                    stack.append(struct.unpack(
-                        ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+                    v = struct.unpack(
+                        ">h", bc[i + 2 * k:i + 2 * k + 2])[0]
+                    stack.append((v, v))
             i += size
             continue
         # 他コンポーネント等の IDEF で再定義され得る opcode は
@@ -2046,7 +2580,7 @@ def _scan_constant_resources(
         if op == 0x89:                          # IDEF
             idef_count += 1
             pad(1)
-            opcode = stack.pop()
+            opcode = _iv_exact(stack.pop())
             if opcode is None:
                 idef_dynamic = True
                 twilight_dead = True
@@ -2086,7 +2620,7 @@ def _scan_constant_resources(
             storage_req = record(storage_req, stack[pos])
             pops, pushes = (2, 0) if op == 0x42 else (1, 1)
             del stack[len(stack) - pops:]
-            stack.extend([None] * pushes)
+            stack.extend([_UNKNOWN_IV] * pushes)
             if blocked:
                 invalidate()
             continue
@@ -2102,17 +2636,16 @@ def _scan_constant_resources(
                 if op >= 0xE0:                  # MIRP
                     count_point(1, point)
                     count_rp(0, 0)
-                    old_rp0 = rp[0]
-                    rp[1] = old_rp0
-                    rp[2] = point
+                    rp_hi[1] = rp_hi[0]
+                    rp_hi[2] = point[1]
                     if op & 0x10:
-                        rp[0] = point
+                        rp_hi[0] = point[1]
                 else:                           # MIAP
                     count_point(0, point)
-                    rp[0] = rp[1] = point
+                    rp_hi[0] = rp_hi[1] = point[1]
             pops, pushes = (1, 1) if op == 0x45 else (2, 0)
             del stack[len(stack) - pops:]
-            stack.extend([None] * pushes)
+            stack.extend([_UNKNOWN_IV] * pushes)
             if blocked:
                 invalidate()
             continue
@@ -2120,7 +2653,7 @@ def _scan_constant_resources(
             # 頂上が件数 k、その下に (引数, 添字) が k 組
             # (compiler46 の DELTAC 順序と同一)。
             pad(1)
-            k = stack[-1]
+            k = _iv_exact(stack[-1])
             if k is None or k < 0 or len(stack) < 2 * k + 1:
                 stack.clear()
                 invalidate()
@@ -2137,21 +2670,26 @@ def _scan_constant_resources(
                 invalidate()
             continue
         if op in _BINARY_FOLD_OPS:
-            # 二項演算の定数畳み込み (compiler53: FDEF ID 証明と
-            # 共用の _fold_binary。従来は ADD/SUB/MAX/MIN のみで、
-            # exact MUL/DIV・比較/論理由来の添字・点番号・SZP/
-            # SLOOP/SRP 値・IDEF opcode を証明できなかった)。
+            # 二項演算の区間更新 (compiler54。exact は単点区間と
+            # して従来の畳み込みと一致し、非 exact MUL/DIV・
+            # クランプ・分岐合流由来の上界も保持する)。
             pad(2)
             b, a = stack.pop(), stack.pop()
-            stack.append(_fold_binary(op, a, b))
+            stack.append(_interval_fixed(op, a, b))
             if blocked:
                 invalidate()
             continue
-        if op in _UNARY_FOLD_OPS:
-            # NOT/ABS/NEG/FLOOR/CEILING (compiler53: 従来は
-            # ABS/NEG のみ)。
+        if op in _UNARY_INTERVAL_OPS:
+            # NOT/ABS/NEG/FLOOR/CEILING・ODD/EVEN の区間更新。
             pad(1)
-            stack.append(_fold_unary(op, stack.pop()))
+            stack.append(_interval_fixed(
+                op, stack.pop(), round_mode=round_mode))
+            if blocked:
+                invalidate()
+            continue
+        if 0x68 <= op <= 0x6F:                  # ROUND/NROUND: 未証明
+            pad(1)
+            stack[-1] = _UNKNOWN_IV
             if blocked:
                 invalidate()
             continue
@@ -2173,21 +2711,27 @@ def _scan_constant_resources(
                 invalidate()
             continue
         if op == 0x24:                          # DEPTH
-            stack.append(None)
+            stack.append(_UNKNOWN_IV)
             if blocked:
                 invalidate()
             continue
         if op == 0x25:                          # CINDEX
             pad(1)
-            k = stack[-1]
-            stack[-1] = stack[-1 - k] if (
-                k is not None and 1 <= k < len(stack)) else None
+            klo, khi = stack[-1]
+            if klo is not None and khi is not None \
+                    and 1 <= klo <= khi < len(stack):
+                cand = stack[-1 - klo]
+                for k in range(klo + 1, khi + 1):
+                    cand = _iv_union(cand, stack[-1 - k])
+                stack[-1] = cand
+            else:
+                stack[-1] = _UNKNOWN_IV
             if blocked:
                 invalidate()
             continue
         if op == 0x26:                          # MINDEX
             pad(1)
-            k = stack.pop()
+            k = _iv_exact(stack.pop())
             if k is not None and 1 <= k <= len(stack):
                 stack.append(stack.pop(len(stack) - k))
             else:
@@ -2221,7 +2765,7 @@ def _scan_constant_resources(
                 stack.clear()
                 invalidate()
             continue
-        if op == 0x59:                          # EIF: 両枝で一致する状態・stack のみ保持
+        if op == 0x59:                          # EIF: 区間・可能集合で合流
             if not blocked and if_frames:
                 entry, then_exit, entry_stack, then_stack = \
                     if_frames.pop()
@@ -2231,18 +2775,21 @@ def _scan_constant_resources(
                     else entry_stack
                 else_snap = snapshot()
                 for q in range(3):
-                    zp[q] = then_snap[0][q] \
-                        if then_snap[0][q] == else_snap[0][q] \
-                        else None
-                    rp[q] = then_snap[1][q] \
-                        if then_snap[1][q] == else_snap[1][q] \
-                        else None
-                loop = then_snap[2] \
-                    if then_snap[2] == else_snap[2] else None
-                # 深さが両枝で一致する場合だけ要素ごとに合流し、
-                # 一致しない場合は深さ自体が未知として捨てる
-                # (以後の PUSH 分だけが証明できる)。
-                stack = [a if a == b else None
+                    zp[q] = then_snap[0][q] | else_snap[0][q]
+                    his = [v for v in (then_snap[1][q],
+                                       else_snap[1][q])
+                           if v is not None]
+                    rp_hi[q] = max(his) if his else None
+                his = [v for v in (then_snap[2], else_snap[2])
+                       if v is not None]
+                loop_hi = max(his) if his else None
+                round_mode = then_snap[3] \
+                    if then_snap[3] == else_snap[3] else None
+                # 深さが両枝で一致する場合だけ要素ごとに区間
+                # 和集合で合流し、一致しない場合は深さ自体が
+                # 未知として捨てる (以後の PUSH 分だけが証明
+                # できる)。
+                stack = [_iv_union(a, b)
                          for a, b in zip(then_stk, stack)] \
                     if len(then_stk) == len(stack) else []
             else:
@@ -2251,28 +2798,33 @@ def _scan_constant_resources(
             continue
         if op in _LOOP_OPS:
             # loop 点群は ZP2 (SHP/IP/SHPIX)・ZP1 (ALIGNRP)・
-            # ZP0 (FLIPPT)。定数 loop が証明できる場合だけ点群と
-            # RP 間接参照を数え、消費後は loop=1 へ戻る。未知
-            # loop では数えず未知のまま (入口 loop を仮定しない)。
-            # スタックは従来どおり未知化する。
-            if not blocked and loop is not None and loop >= 1:
-                if op == 0x33:                  # SHP[1]: RP1 in ZP0
-                    count_rp(0, 1)
-                elif op == 0x32:                # SHP[0]: RP2 in ZP1
-                    count_rp(1, 2)
-                elif op == 0x39:                # IP: 両方
-                    count_rp(0, 1)
-                    count_rp(1, 2)
-                elif op == 0x3C:                # ALIGNRP: RP0 in ZP0
-                    count_rp(0, 0)
-                zone = 1 if op == 0x3C else 0 if op == 0x80 else 2
-                extra = 1 if op == 0x38 else 0  # SHPIX 変位が頂上
-                pad(loop + extra)
-                for j in range(loop):
-                    count_point(zone, stack[-1 - extra - j])
-                loop = 1
-            elif blocked:
+            # ZP0 (FLIPPT)。証明済み loop 上界がある場合だけ
+            # 点群 (頂上から上界個) と RP 間接参照を数える。
+            # 消費後は loop=1 へ戻るため、未知 loop の消費後
+            # でも次の点群は数えられる (compiler54。入口 loop
+            # 自体は仮定しない)。スタックは従来どおり未知化する。
+            if blocked:
                 invalidate()
+            else:
+                if loop_hi is not None and loop_hi >= 1:
+                    if op == 0x33:              # SHP[1]: RP1 in ZP0
+                        count_rp(0, 1)
+                    elif op == 0x32:            # SHP[0]: RP2 in ZP1
+                        count_rp(1, 2)
+                    elif op == 0x39:            # IP: 両方
+                        count_rp(0, 1)
+                        count_rp(1, 2)
+                    elif op == 0x3C:            # ALIGNRP: RP0 in ZP0
+                        count_rp(0, 0)
+                    zone = 1 if op == 0x3C else 0 if op == 0x80 else 2
+                    extra = 1 if op == 0x38 else 0  # SHPIX 変位が頂上
+                    # 追跡できている点だけが数えられる (不足分は
+                    # 入口由来で未知)。上界が大きくても走査量は
+                    # 追跡長で抑える。
+                    avail = max(0, len(stack) - extra)
+                    for j in range(min(loop_hi, avail)):
+                        count_point(zone, stack[-1 - extra - j])
+                loop_hi = 1
             stack.clear()
             continue
         if op in (0x1C, 0x78, 0x79, 0x2A, 0x2B, 0x91):
@@ -2290,20 +2842,20 @@ def _scan_constant_resources(
         if blocked:
             invalidate()
         elif op in (0x10, 0x11, 0x12):          # SRP0/1/2 (代入のみ)
-            rp[op - 0x10] = stack[-1]
+            rp_hi[op - 0x10] = stack[-1][1]
         elif op in (0x13, 0x14, 0x15):          # SZP0/1/2
-            v = stack[-1]
-            zp[op - 0x13] = v if v in (0, 1) else None
+            zp[op - 0x13] = zp_possible(stack[-1])
         elif op == 0x16:                        # SZPS
-            v = stack[-1]
-            zp[:] = [v, v, v] if v in (0, 1) else [None, None, None]
+            poss = zp_possible(stack[-1])
+            zp[:] = [poss, poss, poss]
         elif op == 0x17:                        # SLOOP
-            v = stack[-1]
-            loop = v if v is not None and v >= 1 else None
+            hi = stack[-1][1]
+            loop_hi = hi if hi is not None and hi >= 1 else None
         elif op in (0x81, 0x82):                # FLIPRGON/OFF (ZP0 範囲)
-            lo, hi = stack[-2], stack[-1]
-            if lo is not None and hi is not None and 0 <= lo <= hi:
-                count_point(0, hi)
+            lo_iv, hi_iv = stack[-2], stack[-1]
+            if hi_iv[1] is not None and lo_iv[0] is not None \
+                    and lo_iv[0] <= hi_iv[1]:
+                count_point(0, hi_iv)
         elif op in (0x34, 0x35, 0x36, 0x37):    # SHC/SHZ: RP 間接のみ
             if op & 1:
                 count_rp(0, 1)
@@ -2313,21 +2865,27 @@ def _scan_constant_resources(
             for pos, zone in _POINT_ZONE_OPS.get(op, ()):
                 count_point(zone, stack[pos])
             if op in (0x2E, 0x2F):              # MDAP: RP0=RP1=点
-                rp[0] = rp[1] = stack[-1]
+                rp_hi[0] = rp_hi[1] = stack[-1][1]
             elif 0xC0 <= op <= 0xDF or op in (0x3A, 0x3B):
                 # MDRP/MSIRP: RP0 を ZP0 で間接参照後、
                 # RP1=旧RP0・RP2=点 (MDRP ビット4/MSIRP[1] で
                 # RP0=点も更新)。
                 count_rp(0, 0)
                 point = stack[-1] if op >= 0xC0 else stack[-2]
-                old_rp0 = rp[0]
-                rp[1] = old_rp0
-                rp[2] = point
+                rp_hi[1] = rp_hi[0]
+                rp_hi[2] = point[1]
                 if (op >= 0xC0 and op & 0x10) or op == 0x3B:
-                    rp[0] = point
+                    rp_hi[0] = point[1]
+        if not blocked:
+            if op in _ROUND_MODES:
+                round_mode = _ROUND_MODES[op]
+            elif op in (0x76, 0x77):            # SROUND/S45ROUND
+                round_mode = None
         if pops:
             del stack[len(stack) - pops:]
-        stack.extend([None] * pushes)
+        # MPPEM は下界 0 のみ証明できる (仕様7.3.4節1項)。
+        stack.extend([(0, None)] if op == 0x4B
+                     else [_UNKNOWN_IV] * pushes)
     return (storage_req, cvt_req, idef_count, twilight_req,
             frozenset(defined), idef_dynamic)
 
@@ -2346,8 +2904,9 @@ def _retained_resource_requirements(
     渡した場合のみ、命令長が宣言を超える保持命令列について
     警告なし stackpeak の頂上ピークで数える (関数本体ピークと
     呼出深度の合成は含まない下界。警告付き・無界は数えない)。
-    twilight_req は保持命令列内で ZP=0 と定数点番号が証明
-    できる Zone 0 参照だけを数える (compiler51)。保持コード
+    twilight_req は保持命令列内で ZP が 0 になり得ると証明
+    でき点番号上界が証明できる Zone 0 参照だけを数える
+    (compiler51/54)。保持コード
     または extra_idef_chunks (適用される Payload 命令列) の
     IDEF で再定義され得る opcode は標準の意味を証明できない
     ため Zone 0 計上から外し、動的 IDEF・PUSH 系再定義が
