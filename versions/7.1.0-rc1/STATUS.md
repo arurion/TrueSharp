@@ -2204,3 +2204,25 @@ GA・凍結・完了宣言ではない。
 PASS 31 / FAIL 0 / 全31件、分母は各スイートのみ）。
 UNINTEGRATED 3件ほか残FAILは解消していない。
 GA・凍結・完了宣言ではない。
+
+## コンパイラ第五十八弾 統合（2026-12-20）
+
+統合報告は `reports/compiler60.md`、詳細は
+`reports/compiler60-beta.md`。実用ベータ完成基準の未了のうち
+ユーザー決定不要な B1・B3・B4・B5 を閉じた。
+B1: Python 3.10.22／3.11.18／3.12.3 を実測し
+`requires-python >=3.10` を維持（wheel を素の venv へ
+依存込み、各版10ケース全通過、出力5件は3版でバイト同一。
+3.10 の tomli 経路・sdist（3.10）・test_cli 60/60（3.10／3.11）
+も確認。3.13.18 は Modify 1ケースのみ、3.14 以降未検証と明記）。
+B3: README 冒頭に制限要約節を新設。B4: README と
+`docs/release-notes.md`（ドラフト、版番号未確定）に
+ベータ・GA でない旨、仕様変更可能性、義務矛盾不在・
+Lean 全体証明未完を明記。B5: 公開 API は CLI とソース言語のみ、
+`generate.Program` 等は内部 API、`strict_types=True` は
+実験的扱いと明記。新規 `test_compiler60_beta.py` 43/43 PASS。
+統合回帰121スイート逐次全exit 0、受け入れPASS 31 / FAIL 0 /
+全31件（分母は31件のみ）。
+仕様本文は無編集。ライセンス・公開可否・版番号は未決定のまま。
+UNINTEGRATED 3件ほか残FAILは解消していない。
+GA・凍結・完了宣言ではない。

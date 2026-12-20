@@ -16,7 +16,7 @@ include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
 include spec/truesharp-spec-7.1.0-rc1-draft.md
 include docs/tutorial.md docs/cli-reference.md docs/examples.md
-include docs/development.md
+include docs/development.md docs/release-notes.md
 include examples/README.md
 include examples/compute.trs examples/hello.tsharp examples/hint-H.tsharp
 include examples/outline-H.json examples/standalone-H.tsharp

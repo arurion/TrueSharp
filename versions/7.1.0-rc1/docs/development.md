@@ -120,8 +120,15 @@ wheel/sdist を作業場外の venv へ入れて console script
 実行し、出力が作業場 CLI とバイト同一であることを確認
 しました。素の venv（依存込み）でも fontTools 4.69.1 を
 解決して動作し、editable install でも同一出力を確認して
-います。ただし実測は Python 3.12.3 のみで、Python 3.10/3.11
-実機は未検証です（3.10 向け tomli 経路も未実測）。
+います。2026-12-20 には Python 3.10.22／3.11.18／3.12.3 の
+素の venv へ wheel を依存込みで入れて examples・Modify・
+設定ファイル（3.10 は tomli 経路）・終了コードまで実測し、
+出力が3版でバイト同一であることを確認しました。sdist は
+3.10.22 で確認、3.13.18 は Modify 1ケースのみ確認、
+3.14 以降は未検証です（`reports/compiler60-beta.md`）。
+公開 API は CLI とソース言語のみで、Modify 直接
+`generate.Program` API 等の Python 内部モジュールは内部 API
+です（`strict_types=True` は実験的扱い）。
 
 ## ドキュメントを書くときの約束
 

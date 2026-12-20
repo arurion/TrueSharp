@@ -2,7 +2,8 @@
 # upward from the cwd and the source directory) or pass --config.
 # CLI arguments override config values. Relative input/output paths
 # resolve against this file's directory. Unknown keys / wrong types
-# are usage errors (exit 2). Requires Python 3.11+ (stdlib tomllib).
+# are usage errors (exit 2). Read via stdlib tomllib (Python 3.11+)
+# or the tomli backport (declared dependency on Python 3.10).
 
 # profile = "auto"        # auto | standalone | modify
 # output  = "out.ttf"     # default output (Modify: [modify] output wins)
