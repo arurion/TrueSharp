@@ -220,6 +220,14 @@ class Program:
     # 直接 API の raw は出力指定そのものなので既定 False
     # (呼出側 GS を使う raw 関数/prep を書き換えない)。
     prep_asm_restore: bool = False
+    # 生成コードの Zone 0 (twilight) 要求点数 (仕様3.2.2/5.2、
+    # compiler40)。ソース経路は fullpath の解析値
+    # (resource['twilight']) を入れる。直接 API の raw は出力
+    # 指定そのものなので既定 0 で、raw が Zone 0 を使う場合は
+    # 呼出側が明示する。Payload.max_twilight へそのまま渡り、
+    # 適用段が既存 maxTwilightPoints との大きい方を書く
+    # (仕様5.7.8)。
+    max_twilight: int = 0
     top_tapes: list = field(default_factory=list)    # [(名前, 長さ[, 要素型])]
     metrics: dict = field(default_factory=dict)      # gid -> (advance, lsb)
     kerning: list = field(default_factory=list)      # [(左gid, 右gid, 値)]
@@ -7198,7 +7206,7 @@ def _validate_program(program, num_glyphs):
         ('glyphs', 'cvt', 'functions', 'prep_call', 'max_stack',
          'uses_stab', 'stab_shift', 'prep_stmts', 'top_tapes',
          'metrics', 'kerning', 'warnings', 'strict_types',
-         'prep_asm_restore'),
+         'prep_asm_restore', 'max_twilight'),
         "program")
     if not _is_int(program.max_stack) \
             or not (1 <= program.max_stack <= 256):
@@ -7209,6 +7217,10 @@ def _validate_program(program, num_glyphs):
         _bad(f"strict_types {program.strict_types!r} は bool でなければならない")
     if not isinstance(program.prep_asm_restore, bool):
         _bad(f"prep_asm_restore {program.prep_asm_restore!r} は bool でなければならない")
+    if not _is_int(program.max_twilight) \
+            or not (0 <= program.max_twilight <= 65535):
+        _bad(f"max_twilight {program.max_twilight!r} は "
+             "0..65535 の整数でなければならない")
     _check_seq(program.cvt, "cvt")
     for v in program.cvt:
         if not _is_int(v):
@@ -9526,6 +9538,7 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
         uses_stab=program.uses_stab or program.stab_shift is not None
         or any(gp.stab is not None for gp in program.glyphs),
         max_stack=max(peak, 1),
+        max_twilight=program.max_twilight,
         metrics=dict(program.metrics),
         kerning=list(program.kerning),
     )

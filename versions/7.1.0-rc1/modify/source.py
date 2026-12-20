@@ -1094,6 +1094,11 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
             t.text == 'asm'
             for label, toks in comp.entries
             if label in ('prep', 'compute') for t in toks),
+        # Zone 0 要求点数 (仕様3.2.2/5.2、compiler40):
+        # fullpath 解析値を Payload へ伝播し、適用段が既存
+        # maxTwilightPoints との大きい方を書く (5.7.8)。
+        # 従来は伝播が無く既存値のままだった。
+        max_twilight=result.resource.get('twilight', 0),
         metrics=metrics, kerning=kerning,
         warnings=[d.code for d in result.diagnostics
                   if d.code.startswith(WARNING_PREFIX)])

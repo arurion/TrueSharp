@@ -11,7 +11,7 @@ from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.tables.O_S_2f_2 import Panose
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
-def make(path,glyphs,advances,lsbs=None,kern=None,hint_prog=None,prep_code=None,fpgm_code=None,cvt_values=None,max_storage=0,max_stack=32,max_fdefs=0,gasp_value=0x000F,notdef_advance=1024,notdef_lsb=100):
+def make(path,glyphs,advances,lsbs=None,kern=None,hint_prog=None,prep_code=None,fpgm_code=None,cvt_values=None,max_storage=0,max_stack=32,max_fdefs=0,gasp_value=0x000F,notdef_advance=1024,notdef_lsb=100,max_twilight=0):
     """glyphs: list of (name, codepoint or None, [contours as point lists]) ; GID0 = .notdef auto per spec 5.2.5.
     advances/lsbs are the completed metrics (spec 5.2.2) aligned with
     glyphs; lsbs=None falls back to bbox xmin per glyph."""
@@ -218,7 +218,13 @@ def make(path,glyphs,advances,lsbs=None,kern=None,hint_prog=None,prep_code=None,
     # maxp
     mp=f['maxp']; mp.tableVersion=0x00010000
     npts=[sum(len(c) for c in ct) for n,cp,ct in allg]; nct=[len(ct) for n,cp,ct in allg]
-    mp.maxZones=2;mp.maxTwilightPoints=0;mp.maxStorage=max_storage;mp.maxFunctionDefs=max_fdefs;mp.maxInstructionDefs=0;mp.maxStackElements=max_stack
+    # maxTwilightPoints is the analysed Zone 0 requirement
+    # (spec 3.2.2/5.2, compiler40); it was hard-coded 0, so
+    # even a counted SHP Zone 0 reference shipped with no
+    # twilight points allocated.  maxZones stays 2 (the
+    # twilight=0 formula value 1 is a safe-side over-count
+    # left unchanged to keep classification-invariant bytes).
+    mp.maxZones=2;mp.maxTwilightPoints=max_twilight;mp.maxStorage=max_storage;mp.maxFunctionDefs=max_fdefs;mp.maxInstructionDefs=0;mp.maxStackElements=max_stack
     mp.maxSizeOfInstructions=max([len(hint_prog[n]) for n in (hint_prog or {})] or [0]);mp.maxComponentElements=0;mp.maxComponentDepth=0
     mp.maxPoints=max(npts);mp.maxContours=max(nct);mp.maxCompositePoints=0;mp.maxCompositeContours=0
     if prep_code:

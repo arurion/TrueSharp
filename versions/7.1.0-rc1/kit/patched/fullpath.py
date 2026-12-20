@@ -6477,10 +6477,22 @@ class Compiler:
     # because RestoreDefaultGS (entry and the shared
     # return label) re-issues RTG; a Shift reset column
     # re-issues only SZPS 1 / SLOOP 1 and does NOT restore
-    # the round mode (compiler32).
-    _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG')
-    _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG')
-    _ASM_STATE_UNKNOWN = (None, (None, None, None), None)
+    # the round mode (compiler32).  The fourth component
+    # (compiler40) is RP0/RP1/RP2 for the Zone 0 indirect
+    # references of spec 5.2 item 3: the context entry does
+    # not prove it (Phase 1/2 geometry runs before the
+    # glyph Phase 3 scalar stream and sets RP through
+    # MDAP/MDRP/MIRP, so an entry RP=0 assumption would
+    # under-count a later SHP[1] under ZP0=0), while
+    # RestoreDefaultGS re-issues SRP0/SRP1/SRP2 = 0, so the
+    # reset state proves RP=(0,0,0).  A Shift statement
+    # leaves RP unchanged (spec 5.2).  An unproven RP is
+    # the dynamic-point-number residual: the indirect
+    # reference cannot be counted.
+    _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG', (None, None, None))
+    _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG', (0, 0, 0))
+    _ASM_STATE_UNKNOWN = (None, (None, None, None), None,
+                          (None, None, None))
 
     @staticmethod
     def _asm_join_state(a, b):
@@ -6494,7 +6506,9 @@ class Compiler:
         zp = tuple(x if x == y else None
                    for x, y in zip(a[1], b[1]))
         rnd = a[2] if a[2] == b[2] else None
-        return (loop, zp, rnd)
+        rp = tuple(x if x == y else None
+                   for x, y in zip(a[3], b[3]))
+        return (loop, zp, rnd, rp)
 
     @staticmethod
     def _asm_apply_summary_comp(comp, cur, reset):
@@ -6543,7 +6557,7 @@ class Compiler:
         nxt = gap[idx + 1].text if idx + 1 < len(gap) else None
         if text in ('Shift', 'ShiftX', 'ShiftY') \
                 and prev == '.' and nxt == '(':
-            return (1, (1, 1, 1), state[2])
+            return (1, (1, 1, 1), state[2], state[3])
         if tok.kind == 'ident' and prev != '.' and nxt == '(':
             kind = asm_fns.get(text) \
                 if isinstance(asm_fns, dict) else \
@@ -6560,7 +6574,9 @@ class Compiler:
                     apply(kind[0], state[0], reset[0]),
                     tuple(apply(c, cur, rst) for c, cur, rst
                           in zip(kind[1], state[1], reset[1])),
-                    apply(kind[2], state[2], reset[2]))
+                    apply(kind[2], state[2], reset[2]),
+                    tuple(apply(c, cur, rst) for c, cur, rst
+                          in zip(kind[3], state[3], reset[3])))
         return state
 
     def _asm_refine_fn_summaries(self, asm_fns):
@@ -6611,17 +6627,17 @@ class Compiler:
                         and i + 1 < len(body) \
                         and body[i + 1].text == '(':
                     callers[t.text].add(name)
-        alt = (2, (0, 0, 0), 'ROFF')
-        flat_alt = (2, 0, 0, 0, 'ROFF')
-        flat_reset = (1, 1, 1, 1, 'RTG')
+        alt = (2, (0, 0, 0), 'ROFF', (7, 8, 9))
+        flat_alt = (2, 0, 0, 0, 'ROFF', 7, 8, 9)
+        flat_reset = (1, 1, 1, 1, 'RTG', 0, 0, 0)
         queue = list(may)
         queued = set(queue)
         while queue:
             name = queue.pop()
             queued.discard(name)
             old = asm_fns[name]
-            old_comps = ['may'] * 5 if old == 'may' else \
-                [old[0], *old[1], old[2]]
+            old_comps = ['may'] * 8 if old == 'may' else \
+                [old[0], *old[1], old[2], *old[3]]
             outs = []
             for entry in (self._ASM_STATE_UNKNOWN, alt,
                           self._ASM_STATE_RESET):
@@ -6633,11 +6649,11 @@ class Compiler:
                         or exits['continue'] is not None:
                     outs = None
                     break
-                outs.append((out[0], *out[1], out[2]))
+                outs.append((out[0], *out[1], out[2], *out[3]))
             if outs is None:
                 continue
             new_comps = []
-            for i in range(5):
+            for i in range(8):
                 unk, alt_out, reset_out = (outs[0][i],
                                            outs[1][i],
                                            outs[2][i])
@@ -6662,7 +6678,8 @@ class Compiler:
                 continue
             asm_fns[name] = (new_comps[0],
                              tuple(new_comps[1:4]),
-                             new_comps[4])
+                             new_comps[4],
+                             tuple(new_comps[5:8]))
             for caller in callers[name]:
                 if caller not in queued:
                     queue.append(caller)
@@ -7007,14 +7024,16 @@ class Compiler:
                     exits['fall'] = capture['exit']
                     i = end
                     continue
-                zstate = {'zp': list(entry[1]), 'zone0': []}
+                zstate = {'zp': list(entry[1]), 'zone0': [],
+                          'rp': list(entry[3])}
                 (_net, _peak, known, _under, _fd, exit_loop,
                  exit_round) = self._asm_stack_effect(
                      toks[i + 2:end - 1], entry_loop=entry[0],
                      entry_round=entry[2], zstate=zstate)
                 exits['fall'] = (exit_loop,
                                  tuple(zstate['zp']),
-                                 exit_round) if known \
+                                 exit_round,
+                                 tuple(zstate['rp'])) if known \
                     else self._ASM_STATE_UNKNOWN
                 i = end
                 continue
@@ -7460,7 +7479,8 @@ class Compiler:
             gap_state = self._asm_gap_transition(
                 body[cursor:span[0]], state, asm_fns)
             if entry == self._ASM_STATE_INIT:
-                return (1, (1, 1, 1), gap_state[2])
+                return (1, (1, 1, 1), gap_state[2],
+                        gap_state[3])
             return gap_state
         return self._asm_gap_transition(
             body[cursor:span[0]], state, asm_fns)
@@ -7728,7 +7748,7 @@ class Compiler:
                 # Loop/ZP entry state proven from the preceding
                 # block in this context (compiler30; formerly
                 # every block restarted at loop=1/ZP=[1,1,1]).
-                entry_loop, entry_zp, entry_round = \
+                entry_loop, entry_zp, entry_round, entry_rp = \
                     self._asm_block_entry(
                         rkey, body, path, span, asm_fns)
                 # Compose sequentially within the context: the
@@ -7738,10 +7758,11 @@ class Compiler:
                 # and net is relative to that entry (K06 round7).
                 entry_depth = self._asm_residual.get(rkey, 0)
 
-                def analyse(loop_in, zp_in, round_in):
+                def analyse(loop_in, zp_in, round_in, rp_in):
                     accesses = []
                     unknown = []
-                    zstate = {'zp': list(zp_in), 'zone0': []}
+                    zstate = {'zp': list(zp_in), 'zone0': [],
+                              'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
                         self._asm_stack_effect(
@@ -7751,13 +7772,14 @@ class Compiler:
                             entry_round=round_in)
                     exit_state = (exit_loop,
                                   tuple(zstate['zp']),
-                                  exit_round) \
+                                  exit_round,
+                                  tuple(zstate['rp'])) \
                         if known else self._ASM_STATE_UNKNOWN
                     return (net, peak, known, under, final_depth,
                             accesses, unknown, zstate, exit_state)
 
                 entry_state = (entry_loop, entry_zp,
-                               entry_round)
+                               entry_round, entry_rp)
                 (net, peak, known, under, final_depth, accesses,
                  unknown, zstate, exit_state) = analyse(
                      *entry_state)
@@ -8122,7 +8144,13 @@ class Compiler:
                    0x8A: 'ROLL', 0x91: 'GETVARIATION'}
 
     def _decode_byte_asm(self, data):
-        """BYTE stream -> [(name,args)] or None if undecodable."""
+        """BYTE stream -> [(name,args)] or None if undecodable.
+
+        For non-PUSH instructions args carries the opcode flag
+        as [flag] when the encoding has one (compiler40: the
+        Zone 0 indirect reference and RP update of SHP/SHC/
+        SHZ/MDRP/MIRP/MSIRP depend on it); PUSH args are the
+        pushed values, as before."""
         rev = {}
         for name, code in OP.items():
             rev.setdefault(code, name)
@@ -8152,25 +8180,27 @@ class Compiler:
                         signed=True) for j in range(n)]))
                 i += w * n
             elif 0xC0 <= b <= 0xDF:
-                out.append(('MDRP', []))
+                out.append(('MDRP', [b - 0xC0]))
             elif 0xE0 <= b <= 0xFF:
-                out.append(('MIRP', []))
+                out.append(('MIRP', [b - 0xE0]))
             elif 0x68 <= b <= 0x6B:
-                out.append(('ROUND', []))
+                out.append(('ROUND', [b - 0x68]))
             elif 0x6C <= b <= 0x6F:
-                out.append(('NROUND', []))
+                out.append(('NROUND', [b - 0x6C]))
             elif b in self._BYTE_EXTRA:
-                out.append((self._BYTE_EXTRA[b], []))
+                out.append((self._BYTE_EXTRA[b], [b & 1]))
             elif b in (0x5D, 0x71, 0x72):
                 out.append(('DELTAP1', []))
             elif b in (0x73, 0x74, 0x75):
                 out.append(('DELTAC1', []))
             elif b in rev:
                 name = rev[b]
+                flag = []
                 for suf in ('0', '1'):
                     if name.endswith(suf) and name[:-1] in self._ASM_EFFECT:
+                        flag = [int(suf)]
                         name = name[:-1]
-                out.append((name, []))
+                out.append((name, flag))
             else:
                 return None
         return out
@@ -8241,6 +8271,15 @@ class Compiler:
         # zstate['zone0'] collects required twilight point counts
         # (referenced Zone 0 point index + 1).
         zp = zstate['zp'] if zstate is not None else [1, 1, 1]
+        # Reference-point registers RP0/RP1/RP2 (compiler40,
+        # spec 5.2 items 2-3): zstate['rp'] carries the proven
+        # entry values in and the exit values out, like zp.
+        # An unproven RP (None) is a dynamic point number for
+        # the indirect Zone 0 references and cannot be counted.
+        rp = zstate['rp'] if zstate is not None \
+            and 'rp' in zstate else [None, None, None]
+        if zstate is not None:
+            zstate['rp'] = rp
         # Proven round mode within this block (compiler31);
         # rstate['mode'] carries it in/out like zstate['zp'].
         round_mode = rstate['mode'] if rstate is not None else None
@@ -8257,6 +8296,13 @@ class Compiler:
             if zstate is not None and zp[zone] in (0, None) \
                     and isinstance(point, int) and point >= 0:
                 zstate['zone0'].append(point + 1)
+
+        def zone0_rp_ref(zone, rp_index):
+            # Indirect reference through RP0/RP1/RP2 (spec 5.2
+            # item 3, compiler40): counted only when the RP
+            # value itself is proven; an unknown RP is the
+            # dynamic-point-number residual.
+            zone0_ref(zone, rp[rp_index])
         def pop(n=1):
             nonlocal under
             vals = []
@@ -8272,10 +8318,17 @@ class Compiler:
         i = 0
         while i < len(instrs):
             name, args = instrs[i]; i += 1
+            # Opcode flag (compiler40): args[0] for non-PUSH
+            # instructions, or the 0/1 name suffix of a BYTE
+            # decoding that did not separate it.
+            flag = args[0] if args and name not in (
+                'PUSHB', 'PUSHW', 'NPUSHB', 'NPUSHW') else None
             if name[-1:] in ('0', '1') and name[:-1] in (
                     'SHP', 'MDAP', 'MIAP', 'GC', 'MD', 'IUP',
                     'SVTCA', 'SPVTCA', 'SFVTCA', 'MSIRP',
                     'ROUND', 'NROUND'):
+                if flag is None:
+                    flag = int(name[-1])
                 name = name[:-1]
             if name in ('PUSHB', 'PUSHW', 'NPUSHB', 'NPUSHW'):
                 for a in args: push(a)
@@ -8312,10 +8365,10 @@ class Compiler:
                     known = False; unk('if-unmatched'); break
                 then = instrs[i:else_at if else_at is not None else j]
                 els = instrs[else_at + 1:j] if else_at is not None else []
-                z1 = {'zp': list(zp),
+                z1 = {'zp': list(zp), 'rp': list(rp),
                       'zone0': zstate['zone0']} \
                     if zstate is not None else None
-                z2 = {'zp': list(zp),
+                z2 = {'zp': list(zp), 'rp': list(rp),
                       'zone0': zstate['zone0']} \
                     if zstate is not None else None
                 r1 = {'mode': round_mode}
@@ -8332,6 +8385,8 @@ class Compiler:
                     for q in range(3):
                         zp[q] = z1['zp'][q] \
                             if z1['zp'][q] == z2['zp'][q] else None
+                        rp[q] = z1['rp'][q] \
+                            if z1['rp'][q] == z2['rp'][q] else None
                 known = known and k1 and k2
                 under = under or u1 or u2
                 peak = max(peak, p1, p2)
@@ -8357,24 +8412,51 @@ class Compiler:
             if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT', 'SHPIX'):
                 # SHPIX pops loop point numbers plus the
                 # displacement; the others pop loop point numbers.
-                # Their points are in ZP2.  SHC/SHZ are not loop
-                # consumers: they pop one contour/zone number via
-                # the fixed-effect path below and leave loop
-                # unchanged (compiler29).
+                # The popped points are in ZP2 for SHP/IP/SHPIX,
+                # ZP1 for ALIGNRP and ZP0 for FLIPPT (spec 5.2
+                # item 3; compiler40 -- the former uniform ZP2
+                # both missed ALIGNRP/FLIPPT Zone 0 references
+                # and over-counted them under SZP2=0).  SHC/SHZ
+                # are not loop consumers: they pop one contour/
+                # zone number via the fixed-effect path below
+                # and leave loop unchanged (compiler29).
+                # Indirect RP references (spec 5.2 item 3):
+                # SHP[1] uses RP1 in ZP0, SHP[0] RP2 in ZP1,
+                # IP both, ALIGNRP RP0 in ZP0; an unknown SHP
+                # flag counts both (over-counting is safe).
+                if name == 'SHP':
+                    if flag != 0:
+                        zone0_rp_ref(0, 1)
+                    if flag != 1:
+                        zone0_rp_ref(1, 2)
+                elif name == 'IP':
+                    zone0_rp_ref(0, 1)
+                    zone0_rp_ref(1, 2)
+                elif name == 'ALIGNRP':
+                    zone0_rp_ref(0, 0)
                 if loop_const is None:
                     known = False; unk('loop-count')
                 else:
                     vals = pop(loop_const
                                + (1 if name == 'SHPIX' else 0))
                     pts = vals[1:] if name == 'SHPIX' else vals
+                    zone = {'ALIGNRP': 1, 'FLIPPT': 0}.get(name, 2)
                     for pt in pts:
-                        zone0_ref(2, pt)
+                        zone0_ref(zone, pt)
                 loop_const = 1
                 continue
             if name.startswith(('DELTAP', 'DELTAC')):
                 v = pop(1)[0]
                 if isinstance(v, int) and v >= 0:
-                    pop(2 * v)
+                    vals = pop(2 * v)
+                    if name.startswith('DELTAP'):
+                        # Pairs are pushed (arg_i, pt_i), so
+                        # the pop order is pt, arg, pt, arg...
+                        # and pt_i is in ZP0 (spec 5.2 item 3,
+                        # compiler40).  DELTAC pairs are CVT
+                        # indices, not points.
+                        for pt in vals[0::2]:
+                            zone0_ref(0, pt)
                 else:
                     known = False; unk('delta-count')
                 continue
@@ -8451,17 +8533,81 @@ class Compiler:
                 round_mode = self._ASM_ROUND_MODES[name]
             elif name in ('SROUND', 'S45ROUND'):
                 round_mode = None
-            # Single-point instructions and their zone register:
-            # MDAP/MIAP/UTP use ZP0, MDRP/MIRP/MSIRP use ZP1.
-            # Two-operand forms stack [point, cvt/distance], so
-            # the point is vals[1]; one-operand forms vals[0].
-            _pt_zone = {'MDAP': (0, 0), 'UTP': (0, 0),
-                        'MIAP': (0, 1), 'MDRP': (1, 0),
-                        'MIRP': (1, 1), 'MSIRP': (1, 1)}
-            if name in _pt_zone:
-                zone, vi = _pt_zone[name]
+            # Zone 0 direct references (spec 5.2 item 3,
+            # compiler40): (vals index, zone register) per
+            # popped point operand, vals[0] being the first
+            # pop.  The former table covered only MDAP/MIAP/
+            # UTP/MDRP/MIRP/MSIRP, so a constant Zone 0 point
+            # under GC/SCFS/FLIPRGON/FLIPRGOFF/ALIGNPTS/MD/
+            # SPVTL/SFVTL/SDPVTL/ISECT was accepted with the
+            # twilight requirement uncounted (and maxp wrote
+            # 0; see fullfont).  Two-operand point forms stack
+            # [point, cvt/distance/value], so the point is
+            # vals[1]; MD/SPVTL/SFVTL/SDPVTL pop the ZP1/ZP2
+            # point first and the ZP0/ZP1 point second, per
+            # the spec table's pop order.  ISECT pops the
+            # line-B endpoints (ZP0), the line-A endpoints
+            # (ZP1) and the moved point (ZP2).
+            _pt_zone = {
+                'MDAP': ((0, 0),), 'UTP': ((0, 0),),
+                'MIAP': ((1, 0),), 'MDRP': ((0, 1),),
+                'MIRP': ((1, 1),), 'MSIRP': ((1, 1),),
+                'GC': ((0, 2),), 'SCFS': ((1, 2),),
+                'FLIPRGON': ((0, 0), (1, 0)),
+                'FLIPRGOFF': ((0, 0), (1, 0)),
+                'ALIGNPTS': ((0, 0), (1, 1)),
+                'MD': ((0, 1), (1, 0)),
+                'SPVTL': ((0, 2), (1, 1)),
+                'SFVTL': ((0, 2), (1, 1)),
+                'SDPVTL': ((0, 2), (1, 1)),
+                'ISECT': ((0, 0), (1, 0), (2, 1), (3, 1),
+                          (4, 2)),
+            }
+            for vi, zone in _pt_zone.get(name, ()):
                 if vi < len(vals):
                     zone0_ref(zone, vals[vi])
+            # Indirect RP references (spec 5.2 item 3):
+            # MDRP/MIRP/MSIRP read RP0 in ZP0; SHC/SHZ read
+            # RP1 in ZP0 under flag 1 and RP2 in ZP1 under
+            # flag 0 (their popped contour/zone number is
+            # not a point index); an unknown flag counts both.
+            if name in ('MDRP', 'MIRP', 'MSIRP'):
+                zone0_rp_ref(0, 0)
+            elif name in ('SHC', 'SHZ'):
+                if flag != 0:
+                    zone0_rp_ref(0, 1)
+                if flag != 1:
+                    zone0_rp_ref(1, 2)
+            # RP updates (spec 5.2 item 2): SRP0/1/2 assign,
+            # MDAP/MIAP set RP0=RP1=point, MDRP/MIRP/MSIRP set
+            # RP1=old RP0 and RP2=point, and RP0=point only
+            # under MDRP/MIRP flag bit 4 or MSIRP[1]; an
+            # unknown flag joins the two RP0 outcomes.
+            if name in ('SRP0', 'SRP1', 'SRP2'):
+                v = vals[0] if vals else None
+                rp[int(name[-1])] = v if isinstance(v, int) \
+                    else None
+            elif name in ('MDAP', 'MIAP'):
+                vi = 0 if name == 'MDAP' else 1
+                pt = vals[vi] if vi < len(vals) else None
+                rp[0] = rp[1] = pt if isinstance(pt, int) \
+                    else None
+            elif name in ('MDRP', 'MIRP', 'MSIRP'):
+                vi = 0 if name == 'MDRP' else 1
+                pt = vals[vi] if vi < len(vals) else None
+                pt = pt if isinstance(pt, int) else None
+                old_rp0 = rp[0]
+                rp[1] = old_rp0
+                rp[2] = pt
+                sets_rp0 = (flag & 16) != 0 \
+                    if name in ('MDRP', 'MIRP') \
+                    and flag is not None else \
+                    flag == 1 if name == 'MSIRP' \
+                    and flag is not None else None
+                if sets_rp0 is True:
+                    rp[0] = pt
+                elif sets_rp0 is None:
+                    rp[0] = pt if pt == old_rp0 else None
             if accesses is not None and name in ('WS', 'RS'):
                 # WS stack [..., slot, value]: vals[1] is the slot;
                 # RS stack [..., slot]: vals[0] is the slot.
@@ -8563,9 +8709,12 @@ class Compiler:
         instrs, i = [], 0
         while i < len(toks):
             name = toks[i].text; i += 1
+            flag = None
             if i < len(toks) and toks[i].text == '[':
                 i += 1
                 if i < len(toks) and toks[i].text != ']':
+                    if toks[i].kind == 'int':
+                        flag = toks[i].value
                     i += 1
                 i += 1
             args = []
@@ -8588,6 +8737,12 @@ class Compiler:
                 else:
                     instrs += decoded
             else:
+                # Non-PUSH args carries the [flag] value
+                # (compiler40, see _decode_byte_asm); PUSH
+                # args are the pushed values.
+                if flag is not None and name not in (
+                        'PUSHB', 'PUSHW', 'NPUSHB', 'NPUSHW'):
+                    args = [flag]
                 instrs.append((name, args))
         rstate = {'mode': entry_round}
         stack, exit_loop, known, under, peak = self._asm_analyze(
@@ -12874,6 +13029,7 @@ class Compiler:
                 cvt_values=result.cvt or None,
                 max_storage=result.resource.get('generated_storage', 0),
                 max_stack=max(32, result.resource.get('peak', 0)),
+                max_twilight=result.resource.get('twilight', 0),
                 max_fdefs=80,
                 gasp_value=self.gasp_value())
             with open(path, 'rb') as fh:

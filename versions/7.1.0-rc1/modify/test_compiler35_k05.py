@@ -276,10 +276,14 @@ def main() -> int:
              '6085fed9e1d09db7'),
             ('preS2_CONS2', nested(CONS2, pre=S2), [],
              'd329a09550abd276'),
+            # compiler40: twilight 要求6が maxp.
+            # maxTwilightPoints へ出るようになった是正その
+            # ものでハッシュが変わる (旧 e15822ebd9e7ad8c は
+            # maxp が 0 のままだった)。
             ('ZP2_0_point5',
              nested(wrap("PUSHB[0] 5; SHP[1];"),
                     pre=wrap("PUSHB[0] 0; SZP2[];")), [],
-             'e15822ebd9e7ad8c'),
+             '11109fb6518a2034'),
             # 以下3件は分類不変で compiler34 時点ハッシュと
             # 一致する (自己完結形は twilight 計上 1->0 の
             # 精緻化のみで font_bytes 自体も一致する)。

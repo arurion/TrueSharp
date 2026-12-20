@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:24000]  # widened round 12, compiler21/27/28/36 (header grew)
+head = main[:26000]  # widened round 12, compiler21/27/28/36/40 (header grew)
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -219,11 +219,15 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # thEmit-sharing category main 28 / amb 0, chunk
 # target 10, plus marked-segment ambiguous-form
 # inventory 23 segments;
-# reports/compiler39-k08.md).
-check("header declaration snapshot 444/598/54/44/1 = 1141 matches",
-      decl == {"theorem": 444, "def": 598, "inductive": 54,
+# reports/compiler39-k08.md) and 1141 -> 1183
+# in compiler40 (theorem +30 / def +12:
+# share-nothing near tier main 194 / amb 53 plus
+# same-line tier main 87 / amb 23 Lean enumeration,
+# chunk target 25; reports/compiler40-k08.md).
+check("header declaration snapshot 474/610/54/44/1 = 1183 matches",
+      decl == {"theorem": 474, "def": 610, "inductive": 54,
                "structure": 44, "abbrev": 1}
-      and "444/598/54/44/1 = 1141" in head, str(decl))
+      and "474/610/54/44/1 = 1183" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

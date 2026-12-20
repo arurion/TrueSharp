@@ -945,6 +945,39 @@ Compiler round 39 extension outside candidate generation
   UNADJUDICATED.  Candidate generation itself is
   unchanged.
 
+Compiler round 40 extension outside candidate generation
+(reports/compiler40-k08.md):
+- The next share-nothing proximity tier after the
+  compiler22 same-line tier: pairs sharing no surface
+  token, backtick token or thEmit code, in the same
+  section at line distance 1..2 (main 194 / ambiguous
+  53), enumerated in Lean as
+  shareNothingNearCandidatePairs /
+  ambShareNothingNearCandidatePairs and adjudicated
+  (confirmed contradictions 0 in that slice).
+  Membership uses no df threshold.  The compiler22
+  same-line tier (main 87 / ambiguous 23, adjudicated
+  there) is now also enumerated in Lean as
+  shareNothingSameLineCandidatePairs /
+  ambShareNothingSameLineCandidatePairs: since
+  compiler38 the clause/ambiguous rows jointly detect
+  every shared token of an opposite-modality pair
+  (specific/generic/rare partition backtick tokens;
+  surface/overflow masks cover eligible-df >= 2
+  surface tokens; the gatedLow mask covers
+  eligible-df 0..1 surface tokens occurring on both
+  sides of an opposite-modality universe, and a
+  shared token occurs on both sides by definition),
+  so the share-nothing predicate is Lean-expressible
+  without a representation change.  Share-nothing
+  same-section pairs at line distance >= 3 (main
+  1532 / ambiguous 338), share-nothing
+  different-section pairs, bare marker-less duties,
+  the marked ambiguous form as an independent
+  obligation and may/should pairings stay
+  UNADJUDICATED.  Candidate generation itself is
+  unchanged.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -3336,6 +3369,95 @@ def marked_amb_analysis(spec_text, clauses):
     return rows
 
 
+def share_nothing_near_analysis(clauses, amb):
+    """Compiler40 slice: share-nothing pairs in the same
+    section at line distance 1..2 (main 194 / ambiguous
+    53 on the current spec), plus Lean enumeration of
+    the compiler22 same-line share-nothing tier
+    (main 87 / ambiguous 23, adjudicated there).
+
+    A pair is share-nothing iff shares_no_token: no
+    shared surface token, backtick object token or
+    thEmit code.  Such a pair is in no token channel
+    whatever the df values do, so the proximity tiers
+    (same line / same section distance 1..2 / same
+    section distance >= 3 / different section) split
+    the compiler22 nothing_* partition categories
+    exactly; generate() asserts the counts against
+    outside_same_line_analysis.  Membership uses no df
+    threshold.
+
+    Lean enumeration became possible at compiler38:
+    specific/generic/rare partition every backtick
+    object token, the surface/overflow masks cover
+    every eligible-df >= 2 surface token, and the
+    gatedLow mask covers every eligible-df 0..1 surface
+    token occurring on both sides of an
+    opposite-modality pair universe -- and a shared
+    token occurs on both sides by definition, so the
+    three masks jointly detect every shared surface
+    token of a main or ambiguous opposite-modality
+    pair.  The compiler40 test verifies the mask
+    predicate against shares_no_token over both whole
+    pair universes (0 mismatches).  The same-section
+    distance >= 3 tier (main 1532 / ambiguous 338) and
+    the different-section tier stay UNADJUDICATED."""
+    def live(c):
+        return not c["mention"] and not c["historical"]
+
+    def tier(x, y):
+        if x["line"] == y["line"]:
+            return "same_line"
+        if x["sec_idx"] is not None \
+                and x["sec_idx"] == y["sec_idx"]:
+            if abs(x["line"] - y["line"]) <= 2:
+                return "near"
+            return "same_section_far"
+        return "diff_section"
+
+    main = {"same_line": [], "near": [],
+            "same_section_far": 0, "diff_section": 0}
+    musts = [i for i, c in enumerate(clauses)
+             if live(c) and c["modality"] == "must"]
+    mustnots = [i for i, c in enumerate(clauses)
+                if live(c) and c["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            x, y = clauses[a], clauses[b]
+            if not shares_no_token(x, y):
+                continue
+            t = tier(x, y)
+            if t in ("same_line", "near"):
+                main[t].append((a, b))
+            else:
+                main[t] += 1
+    amb_tiers = {"same_line": [], "near": [],
+                 "same_section_far": 0, "diff_section": 0}
+    for ai, x in enumerate(amb):
+        if x["historical"]:
+            continue
+        opp = AMB_OPPOSITE[x["amb_name"]]
+        for ci, y in enumerate(clauses):
+            if y["modality"] != opp or not live(y):
+                continue
+            if not shares_no_token(x, y):
+                continue
+            t = tier(x, y)
+            if t in ("same_line", "near"):
+                amb_tiers[t].append((ai, ci))
+            else:
+                amb_tiers[t] += 1
+    return dict(main_same_line=main["same_line"],
+                main_near=main["near"],
+                main_same_section_far=main["same_section_far"],
+                main_diff_section=main["diff_section"],
+                amb_same_line=amb_tiers["same_line"],
+                amb_near=amb_tiers["near"],
+                amb_same_section_far=amb_tiers[
+                    "same_section_far"],
+                amb_diff_section=amb_tiers["diff_section"])
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -3916,6 +4038,52 @@ def generate(spec_text):
     marked_amb = marked_amb_analysis(spec_text, clauses)
     assert len(marked_amb) == amb_in_marked, (
         len(marked_amb), amb_in_marked)
+    # Compiler40: share-nothing same-section line
+    # distance 1..2 tier (main 194 / ambiguous 53),
+    # enumerated in Lean as shareNothingNearCandidatePairs
+    # / ambShareNothingNearCandidatePairs, plus Lean
+    # enumeration of the compiler22 same-line tier
+    # (main 87 / ambiguous 23) as
+    # shareNothingSameLineCandidatePairs /
+    # ambShareNothingSameLineCandidatePairs.  The
+    # proximity tiers must reproduce the compiler22
+    # nothing_* partition categories exactly; fail
+    # loudly if a future channel/lexicon change breaks
+    # the equivalence.
+    share_nothing = share_nothing_near_analysis(
+        clauses, amb)
+    assert len(share_nothing["main_same_line"]) == outside[
+        "main_partition"].get("nothing_same_line", 0), (
+        len(share_nothing["main_same_line"]),
+        outside["main_partition"])
+    assert len(share_nothing["amb_same_line"]) == outside[
+        "amb_partition"].get("nothing_same_line", 0), (
+        len(share_nothing["amb_same_line"]),
+        outside["amb_partition"])
+    assert len(share_nothing["main_near"]) \
+        + share_nothing["main_same_section_far"] \
+        == outside["main_partition"].get(
+            "nothing_same_section", 0), (
+            len(share_nothing["main_near"]),
+            share_nothing["main_same_section_far"],
+            outside["main_partition"])
+    assert len(share_nothing["amb_near"]) \
+        + share_nothing["amb_same_section_far"] \
+        == outside["amb_partition"].get(
+            "nothing_same_section", 0), (
+            len(share_nothing["amb_near"]),
+            share_nothing["amb_same_section_far"],
+            outside["amb_partition"])
+    assert share_nothing["main_diff_section"] \
+        == outside["main_partition"].get(
+            "nothing_diff_section", 0), (
+            share_nothing["main_diff_section"],
+            outside["main_partition"])
+    assert share_nothing["amb_diff_section"] \
+        == outside["amb_partition"].get(
+            "nothing_diff_section", 0), (
+            share_nothing["amb_diff_section"],
+            outside["amb_partition"])
     marked_counts = {name: sum(
         1 for r in marked_amb if r["amb_name"] == name)
         for name, _p in AMB_MARKERS}
@@ -4588,6 +4756,69 @@ def generate(spec_text):
         subset_chunks(live_must_ids,
                       th_emit["main_pairs"],
                       target=10))
+    # Compiler40: the share-nothing near pair lists
+    # (main 194 / ambiguous 53) and same-line pair
+    # lists (main 87 / ambiguous 23) use the same
+    # chunked form, split by live must clause /
+    # ambiguous segment respectively.  The chunk target
+    # is 25, between the compiler39 target of 10 and
+    # the compiler34-38 target of 100: the semantic71
+    # Lean compile timed out at 360 seconds at
+    # compiler39, so new decide chunks stay small;
+    # chunking changes only the proof form.
+    share_nothing_near_block = subset_block(
+        "shareNothingNearPairsFor", "SClause", "liveMusts",
+        "shareNothingNearCandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingNearConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_near"]],
+            target=25))
+    amb_share_nothing_near_block = subset_block(
+        "ambShareNothingNearPairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingNearCandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingNearConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_near"]],
+            target=25))
+    share_nothing_same_line_block = subset_block(
+        "shareNothingSameLinePairsFor", "SClause",
+        "liveMusts",
+        "shareNothingSameLineCandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingSameLineConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_same_line"]],
+            target=25))
+    amb_share_nothing_same_line_block = subset_block(
+        "ambShareNothingSameLinePairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingSameLineCandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingSameLineConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_same_line"]],
+            target=25))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -4806,9 +5037,8 @@ def generate(spec_text):
    adjudicated at the Python/test layer in compiler
    round 22 (reports/compiler22-k08.md; confirmed
    contradictions 0 in that slice; membership uses no df
-   threshold).  It is NOT enumerated in Lean: the clause
-   rows carry only df-banded token masks, not the full
-   token sets the share-nothing predicate needs.  Compiler
+   threshold), and enumerated in Lean in compiler
+   round 40 (see below).  Compiler
    round 23 enumerates the next tier in Lean: the slice
    of the gated shared-surface category dropped by the
    surface / weak-surface channels only on the token-less
@@ -5136,8 +5366,36 @@ def generate(spec_text):
    segment (reports/compiler39-k08.md; confirmed
    contradictions 0 in those slices; the ambiguous
    form is not separately paired against
-   opposite-modality clauses elsewhere).  Share-nothing
-   same-section / different-section pairs, plain
+   opposite-modality clauses elsewhere).  Compiler
+   round 40 enumerates the next share-nothing
+   proximity tier, same section at line distance
+   1..2, as shareNothingNearCandidatePairs (main=
+   {len(share_nothing['main_near'])}) and
+   ambShareNothingNearCandidatePairs (ambiguous=
+   {len(share_nothing['amb_near'])}), adjudicated in
+   compiler round 40 (reports/compiler40-k08.md;
+   confirmed contradictions 0 in that slice), and
+   enumerates the compiler22 same-line tier in Lean
+   as shareNothingSameLineCandidatePairs (main=
+   {len(share_nothing['main_same_line'])}) and
+   ambShareNothingSameLineCandidatePairs (ambiguous=
+   {len(share_nothing['amb_same_line'])}): since
+   compiler38 the rows jointly detect every shared
+   token of an opposite-modality pair
+   (specific/generic/rare partition backtick tokens;
+   surface/overflow masks cover eligible-df >= 2
+   surface tokens; the gatedLow mask covers
+   eligible-df 0..1 surface tokens occurring on both
+   sides of an opposite-modality universe, and a
+   shared token occurs on both sides by definition),
+   so the share-nothing predicate needs no
+   representation change.  Membership uses no df
+   threshold.  Share-nothing same-section pairs at
+   line distance >= 3 (main=
+   {share_nothing['main_same_section_far']},
+   ambiguous=
+   {share_nothing['amb_same_section_far']}),
+   share-nothing different-section pairs, plain
    marker-less する/とする duties and may/should
    pairings remain an
    UNADJUDICATED residual outside candidate
@@ -6840,6 +7098,146 @@ theorem th_emit_nonvacuous :
         {{ synthProhib with historical := true }}
       = false ∧
     thEmitConflictPair synthDuty synthDuty = false := by
+  decide
+
+/-- Compiler round 40 share-nothing near slice: a live
+    (non-mention, non-historical) must clause and
+    mustNot clause sharing no surface token (surface,
+    overflow and gatedLow masks all disjoint), no
+    backtick object token (specific, generic and rare
+    dictionaries all disjoint) and no thEmit code, in
+    the same section at line distance 1..2.  Since
+    compiler38 the three surface masks jointly detect
+    every shared surface token of an opposite-modality
+    pair (df >= 2 in the surface/overflow masks;
+    eligible-df 0..1 in the gatedLow mask, whose
+    dictionary holds every such token occurring on
+    both sides of an opposite-modality universe, and
+    a shared token occurs on both sides by
+    definition), and specific/generic/rare partition
+    every backtick token, so this is exactly the
+    Python shares_no_token proximity tier, splitting
+    the compiler22 nothing_same_section category with
+    the distance >= 3 remainder.  Enumerated
+    separately, not merged into the code-less
+    channels; adjudicated in
+    reports/compiler40-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def shareNothingNearConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.secIdx.isSome && a.secIdx == b.secIdx
+    && (a.line + 1 == b.line || a.line + 2 == b.line
+        || b.line + 1 == a.line || b.line + 2 == a.line)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler round 40 Lean enumeration of the
+    compiler22 same-line share-nothing tier
+    (adjudicated there): as
+    shareNothingNearConflictPair but on the same spec
+    line, with no section condition (the compiler22
+    definition). -/
+def shareNothingSameLineConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.line == b.line
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler40 chunked pair-list proofs, as for the
+    thEmit list above (chunks split by live must
+    clause, chunk target 25; chunking changes only
+    the proof form). -/
+{share_nothing_near_block}
+
+{share_nothing_same_line_block}
+
+private def synthShareNothingDuty : SClause :=
+  ⟨0, (some 3), 10, .must, 0, false, false, false, 0,
+   [], [], "", 0, 0, 0, [], [], [], [], 0, 0, 0, 0⟩
+
+private def synthShareNothingProhib : SClause :=
+  ⟨1, (some 3), 12, .mustNot, 0, false, false, false,
+   0, [], [], "", 0, 0, 0, [], [], [], [], 0, 0, 0, 0⟩
+
+/-- Non-vacuity and gate disjointness of the compiler40
+    share-nothing predicates: a same-section pair at
+    line distance 2 sharing nothing fires the near
+    predicate and not the same-line predicate; the
+    same pair on one line fires the same-line
+    predicate and not the near predicate; distance 3,
+    a different section, a shared surface / gatedLow /
+    rare backtick token or thEmit code, a mention side
+    or the same modality do not fire the near
+    predicate. -/
+theorem share_nothing_nonvacuous :
+    shareNothingNearConflictPair synthShareNothingDuty
+        synthShareNothingProhib = true ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty synthShareNothingProhib
+      = false ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 10 }}
+      = true ∧
+    shareNothingNearConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 10 }}
+      = false ∧
+    shareNothingNearConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 13 }}
+      = false ∧
+    shareNothingNearConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          secIdx := (some 4) }} = false ∧
+    shareNothingNearConflictPair
+        {{ synthShareNothingDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          surfaceTokenMask := 1 }} = false ∧
+    shareNothingNearConflictPair
+        {{ synthShareNothingDuty with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          gatedLowSurfaceTokenMask := 1 }} = false ∧
+    shareNothingNearConflictPair
+        {{ synthShareNothingDuty with
+          rareObjTokens := [0] }}
+        {{ synthShareNothingProhib with
+          rareObjTokens := [0] }} = false ∧
+    shareNothingNearConflictPair
+        {{ synthShareNothingDuty with thEmit := [9] }}
+        {{ synthShareNothingProhib with thEmit := [9] }}
+      = false ∧
+    shareNothingNearConflictPair
+        {{ synthShareNothingDuty with mention := true }}
+        synthShareNothingProhib = false ∧
+    shareNothingNearConflictPair synthShareNothingDuty
+        synthShareNothingDuty = false := by
   decide
 
 /-- Round 11 overflow signal: at least two shared overflow
@@ -9439,6 +9837,118 @@ def ambGatedLowSurfaceConflictPair (a : AClause)
     ambiguous segment, chunk target 100). -/
 {amb_gated_low_block}
 
+/-- Compiler round 40 ambiguous share-nothing near
+    slice: a non-historical ambiguous segment and an
+    opposite-modality live clause sharing no surface
+    token (surface, overflow and gatedLow masks all
+    disjoint), no backtick object token (specific,
+    generic and rare dictionaries all disjoint) and
+    no thEmit code, in the same section at line
+    distance 1..2.  As on the main side, the three
+    surface masks jointly detect every shared surface
+    token of an opposite-modality pair since
+    compiler38, so this is exactly the Python
+    shares_no_token proximity tier.  Enumerated
+    separately; adjudicated in
+    reports/compiler40-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def ambShareNothingNearConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.secIdx.isSome && a.secIdx == b.secIdx
+    && (a.line + 1 == b.line || a.line + 2 == b.line
+        || b.line + 1 == a.line || b.line + 2 == a.line)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler round 40 Lean enumeration of the
+    ambiguous compiler22 same-line share-nothing tier
+    (adjudicated there): as
+    ambShareNothingNearConflictPair but on the same
+    spec line, with no section condition. -/
+def ambShareNothingSameLineConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.line == b.line
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler40 chunked pair-list proofs, as for the
+    ambiguous gated low-surface list above (chunks
+    split by ambiguous segment, chunk target 25;
+    chunking changes only the proof form). -/
+{amb_share_nothing_near_block}
+
+{amb_share_nothing_same_line_block}
+
+private def synthAmbShareNothing : AClause :=
+  ⟨0, (some 3), 10, 1, false, false, 0, [], [], "",
+   0, 0, 0, [], [], [], [], 0, 0, 0, 0⟩
+
+private def synthShareNothingClause : SClause :=
+  ⟨1, (some 3), 12, .mustNot, 0, false, false, false,
+   0, [], [], "", 0, 0, 0, [], [], [], [], 0, 0, 0, 0⟩
+
+/-- Non-vacuity and gate disjointness of the compiler40
+    ambiguous share-nothing predicates: an ambPermit
+    segment and a mustNot clause in the same section
+    at line distance 2 sharing nothing fire the near
+    predicate and not the same-line predicate; on one
+    line they fire the same-line predicate and not
+    the near predicate; a historical segment, a
+    same-side (must) clause or a shared gatedLow
+    token do not fire the near predicate. -/
+theorem amb_share_nothing_nonvacuous :
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing synthShareNothingClause
+      = true ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing synthShareNothingClause
+      = false ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 10 }}
+      = true ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 10 }}
+      = false ∧
+    ambShareNothingNearConflictPair
+        {{ synthAmbShareNothing with historical := true }}
+        synthShareNothingClause = false ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          modality := .must }} = false ∧
+    ambShareNothingNearConflictPair
+        {{ synthAmbShareNothing with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingClause with
+          gatedLowSurfaceTokenMask := 1 }} = false := by
+  decide
+
 private def synthAmbGatedLowSurface : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 0, 0, 1, 1⟩
@@ -10518,6 +11028,14 @@ end TrueSharp
                  amb_th_sharing=len(
                      th_emit["amb_sharing_pairs"]),
                  marked_amb=len(marked_amb),
+                 share_nothing_near=len(
+                     share_nothing["main_near"]),
+                 amb_share_nothing_near=len(
+                     share_nothing["amb_near"]),
+                 share_nothing_same_line=len(
+                     share_nothing["main_same_line"]),
+                 amb_share_nothing_same_line=len(
+                     share_nothing["amb_same_line"]),
                  marked_counts=marked_counts)
     return src, stats
 
@@ -10586,7 +11104,12 @@ def main():
               f"gatedLowTokens={st['gated_low_tokens']} "
               f"thEmit={st['th_emit']}/{st['amb_th_emit']} "
               f"ambThSharing={st['amb_th_sharing']} "
-              f"markedAmb={st['marked_amb']})")
+              f"markedAmb={st['marked_amb']} "
+              f"shareNothingNear={st['share_nothing_near']}/"
+              f"{st['amb_share_nothing_near']} "
+              f"shareNothingSameLine="
+              f"{st['share_nothing_same_line']}/"
+              f"{st['amb_share_nothing_same_line']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -10655,6 +11178,11 @@ def main():
           f"thEmit={st['th_emit']}/{st['amb_th_emit']} "
           f"ambThSharing={st['amb_th_sharing']} "
           f"markedAmb={st['marked_amb']} "
+          f"shareNothingNear={st['share_nothing_near']}/"
+          f"{st['amb_share_nothing_near']} "
+          f"shareNothingSameLine="
+          f"{st['share_nothing_same_line']}/"
+          f"{st['amb_share_nothing_same_line']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

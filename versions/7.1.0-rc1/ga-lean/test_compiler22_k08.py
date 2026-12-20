@@ -268,12 +268,13 @@ check("false-permit amb rows pinned: 13 is prohibitive "
 
 # --- header accounting -----------------------------------------
 check("lean header: compiler22 partition + slice 87/23, "
-      "Lean enumeration NOT done, remaining outside "
-      "UNADJUDICATED, absence NOT established",
+      "Lean enumeration done in compiler40, remaining "
+      "outside UNADJUDICATED, absence NOT established",
       "Compiler\n   round 22 partitions" in lean_head
       and "main=87" in lean_head
       and "ambiguous=23" in lean_head
-      and "NOT enumerated in Lean" in lean_head
+      and "shareNothingSameLineCandidatePairs"
+      in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
