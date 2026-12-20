@@ -1849,6 +1849,34 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     _check_zero_contour_glyph_instr(font, modes["glyph_instr"], payload)
     if modes["glyph_instr"] == "keep" and any(payload.glyph_instr.values()):
         raise ModifyError(TH073, "glyph_instr=keep で対象グリフ命令が与えられた")
+    # compiler49: fpgm/prep/cvt/gasp の keep も対象指定との競合として
+    # TH073 で止める。従来は glyph_instr=keep だけが競合判定され、
+    # 他コンポーネントは生成分を黙って捨てていた。生成グリフ命令は
+    # 捨てられた FDEF への CALL (BaseFDEF=0 のため既存関数0との
+    # 衝突または存在しない関数への呼出)、捨てられた CVT エントリ
+    # への MIRP (BaseCVT=0 のため既存エントリの誤参照または範囲外)、
+    # 捨てられた prep 初期化で書かれるはずの大域スロット読出しを
+    # 含み得るため、受理・生成は安全側でない (実測: fpgm=keep で
+    # 関数1件のソースが fpgm テーブル無し・maxFunctionDefs=0 の
+    # まま CALL を含むグリフ命令で出力されていた)。生成分が空の
+    # keep (既存内容の保持のみ) は従来どおり受理する。
+    if modes["fpgm"] == "keep" and (payload.fpgm
+                                    or payload.new_functions > 0):
+        raise ModifyError(
+            TH073, "fpgm=keep で生成 FDEF 群が与えられた"
+            " (keep-append か replace を使うこと)")
+    if modes["prep"] == "keep" and payload.prep:
+        raise ModifyError(
+            TH073, "prep=keep で生成 prep 命令列が与えられた"
+            " (keep-append か replace を使うこと)")
+    if modes["cvt"] == "keep" and payload.cvt:
+        raise ModifyError(
+            TH073, "cvt=keep で生成 CVT エントリが与えられた"
+            " (keep-append か replace を使うこと)")
+    if modes["gasp"] == "keep" and payload.gasp is not None:
+        raise ModifyError(
+            TH073, "gasp=keep で置換内容が与えられた"
+            " (gasp=replace を使うこと)")
 
     # Existing-part residual composition for maxStackElements
     # (K06 round9): Keep+Append added parts run on the depth
@@ -2043,6 +2071,19 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                                    payload.retained_max_fdef + 1)
     elif modes["fpgm"] == "replace":
         maxp.maxFunctionDefs = max(payload.new_functions,
+                                   payload.retained_max_fdef + 1)
+    else:  # keep
+        # compiler49: keep では従来 maxFunctionDefs を素通しして
+        # いたため、既存値が実態より小さい入力 (例: FDEF ID 5 が
+        # あるのに maxFunctionDefs=1) がそのまま出力され、仕様
+        # 5.7.8節「出力される FDEF 総数以上」に反していた。
+        # keep-append は BaseFDEF (=既存最大ID+1) 経由で実態を
+        # 含み、replace は新規分と保持確定分で数えるため、欠けて
+        # いたのは keep 分岐だけである。既存 fpgm の最大IDと保持
+        # prep/グリフの確定最大ID (retained_max_fdef) まで上げる。
+        # 既存値が実態以上なら不変 (正常入力の生成バイト不変)。
+        maxp.maxFunctionDefs = max(maxp.maxFunctionDefs,
+                                   existing_max_fdef(font) + 1,
                                    payload.retained_max_fdef + 1)
     if plan.base_storage:
         maxp.maxStorage = max(maxp.maxStorage,
