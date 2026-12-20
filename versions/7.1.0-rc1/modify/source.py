@@ -204,28 +204,65 @@ def _asm_static_th116(src: str, base_storage=None):
     割当によらず TH116 であるため、再配置不能 TH073 より優先する。
     総量・shadow・フレーム等の配置依存条件はここでは判定せず
     (fullpath 検証の TH116 は呼び出し側で優先する)、定数追跡
-    できないスロットも対象にしない。"""
-    def check(kind, slot):
+    できないスロットも対象にしない。
+
+    compiler45: 畳み込みは exact な場合のみとし (従来は非 exact
+    MUL/DIV を切り捨て、ADD/SUB/NEG/ABS を wrap なしで畳んで
+    いたため、丸め次第で既存範囲を出るスロットを TH116 と
+    誤判定し得た)、証明区間も併せて追跡する。区間の全値が
+    禁止範囲 (上端 <= 0、または上端 < BaseStorage) に入る
+    スロットは TH116 として優先する (例: MUL(12, 12) の
+    区間 [2, 3] は BaseStorage > 3 なら全値が既存スロット)。
+    単点個数の loop/デルタ消費と添字も区間で解決する。
+    """
+    def check(kind, slot, iv=(None, None)):
+        hi = iv[1] if iv else None
         if isinstance(slot, int) and (slot == 0 or slot < 0 or (
                 base_storage is not None and slot < base_storage)):
             raise gen.GenerateError(
                 mp.TH116,
                 f"asm {kind}[] スロット {slot} は予約/既存スロットへの"
                 f"{'書込み' if kind == 'WS' else '読込み'}")
+        # 区間単点スロットは compiler42 の裁定どおり動的
+        # 分類のまま (ガードで安全) なので TH116 化しない。
+        # 非単点区間の全値が禁止範囲にある場合だけ優先する。
+        if hi is not None and iv[0] != hi and (hi <= 0 or (
+                base_storage is not None and hi < base_storage)):
+            raise gen.GenerateError(
+                mp.TH116,
+                f"asm {kind}[] スロット区間上端 {hi} は"
+                f"予約/既存スロットへの"
+                f"{'書込み' if kind == 'WS' else '読込み'}")
 
-    binops = {
-        'ADD': lambda b, a: b + a, 'SUB': lambda b, a: b - a,
-        'MUL': lambda b, a: (b * a) >> 6,
-        'DIV': lambda b, a: int((b << 6) / a) if a else None,
-        'EQ': lambda b, a: int(b == a), 'NEQ': lambda b, a: int(b != a),
-        'LT': lambda b, a: int(b < a), 'LTEQ': lambda b, a: int(b <= a),
-        'GT': lambda b, a: int(b > a), 'GTEQ': lambda b, a: int(b >= a),
-        'AND': lambda b, a: int(bool(b) and bool(a)),
-        'OR': lambda b, a: int(bool(b) or bool(a)),
-        'MIN': min, 'MAX': max,
-    }
+    binops = {'ADD': 0x60, 'SUB': 0x61, 'DIV': 0x62, 'MUL': 0x63,
+              'EQ': 0x54, 'NEQ': 0x55, 'LT': 0x50, 'LTEQ': 0x51,
+              'GT': 0x52, 'GTEQ': 0x53, 'AND': 0x5A, 'OR': 0x5B,
+              'MIN': 0x8C, 'MAX': 0x8B}
+    unops = {'NOT': 0x5C, 'ABS': 0x64, 'NEG': 0x65,
+             'FLOOR': 0x66, 'CEILING': 0x67,
+             'ODD': 0x56, 'EVEN': 0x57}
+    round_setters = {'RTG': 'RTG', 'RTHG': 'RTHG', 'RTDG': 'RTDG',
+                     'RUTG': 'RUTG', 'RDTG': 'RDTG', 'ROFF': 'ROFF'}
+    unknown_iv = (None, None)
     for m in re.finditer(r'\basm\s*\{([^{}]*)\}', src):
         stack: list = []
+        ivals: list = []
+        loop_const = 1
+        round_mode = None
+
+        def pop_iv(n=1):
+            vals, ivs = [], []
+            for _ in range(n):
+                vals.append(stack.pop() if stack else None)
+                ivs.append(ivals.pop() if ivals else unknown_iv)
+            return vals, ivs
+
+        def effval(v, iv):
+            if isinstance(v, int):
+                return v
+            return iv[0] if iv[0] is not None \
+                and iv[0] == iv[1] else None
+
         for stmt in m.group(1).split(';'):
             stmt = stmt.strip()
             if not stmt:
@@ -234,6 +271,7 @@ def _asm_static_th116(src: str, base_storage=None):
                 r'([A-Za-z]+)(?:\[[^\]]*\])?\s*(.*)$', stmt, re.S)
             if not head:
                 stack = []
+                ivals = []
                 continue
             name, arg_text = head.group(1).upper(), head.group(2)
             args = []
@@ -246,10 +284,14 @@ def _asm_static_th116(src: str, base_storage=None):
                     args.append(None)
             if name in ('PUSHB', 'PUSHW'):
                 stack.extend(args)
+                ivals.extend((a, a) if isinstance(a, int)
+                             else unknown_iv for a in args)
             elif name in ('NPUSHB', 'NPUSHW'):
                 vals = args[1:] if args and isinstance(args[0], int) \
                     and len(args) == args[0] + 1 else args
                 stack.extend(vals)
+                ivals.extend((a, a) if isinstance(a, int)
+                             else unknown_iv for a in vals)
             elif name == 'BYTE':
                 if all(isinstance(a, int) and 0 <= a <= 255
                        for a in args):
@@ -257,53 +299,129 @@ def _asm_static_th116(src: str, base_storage=None):
                             bytes(args)):
                         check(kind, slot)
                 stack = []
+                ivals = []
             elif name == 'WS':
-                check('WS', stack[-2] if len(stack) >= 2 else None)
+                check('WS', stack[-2] if len(stack) >= 2 else None,
+                      ivals[-2] if len(ivals) >= 2 else unknown_iv)
                 stack = stack[:-2]
+                ivals = ivals[:-2]
             elif name == 'RS':
-                check('RS', stack[-1] if stack else None)
+                check('RS', stack[-1] if stack else None,
+                      ivals[-1] if ivals else unknown_iv)
                 stack = stack[:-1] + [None]
+                ivals = ivals[:-1] + [unknown_iv]
             elif name in binops:
-                a = stack.pop() if stack else None
-                b = stack.pop() if stack else None
-                stack.append(binops[name](b, a)
-                             if isinstance(a, int)
-                             and isinstance(b, int) else None)
-            elif name in ('NEG', 'ABS', 'NOT'):
-                a = stack.pop() if stack else None
-                stack.append({'NEG': lambda v: -v, 'ABS': abs,
-                              'NOT': lambda v: int(not v)}[name](a)
-                             if isinstance(a, int) else None)
+                vals, ivs = pop_iv(2)
+                result = splan._ml_fold_fixed(
+                    binops[name], vals, round_mode)
+                stack.append(result)
+                ivals.append(
+                    (result, result) if isinstance(result, int)
+                    else splan._ml_interval_fixed(
+                        binops[name], ivs[1], ivs[0],
+                        round_mode=round_mode))
+            elif name in unops:
+                vals, ivs = pop_iv(1)
+                result = splan._ml_fold_fixed(
+                    unops[name], vals, round_mode)
+                stack.append(result)
+                ivals.append(
+                    (result, result) if isinstance(result, int)
+                    else splan._ml_interval_fixed(
+                        unops[name], ivs[0],
+                        round_mode=round_mode))
             elif name == 'DUP':
                 stack.append(stack[-1] if stack else None)
+                ivals.append(ivals[-1] if ivals else unknown_iv)
             elif name == 'POP':
                 stack = stack[:-1]
+                ivals = ivals[:-1]
             elif name == 'SWAP':
                 if len(stack) >= 2:
                     stack[-1], stack[-2] = stack[-2], stack[-1]
+                    ivals[-1], ivals[-2] = ivals[-2], ivals[-1]
                 else:
                     stack = [None, None]
+                    ivals = [unknown_iv] * 2
+            elif name == 'ROLL':
+                vals, ivs = pop_iv(3)
+                stack.extend([vals[1], vals[0], vals[2]])
+                ivals.extend([ivs[1], ivs[0], ivs[2]])
+            elif name == 'CINDEX':
+                vals, ivs = pop_iv(1)
+                idx = effval(vals[0], ivs[0])
+                if isinstance(idx, int) and 1 <= idx <= len(stack):
+                    stack.append(stack[-idx])
+                    ivals.append(ivals[-idx])
+                else:
+                    stack.append(None)
+                    ivals.append(unknown_iv)
+            elif name == 'MINDEX':
+                vals, ivs = pop_iv(1)
+                idx = effval(vals[0], ivs[0])
+                if isinstance(idx, int) and 1 <= idx <= len(stack):
+                    stack.append(stack.pop(-idx))
+                    ivals.append(ivals.pop(-idx))
+                else:
+                    stack = [None] * len(stack)
+                    ivals = [unknown_iv] * len(stack)
             elif name == 'CLEAR':
                 stack = []
+                ivals = []
             elif name == 'DEPTH':
                 stack.append(len(stack))
-            elif name in ('MPPEM', 'MPS'):
+                ivals.append((len(stack), len(stack)))
+            elif name == 'MPPEM':
                 stack.append(None)
-            elif name in ('IF', 'SLOOP'):
-                stack = stack[:-1]
+                ivals.append((0, None))
+            elif name == 'MPS':
+                stack.append(None)
+                ivals.append(unknown_iv)
+            elif name == 'SLOOP':
+                vals, ivs = pop_iv(1)
+                v = effval(vals[0], ivs[0])
+                loop_const = v if isinstance(v, int) and v >= 1 \
+                    else None
+            elif name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT',
+                          'SHPIX'):
+                if loop_const is None:
+                    stack = []
+                    ivals = []
+                else:
+                    pop_iv(loop_const
+                           + (1 if name == 'SHPIX' else 0))
+                loop_const = 1
+            elif name.startswith(('DELTAP', 'DELTAC')):
+                vals, ivs = pop_iv(1)
+                v = effval(vals[0], ivs[0])
+                if isinstance(v, int) and v >= 0:
+                    pop_iv(2 * v)
+                else:
+                    stack = []
+                    ivals = []
+            elif name == 'IF':
+                pop_iv(1)
             elif name in ('ELSE', 'EIF'):
                 stack = [None] * len(stack)
+                ivals = [unknown_iv] * len(stack)
             elif name == 'CALL':
                 stack = stack[:-1] + [None]
+                ivals = ivals[:-1] + [unknown_iv]
             elif name == 'LOOPCALL':
                 stack = stack[:-2] + [None]
+                ivals = ivals[:-2] + [unknown_iv]
+            elif name in round_setters:
+                round_mode = round_setters[name]
+            elif name in ('SROUND', 'S45ROUND'):
+                pop_iv(1)
+                round_mode = None
             elif name.startswith(('SVTCA', 'SPVTCA', 'SFVTCA')) \
-                    or name in ('FLIPON', 'FLIPOFF', 'RTDG', 'RTHG',
-                                'RTG', 'IUP'):
+                    or name in ('FLIPON', 'FLIPOFF', 'IUP'):
                 pass
             else:
                 # 効果不明の命令以降は定数追跡を捨てる (誤判定回避)。
                 stack = []
+                ivals = []
 
 
 def _check_asm_relocatable(src: str, base_storage=None):

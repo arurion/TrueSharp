@@ -250,9 +250,14 @@ def main() -> int:
              [sloop2, ("decl", "x", ("lit", 1)), shp2],
              'ba07fcd8285041f761ae95b3013d1c69acef6a3ffe962986'
              '81c64776b051b571'),
+            # compiler45 追随: stackpeak が区間を持つように
+            # なり、ODD 由来個数区間 [1,2] の SHP pop 区間を
+            # 解決してピーク推定が下がったため、payload の
+            # max_stack 合成値が下がった (実測 5)。raw バイト
+            # 列自体と分類は不変で、期待緩和ではない。
             ('ODD均衡', [("raw", non_leak['RTG_ODD'])],
-             'f71367cd4ff0ee7e9649cea602daaebd124ed765e65d441'
-             '2df510047f8f50aa2'),
+             '1f51b3e6dcb89f809eb0ded227b12cba75ff602165e6900'
+             '1b3cd9dc0877e1c32'),
             # 以下は compiler30 ハッシュと一致 (分類不変)
             ('連続raw不変', [sloop2, shp2],
              '1d96be848ab3adde091d4c57ce9fa4016afa4b35a20dfaf'

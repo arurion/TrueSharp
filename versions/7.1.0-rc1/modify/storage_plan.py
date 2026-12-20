@@ -1870,18 +1870,56 @@ def analyze_raw_access(code: bytes) -> list:
     FDEF 本体、復号不能) は None。未知呼出・FDEF 本体は未知 WS[] と
     未知 RS[] の両方として記録する。定数スタック追跡 + ADD/SUB 等の
     定数畳み込み、IF/ELSE 合流、SLOOP/DELTAP 個数解決を含む。
-    文としての raw は空スタック開始を前提とする。"""
+    文としての raw は空スタック開始を前提とする。
+
+    compiler45: 定数スタックと平行に証明区間スタックを持ち、
+    単点へ潰れる区間の loop/デルタ個数・CINDEX/MINDEX 添字を
+    asm/raw 解析・生成時ガード (ws_guard) と同じ規則で解決する
+    (従来は個数が未知化して追跡が切れ、消費者より下の定数
+    スロットが動的分類のままガード対象になっていた)。
+    スロット自体は定数スタックでのみ確定し、区間単点
+    スロットは compiler42 の裁定どおり動的のままである。
+    個数が未知のままの消費者は追跡スタックごと捨て、後続の
+    CINDEX/DEPTH が消費済み要素を複製・計測しないようにする。
+    入口 loop=1・入口深度=追跡長の前提は従来どおりで、
+    入口依存 raw は残FAILである。
+    """
     writes: list = []
     stack: list = []
+    ivals: list = []
     loop_const = 1
-    branches: list = []          # (IF時点スタック, then終了スタック|None)
+    round_mode = None
+    depth_unknown = False
+    branches: list = []   # (入口状態, then終了状態|None)
     i = 0
+    unknown_iv = (None, None)
 
     def pop(n=1):
         vals = []
         for _ in range(n):
             vals.append(stack.pop() if stack else None)
+            if ivals:
+                ivals.pop()
         return vals
+
+    def pop_iv(n=1):
+        vals, ivs = [], []
+        for _ in range(n):
+            vals.append(stack.pop() if stack else None)
+            ivs.append(ivals.pop() if ivals else unknown_iv)
+        return vals, ivs
+
+    def effval(v, iv):
+        if isinstance(v, int):
+            return v
+        return iv[0] if iv[0] is not None and iv[0] == iv[1] \
+            else None
+
+    def lose_tracking():
+        nonlocal stack, ivals, depth_unknown
+        stack = []
+        ivals = []
+        depth_unknown = True
 
     while i < len(code):
         opc = code[i]
@@ -1890,14 +1928,19 @@ def analyze_raw_access(code: bytes) -> list:
             n = opc - 0xAF
             if i + n > len(code):
                 writes.extend([('WS', None), ('RS', None)]); break
-            stack.extend(code[i:i + n]); i += n
+            stack.extend(code[i:i + n])
+            ivals.extend((v, v) for v in code[i:i + n])
+            i += n
         elif 0xB8 <= opc <= 0xBF:                  # PUSHW[n]
             n = opc - 0xB7
             if i + 2 * n > len(code):
                 writes.extend([('WS', None), ('RS', None)]); break
             for k in range(n):
-                stack.append(int.from_bytes(
-                    code[i + 2 * k:i + 2 * k + 2], 'big', signed=True))
+                v = int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big',
+                    signed=True)
+                stack.append(v)
+                ivals.append((v, v))
             i += 2 * n
         elif opc in (0x40, 0x41):                  # NPUSHB / NPUSHW
             if i >= len(code):
@@ -1907,8 +1950,11 @@ def analyze_raw_access(code: bytes) -> list:
             if i + w * n > len(code):
                 writes.extend([('WS', None), ('RS', None)]); break
             for k in range(n):
-                stack.append(code[i + k] if w == 1 else int.from_bytes(
-                    code[i + 2 * k:i + 2 * k + 2], 'big', signed=True))
+                v = code[i + k] if w == 1 else int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big',
+                    signed=True)
+                stack.append(v)
+                ivals.append((v, v))
             i += w * n
         elif opc in (0x2C, 0x89):                  # FDEF / IDEF: 本体不明
             writes.extend([('WS', None), ('RS', None)])
@@ -1922,72 +1968,124 @@ def analyze_raw_access(code: bytes) -> list:
                 i += 1
         elif opc == 0x58:                          # IF
             pop(1)
-            branches.append((list(stack), None))
+            branches.append(((list(stack), list(ivals),
+                              loop_const, round_mode,
+                              depth_unknown), None))
         elif opc == 0x1B:                          # ELSE
             if branches:
                 entry, _then = branches[-1]
-                branches[-1] = (entry, list(stack))
-                stack = list(entry)
+                branches[-1] = (entry, (list(stack), list(ivals),
+                                        loop_const, round_mode,
+                                        depth_unknown))
+                stack, ivals = list(entry[0]), list(entry[1])
+                loop_const, round_mode = entry[2], entry[3]
+                depth_unknown = entry[4]
             else:
-                stack = [None] * len(stack)
+                lose_tracking()
         elif opc == 0x59:                          # EIF
             if branches:
                 entry, then = branches.pop()
                 other = then if then is not None else entry
-                if len(other) != len(stack):
-                    stack = [None] * max(len(other), len(stack))
+                o_stack, o_ivals, o_loop, o_round, o_depth = other
+                if len(o_stack) != len(stack):
+                    depth_unknown = True
+                    stack = [None] * max(len(o_stack), len(stack))
+                    ivals = [unknown_iv] * len(stack)
                 else:
                     stack = [a if a == b else None
-                             for a, b in zip(other, stack)]
+                             for a, b in zip(o_stack, stack)]
+                    ivals = [(min(a[0], c[0])
+                              if a[0] is not None
+                              and c[0] is not None else None,
+                              max(a[1], c[1])
+                              if a[1] is not None
+                              and c[1] is not None else None)
+                             for a, c in zip(o_ivals, ivals)]
+                loop_const = o_loop if o_loop == loop_const \
+                    else None
+                round_mode = o_round if o_round == round_mode \
+                    else None
+                depth_unknown = depth_unknown or o_depth
+            else:
+                stack = [None] * len(stack)
+                ivals = [unknown_iv] * len(stack)
         elif opc in (0x2A, 0x2B):                  # LOOPCALL / CALL
             writes.extend([('WS', None), ('RS', None)])
             pop(2 if opc == 0x2A else 1)
             stack = [None]
+            ivals = [unknown_iv]
+            depth_unknown = True
         elif opc in (0x1C, 0x78, 0x79):            # JMPR / JROT / JROF
             pop(1 if opc == 0x1C else 2)
             stack = [None] * len(stack)
+            ivals = [unknown_iv] * len(stack)
+            depth_unknown = True
         elif opc == 0x20:                          # DUP
             stack.append(stack[-1] if stack else None)
+            ivals.append(ivals[-1] if ivals else unknown_iv)
         elif opc == 0x22:                          # CLEAR
             stack = []
+            ivals = []
+            depth_unknown = False
         elif opc == 0x23:                          # SWAP
             if len(stack) >= 2:
                 stack[-1], stack[-2] = stack[-2], stack[-1]
+                ivals[-1], ivals[-2] = ivals[-2], ivals[-1]
             else:
                 stack = [None] * 2
+                ivals = [unknown_iv] * 2
+                depth_unknown = True
         elif opc == 0x24:                          # DEPTH
-            stack.append(len(stack))
+            if depth_unknown:
+                stack.append(None)
+                ivals.append((0, None))
+            else:
+                stack.append(len(stack))
+                ivals.append((len(stack), len(stack)))
         elif opc == 0x25:                          # CINDEX
-            idx = pop(1)[0]
-            stack.append(stack[-idx] if isinstance(idx, int)
-                         and 1 <= idx <= len(stack) else None)
+            vals, ivs = pop_iv(1)
+            idx = effval(vals[0], ivs[0])
+            if isinstance(idx, int) and 1 <= idx <= len(stack):
+                stack.append(stack[-idx])
+                ivals.append(ivals[-idx])
+            else:
+                stack.append(None)
+                ivals.append(unknown_iv)
         elif opc == 0x26:                          # MINDEX
-            idx = pop(1)[0]
+            vals, ivs = pop_iv(1)
+            idx = effval(vals[0], ivs[0])
             if isinstance(idx, int) and 1 <= idx <= len(stack):
                 stack.append(stack.pop(-idx))
+                ivals.append(ivals.pop(-idx))
             else:
                 stack = [None] * len(stack)
+                ivals = [unknown_iv] * len(stack)
         elif opc == 0x8A:                          # ROLL
-            a, b, c = pop(3)
+            vals, ivs = pop_iv(3)
+            a, b, c = vals
             stack.extend([b, a, c])
+            ivals.extend([ivs[1], ivs[0], ivs[2]])
         elif opc == 0x17:                          # SLOOP
-            v = pop(1)[0]
-            loop_const = v if isinstance(v, int) and v >= 0 else None
+            vals, ivs = pop_iv(1)
+            v = effval(vals[0], ivs[0])
+            loop_const = v if isinstance(v, int) and v >= 1 \
+                else None
         elif opc in (0x32, 0x33, 0x38, 0x39, 0x3C, 0x80):
             # SHP/IP/ALIGNRP/FLIPPT 系: loop_const 個を消費。
             # SHPIX は変位1個を加えた loop_const+1 個 (compiler28。
             # 旧実装は固定 (2, 0) で loop!=1 の分類がずれていた)。
             if loop_const is None:
-                stack = [None] * len(stack)
+                lose_tracking()
             else:
                 pop(loop_const + (1 if opc == 0x38 else 0))
             loop_const = 1
         elif opc in (0x5D, 0x71, 0x72, 0x73, 0x74, 0x75):
-            v = pop(1)[0]                          # DELTAP/C
+            vals, ivs = pop_iv(1)                  # DELTAP/C
+            v = effval(vals[0], ivs[0])
             if isinstance(v, int) and v >= 0:
                 pop(2 * v)
             else:
-                stack = [None] * len(stack)
+                lose_tracking()
         elif opc == 0x42:                          # WS: [..., slot, value]
             _value, slot = pop(2)
             writes.append(('WS', slot))
@@ -1995,60 +2093,39 @@ def analyze_raw_access(code: bytes) -> list:
             slot = pop(1)[0]
             writes.append(('RS', slot))
             stack.append(None)
+            ivals.append(unknown_iv)
         else:
             eff = _RAW_EFFECT.get(opc)
             if eff is None:
                 stack = [None] * len(stack)
+                ivals = [unknown_iv] * len(stack)
                 continue
             pops, pushes = eff
-            vals = pop(pops)
-            result = None
-            if pushes == 1 and pops == 2 and all(
-                    isinstance(v, int) for v in vals):
-                a, b = vals[0], vals[1]     # a=最上位, b=その下
-                # compiler31: MUL/DIV は数学的 exact かつ中間積
-                # 32bit内の場合のみ畳み込む (compiler30 の
-                # MayLeak 側と統一)。従来の切り捨て畳み込みは
-                # 非 exact 個数/スロットを確定扱いし、別 VM の
-                # 丸めで WS[] スロットを取り違え得た。ADD/SUB
-                # は32bitラップへ統一する。
-                try:
-                    if opc == 0x63:
-                        p = b * a
-                        result = p // 64 if p % 64 == 0 \
-                            and abs(p) <= 2 ** 31 - 1 else None
-                    elif opc == 0x62:
-                        result = (b * 64) // a if a \
-                            and (b * 64) % a == 0 \
-                            and abs(b * 64) <= 2 ** 31 - 1 \
-                            else None
-                    else:
-                        result = {
-                            0x60: _ml_wrap32(b + a),
-                            0x61: _ml_wrap32(b - a),
-                            0x54: int(b == a), 0x55: int(b != a),
-                            0x50: int(b < a), 0x51: int(b <= a),
-                            0x52: int(b > a), 0x53: int(b >= a),
-                            0x5A: int(bool(b) and bool(a)),
-                            0x5B: int(bool(b) or bool(a)),
-                            0x8B: max(b, a), 0x8C: min(b, a),
-                        }.get(opc)
-                except Exception:  # noqa: BLE001
-                    result = None
-            elif pushes == 1 and pops == 1 and isinstance(vals[0], int):
-                # ODD/EVEN/ROUND/NROUND は丸めモード/補償依存
-                # のため畳み込まない (従来どおり未知)。
-                # compiler43: CEILING near int32 max is
-                # 2**31 (outside the stack range), so
-                # the slot stays dynamic there.
-                result = {0x5C: int(not vals[0]),
-                          0x65: _ml_wrap32(-vals[0]),
-                          0x64: _ml_wrap32(abs(vals[0])),
-                          0x66: (vals[0] >> 6) << 6,
-                          0x67: -((-vals[0] >> 6) << 6)
-                          if -((-vals[0] >> 6) << 6)
-                          <= 2 ** 31 - 1 else None}.get(opc)
+            vals, ivs = pop_iv(pops)
+            # compiler31: MUL/DIV は数学的 exact かつ中間積
+            # 32bit内の場合のみ畳み込む (_ml_fold_fixed)。
+            # ODD/EVEN は列内 setter で証明できた平坦モード
+            # 下の非同点のみ。ROUND/NROUND は畳み込まない。
+            result = _ml_fold_fixed(opc, vals, round_mode) \
+                if pushes == 1 else None
+            if pushes == 1 and isinstance(result, int):
+                result_iv = (result, result)
+            elif pushes == 1 and pops == 1:
+                result_iv = _ml_interval_fixed(
+                    opc, ivs[0], round_mode=round_mode)
+            elif pushes == 1 and pops == 2:
+                result_iv = _ml_interval_fixed(
+                    opc, ivs[1], ivs[0], round_mode=round_mode)
+            elif pushes == 1 and opc == 0x4B:      # MPPEM >= 0
+                result_iv = (0, None)
+            else:
+                result_iv = unknown_iv
+            if opc in _ML_ROUND_MODES:
+                round_mode = _ML_ROUND_MODES[opc]
+            elif opc in (0x76, 0x77):              # SROUND/S45ROUND
+                round_mode = None
             stack.extend([result] * pushes)
+            ivals.extend([result_iv] * pushes)
     return writes
 
 

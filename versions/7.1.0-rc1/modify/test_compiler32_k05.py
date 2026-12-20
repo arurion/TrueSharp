@@ -168,21 +168,26 @@ def main() -> int:
     for name, body, digest in [
             # 以下2件は compiler31 時点ハッシュから変化
             # (保護列が外れる是正そのもの)。
+            # compiler45 追随: 4件とも stackpeak の区間追跡で
+            # ODD 由来個数区間 [1,2] の SHP pop 区間を解決し
+            # ピーク推定が下がったため payload の max_stack
+            # 合成値が下がった (均衡形は実測 5、MayLeak 形は
+            # 実測 3)。raw バイト列と分類は不変で、期待緩和
+            # ではない。
             ('raw跨ぎROFF_ODD均衡', [roff, odd],
-             '0af5372588de65e6c4b4bd30ee77f0b13fe653ec9bf389'
-             'fc367c4e303cb9f2dc'),
+             'ca93a772b3b76155cd09e88beff63115ee6757252b6cdd7'
+             '304943a2f98873c0d'),
             ('raw跨ぎROFF_decl_ODD均衡',
              [roff, ("decl", "x", ("lit", 1)), odd],
-             '216b64f39ea5ae9a342263e2e294298441417e29c837b06'
-             'e4d8ee136ad5685f7'),
-            # 以下2件は compiler31 時点ハッシュと一致
-            # (分類不変)。
+             '9e9900053ac7ed0f1949ffe38ed171cf7a204eacb9f6f96'
+             'b7e0986b19c7b5878'),
+            # 以下2件は分類不変 (max_stack 合成値のみ変化)。
             ('SROUND跨ぎ不変', [sround, odd],
-             '1d37a8181257e05be4309abc772a43feb41a00e214bac1'
-             'eca0a123198a981d88'),
+             '57f40a0c3884332925e847985b7d99a9b0bb0acf50fb0b6'
+             'bc1f18ae3bc421ab7'),
             ('単独ODD不変', [odd],
-             '39c39d89a277fed452e786ae3f0cacd2792f290db7a727'
-             '37a02a55042c93d29c')]:
+             '479909f9cddd34a9d8b554ea35eceaeeb2653cccb99891f'
+             '89f00bcfc19a03407')]:
         try:
             payload = gen.generate_payload(
                 FONT, mp.ModifyConfig(), prog(body)).payload

@@ -25,10 +25,14 @@ accounting is depth_before + 3.
 Known-slot WS[]/RS[] are left byte-identical: known forbidden
 writes are TH116 at classification time, known allowed writes
 need no guard.  "Known" is decided by the same constant-stack
-abstract interpretation the classifiers use; when tracking is
-lost (dynamic loop/delta counts, dynamic CINDEX/MINDEX, branch
-merge disagreement) later accesses are treated as unknown and
-guarded, which is semantically transparent for allowed slots.
+abstract interpretation the classifiers use, with the same
+proven-interval stack beside it for loop/delta counts and
+CINDEX/MINDEX indices (compiler45; an interval-singleton
+slot itself stays dynamic and guarded, as classified);
+when tracking is lost (dynamic loop/delta counts, dynamic
+CINDEX/MINDEX, branch merge disagreement) later accesses are
+treated as unknown and guarded, which is semantically
+transparent for allowed slots.
 
 Control flow that could bypass or enter the guard, or whose
 storage effect is not in the literal opcode stream, is rejected
@@ -185,31 +189,460 @@ def rs_guard_bytes(total):
     return code
 
 
-def _fold(opc, vals):
-    """Constant folding for binary/unary ops; vals[0] is top."""
+def _wrap32(v):
+    return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
+
+
+_ROUND_MODES = {0x18: 'RTG', 0x19: 'RTHG', 0x3D: 'RTDG',
+                0x7C: 'RUTG', 0x7D: 'RDTG', 0x7A: 'ROFF'}
+
+
+def _round_value(mode, v):
+    """Round F26Dot6 v under a plain round mode, or None.
+
+    None when the mode is unknown (entry state, SROUND /
+    S45ROUND) or v is an exact tie between two grid values
+    (RTG: v mod 64 == 32, RTHG: v mod 64 == 0, RTDG:
+    v mod 32 == 16): the tie direction is not fixed by the
+    instruction-set prose, so a tie count stays unknown
+    rather than assuming one VM's convention.  Non-tie
+    nearest-grid results and the directed modes (RUTG
+    ceiling, RDTG floor, ROFF identity) are mathematically
+    unique.  The result wraps to signed 32 bits like every
+    stack value.
+    """
+    if mode == 'RTG':
+        if v % 64 == 32: return None
+        r = ((v + 32) // 64) * 64
+    elif mode == 'RTHG':
+        if v % 64 == 0: return None
+        r = (v // 64) * 64 + 32
+    elif mode == 'RTDG':
+        if v % 32 == 16: return None
+        r = ((v + 16) // 32) * 32
+    elif mode == 'RUTG':
+        r = -((-v) // 64) * 64
+    elif mode == 'RDTG':
+        r = (v // 64) * 64
+    elif mode == 'ROFF':
+        r = v
+    else:
+        return None
+    return _wrap32(r)
+
+
+def _interval_fixed(b, x, y=None, round_mode=None):
+    """Proven interval (lo, hi) of one raw result
+    (compiler42; either end may be None = unproven).
+
+    x is the operand interval (lo, hi); for a binary op
+    y is the top-of-stack operand and x the one below
+    it.  This extends the compiler41 upper-bound stack
+    with lower bounds, so a value clamped on both sides
+    (MAX(MIN(v, 5), 0) and the like) keeps a proven
+    interval through ABS/NEG/ADD/SUB/MUL/DIV, and an
+    interval that collapses to one point
+    (MAX(MIN(v, 2), 2), MUL by 0, AND with 0, a
+    comparison the intervals decide, ...) proves the
+    exact value even though the operand is dynamic --
+    including a ROUND/NROUND or SROUND-ODD result
+    clamped to a single point, whose own value stays
+    unproven.  Only rules that hold for every operand
+    value, signed-32-bit wrap included, are used: an
+    ADD/SUB interval needs the whole sum/difference
+    range inside int32 (otherwise wrap can carry the
+    result past either end), apart from the one-sided
+    constant-sign rules of compiler41 and their lower
+    mirrors; ABS/NEG prove nothing when the operand
+    may be -2**31 (its negation wraps); MUL/DIV need
+    an intermediate product inside int32, and the
+    result is bracketed by floor/ceil of the exact
+    F26Dot6 quotient range, so no rounding
+    convention (nearest, truncating, floor or
+    ceiling) can leave the interval.  compiler44:
+    an ADD/SUB end proven on both operands, a MUL
+    end attained at a corner of proven operand ends,
+    and a DIV with a proven-sign divisor (the
+    dividend interval itself proven) also prove
+    their end when only the other end is unproven:
+    the unproven end is read as the int32 extreme
+    it cannot pass for the wrap/intermediate check
+    only, and that implicit extreme is never itself
+    claimed as an end (MPPEM itself still has no
+    upper bound; the DIV far corner quotient has
+    absolute value below 1 by the intermediate
+    bound, so the end it determines is only the
+    -1/0/1 sign end).
+    ROUND/NROUND prove no interval (engine
+    compensation is not fixed); the one proven
+    measurement bound, MPPEM >= 0 (spec 7.3.4 item 1),
+    is supplied by the caller for the 0-pop MPPEM
+    result, and raw DEPTH carries the lower bound of
+    the net stack length (compiler43).  MPS/GETINFO/
+    GC/MD/RS/RCVT stay unproven.
+    compiler45: this copy carries the same rules
+    for the auxiliary analyses (ws_guard /
+    stackpeak); fullpath._asm_interval, tsc and
+    the storage_plan copy carry them for asm /
+    raw columns.  The copies are checked for
+    equality on random intervals in
+    test_compiler45_k05."""
+    name = {0x50: 'LT', 0x51: 'LTEQ', 0x52: 'GT',
+            0x53: 'GTEQ', 0x54: 'EQ', 0x55: 'NEQ',
+            0x56: 'ODD', 0x57: 'EVEN', 0x5A: 'AND',
+            0x5B: 'OR', 0x5C: 'NOT', 0x60: 'ADD',
+            0x61: 'SUB', 0x62: 'DIV', 0x63: 'MUL',
+            0x64: 'ABS', 0x65: 'NEG', 0x66: 'FLOOR',
+            0x67: 'CEILING', 0x8B: 'MAX',
+            0x8C: 'MIN'}.get(b)
+    if name is None:
+        return (None, None)
+    xlo, xhi = x
+    wrap = _wrap32
+    single = lambda iv: iv[0] is not None and iv[0] == iv[1]
+    nonzero = lambda iv: (iv[0] is not None and iv[0] > 0) \
+        or (iv[1] is not None and iv[1] < 0)
+    if y is None:
+        if name in ('ODD', 'EVEN'):
+            if single(x):
+                rv = _round_value(
+                    round_mode, xlo)
+                if rv is not None:
+                    odd = (rv >> 6) & 1
+                    v = int(odd if name == 'ODD'
+                            else not odd)
+                    return (v, v)
+            return (0, 1)
+        if name == 'NOT':
+            if single(x) and xlo == 0:
+                return (1, 1)
+            if nonzero(x):
+                return (0, 0)
+            return (0, 1)
+        if name == 'ABS':
+            if single(x):
+                v = wrap(abs(xlo))
+                return (v, v)
+            if xlo is not None and xlo >= 0:
+                return (xlo, xhi)
+            if xlo is not None and xlo > -2 ** 31:
+                if xhi is not None and xhi <= 0:
+                    return (-xhi, -xlo)
+                if xhi is not None:
+                    return (0, max(-xlo, xhi))
+                return (0, None)
+            return (None, None)
+        if name == 'NEG':
+            if single(x):
+                v = wrap(-xlo)
+                return (v, v)
+            if xlo is not None and xlo > -2 ** 31:
+                return (-xhi if xhi is not None else None,
+                        -xlo)
+            return (None, None)
+        if name == 'FLOOR':
+            # compiler43: upper end floor64(xhi), so
+            # FLOOR of [64, 127] is the single point 64.
+            return ((xlo >> 6) << 6
+                    if xlo is not None else None,
+                    (xhi >> 6) << 6
+                    if xhi is not None else None)
+        if name == 'CEILING':
+            # compiler43: ceil64 of both ends (CEILING
+            # of [65, 128] is 128), only when no input
+            # can overflow int32 (ceil64(2**31 - 1) is
+            # 2**31; wrap vs saturate is not fixed, so
+            # a possibly-overflowing interval proves
+            # neither end).
+            if xhi is None or -((-xhi >> 6) << 6) \
+                    > 2 ** 31 - 1:
+                return (None, None)
+            return (-((-xlo >> 6) << 6)
+                    if xlo is not None else None,
+                    -((-xhi >> 6) << 6))
+        return (None, None)
+    ylo, yhi = y
+    if name == 'MIN':
+        his = [v for v in (xhi, yhi) if v is not None]
+        return (min(xlo, ylo)
+                if xlo is not None and ylo is not None
+                else None,
+                min(his) if his else None)
+    if name == 'MAX':
+        los = [v for v in (xlo, ylo) if v is not None]
+        return (max(los) if los else None,
+                max(xhi, yhi)
+                if xhi is not None and yhi is not None
+                else None)
+    if name == 'ADD':
+        # compiler44: a proven end on each operand
+        # (xhi and yhi, or xlo and ylo) proves that
+        # end of the sum when the whole sum range,
+        # with an unproven end read as the int32
+        # extreme it cannot pass, stays inside
+        # int32, so no wrap can carry the result
+        # past the claimed end.  The implicit
+        # extreme itself is never claimed.  The
+        # former rule needed both intervals or a
+        # single constant operand, so e.g.
+        # MIN(MPPEM, 5) + MIN(MPS, 0) (<= 5) had
+        # no upper bound and its MAX(..., 0) Zone 0
+        # point was counted as zero twilight.  The
+        # single-constant rules are kept and merged
+        # so no formerly proven end is lost.
+        lo = hi = None
+        if xlo is not None and ylo is not None \
+                and xlo + ylo >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                + (yhi if yhi is not None
+                   else 2 ** 31 - 1) <= 2 ** 31 - 1:
+            lo = xlo + ylo
+        if xhi is not None and yhi is not None \
+                and xhi + yhi <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                + (ylo if ylo is not None
+                   else -2 ** 31) >= -2 ** 31:
+            hi = xhi + yhi
+        for civ, oiv in ((x, y), (y, x)):
+            if single(civ):
+                c = civ[0]
+                if c >= 0 and oiv[1] is not None \
+                        and oiv[1] + c <= 2 ** 31 - 1:
+                    v = oiv[1] + c
+                    hi = v if hi is None else min(hi, v)
+                if c <= 0 and oiv[0] is not None \
+                        and oiv[0] + c >= -2 ** 31:
+                    v = oiv[0] + c
+                    lo = v if lo is None else max(lo, v)
+        return (lo, hi)
+    if name == 'SUB':
+        # compiler44: as for ADD, xhi - ylo (or
+        # xlo - yhi) is proven when both ends are
+        # proven and the whole difference range,
+        # unproven ends read as int32 extremes,
+        # stays inside int32.  The former rule
+        # needed both intervals or a single
+        # subtrahend, so 5 - MPPEM (<= 5, since
+        # MPPEM >= 0) had no upper bound and its
+        # MAX(..., 0) Zone 0 point was counted as
+        # zero twilight, and MAX(5 - MPPEM, 5)
+        # did not collapse to the single point 5.
+        # The single-subtrahend rules are kept and
+        # merged so no formerly proven end is lost.
+        lo = hi = None
+        if xlo is not None and yhi is not None \
+                and xlo - yhi >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                - (ylo if ylo is not None
+                   else -2 ** 31) <= 2 ** 31 - 1:
+            lo = xlo - yhi
+        if xhi is not None and ylo is not None \
+                and xhi - ylo <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                - (yhi if yhi is not None
+                   else 2 ** 31 - 1) >= -2 ** 31:
+            hi = xhi - ylo
+        if single(y):
+            c = ylo
+            if c <= 0 and xhi is not None \
+                    and xhi - c <= 2 ** 31 - 1:
+                v = xhi - c
+                hi = v if hi is None else min(hi, v)
+            if c >= 0 and xlo is not None \
+                    and xlo - c >= -2 ** 31:
+                v = xlo - c
+                lo = v if lo is None else max(lo, v)
+        return (lo, hi)
+    if name in ('LT', 'LTEQ', 'GT', 'GTEQ', 'EQ', 'NEQ'):
+        if name == 'LT':
+            t = xhi is not None and ylo is not None \
+                and xhi < ylo
+            f = xlo is not None and yhi is not None \
+                and xlo >= yhi
+        elif name == 'LTEQ':
+            t = xhi is not None and ylo is not None \
+                and xhi <= ylo
+            f = xlo is not None and yhi is not None \
+                and xlo > yhi
+        elif name == 'GT':
+            t = xlo is not None and yhi is not None \
+                and xlo > yhi
+            f = xhi is not None and ylo is not None \
+                and xhi <= ylo
+        elif name == 'GTEQ':
+            t = xlo is not None and yhi is not None \
+                and xlo >= yhi
+            f = xhi is not None and ylo is not None \
+                and xhi < ylo
+        elif name == 'EQ':
+            t = single(x) and single(y) and xlo == ylo
+            f = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+        else:
+            t = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+            f = single(x) and single(y) and xlo == ylo
+        if t:
+            return (1, 1)
+        if f:
+            return (0, 0)
+        return (0, 1)
+    if name == 'AND':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        if nonzero(x) and nonzero(y):
+            return (1, 1)
+        return (0, 1)
+    if name == 'OR':
+        if nonzero(x) or nonzero(y):
+            return (1, 1)
+        if single(x) and xlo == 0 \
+                and single(y) and ylo == 0:
+            return (0, 0)
+        return (0, 1)
+    if name == 'MUL':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        # compiler44: the product range is taken
+        # over the operand rectangles with an
+        # unproven end read as the int32 extreme
+        # it cannot pass, for the intermediate
+        # product check; an end of the result is
+        # claimed only when the extreme product
+        # is attained at a corner whose both
+        # coordinates are proven operand ends, so
+        # the implicit extreme's magnitude is
+        # never claimed (MIN(MPPEM, 1) * MPPEM
+        # proves lo = 0 but no upper bound, and
+        # its MIN(..., 5) ABS Zone 0 point is now
+        # counted; formerly both intervals had to
+        # be proven and it counted as zero).
+        xs = [(xlo, True) if xlo is not None
+              else (-2 ** 31, False),
+              (xhi, True) if xhi is not None
+              else (2 ** 31 - 1, False)]
+        ys = [(ylo, True) if ylo is not None
+              else (-2 ** 31, False),
+              (yhi, True) if yhi is not None
+              else (2 ** 31 - 1, False)]
+        corners = [(a * b, pa and pb)
+                   for a, pa in xs for b, pb in ys]
+        pmin = min(p for p, _pr in corners)
+        pmax = max(p for p, _pr in corners)
+        if abs(pmin) <= 2 ** 31 - 1 \
+                and abs(pmax) <= 2 ** 31 - 1:
+            lo = pmin // 64 if any(
+                p == pmin and pr
+                for p, pr in corners) else None
+            hi = -((-pmax) // 64) if any(
+                p == pmax and pr
+                for p, pr in corners) else None
+            return (lo, hi)
+        return (None, None)
+    if name == 'DIV':
+        if single(x) and xlo == 0 and nonzero(y):
+            return (0, 0)
+        # compiler44: the divisor needs only a
+        # proven sign (ylo > 0 or yhi < 0); its
+        # unproven far end is read as the int32
+        # extreme it cannot pass for the quotient
+        # range.  That far corner quotient has
+        # absolute value below 1 (the numerator
+        # is below 2**31 in absolute value by
+        # the intermediate bound), so the end it
+        # determines is only the -1/0/1 sign end,
+        # never the implicit extreme's magnitude.
+        # The dividend interval itself must still
+        # be proven on both ends (an unproven end
+        # could overflow x * 64).  Formerly both
+        # intervals had to be proven, so e.g.
+        # MIN(MPPEM, 5) / MAX(MPPEM, 1) (<= 320)
+        # had no upper bound and its Zone 0
+        # point was counted as zero twilight.
+        if xlo is not None and xhi is not None \
+                and ((ylo is not None and ylo > 0)
+                     or (yhi is not None
+                         and yhi < 0)) \
+                and xlo >= -(2 ** 31 - 1) // 64 \
+                and xhi <= (2 ** 31 - 1) // 64:
+            # Exact quotient range of (x * 64) / y over
+            # the corners, as (num, den) with den > 0.
+            corners = []
+            for a in (xlo * 64, xhi * 64):
+                for b in (ylo if ylo is not None
+                          else -2 ** 31,
+                          yhi if yhi is not None
+                          else 2 ** 31 - 1):
+                    corners.append((a, b) if b > 0
+                                   else (-a, -b))
+            lo = min(n // d for n, d in corners)
+            hi = max(-((-n) // d) for n, d in corners)
+            if all(n % d == 0 for n, d in corners) \
+                    and len({n // d
+                             for n, d in corners}) == 1:
+                v = corners[0][0] // corners[0][1]
+                return (v, v)
+            return (lo, hi)
+        return (None, None)
+    return (None, None)
+
+
+def _fold(opc, vals, round_mode=None):
+    """Exact constant fold; vals[0] is top of stack.
+
+    compiler45: this auxiliary fold was the one copy the
+    compiler30/31 exact-fold unification missed -- it folded
+    non-exact MUL/DIV by truncation and ADD/SUB/NEG/ABS
+    without int32 wrap, so a WS[]/RS[] slot computed by
+    MUL(12, 12) (2.25 in F26Dot6, 2 or 3 depending on the
+    VM rounding) was classified as the known slot 2 and
+    left unguarded, escaping the E03 guard.  Only exact
+    results fold now, as in tsc._fold_fixed: MUL/DIV only
+    when the mathematical result is exact and the
+    intermediate product fits in int32, ODD/EVEN only
+    under a proven in-column round mode at a non-tie
+    operand, CEILING not in the int32 overflow domain.
+    ROUND/NROUND never fold (engine compensation)."""
     if not vals or not all(isinstance(v, int) for v in vals):
         return None
     a = vals[0]
     b = vals[1] if len(vals) > 1 else None
-    try:
-        return {
-            0x60: b + a, 0x61: b - a, 0x63: (b * a) >> 6,
-            0x62: int((b << 6) / a) if a else None,
-            0x54: int(b == a), 0x55: int(b != a),
-            0x50: int(b < a), 0x51: int(b <= a),
-            0x52: int(b > a), 0x53: int(b >= a),
-            0x5A: int(bool(b) and bool(a)),
-            0x5B: int(bool(b) or bool(a)),
-            0x8B: max(b, a), 0x8C: min(b, a),
-            0x5C: int(not a), 0x65: -a, 0x64: abs(a),
-            0x66: (a >> 6) << 6,
-            # compiler43: CEILING near int32 max is 2**31
-            # (outside the stack range), so no fold there.
+    if len(vals) == 2:
+        if opc == 0x63:                    # MUL: (b * a) / 64
+            p = b * a
+            return p // 64 if p % 64 == 0 \
+                and abs(p) <= 2 ** 31 - 1 else None
+        if opc == 0x62:                    # DIV: (b * 64) / a
+            return (b * 64) // a if a and (b * 64) % a == 0 \
+                and abs(b * 64) <= 2 ** 31 - 1 else None
+        return {0x60: _wrap32(b + a), 0x61: _wrap32(b - a),
+                0x54: int(b == a), 0x55: int(b != a),
+                0x50: int(b < a), 0x51: int(b <= a),
+                0x52: int(b > a), 0x53: int(b >= a),
+                0x5A: int(bool(b) and bool(a)),
+                0x5B: int(bool(b) or bool(a)),
+                0x8B: max(b, a), 0x8C: min(b, a)}.get(opc)
+    if opc in (0x56, 0x57):                # ODD / EVEN
+        r = _round_value(round_mode, a)
+        if r is None:
+            return None
+        odd = (r >> 6) & 1
+        return int(odd if opc == 0x56 else not odd)
+    return {0x5C: int(not a), 0x65: _wrap32(-a),
+            0x64: _wrap32(abs(a)), 0x66: (a >> 6) << 6,
             0x67: -((-a >> 6) << 6)
-            if -((-a >> 6) << 6) <= 2 ** 31 - 1 else None,
-        }.get(opc)
-    except Exception:
-        return None
+            if -((-a >> 6) << 6) <= 2 ** 31 - 1
+            else None}.get(opc)
 
 
 def rewrite_raw(code, ws_intervals, rs_total):
@@ -219,20 +652,68 @@ def rewrite_raw(code, ws_intervals, rs_total):
     accesses are byte-identical.  Raises GuardError for control
     flow / opcodes that cannot be guarded safely (see module
     docstring); callers map that to their profile diagnostic.
+
+    compiler45: a proven interval stack runs beside the
+    constant stack (same rules as the asm/raw analyses), so
+    a loop/delta count or CINDEX/MINDEX index whose interval
+    collapses to one point (MAX(MIN(MPPEM, 2), 2) and the
+    like) resolves the pop count / copied element exactly
+    as the classifiers resolve it; formerly the count was
+    unknown here, tracking was lost, and a constant slot
+    below the consumer was guarded even though the
+    classifier had already classified it known (guard-peak
+    accounting and the emitted guard disagreed).  The slot
+    itself stays known only through the constant stack: an
+    interval-singleton slot (a clamp to one point) remains
+    dynamic and guarded, exactly as compiler42 classified
+    it.  A count that stays unknown loses the tracked stack
+    (depth included) instead of keeping its length with
+    unknown values, so a later CINDEX/DEPTH cannot copy or
+    measure an element the consumer may have popped.  The
+    entry loop (= 1) and entry depth (= tracked length)
+    premises are unchanged; entry-dependent raw columns
+    remain a residual FAIL.
     """
     code = bytes(code)
     out = bytearray()
     stack = []          # int constants or None (unknown)
+    ivals = []          # proven interval per element
     loop_const = 1
-    branches = []       # (entry stack, then-end stack|None)
+    round_mode = None
+    depth_unknown = False
+    # (entry stack, entry ivals, entry loop, entry round,
+    #  entry depth_unknown, then-end state|None)
+    branches = []
     n_ws = n_rs = 0
     i = 0
+    unknown_iv = (None, None)
 
     def pop(n=1):
         vals = []
         for _ in range(n):
             vals.append(stack.pop() if stack else None)
+            if ivals:
+                ivals.pop()
         return vals
+
+    def pop_iv(n=1):
+        vals, ivs = [], []
+        for _ in range(n):
+            vals.append(stack.pop() if stack else None)
+            ivs.append(ivals.pop() if ivals else unknown_iv)
+        return vals, ivs
+
+    def effval(v, iv):
+        if isinstance(v, int):
+            return v
+        return iv[0] if iv[0] is not None and iv[0] == iv[1] \
+            else None
+
+    def lose_tracking():
+        nonlocal stack, ivals, depth_unknown
+        stack = []
+        ivals = []
+        depth_unknown = True
 
     while i < len(code):
         start = i
@@ -246,14 +727,18 @@ def rewrite_raw(code, ws_intervals, rs_total):
             if i + n > len(code):
                 raise GuardError('truncated PUSHB')
             stack.extend(code[i:i + n])
+            ivals.extend((v, v) for v in code[i:i + n])
             i += n
         elif 0xB8 <= opc <= 0xBF:                  # PUSHW[n]
             n = opc - 0xB7
             if i + 2 * n > len(code):
                 raise GuardError('truncated PUSHW')
             for k in range(n):
-                stack.append(int.from_bytes(
-                    code[i + 2 * k:i + 2 * k + 2], 'big', signed=True))
+                v = int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big',
+                    signed=True)
+                stack.append(v)
+                ivals.append((v, v))
             i += 2 * n
         elif opc in (0x40, 0x41):                  # NPUSHB/NPUSHW
             if i >= len(code):
@@ -264,76 +749,127 @@ def rewrite_raw(code, ws_intervals, rs_total):
             if i + w * n > len(code):
                 raise GuardError('truncated NPUSH')
             for k in range(n):
-                stack.append(code[i + k] if w == 1 else int.from_bytes(
-                    code[i + 2 * k:i + 2 * k + 2], 'big', signed=True))
+                v = code[i + k] if w == 1 else int.from_bytes(
+                    code[i + 2 * k:i + 2 * k + 2], 'big',
+                    signed=True)
+                stack.append(v)
+                ivals.append((v, v))
             i += w * n
         elif opc == 0x58:                          # IF
             pop(1)
-            branches.append((list(stack), None))
+            branches.append((list(stack), list(ivals),
+                             loop_const, round_mode,
+                             depth_unknown, None))
         elif opc == 0x1B:                          # ELSE
             if branches:
-                entry, _then = branches[-1]
-                branches[-1] = (entry, list(stack))
-                stack = list(entry)
+                entry = branches[-1]
+                branches[-1] = entry[:5] + (
+                    (list(stack), list(ivals), loop_const,
+                     round_mode, depth_unknown),)
+                stack, ivals = list(entry[0]), list(entry[1])
+                loop_const, round_mode = entry[2], entry[3]
+                depth_unknown = entry[4]
             else:
-                stack = [None] * len(stack)
+                lose_tracking()
         elif opc == 0x59:                          # EIF
             if branches:
-                entry, then = branches.pop()
-                other = then if then is not None else entry
-                if len(other) != len(stack):
-                    stack = [None] * max(len(other), len(stack))
+                entry = branches.pop()
+                other = entry[5] if entry[5] is not None \
+                    else entry[:5]
+                o_stack, o_ivals, o_loop, o_round, o_depth = other
+                if len(o_stack) != len(stack):
+                    depth_unknown = True
+                    stack = [None] * max(len(o_stack), len(stack))
+                    ivals = [unknown_iv] * len(stack)
                 else:
                     stack = [a if a == b else None
-                             for a, b in zip(other, stack)]
+                             for a, b in zip(o_stack, stack)]
+                    ivals = [(min(a[0], c[0])
+                              if a[0] is not None
+                              and c[0] is not None else None,
+                              max(a[1], c[1])
+                              if a[1] is not None
+                              and c[1] is not None else None)
+                             for a, c in zip(o_ivals, ivals)]
+                loop_const = o_loop if o_loop == loop_const \
+                    else None
+                round_mode = o_round if o_round == round_mode \
+                    else None
+                depth_unknown = depth_unknown or o_depth
             else:
-                stack = [None] * len(stack)
+                lose_tracking()
         elif opc == 0x20:                          # DUP
             stack.append(stack[-1] if stack else None)
+            ivals.append(ivals[-1] if ivals else unknown_iv)
         elif opc == 0x22:                          # CLEAR
             stack = []
+            ivals = []
+            depth_unknown = False
         elif opc == 0x23:                          # SWAP
             if len(stack) >= 2:
                 stack[-1], stack[-2] = stack[-2], stack[-1]
+                ivals[-1], ivals[-2] = ivals[-2], ivals[-1]
             else:
                 stack = [None] * 2
+                ivals = [unknown_iv] * 2
+                depth_unknown = True
         elif opc == 0x24:                          # DEPTH
-            stack.append(len(stack))
+            if depth_unknown:
+                stack.append(None)
+                ivals.append((0, None))
+            else:
+                stack.append(len(stack))
+                ivals.append((len(stack), len(stack)))
         elif opc == 0x25:                          # CINDEX
-            idx = pop(1)[0]
-            stack.append(stack[-idx] if isinstance(idx, int)
-                         and 1 <= idx <= len(stack) else None)
+            vals, ivs = pop_iv(1)
+            idx = effval(vals[0], ivs[0])
+            if isinstance(idx, int) and 1 <= idx <= len(stack):
+                stack.append(stack[-idx])
+                ivals.append(ivals[-idx])
+            else:
+                stack.append(None)
+                ivals.append(unknown_iv)
         elif opc == 0x26:                          # MINDEX
-            idx = pop(1)[0]
+            vals, ivs = pop_iv(1)
+            idx = effval(vals[0], ivs[0])
             if isinstance(idx, int) and 1 <= idx <= len(stack):
                 stack.append(stack.pop(-idx))
+                ivals.append(ivals.pop(-idx))
             else:
+                # MINDEX net effect is -1 (the index is
+                # popped, an element moves to the top);
+                # values are unknown but the depth is not.
                 stack = [None] * len(stack)
-                stack.append(None)
+                ivals = [unknown_iv] * len(stack)
         elif opc == 0x8A:                          # ROLL
-            a, b, c = pop(3)
+            vals, ivs = pop_iv(3)
+            a, b, c = vals
             stack.extend([b, a, c])
+            ivals.extend([ivs[1], ivs[0], ivs[2]])
         elif opc == 0x17:                          # SLOOP
-            v = pop(1)[0]
-            loop_const = v if isinstance(v, int) and v >= 0 else None
+            vals, ivs = pop_iv(1)
+            v = effval(vals[0], ivs[0])
+            loop_const = v if isinstance(v, int) and v >= 1 \
+                else None
         elif opc in _LOOP_OPS:                     # SHP/IP/ALIGNRP/...
             if loop_const is None:
-                stack = [None] * len(stack)
+                lose_tracking()
             else:
                 pop(loop_const)
             loop_const = 1
         elif opc == 0x38:                          # SHPIX (loop+1)
             if loop_const is None:
-                stack = [None] * len(stack)
+                lose_tracking()
             else:
                 pop(loop_const + 1)
             loop_const = 1
         elif opc in _DELTA_OPS:                    # DELTAP/DELTAC
-            v = pop(1)[0]
+            vals, ivs = pop_iv(1)
+            v = effval(vals[0], ivs[0])
             if isinstance(v, int) and v >= 0:
                 pop(2 * v)
             else:
-                stack = [None] * len(stack)
+                lose_tracking()
         elif opc == WS:
             _value, slot = pop(2)
             if slot is None:
@@ -346,8 +882,10 @@ def rewrite_raw(code, ws_intervals, rs_total):
                 out += rs_guard_bytes(rs_total)
                 n_rs += 1
                 stack.append(None)
+                ivals.append(unknown_iv)
                 continue
             stack.append(None)
+            ivals.append(unknown_iv)
         else:
             eff = _EFFECT.get(opc)
             if eff is None:
@@ -355,9 +893,27 @@ def rewrite_raw(code, ws_intervals, rs_total):
                     f'unknown/reserved opcode 0x{opc:02X} '
                     'cannot be guarded safely')
             pops, pushes = eff
-            vals = pop(pops)
-            result = _fold(opc, vals) if pushes == 1 else None
+            vals, ivs = pop_iv(pops)
+            result = _fold(opc, vals, round_mode) \
+                if pushes == 1 else None
+            if pushes == 1 and isinstance(result, int):
+                result_iv = (result, result)
+            elif pushes == 1 and pops == 1:
+                result_iv = _interval_fixed(
+                    opc, ivs[0], round_mode=round_mode)
+            elif pushes == 1 and pops == 2:
+                result_iv = _interval_fixed(
+                    opc, ivs[1], ivs[0], round_mode=round_mode)
+            elif pushes == 1 and opc == 0x4B:      # MPPEM >= 0
+                result_iv = (0, None)
+            else:
+                result_iv = unknown_iv
+            if opc in _ROUND_MODES:
+                round_mode = _ROUND_MODES[opc]
+            elif opc in (0x76, 0x77):              # SROUND/S45ROUND
+                round_mode = None
             stack.extend([result] * pushes)
+            ivals.extend([result_iv] * pushes)
         out += code[start:i]
     if branches:
         raise GuardError('unmatched IF in asm/raw byte stream')

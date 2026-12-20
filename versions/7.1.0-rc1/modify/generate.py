@@ -2976,8 +2976,9 @@ def _is_unknown_raw(node) -> bool:
 _RAW_MAY_WRITE_CACHE: dict = {}
 
 # 特殊処理しない固定スタック効果 opcode -> (pops, pushes)。
-# stackpeak._EFFECT と同じ値である (loop 個数依存命令と
-# DELTAP/DELTAC は含めず、現れたら追跡対象外とする)。
+# stackpeak._EFFECT と同じ値である (SLOOP・loop 個数依存
+# 命令・DELTAP/DELTAC は compiler45 で単点個数を解決する
+# ため含めず、個別処理する)。
 _RAW_FIXED_EFFECT = {}
 for _op in (list(range(0x06, 0x0C)) + [0x27, 0x3A, 0x3B, 0x3E,
             0x3F, 0x44, 0x48, 0x70, 0x81, 0x82, 0x86, 0x87, 0x8E]
@@ -3026,11 +3027,23 @@ def _raw_may_write(code):
 def _raw_may_write_uncached(code: bytes):
     if _splan.raw_bypass_reason(code) is not None:
         return None
-    # 抽象値は (定数値|None, 型集合|None)。型集合 None は型不明
-    # (自由型) であり、frozenset は「その集合のいずれか」と証明
-    # できる値である (compiler26 で単一型から型集合へ拡張:
-    # 分岐合流で型が枝ごとに違う値も和集合として保持する)。
-    unknown = (None, None)
+    # 抽象値は (定数値|None, 型集合|None, 証明区間)。型集合
+    # None は型不明 (自由型) であり、frozenset は「その集合の
+    # いずれか」と証明できる値である (compiler26 で単一型から
+    # 型集合へ拡張: 分岐合流で型が枝ごとに違う値も和集合として
+    # 保持する)。compiler45 で証明区間も持ち、単点へ潰れる
+    # 区間の loop/デルタ個数・添字を asm/raw 解析と同一規則で
+    # 解決する (従来は loop 個数依存命令で追跡対象外だった)。
+    # スロット自体は定数でのみ確定し、区間単点スロットは
+    # compiler42 の裁定どおり動的のままである。
+    unknown_iv = (None, None)
+    unknown = (None, None, unknown_iv)
+
+    def effval(v):
+        if v[0] is not None:
+            return v[0]
+        lo, hi = v[2]
+        return lo if lo is not None and lo == hi else None
 
     def wrap(v):
         v &= 0xFFFFFFFF
@@ -3085,8 +3098,13 @@ def _raw_may_write_uncached(code: bytes):
         return frozenset(out)
 
     stack: list = []
+    # 入口 loop は未証明 (前段 raw が設定し得る) ため未知から
+    # 始める。列内 SLOOP で単点証明できた場合だけ解決する。
+    loop_const = None
+    round_mode = None
     # [IF入口スタック, then終了|None, IF入口既知スロット,
-    #  then終了既知スロット|None]
+    #  then終了既知スロット|None, IF入口 (loop, round),
+    #  then終了 (loop, round)|None]
     frames: list = []
     # この raw 内で全経路書込み済みと証明できる既知スロット
     # 番号 -> 書込み値型集合 (compiler26)。絶対番号同士の
@@ -3113,16 +3131,18 @@ def _raw_may_write_uncached(code: bytes):
             n = opc - 0xAF
             if i + n > len(code):
                 return None
-            stack.extend((v, None) for v in code[i:i + n])
+            stack.extend((v, None, (v, v))
+                             for v in code[i:i + n])
             i += n
         elif 0xB8 <= opc <= 0xBF:                  # PUSHW[n]
             n = opc - 0xB7
             if i + 2 * n > len(code):
                 return None
             for k in range(n):
-                stack.append((int.from_bytes(
+                v = int.from_bytes(
                     code[i + 2 * k:i + 2 * k + 2], 'big',
-                    signed=True), None))
+                    signed=True)
+                stack.append((v, None, (v, v)))
             i += 2 * n
         elif opc in (0x40, 0x41):                  # NPUSHB/NPUSHW
             if i >= len(code):
@@ -3141,27 +3161,43 @@ def _raw_may_write_uncached(code: bytes):
         elif opc == 0x58:                          # IF
             if pops(1) is None:
                 return None
-            frames.append([list(stack), None, dict(known), None])
+            frames.append([list(stack), None, dict(known), None,
+                           (loop_const, round_mode), None])
         elif opc == 0x1B:                          # ELSE
             if not frames or frames[-1][1] is not None:
                 return None
             frames[-1][1] = list(stack)
             frames[-1][3] = dict(known)
+            frames[-1][5] = (loop_const, round_mode)
             stack = list(frames[-1][0])
             known = dict(frames[-1][2])
+            loop_const, round_mode = frames[-1][4]
         elif opc == 0x59:                          # EIF
             if not frames:
                 return None
-            entry, then, entry_known, then_known = frames.pop()
+            entry, then, entry_known, then_known, \
+                entry_state, then_state = frames.pop()
             other = then if then is not None else entry
             other_known = then_known if then_known is not None \
                 else entry_known
+            other_state = then_state if then_state is not None \
+                else entry_state
             if len(other) != len(stack):
                 return None
             stack = [(a[0] if a[0] == b[0] else None,
                       None if a[1] is None or b[1] is None
-                      else a[1] | b[1])
+                      else a[1] | b[1],
+                      (min(a[2][0], b[2][0])
+                       if a[2][0] is not None
+                       and b[2][0] is not None else None,
+                       max(a[2][1], b[2][1])
+                       if a[2][1] is not None
+                       and b[2][1] is not None else None))
                      for a, b in zip(other, stack)]
+            loop_const = other_state[0] \
+                if other_state[0] == loop_const else None
+            round_mode = other_state[1] \
+                if other_state[1] == round_mode else None
             known = {slot: other_known[slot] | known[slot]
                      for slot in other_known.keys() & known.keys()}
         elif opc == 0x42:                          # WS[]
@@ -3189,31 +3225,34 @@ def _raw_may_write_uncached(code: bytes):
             # 同じ raw 内で全経路書込み済みの既知スロットだけ
             # 型由来が証明できる (compiler26)。それ以外は不明。
             stack.append((None, known.get(vals[0][0])
-                          if vals[0][0] is not None else None))
+                          if vals[0][0] is not None else None,
+                          unknown_iv))
         elif opc == 0x45:                          # RCVT[] = px
             if pops(1) is None:
                 return None
-            stack.append((None, frozenset({'px'})))
+            stack.append((None, frozenset({'px'}), unknown_iv))
         elif opc in (0x46, 0x47):                  # GC[] = px
             # 座標は原位置・現在位置とも F26Dot6 の px 空間
             # (compiler26)。
             if pops(1) is None:
                 return None
-            stack.append((None, frozenset({'px'})))
+            stack.append((None, frozenset({'px'}), unknown_iv))
         elif opc in (0x49, 0x4A):                  # MD[] = px
             # 距離は原距離・現在距離とも F26Dot6 の px 空間
             # (compiler26)。
             if pops(2) is None:
                 return None
-            stack.append((None, frozenset({'px'})))
+            stack.append((None, frozenset({'px'}), unknown_iv))
         elif opc in (0x4B, 0x4C):                  # MPPEM/MPS = int
-            stack.append((None, frozenset({'int'})))
+            # MPPEM >= 0 (仕様7.3.4節1項)。MPS は下界の明記なし。
+            stack.append((None, frozenset({'int'}),
+                          (0, None) if opc == 0x4B else unknown_iv))
         elif opc == 0x88:                          # GETINFO = int
             # selector を pop し情報ビット列を push する
             # (compiler27。計画段・ガード表の是正と同時)。
             if pops(1) is None:
                 return None
-            stack.append((None, frozenset({'int'})))
+            stack.append((None, frozenset({'int'}), unknown_iv))
         elif opc == 0x20:                          # DUP
             if not stack:
                 return None
@@ -3225,12 +3264,13 @@ def _raw_may_write_uncached(code: bytes):
                 return None
             stack[-1], stack[-2] = stack[-2], stack[-1]
         elif opc == 0x24:                          # DEPTH = int
-            stack.append((len(stack), frozenset({'int'})))
+            stack.append((len(stack), frozenset({'int'}),
+                          (len(stack), len(stack))))
         elif opc == 0x25:                          # CINDEX
             vals = pops(1)
             if vals is None:
                 return None
-            idx = vals[0][0]
+            idx = effval(vals[0])
             if idx is not None and 1 <= idx <= len(stack):
                 stack.append(stack[-idx])
             elif idx is None and stack and all(
@@ -3241,14 +3281,20 @@ def _raw_may_write_uncached(code: bytes):
                 consts = {v[0] for v in stack}
                 stack.append((
                     consts.pop() if len(consts) == 1 else None,
-                    frozenset().union(*(v[1] for v in stack))))
+                    frozenset().union(*(v[1] for v in stack)),
+                    (min(v[2][0] for v in stack)
+                     if all(v[2][0] is not None for v in stack)
+                     else None,
+                     max(v[2][1] for v in stack)
+                     if all(v[2][1] is not None for v in stack)
+                     else None)))
             else:
                 stack.append(unknown)
         elif opc == 0x26:                          # MINDEX
             vals = pops(1)
             if vals is None:
                 return None
-            idx = vals[0][0]
+            idx = effval(vals[0])
             if idx is not None and 1 <= idx <= len(stack):
                 stack.append(stack.pop(-idx))
             elif idx is None and stack and all(
@@ -3259,7 +3305,13 @@ def _raw_may_write_uncached(code: bytes):
                 merged = (consts.pop() if len(consts) == 1
                           else None,
                           frozenset().union(
-                              *(v[1] for v in stack)))
+                              *(v[1] for v in stack)),
+                          (min(v[2][0] for v in stack)
+                           if all(v[2][0] is not None
+                                  for v in stack) else None,
+                           max(v[2][1] for v in stack)
+                           if all(v[2][1] is not None
+                                  for v in stack) else None))
                 stack = [merged] * len(stack)
             else:
                 stack = [unknown] * len(stack)
@@ -3313,12 +3365,15 @@ def _raw_may_write_uncached(code: bytes):
                         if opc == 0x5A else \
                         int(bool(a[0]) or bool(b[0]))
             ty = combine_type(opc, a, b)
+            result_iv = (const, const) if const is not None \
+                else _splan._ml_interval_fixed(
+                    opc, a[2], b[2], round_mode=round_mode)
             if const is not None and a[1] is None \
                     and b[1] is None and opc not in (
                         0x50, 0x51, 0x52, 0x53, 0x54, 0x55,
                         0x5A, 0x5B):
                 ty = None       # 定数同士の算術結果は型不明の定数
-            stack.append((const, ty))
+            stack.append((const, ty, result_iv))
         elif opc in (0x56, 0x57, 0x5C, 0x64, 0x65, 0x66, 0x67,
                      0x68, 0x69, 0x6A, 0x6B, 0x6C, 0x6D, 0x6E,
                      0x6F):                        # 単項演算
@@ -3333,7 +3388,12 @@ def _raw_may_write_uncached(code: bytes):
                 # (型 bool は下で証明できる)。従来の LSB 判定
                 # はどの丸めモードとも一致しなかった。
                 # ROUND/NROUND も従来どおり未知。
-                if opc == 0x5C:
+                if opc in (0x56, 0x57):
+                    # compiler45: 列内 setter で証明できた
+                    # 平坦モード下の非同点だけ畳み込む。
+                    const = _splan._ml_fold_fixed(
+                        opc, [v[0]], round_mode)
+                elif opc == 0x5C:
                     const = int(not v[0])
                 elif opc == 0x64:
                     const = wrap(abs(v[0]))
@@ -3355,11 +3415,42 @@ def _raw_may_write_uncached(code: bytes):
             if const is not None and v[1] is None \
                     and opc not in (0x56, 0x57, 0x5C):
                 ty = None
-            stack.append((const, ty))
+            result_iv = (const, const) if const is not None \
+                else _splan._ml_interval_fixed(
+                    opc, v[2], round_mode=round_mode)
+            stack.append((const, ty, result_iv))
+        elif opc == 0x17:                          # SLOOP
+            vals = pops(1)
+            if vals is None:
+                return None
+            v = effval(vals[0])
+            loop_const = v if isinstance(v, int) and v >= 1 \
+                else None
+        elif opc in (0x32, 0x33, 0x38, 0x39, 0x3C, 0x80):
+            # SHP/IP/ALIGNRP/FLIPPT/SHPIX: 単点 loop 個数を
+            # 解決できた場合だけ追跡を続ける (compiler45)。
+            if loop_const is None:
+                return None
+            if pops(loop_const + (1 if opc == 0x38 else 0)) \
+                    is None:
+                return None
+            loop_const = 1
+        elif opc in (0x5D, 0x71, 0x72, 0x73, 0x74, 0x75):
+            vals = pops(1)                         # DELTAP/C
+            if vals is None:
+                return None
+            v = effval(vals[0])
+            if not isinstance(v, int) or v < 0 \
+                    or pops(2 * v) is None:
+                return None
         elif opc in _RAW_FIXED_EFFECT:
             npop, npush = _RAW_FIXED_EFFECT[opc]
             if pops(npop) is None:
                 return None
+            if opc in _splan._ML_ROUND_MODES:
+                round_mode = _splan._ML_ROUND_MODES[opc]
+            elif opc in (0x76, 0x77):              # SROUND/S45ROUND
+                round_mode = None
             stack.extend([unknown] * npush)
         else:
             return None         # loop 個数依存命令等

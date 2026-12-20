@@ -58,7 +58,13 @@
 MIN/MAX・FLOOR/CEILING と、数学的 exact な MUL/DIV のみ行う
 (ジャンプオフセット・fid・SLOOP 数の解決用。compiler31:
 非 exact MUL/DIV・ODD/EVEN・ROUND/NROUND は丸め依存のため
-畳み込まない)。それ以外の生成値は不明として扱う。
+畳み込まない)。compiler45 でスタック上位の証明区間も
+追跡し、単点・有界の loop/デルタ個数、単点ジャンプ
+オフセット・fid、区間で確定する条件の片枝だけを
+伝播する (区間規則は asm/raw 解析と同一、MPPEM >= 0
+含む。丸めモードは追跡しないため ODD/EVEN は (0, 1)、
+ROUND/NROUND は未証明のまま)。それ以外の生成値は
+不明として扱う。
 
 注意 (主張範囲): 本推定は上記の仮定の下での上限であり、実機
 (FreeType 等) の実測や仕様適合の証明ではない。警告が残る場合は
@@ -448,10 +454,17 @@ class _State:
     # 分岐合流で vals が失われても SLOOP 数・ジャンプオフセット・
     # fid の候補集合を保持するための抽象化。
     tops: tuple = (None,) * _TOPS_LEN
+    # compiler45: スタック上位 _TOPS_LEN 個の証明区間
+    # ((lo, hi)、端 None=未証明)。定数集合で表せない
+    # クランプ形 (MAX(MIN(MPPEM, 2), 2) 等) の単点個数・
+    # 有界個数・条件の真偽確定を保持するための抽象化で、
+    # 区間規則は asm/raw 解析と同一 (_interval_fixed)。
+    top_ivals: tuple = ((None, None),) * _TOPS_LEN
 
     def copy(self) -> "_State":
         return _State(self.lo, self.hi, self.vals, self.base,
-                      self.loop_lo, self.loop_hi, self.tops)
+                      self.loop_lo, self.loop_hi, self.tops,
+                      self.top_ivals)
 
 
 def _merge(a: _State | None, b: _State) -> _State:
@@ -472,6 +485,14 @@ def _merge(a: _State | None, b: _State) -> _State:
             union = x | y
             tops.append(union if len(union) <= _MAX_TOP_SET else None)
     out.tops = tuple(tops)
+    ivals = []
+    for x, y in zip(a.top_ivals, b.top_ivals):
+        ivals.append((
+            min(x[0], y[0]) if x[0] is not None
+            and y[0] is not None else None,
+            max(x[1], y[1]) if x[1] is not None
+            and y[1] is not None else None))
+    out.top_ivals = tuple(ivals)
     return out
 
 
@@ -479,7 +500,8 @@ def _same(a: _State | None, b: _State) -> bool:
     return (a is not None and a.lo == b.lo and a.hi == b.hi
             and a.vals == b.vals and a.base == b.base
             and a.loop_lo == b.loop_lo and a.loop_hi == b.loop_hi
-            and a.tops == b.tops)
+            and a.tops == b.tops
+            and a.top_ivals == b.top_ivals)
 
 
 def _top_set(state: _State, depth_from_top: int = 0):
@@ -502,12 +524,47 @@ def _top(state: _State, depth_from_top: int = 0):
     return None
 
 
+def _top_ival(state: _State, depth_from_top: int = 0):
+    """スタック上位の証明区間 (lo, hi)。端 None は未証明。"""
+    if depth_from_top < len(state.top_ivals):
+        iv = state.top_ivals[depth_from_top]
+        if iv != (None, None):
+            return iv
+    v = _top(state, depth_from_top)
+    return (v, v) if v is not None else (None, None)
+
+
+def _top_value(state: _State, depth_from_top: int = 0):
+    """一意に確定する値。定数集合か単点区間 (compiler45)。"""
+    v = _top(state, depth_from_top)
+    if v is not None:
+        return v
+    lo, hi = _top_ival(state, depth_from_top)
+    return lo if lo is not None and lo == hi else None
+
+
+def _cond_possible(state: _State, depth_from_top: int = 0):
+    """(真になり得るか, 偽になり得るか)。区間で確定すれば片側だけ。"""
+    s = _top_set(state, depth_from_top)
+    if s is not None:
+        return any(c != 0 for c in s), 0 in s
+    lo, hi = _top_ival(state, depth_from_top)
+    if lo is not None and lo == hi:
+        return lo != 0, lo == 0
+    if (lo is not None and lo > 0) or (hi is not None and hi < 0):
+        return True, False
+    return True, True
+
+
 def _apply(state: _State, pops_min: float, pops_max: float,
            produced: list, *, loop: tuple | None = None,
-           force_unknown_vals: bool = False) -> _State:
+           force_unknown_vals: bool = False,
+           produced_ivals: list | None = None) -> _State:
     """pops 区間と生成値列を適用した後継状態を返す。
 
     produced の要素は int (定数) / frozenset (候補集合) / None (不明)。
+    produced_ivals は produced と同順の証明区間列 (省略時は
+    定数・候補集合から導出する)。
     """
     out = state.copy()
     out.lo = state.lo - pops_max + len(produced)
@@ -524,8 +581,22 @@ def _apply(state: _State, pops_min: float, pops_max: float,
                 entry = frozenset([v])
             tops = [entry] + tops[:_TOPS_LEN - 1]
         out.tops = tuple(tops[:_TOPS_LEN])
+        ivals = list(state.top_ivals[pops:]) \
+            + [(None, None)] * min(pops, _TOPS_LEN)
+        for j, v in enumerate(produced):
+            if produced_ivals is not None:
+                entry_iv = produced_ivals[j]
+            elif isinstance(v, frozenset) and v:
+                entry_iv = (min(v), max(v))
+            elif isinstance(v, int):
+                entry_iv = (v, v)
+            else:
+                entry_iv = (None, None)
+            ivals = [entry_iv] + ivals[:_TOPS_LEN - 1]
+        out.top_ivals = tuple(ivals[:_TOPS_LEN])
     else:
         out.tops = (None,) * _TOPS_LEN
+        out.top_ivals = ((None, None),) * _TOPS_LEN
     if (not force_unknown_vals and pops_min == pops_max
             and state.vals is not None):
         pops = int(pops_min)
@@ -604,7 +675,7 @@ def _fold_unary(opcode: int, a):
     if opcode == 0x65:
         return _wrap32(-a)
     if opcode == 0x64:
-        return abs(a) if a != -0x80000000 else None
+        return _wrap32(abs(a))
     if opcode == 0x5C:
         return int(not a)
     if opcode in (0x56, 0x57):
@@ -649,6 +720,413 @@ def _fold_unary_set(opcode: int, a_set):
         if len(out) > _MAX_TOP_SET:
             return None
     return frozenset(out)
+
+
+# compiler45: 区間規則の複写 (tsc._interval_fixed と同一規則。
+# stackpeak は独立モジュールとして保つため複写し、一致は
+# test_compiler45_k05 のランダム区間で照合する)。
+_ROUND_MODES = {0x18: 'RTG', 0x19: 'RTHG', 0x3D: 'RTDG',
+                0x7C: 'RUTG', 0x7D: 'RDTG', 0x7A: 'ROFF'}
+
+
+def _round_value(mode, v):
+    """Round F26Dot6 v under a plain round mode, or None.
+
+    None when the mode is unknown (entry state, SROUND /
+    S45ROUND) or v is an exact tie between two grid values
+    (RTG: v mod 64 == 32, RTHG: v mod 64 == 0, RTDG:
+    v mod 32 == 16): the tie direction is not fixed by the
+    instruction-set prose, so a tie count stays unknown
+    rather than assuming one VM's convention.  Non-tie
+    nearest-grid results and the directed modes (RUTG
+    ceiling, RDTG floor, ROFF identity) are mathematically
+    unique.  The result wraps to signed 32 bits like every
+    stack value.
+    """
+    if mode == 'RTG':
+        if v % 64 == 32: return None
+        r = ((v + 32) // 64) * 64
+    elif mode == 'RTHG':
+        if v % 64 == 0: return None
+        r = (v // 64) * 64 + 32
+    elif mode == 'RTDG':
+        if v % 32 == 16: return None
+        r = ((v + 16) // 32) * 32
+    elif mode == 'RUTG':
+        r = -((-v) // 64) * 64
+    elif mode == 'RDTG':
+        r = (v // 64) * 64
+    elif mode == 'ROFF':
+        r = v
+    else:
+        return None
+    return _wrap32(r)
+
+
+def _interval_fixed(b, x, y=None, round_mode=None):
+    """Proven interval (lo, hi) of one raw result
+    (compiler42; either end may be None = unproven).
+
+    x is the operand interval (lo, hi); for a binary op
+    y is the top-of-stack operand and x the one below
+    it.  This extends the compiler41 upper-bound stack
+    with lower bounds, so a value clamped on both sides
+    (MAX(MIN(v, 5), 0) and the like) keeps a proven
+    interval through ABS/NEG/ADD/SUB/MUL/DIV, and an
+    interval that collapses to one point
+    (MAX(MIN(v, 2), 2), MUL by 0, AND with 0, a
+    comparison the intervals decide, ...) proves the
+    exact value even though the operand is dynamic --
+    including a ROUND/NROUND or SROUND-ODD result
+    clamped to a single point, whose own value stays
+    unproven.  Only rules that hold for every operand
+    value, signed-32-bit wrap included, are used: an
+    ADD/SUB interval needs the whole sum/difference
+    range inside int32 (otherwise wrap can carry the
+    result past either end), apart from the one-sided
+    constant-sign rules of compiler41 and their lower
+    mirrors; ABS/NEG prove nothing when the operand
+    may be -2**31 (its negation wraps); MUL/DIV need
+    an intermediate product inside int32, and the
+    result is bracketed by floor/ceil of the exact
+    F26Dot6 quotient range, so no rounding
+    convention (nearest, truncating, floor or
+    ceiling) can leave the interval.  compiler44:
+    an ADD/SUB end proven on both operands, a MUL
+    end attained at a corner of proven operand ends,
+    and a DIV with a proven-sign divisor (the
+    dividend interval itself proven) also prove
+    their end when only the other end is unproven:
+    the unproven end is read as the int32 extreme
+    it cannot pass for the wrap/intermediate check
+    only, and that implicit extreme is never itself
+    claimed as an end (MPPEM itself still has no
+    upper bound; the DIV far corner quotient has
+    absolute value below 1 by the intermediate
+    bound, so the end it determines is only the
+    -1/0/1 sign end).
+    ROUND/NROUND prove no interval (engine
+    compensation is not fixed); the one proven
+    measurement bound, MPPEM >= 0 (spec 7.3.4 item 1),
+    is supplied by the caller for the 0-pop MPPEM
+    result, and raw DEPTH carries the lower bound of
+    the net stack length (compiler43).  MPS/GETINFO/
+    GC/MD/RS/RCVT stay unproven.
+    compiler45: this copy carries the same rules
+    for the auxiliary analyses (ws_guard /
+    stackpeak); fullpath._asm_interval, tsc and
+    the storage_plan copy carry them for asm /
+    raw columns.  The copies are checked for
+    equality on random intervals in
+    test_compiler45_k05."""
+    name = {0x50: 'LT', 0x51: 'LTEQ', 0x52: 'GT',
+            0x53: 'GTEQ', 0x54: 'EQ', 0x55: 'NEQ',
+            0x56: 'ODD', 0x57: 'EVEN', 0x5A: 'AND',
+            0x5B: 'OR', 0x5C: 'NOT', 0x60: 'ADD',
+            0x61: 'SUB', 0x62: 'DIV', 0x63: 'MUL',
+            0x64: 'ABS', 0x65: 'NEG', 0x66: 'FLOOR',
+            0x67: 'CEILING', 0x8B: 'MAX',
+            0x8C: 'MIN'}.get(b)
+    if name is None:
+        return (None, None)
+    xlo, xhi = x
+    wrap = _wrap32
+    single = lambda iv: iv[0] is not None and iv[0] == iv[1]
+    nonzero = lambda iv: (iv[0] is not None and iv[0] > 0) \
+        or (iv[1] is not None and iv[1] < 0)
+    if y is None:
+        if name in ('ODD', 'EVEN'):
+            if single(x):
+                rv = _round_value(
+                    round_mode, xlo)
+                if rv is not None:
+                    odd = (rv >> 6) & 1
+                    v = int(odd if name == 'ODD'
+                            else not odd)
+                    return (v, v)
+            return (0, 1)
+        if name == 'NOT':
+            if single(x) and xlo == 0:
+                return (1, 1)
+            if nonzero(x):
+                return (0, 0)
+            return (0, 1)
+        if name == 'ABS':
+            if single(x):
+                v = wrap(abs(xlo))
+                return (v, v)
+            if xlo is not None and xlo >= 0:
+                return (xlo, xhi)
+            if xlo is not None and xlo > -2 ** 31:
+                if xhi is not None and xhi <= 0:
+                    return (-xhi, -xlo)
+                if xhi is not None:
+                    return (0, max(-xlo, xhi))
+                return (0, None)
+            return (None, None)
+        if name == 'NEG':
+            if single(x):
+                v = wrap(-xlo)
+                return (v, v)
+            if xlo is not None and xlo > -2 ** 31:
+                return (-xhi if xhi is not None else None,
+                        -xlo)
+            return (None, None)
+        if name == 'FLOOR':
+            # compiler43: upper end floor64(xhi), so
+            # FLOOR of [64, 127] is the single point 64.
+            return ((xlo >> 6) << 6
+                    if xlo is not None else None,
+                    (xhi >> 6) << 6
+                    if xhi is not None else None)
+        if name == 'CEILING':
+            # compiler43: ceil64 of both ends (CEILING
+            # of [65, 128] is 128), only when no input
+            # can overflow int32 (ceil64(2**31 - 1) is
+            # 2**31; wrap vs saturate is not fixed, so
+            # a possibly-overflowing interval proves
+            # neither end).
+            if xhi is None or -((-xhi >> 6) << 6) \
+                    > 2 ** 31 - 1:
+                return (None, None)
+            return (-((-xlo >> 6) << 6)
+                    if xlo is not None else None,
+                    -((-xhi >> 6) << 6))
+        return (None, None)
+    ylo, yhi = y
+    if name == 'MIN':
+        his = [v for v in (xhi, yhi) if v is not None]
+        return (min(xlo, ylo)
+                if xlo is not None and ylo is not None
+                else None,
+                min(his) if his else None)
+    if name == 'MAX':
+        los = [v for v in (xlo, ylo) if v is not None]
+        return (max(los) if los else None,
+                max(xhi, yhi)
+                if xhi is not None and yhi is not None
+                else None)
+    if name == 'ADD':
+        # compiler44: a proven end on each operand
+        # (xhi and yhi, or xlo and ylo) proves that
+        # end of the sum when the whole sum range,
+        # with an unproven end read as the int32
+        # extreme it cannot pass, stays inside
+        # int32, so no wrap can carry the result
+        # past the claimed end.  The implicit
+        # extreme itself is never claimed.  The
+        # former rule needed both intervals or a
+        # single constant operand, so e.g.
+        # MIN(MPPEM, 5) + MIN(MPS, 0) (<= 5) had
+        # no upper bound and its MAX(..., 0) Zone 0
+        # point was counted as zero twilight.  The
+        # single-constant rules are kept and merged
+        # so no formerly proven end is lost.
+        lo = hi = None
+        if xlo is not None and ylo is not None \
+                and xlo + ylo >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                + (yhi if yhi is not None
+                   else 2 ** 31 - 1) <= 2 ** 31 - 1:
+            lo = xlo + ylo
+        if xhi is not None and yhi is not None \
+                and xhi + yhi <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                + (ylo if ylo is not None
+                   else -2 ** 31) >= -2 ** 31:
+            hi = xhi + yhi
+        for civ, oiv in ((x, y), (y, x)):
+            if single(civ):
+                c = civ[0]
+                if c >= 0 and oiv[1] is not None \
+                        and oiv[1] + c <= 2 ** 31 - 1:
+                    v = oiv[1] + c
+                    hi = v if hi is None else min(hi, v)
+                if c <= 0 and oiv[0] is not None \
+                        and oiv[0] + c >= -2 ** 31:
+                    v = oiv[0] + c
+                    lo = v if lo is None else max(lo, v)
+        return (lo, hi)
+    if name == 'SUB':
+        # compiler44: as for ADD, xhi - ylo (or
+        # xlo - yhi) is proven when both ends are
+        # proven and the whole difference range,
+        # unproven ends read as int32 extremes,
+        # stays inside int32.  The former rule
+        # needed both intervals or a single
+        # subtrahend, so 5 - MPPEM (<= 5, since
+        # MPPEM >= 0) had no upper bound and its
+        # MAX(..., 0) Zone 0 point was counted as
+        # zero twilight, and MAX(5 - MPPEM, 5)
+        # did not collapse to the single point 5.
+        # The single-subtrahend rules are kept and
+        # merged so no formerly proven end is lost.
+        lo = hi = None
+        if xlo is not None and yhi is not None \
+                and xlo - yhi >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                - (ylo if ylo is not None
+                   else -2 ** 31) <= 2 ** 31 - 1:
+            lo = xlo - yhi
+        if xhi is not None and ylo is not None \
+                and xhi - ylo <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                - (yhi if yhi is not None
+                   else 2 ** 31 - 1) >= -2 ** 31:
+            hi = xhi - ylo
+        if single(y):
+            c = ylo
+            if c <= 0 and xhi is not None \
+                    and xhi - c <= 2 ** 31 - 1:
+                v = xhi - c
+                hi = v if hi is None else min(hi, v)
+            if c >= 0 and xlo is not None \
+                    and xlo - c >= -2 ** 31:
+                v = xlo - c
+                lo = v if lo is None else max(lo, v)
+        return (lo, hi)
+    if name in ('LT', 'LTEQ', 'GT', 'GTEQ', 'EQ', 'NEQ'):
+        if name == 'LT':
+            t = xhi is not None and ylo is not None \
+                and xhi < ylo
+            f = xlo is not None and yhi is not None \
+                and xlo >= yhi
+        elif name == 'LTEQ':
+            t = xhi is not None and ylo is not None \
+                and xhi <= ylo
+            f = xlo is not None and yhi is not None \
+                and xlo > yhi
+        elif name == 'GT':
+            t = xlo is not None and yhi is not None \
+                and xlo > yhi
+            f = xhi is not None and ylo is not None \
+                and xhi <= ylo
+        elif name == 'GTEQ':
+            t = xlo is not None and yhi is not None \
+                and xlo >= yhi
+            f = xhi is not None and ylo is not None \
+                and xhi < ylo
+        elif name == 'EQ':
+            t = single(x) and single(y) and xlo == ylo
+            f = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+        else:
+            t = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+            f = single(x) and single(y) and xlo == ylo
+        if t:
+            return (1, 1)
+        if f:
+            return (0, 0)
+        return (0, 1)
+    if name == 'AND':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        if nonzero(x) and nonzero(y):
+            return (1, 1)
+        return (0, 1)
+    if name == 'OR':
+        if nonzero(x) or nonzero(y):
+            return (1, 1)
+        if single(x) and xlo == 0 \
+                and single(y) and ylo == 0:
+            return (0, 0)
+        return (0, 1)
+    if name == 'MUL':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        # compiler44: the product range is taken
+        # over the operand rectangles with an
+        # unproven end read as the int32 extreme
+        # it cannot pass, for the intermediate
+        # product check; an end of the result is
+        # claimed only when the extreme product
+        # is attained at a corner whose both
+        # coordinates are proven operand ends, so
+        # the implicit extreme's magnitude is
+        # never claimed (MIN(MPPEM, 1) * MPPEM
+        # proves lo = 0 but no upper bound, and
+        # its MIN(..., 5) ABS Zone 0 point is now
+        # counted; formerly both intervals had to
+        # be proven and it counted as zero).
+        xs = [(xlo, True) if xlo is not None
+              else (-2 ** 31, False),
+              (xhi, True) if xhi is not None
+              else (2 ** 31 - 1, False)]
+        ys = [(ylo, True) if ylo is not None
+              else (-2 ** 31, False),
+              (yhi, True) if yhi is not None
+              else (2 ** 31 - 1, False)]
+        corners = [(a * b, pa and pb)
+                   for a, pa in xs for b, pb in ys]
+        pmin = min(p for p, _pr in corners)
+        pmax = max(p for p, _pr in corners)
+        if abs(pmin) <= 2 ** 31 - 1 \
+                and abs(pmax) <= 2 ** 31 - 1:
+            lo = pmin // 64 if any(
+                p == pmin and pr
+                for p, pr in corners) else None
+            hi = -((-pmax) // 64) if any(
+                p == pmax and pr
+                for p, pr in corners) else None
+            return (lo, hi)
+        return (None, None)
+    if name == 'DIV':
+        if single(x) and xlo == 0 and nonzero(y):
+            return (0, 0)
+        # compiler44: the divisor needs only a
+        # proven sign (ylo > 0 or yhi < 0); its
+        # unproven far end is read as the int32
+        # extreme it cannot pass for the quotient
+        # range.  That far corner quotient has
+        # absolute value below 1 (the numerator
+        # is below 2**31 in absolute value by
+        # the intermediate bound), so the end it
+        # determines is only the -1/0/1 sign end,
+        # never the implicit extreme's magnitude.
+        # The dividend interval itself must still
+        # be proven on both ends (an unproven end
+        # could overflow x * 64).  Formerly both
+        # intervals had to be proven, so e.g.
+        # MIN(MPPEM, 5) / MAX(MPPEM, 1) (<= 320)
+        # had no upper bound and its Zone 0
+        # point was counted as zero twilight.
+        if xlo is not None and xhi is not None \
+                and ((ylo is not None and ylo > 0)
+                     or (yhi is not None
+                         and yhi < 0)) \
+                and xlo >= -(2 ** 31 - 1) // 64 \
+                and xhi <= (2 ** 31 - 1) // 64:
+            # Exact quotient range of (x * 64) / y over
+            # the corners, as (num, den) with den > 0.
+            corners = []
+            for a in (xlo * 64, xhi * 64):
+                for b in (ylo if ylo is not None
+                          else -2 ** 31,
+                          yhi if yhi is not None
+                          else 2 ** 31 - 1):
+                    corners.append((a, b) if b > 0
+                                   else (-a, -b))
+            lo = min(n // d for n, d in corners)
+            hi = max(-((-n) // d) for n, d in corners)
+            if all(n % d == 0 for n, d in corners) \
+                    and len({n // d
+                             for n, d in corners}) == 1:
+                v = corners[0][0] // corners[0][1]
+                return (v, v)
+            return (lo, hi)
+        return (None, None)
+    return (None, None)
 
 
 # --- 領域分割 ---------------------------------------------------------------
@@ -853,34 +1331,37 @@ class _Analyzer:
                 return one(state.copy(), n)
             return one(state.copy())
         if op == 0x58:                              # IF
-            cond = _top_set(state)
+            # compiler45: 区間で真偽が確定すれば片枝だけ。
+            can_true, can_false = _cond_possible(state)
             st = _apply(state, 1, 1, [])
             succs = []
-            if cond is None or any(c != 0 for c in cond):
+            if can_true:
                 succs.append((nxt, st))
-            if cond is None or 0 in cond:
+            if can_false:
                 succs.append((false_target.get(idx, n), st.copy()))
             return succs, max(peak, st.hi)
         if op == 0x1B:                              # ELSE
             return one(state.copy(), else_target.get(idx, nxt))
         if op == 0x1C:                              # JMPR
             offset = _top_set(state)
+            if offset is None:
+                v = _top_value(state)
+                offset = frozenset([v]) if v is not None else None
             st = _apply(state, 1, 1, [])
             return ([(s, st.copy()) for s in self._jump_successors(
                 region, ins, offset, state, warnings)],
                 max(peak, st.hi))
         if op in (0x78, 0x79):                      # JROT / JROF
-            cond = _top_set(state)
+            can_true, can_false = _cond_possible(state)
             offset = _top_set(state, 1)
+            if offset is None:
+                v = _top_value(state, 1)
+                offset = frozenset([v]) if v is not None else None
             st = _apply(state, 2, 2, [])
-            if cond is None:
-                take = fall = True
-            elif op == 0x78:                       # JROT: 非0で跳ぶ
-                take = any(c != 0 for c in cond)
-                fall = 0 in cond
+            if op == 0x78:                         # JROT: 非0で跳ぶ
+                take, fall = can_true, can_false
             else:                                   # JROF: 0で跳ぶ
-                take = 0 in cond
-                fall = any(c != 0 for c in cond)
+                take, fall = can_false, can_true
             succs = []
             if fall:
                 succs.append((nxt, st))
@@ -891,13 +1372,20 @@ class _Analyzer:
             return succs, max(peak, st.hi)
         if op == 0x17:                              # SLOOP
             v_set = _top_set(state)
-            if v_set is None:
-                loop = (0, _INF)
-            elif min(v_set) < 0:
-                warnings.add(f"negative_sloop@{ins.pc}")
-                loop = (0, max(max(v_set), 0))
+            if v_set is not None:
+                if min(v_set) < 0:
+                    warnings.add(f"negative_sloop@{ins.pc}")
+                    loop = (0, max(max(v_set), 0))
+                else:
+                    loop = (min(v_set), max(v_set))
             else:
-                loop = (min(v_set), max(v_set))
+                # compiler45: 有界区間は loop 区間そのもの。
+                lo, hi = _top_ival(state)
+                if lo is not None and lo < 0:
+                    warnings.add(f"negative_sloop@{ins.pc}")
+                loop = (max(lo, 0) if lo is not None else 0,
+                        hi if hi is not None and hi >= 0 else
+                        _INF if hi is None else 0)
             return one(_apply(state, 1, 1, [], loop=loop))
         if op in _LOOP_POPS:
             coef, const = _LOOP_POPS[op]
@@ -909,18 +1397,28 @@ class _Analyzer:
             # 件数オペランド k (頂上) + (arg, pt/cvt) k 組を pop。
             # loop 変数は消費もリセットもされない。
             k_set = _top_set(state)
-            if k_set is None:
-                # k 不明: 件数自体の 1 個だけを下限とし、上限は
-                # 無限として深度上限側を保守的に保つ。
-                return one(_apply(state, 1, _INF, []))
-            if min(k_set) < 0:
+            if k_set is not None:
+                if min(k_set) < 0:
+                    warnings.add(f"negative_delta_count@{ins.pc}")
+                    return one(_apply(state, 1, _INF, []))
+                return one(_apply(state, 2 * min(k_set) + 1,
+                                  2 * max(k_set) + 1, []))
+            # compiler45: 有界区間 [lo, hi] (lo >= 0) は
+            # pop 区間 [2lo+1, 2hi+1]。
+            lo, hi = _top_ival(state)
+            if lo is not None and lo < 0:
                 warnings.add(f"negative_delta_count@{ins.pc}")
                 return one(_apply(state, 1, _INF, []))
-            return one(_apply(state, 2 * min(k_set) + 1,
-                              2 * max(k_set) + 1, []))
+            if lo is not None and hi is not None:
+                return one(_apply(state, 2 * lo + 1,
+                                  2 * hi + 1, []))
+            # k 不明: 件数自体の 1 個だけを下限とし、上限は
+            # 無限として深度上限側を保守的に保つ。
+            return one(_apply(state, 1, _INF, []))
         if op == 0x22:                              # CLEAR
             st = state.copy()
             st.tops = (None,) * _TOPS_LEN
+            st.top_ivals = ((None, None),) * _TOPS_LEN
             if region.kind == "top":
                 st.lo = st.hi = 0
                 st.vals = ()
@@ -933,26 +1431,47 @@ class _Analyzer:
                 st.vals = None
             return one(st)
         if op == 0x20:                              # DUP
-            return one(_apply(state, 1, 1,
-                              [_top_set(state), _top_set(state)]))
+            return one(_apply(
+                state, 1, 1, [_top_set(state), _top_set(state)],
+                produced_ivals=[_top_ival(state),
+                                _top_ival(state)]))
         if op == 0x23:                              # SWAP
-            return one(_apply(state, 2, 2,
-                              [_top_set(state), _top_set(state, 1)]))
+            return one(_apply(
+                state, 2, 2, [_top_set(state), _top_set(state, 1)],
+                produced_ivals=[_top_ival(state),
+                                _top_ival(state, 1)]))
         if op == 0x8A:                              # ROLL
-            return one(_apply(state, 3, 3, [_top_set(state, 1),
-                                            _top_set(state),
-                                            _top_set(state, 2)]))
+            return one(_apply(
+                state, 3, 3, [_top_set(state, 1),
+                              _top_set(state),
+                              _top_set(state, 2)],
+                produced_ivals=[_top_ival(state, 1),
+                                _top_ival(state),
+                                _top_ival(state, 2)]))
         if op == 0x25:                              # CINDEX
             k_set = _top_set(state)
+            if k_set is None:
+                v = _top_value(state)
+                k_set = frozenset([v]) if v is not None else None
             copied = None
+            copied_iv = (None, None)
             if k_set is not None and all(k >= 1 for k in k_set):
                 parts = [_top_set(state, k) for k in k_set]
                 if all(part is not None for part in parts):
                     union = frozenset().union(*parts)
                     copied = union if len(union) <= _MAX_TOP_SET else None
-            return one(_apply(state, 1, 1, [copied]))
+                ivs = [_top_ival(state, k) for k in k_set]
+                copied_iv = (
+                    min(iv[0] for iv in ivs)
+                    if all(iv[0] is not None for iv in ivs)
+                    else None,
+                    max(iv[1] for iv in ivs)
+                    if all(iv[1] is not None for iv in ivs)
+                    else None)
+            return one(_apply(state, 1, 1, [copied],
+                              produced_ivals=[copied_iv]))
         if op == 0x26:                              # MINDEX (net -1)
-            k = _top(state)
+            k = _top_value(state)
             if (k is not None and k >= 1 and state.vals is not None
                     and k < len(state.vals)):
                 vals = list(state.vals[:-1])
@@ -964,16 +1483,30 @@ class _Analyzer:
                 return one(st)
             st = _apply(state, 1, 1, [], force_unknown_vals=True)
             st.tops = (None,) * _TOPS_LEN
+            st.top_ivals = ((None, None),) * _TOPS_LEN
+            if k is not None and k >= 1:
+                # 頂上は移動した要素そのもの。
+                st.top_ivals = (_top_ival(state, k),) \
+                    + st.top_ivals[1:]
             return one(st)
         if op == 0x24:                              # DEPTH
             v = None
             if region.kind == "top" and state.lo == state.hi \
                     and state.lo != _INF:
                 v = int(state.lo)
-            return one(_apply(state, 0, 0, [v]))
+            # compiler45: 深度区間そのものが値の区間
+            # (呼出側深度は非負なので下限は 0 で切る)。
+            iv = (max(0, int(state.lo))
+                  if state.lo != -_INF else 0,
+                  int(state.hi) if state.hi != _INF else None)
+            return one(_apply(state, 0, 0, [v],
+                              produced_ivals=[iv]))
         if op == 0x2B:                              # CALL
-            fid = _top(state)
-            info = self._call_info(_top_set(state), ins.pc, warnings)
+            fid = _top_value(state)
+            fid_set = _top_set(state)
+            if fid_set is None and fid is not None:
+                fid_set = frozenset([fid])
+            info = self._call_info(fid_set, ins.pc, warnings)
             cand = state.hi - 1 + info.peak
             if info.nargs is None:
                 warnings.add(f"call_signature_unknown fid={fid}@{ins.pc}")
@@ -984,9 +1517,12 @@ class _Analyzer:
             return one(st, pk=max(peak, cand, st.hi))
         if op == 0x2A:                              # LOOPCALL
             # 規約: ... count fid LOOPCALL (top が fid)。
-            fid = _top(state)
-            count = _top(state, 1)
-            info = self._call_info(_top_set(state), ins.pc, warnings)
+            fid = _top_value(state)
+            count = _top_value(state, 1)
+            fid_set = _top_set(state)
+            if fid_set is None and fid is not None:
+                fid_set = frozenset([fid])
+            info = self._call_info(fid_set, ins.pc, warnings)
             cand = state.hi - 2 + info.peak
             if info.nargs is None:
                 warnings.add(
@@ -994,11 +1530,13 @@ class _Analyzer:
                 st = _apply(state, 2, 2, [])
                 st.vals = None
                 st.tops = (None,) * _TOPS_LEN
+                st.top_ivals = ((None, None),) * _TOPS_LEN
             else:
                 net = info.nresults - info.nargs
                 st = _apply(state, 2, 2, [])
                 st.vals = None
                 st.tops = (None,) * _TOPS_LEN
+                st.top_ivals = ((None, None),) * _TOPS_LEN
                 if net > 0:
                     if count is None:
                         warnings.add(
@@ -1024,14 +1562,25 @@ class _Analyzer:
                        pk=max(peak, state.hi + self.unknown_call_peak))
         if op in _EFFECT:
             pops, pushes = _EFFECT[op]
+            produced_ivals = None
             if op in _BINARY:
                 produced = [_fold_binary_set(op, _top_set(state, 1),
                                              _top_set(state))]
+                produced_ivals = [_interval_fixed(
+                    op, _top_ival(state, 1), _top_ival(state))]
             elif op in _UNARY:
                 produced = [_fold_unary_set(op, _top_set(state))]
+                # 丸めモードは追跡しないため ODD/EVEN は
+                # (0, 1)、ROUND/NROUND は未証明のまま。
+                produced_ivals = [_interval_fixed(
+                    op, _top_ival(state))]
+            elif op == 0x4B:                       # MPPEM >= 0
+                produced = [None]
+                produced_ivals = [(0, None)]
             else:
                 produced = [None] * pushes
-            return one(_apply(state, pops, pops, produced))
+            return one(_apply(state, pops, pops, produced,
+                              produced_ivals=produced_ivals))
         # 未知命令 / IDEF 定義命令: 保守的扱い + 警告
         if op in self.idef_opcodes:
             warnings.add(f"idef_opcode_effect_unknown "
@@ -1039,6 +1588,7 @@ class _Analyzer:
             st = state.copy()
             st.vals = None
             st.tops = (None,) * _TOPS_LEN
+            st.top_ivals = ((None, None),) * _TOPS_LEN
             return one(st,
                        pk=max(peak, state.hi + self.unknown_call_peak))
         self.unknown_opcodes.add(op)
@@ -1051,6 +1601,7 @@ class _Analyzer:
         n = len(region.instrs)
         states: list[_State | None] = [None] * (n + 1)
         increases: list[int] = [0] * (n + 1)
+        ival_increases: list[int] = [0] * (n + 1)
         peak = 0.0
         min_depth = 0.0
         if n == 0:
@@ -1091,6 +1642,25 @@ class _Analyzer:
                             merged.loop_hi = _INF
                         if merged.hi == _INF or merged.lo == -_INF:
                             merged.vals = None
+                if old is not None \
+                        and merged.top_ivals != old.top_ivals:
+                    # compiler45: 区間 hull は後方ジャンプで
+                    # 際限なく広がり得る (増分ループ) ため、
+                    # widen_after 回を超えて動き続ける端は
+                    # 未証明へ倒して不動点停止を保つ。
+                    ival_increases[succ] += 1
+                    if ival_increases[succ] > self.widen_after:
+                        widened = []
+                        for (mlo, mhi), (olo, ohi) in zip(
+                                merged.top_ivals, old.top_ivals):
+                            if olo is not None and mlo is not None \
+                                    and mlo < olo:
+                                mlo = None
+                            if ohi is not None and mhi is not None \
+                                    and mhi > ohi:
+                                mhi = None
+                            widened.append((mlo, mhi))
+                        merged.top_ivals = tuple(widened)
                 if _same(states[succ], merged):
                     continue
                 states[succ] = merged
