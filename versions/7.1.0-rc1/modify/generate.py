@@ -3342,7 +3342,11 @@ def _raw_may_write_uncached(code: bytes):
                 elif opc == 0x66:
                     const = (v[0] // 64) * 64
                 elif opc == 0x67:
-                    const = -((-v[0]) // 64) * 64
+                    # compiler43: near int32 max CEILING
+                    # would be 2**31 (outside the stack
+                    # range); const stays unknown there.
+                    c = -((-v[0]) // 64) * 64
+                    const = c if c <= 2 ** 31 - 1 else None
             if opc in (0x56, 0x57, 0x5C):
                 ty = frozenset({'bool'})
             else:

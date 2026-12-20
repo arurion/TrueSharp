@@ -254,9 +254,14 @@ def _ml_fold_fixed(b, vals, round_mode=None):
                 return None
             odd = (r >> 6) & 1
             return int(odd if b == 0x56 else not odd)
+        # compiler43: CEILING near int32 max would be
+        # 2**31 (outside the stack range; wrap vs
+        # saturate is not fixed), so it does not fold.
         return {0x5C: int(not a), 0x64: _ml_wrap32(abs(a)),
                 0x65: _ml_wrap32(-a), 0x66: (a >> 6) << 6,
-                0x67: -((-a >> 6) << 6)}.get(b)
+                0x67: -((-a >> 6) << 6)
+                if -((-a >> 6) << 6) <= 2 ** 31 - 1
+                else None}.get(b)
     return None
 
 
@@ -289,8 +294,14 @@ def _ml_interval_fixed(b, x, y=None, round_mode=None):
     floor/ceil of the exact F26Dot6 quotient range, so
     no rounding convention (nearest, truncating,
     floor or ceiling) can leave the interval.
-    ROUND/NROUND and the measurement reads prove no
-    interval.  tsc._interval_fixed の複写 (compiler42)。
+    ROUND/NROUND prove no interval (engine
+    compensation is not fixed); the one proven
+    measurement bound, MPPEM >= 0 (spec 7.3.4 item 1),
+    is supplied by the caller for the 0-pop MPPEM
+    result, and raw DEPTH carries the lower bound of
+    the net stack length (compiler43).  MPS/GETINFO/
+    GC/MD/RS/RCVT stay unproven.
+    tsc._interval_fixed の複写 (compiler42)。
     fullpath._asm_interval と同一規則。"""
     name = {0x50: 'LT', 0x51: 'LTEQ', 0x52: 'GT',
             0x53: 'GTEQ', 0x54: 'EQ', 0x55: 'NEQ',
@@ -346,19 +357,25 @@ def _ml_interval_fixed(b, x, y=None, round_mode=None):
                         -xlo)
             return (None, None)
         if name == 'FLOOR':
-            if single(x):
-                v = (xlo >> 6) << 6
-                return (v, v)
+            # compiler43: upper end floor64(xhi), so
+            # FLOOR of [64, 127] is the single point 64.
             return ((xlo >> 6) << 6
-                    if xlo is not None else None, xhi)
+                    if xlo is not None else None,
+                    (xhi >> 6) << 6
+                    if xhi is not None else None)
         if name == 'CEILING':
-            if single(x):
-                v = -((-xlo >> 6) << 6)
-                return (v, v)
+            # compiler43: ceil64 of both ends (CEILING
+            # of [65, 128] is 128), only when no input
+            # can overflow int32 (ceil64(2**31 - 1) is
+            # 2**31; wrap vs saturate is not fixed, so
+            # a possibly-overflowing interval proves
+            # neither end).
+            if xhi is None or -((-xhi >> 6) << 6) \
+                    > 2 ** 31 - 1:
+                return (None, None)
             return (-((-xlo >> 6) << 6)
                     if xlo is not None else None,
-                    xhi + 63 if xhi is not None
-                    and xhi + 63 <= 2 ** 31 - 1 else None)
+                    -((-xhi >> 6) << 6))
         return (None, None)
     ylo, yhi = y
     if name == 'MIN':
@@ -641,7 +658,11 @@ def _raw_may_leak_state(code, entry_loop=None,
             stack[-1], stack[-2] = stack[-2], stack[-1]
             ivals[-1], ivals[-2] = ivals[-2], ivals[-1]
         elif b == 0x24:                    # DEPTH (caller depth)
-            stack.append(None); ivals.append((None, None))
+            # compiler43: caller depth unknown but
+            # non-negative, so DEPTH >= net stack length
+            # before this push; upper end unproven.
+            ivals.append((len(stack), None))
+            stack.append(None)
         elif b in (0x25, 0x26):            # CINDEX / MINDEX
             if not stack: return True, None, None
             idx = effval(stack.pop(), ivals.pop())
@@ -676,6 +697,10 @@ def _raw_may_leak_state(code, entry_loop=None,
                 result_iv = _ml_interval_fixed(
                     b, op_ivals[1], op_ivals[0],
                     round_mode=round_mode)
+            elif pushes == 1 and b == 0x4B:   # MPPEM
+                # compiler43: spec 7.3.4 item 1 states
+                # ppem = MPPEM[] >= 0; MPS stays unproven.
+                result_iv = (0, None)
             else:
                 result_iv = (None, None)
             if b in _ML_ROUND_MODES:
@@ -1901,11 +1926,16 @@ def analyze_raw_access(code: bytes) -> list:
             elif pushes == 1 and pops == 1 and isinstance(vals[0], int):
                 # ODD/EVEN/ROUND/NROUND は丸めモード/補償依存
                 # のため畳み込まない (従来どおり未知)。
+                # compiler43: CEILING near int32 max is
+                # 2**31 (outside the stack range), so
+                # the slot stays dynamic there.
                 result = {0x5C: int(not vals[0]),
                           0x65: _ml_wrap32(-vals[0]),
                           0x64: _ml_wrap32(abs(vals[0])),
                           0x66: (vals[0] >> 6) << 6,
-                          0x67: -((-vals[0] >> 6) << 6)}.get(opc)
+                          0x67: -((-vals[0] >> 6) << 6)
+                          if -((-vals[0] >> 6) << 6)
+                          <= 2 ** 31 - 1 else None}.get(opc)
             stack.extend([result] * pushes)
     return writes
 

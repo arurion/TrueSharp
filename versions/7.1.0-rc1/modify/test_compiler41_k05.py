@@ -176,9 +176,11 @@ def main() -> int:
              'PUSHB[0] 0; SZP2[]; PUSHB[0] 9; MPPEM[]; '
              'PUSHB[0] 5; MIN[]; SWAP[]; POP[]; GC[0]; '
              'POP[];', 6),
-            ('CEILING有界 GC 点<=383',
+            # compiler43 追随: CEILING上界は xhi+63 でなく
+            # ceil64(xhi) へ厳密化 (320 -> 点<=320)。
+            ('CEILING有界 GC 点<=320',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; '
-             'MIN[]; CEILING[]; GC[0]; POP[];', 384),
+             'MIN[]; CEILING[]; GC[0]; POP[];', 321),
             ('SHPIX有界点 ZP2=0',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'PUSHB[0] 64; SHPIX[];', 6),
@@ -279,12 +281,15 @@ def main() -> int:
              'MIN[]; GC[0]; POP[];', 0),
             ('残FAIL: 無界MPPEM GC',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];', 0),
-            ('残FAIL: ABS有界は上界証明なし',
+            # compiler43 追随: MPPEM>=0 のため両形とも
+            # 計上される (旧期待 0 は安全側でない既存受理。
+            # 下界なし残FAILは MPS 版で compiler43 が固定)。
+            ('compiler43: MIN(MPPEM,5) ABSは計上',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
-             'ABS[]; GC[0]; POP[];', 0),
-            ('残FAIL: 負定数ADDは巻き戻りで証明なし',
+             'ABS[]; GC[0]; POP[];', 6),
+            ('compiler43: MIN(MPPEM,5)-1は計上',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
-             'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 0),
+             'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5),
             ('残FAIL: MAX片方無界',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'MPPEM[]; MAX[]; GC[0]; POP[];', 0),

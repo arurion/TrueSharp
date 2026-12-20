@@ -8341,8 +8341,15 @@ class Compiler:
         floor/ceil of the exact F26Dot6 quotient range, so
         no rounding convention (nearest, truncating,
         floor or ceiling) can leave the interval.
-        ROUND/NROUND and the measurement reads prove no
-        interval.  tsc._interval_fixed and the
+        ROUND/NROUND prove no interval (engine
+        compensation is not fixed by the prose), and
+        neither do the measurement reads here; the one
+        proven measurement bound, MPPEM >= 0 (spec
+        7.3.4 item 1 states ppem = MPPEM[] >= 0), is
+        supplied by the caller for the 0-pop MPPEM
+        result (compiler43).  MPS/GETINFO/GC/MD/RS/RCVT
+        have no such stated bound and stay unproven.
+        tsc._interval_fixed and the
         storage_plan copy carry the same rules for raw
         columns."""
         xlo, xhi = x
@@ -8389,19 +8396,32 @@ class Compiler:
                             -xlo)
                 return (None, None)
             if name == 'FLOOR':
-                if single(x):
-                    v = (xlo >> 6) << 6
-                    return (v, v)
+                # compiler43: the upper end is floor64(xhi),
+                # not xhi, so FLOOR of [64, 127] collapses
+                # to the single point 64.
                 return ((xlo >> 6) << 6
-                        if xlo is not None else None, xhi)
+                        if xlo is not None else None,
+                        (xhi >> 6) << 6
+                        if xhi is not None else None)
             if name == 'CEILING':
-                if single(x):
-                    v = -((-xlo >> 6) << 6)
-                    return (v, v)
+                # compiler43: both ends are ceil64 of the
+                # operand ends (CEILING of [65, 128] is the
+                # single point 128), but only when no input
+                # can overflow int32: ceil64(2**31 - 1) is
+                # 2**31, outside the stack value range, and
+                # whether a VM wraps or saturates there is
+                # not fixed, so an interval that may reach
+                # it proves neither end (the former rule
+                # returned lo = 2**31 for a near-max input
+                # and lo = ceil64(xlo) even with xhi
+                # unproven, which an overflowing input
+                # could leave below).
+                if xhi is None or -((-xhi >> 6) << 6) \
+                        > 2 ** 31 - 1:
+                    return (None, None)
                 return (-((-xlo >> 6) << 6)
                         if xlo is not None else None,
-                        xhi + 63 if xhi is not None
-                        and xhi + 63 <= 2 ** 31 - 1 else None)
+                        -((-xhi >> 6) << 6))
             return (None, None)
         ylo, yhi = y
         if name == 'MIN':
@@ -9099,7 +9119,14 @@ class Compiler:
                                 'NEG': wrap32(-a),
                                 'ABS': wrap32(abs(a)),
                                 'FLOOR': (a >> 6) << 6,
-                                'CEILING': -((-a >> 6) << 6),
+                                # compiler43: CEILING of a
+                                # near-max constant would be
+                                # 2**31, outside int32; wrap
+                                # vs saturate is not fixed,
+                                # so it does not fold.
+                                'CEILING': -((-a >> 6) << 6)
+                                if -((-a >> 6) << 6)
+                                <= 2 ** 31 - 1 else None,
                             }.get(name)
                 except Exception:
                     result = None
@@ -9127,6 +9154,17 @@ class Compiler:
                         name, (lvals[1], bvals[1]),
                         (lvals[0], bvals[0]),
                         round_mode=round_mode)
+                elif pops == 0 and name == 'MPPEM':
+                    # compiler43: spec 7.3.4 item 1 states
+                    # ppem = MPPEM[] >= 0, so the result
+                    # interval is [0, unproven].  Without
+                    # it MIN(MPPEM, 5) had no lower bound
+                    # and its ABS / NEG+5 / -1 forms were
+                    # accepted as Zone 0 points with zero
+                    # twilight counted.  MPS has no stated
+                    # bound in the spec text and is not
+                    # given one here.
+                    result_lo, result_hi = 0, None
             for _ in range(pushes):
                 push(result,
                      result_hi if pushes == 1 else None,

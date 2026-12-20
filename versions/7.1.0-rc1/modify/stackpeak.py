@@ -615,7 +615,10 @@ def _fold_unary(opcode: int, a):
     if opcode == 0x66:                      # FLOOR (64 単位)
         return a & ~63
     if opcode == 0x67:                      # CEILING
-        return -((-a) & ~63)
+        # compiler43: near int32 max the result would be
+        # 2**31 (outside the stack range); unknown there.
+        v = -((-a) & ~63)
+        return v if v <= 2 ** 31 - 1 else None
     return None                        # ROUND/NROUND は状態依存
 
 

@@ -202,7 +202,11 @@ def _fold(opc, vals):
             0x5B: int(bool(b) or bool(a)),
             0x8B: max(b, a), 0x8C: min(b, a),
             0x5C: int(not a), 0x65: -a, 0x64: abs(a),
-            0x66: (a >> 6) << 6, 0x67: -((-a >> 6) << 6),
+            0x66: (a >> 6) << 6,
+            # compiler43: CEILING near int32 max is 2**31
+            # (outside the stack range), so no fold there.
+            0x67: -((-a >> 6) << 6)
+            if -((-a >> 6) << 6) <= 2 ** 31 - 1 else None,
         }.get(opc)
     except Exception:
         return None

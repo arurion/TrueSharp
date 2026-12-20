@@ -1028,6 +1028,32 @@ Compiler round 42 extension outside candidate generation
   pairings stay UNADJUDICATED.  Candidate generation
   itself is unchanged.
 
+Compiler round 43 extension outside candidate generation
+(reports/compiler43-k08.md):
+- The next share-nothing proximity tier after the
+  compiler42 distance 7..20 tier: pairs sharing no
+  surface token, backtick token or thEmit code, in the
+  same section at line distance 21..34 (main 320 /
+  ambiguous 86), enumerated in Lean as
+  shareNothingDist2134CandidatePairs /
+  ambShareNothingDist2134CandidatePairs and adjudicated
+  (confirmed contradictions 0 in that slice).
+  Membership uses no df threshold.  Slice selection was
+  measured on the distance >= 21 remainder (main 907 /
+  ambiguous 172): distance 21..25 is main 87 /
+  ambiguous 29, distance 21..30 is main 220 /
+  ambiguous 67, distance 21..32 is main 266 /
+  ambiguous 78, distance 21..34 is main 320 /
+  ambiguous 86 (406 pairs, taken here, the same scale
+  as the compiler42 distance 7..20 slice), distance
+  21..40 is main 467 / ambiguous 114.  Share-nothing
+  same-section pairs at line distance >= 35 (main 587 /
+  ambiguous 86), share-nothing different-section
+  pairs, bare marker-less duties, the marked ambiguous
+  form as an independent obligation and may/should
+  pairings stay UNADJUDICATED.  Candidate generation
+  itself is unchanged.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -3420,12 +3446,14 @@ def marked_amb_analysis(spec_text, clauses):
 
 
 def share_nothing_near_analysis(clauses, amb):
-    """Compiler40/41/42 slices: share-nothing pairs in
-    the same section at line distance 1..2 (main 194 /
+    """Compiler40/41/42/43 slices: share-nothing pairs
+    in the same section at line distance 1..2 (main 194 /
     ambiguous 53 on the current spec, compiler40), at
     line distance 3..6 (main 307 / ambiguous 87,
-    compiler41) and at line distance 7..20 (main 318 /
-    ambiguous 79, compiler42), plus Lean enumeration
+    compiler41), at line distance 7..20 (main 318 /
+    ambiguous 79, compiler42) and at line distance
+    21..34 (main 320 / ambiguous 86, compiler43), plus
+    Lean enumeration
     of the
     compiler22 same-line share-nothing tier
     (main 87 / ambiguous 23, adjudicated there).
@@ -3454,14 +3482,16 @@ def share_nothing_near_analysis(clauses, amb):
     pair.  The compiler40 test verifies the mask
     predicate against shares_no_token over both whole
     pair universes (0 mismatches).  The same-section
-    distance >= 21 tier (main 907 / ambiguous 172;
+    distance >= 35 tier (main 587 / ambiguous 86;
     main_same_section_far keeps the compiler40
     distance >= 3 total, main 1532 / ambiguous 338,
-    and main_same_section_farther keeps the compiler41
+    main_same_section_farther keeps the compiler41
     distance >= 7 total, main 1225 / ambiguous 251,
-    split here into the distance 7..20 lists plus the
-    distance >= 21 counts) and the different-section
-    tier stay UNADJUDICATED."""
+    and main_same_section_beyond20 keeps the
+    compiler42 distance >= 21 total, main 907 /
+    ambiguous 172, split here into the distance
+    21..34 lists plus the distance >= 35 counts) and
+    the different-section tier stay UNADJUDICATED."""
     def live(c):
         return not c["mention"] and not c["historical"]
 
@@ -3476,11 +3506,14 @@ def share_nothing_near_analysis(clauses, amb):
                 return "mid"
             if abs(x["line"] - y["line"]) <= 20:
                 return "far720"
-            return "same_section_beyond20"
+            if abs(x["line"] - y["line"]) <= 34:
+                return "far2134"
+            return "same_section_beyond34"
         return "diff_section"
 
     main = {"same_line": [], "near": [], "mid": [],
-            "far720": [], "same_section_beyond20": 0,
+            "far720": [], "far2134": [],
+            "same_section_beyond34": 0,
             "diff_section": 0}
     musts = [i for i, c in enumerate(clauses)
              if live(c) and c["modality"] == "must"]
@@ -3493,13 +3526,13 @@ def share_nothing_near_analysis(clauses, amb):
                 continue
             t = tier(x, y)
             if t in ("same_line", "near", "mid",
-                     "far720"):
+                     "far720", "far2134"):
                 main[t].append((a, b))
             else:
                 main[t] += 1
     amb_tiers = {"same_line": [], "near": [], "mid": [],
-                 "far720": [],
-                 "same_section_beyond20": 0,
+                 "far720": [], "far2134": [],
+                 "same_section_beyond34": 0,
                  "diff_section": 0}
     for ai, x in enumerate(amb):
         if x["historical"]:
@@ -3512,7 +3545,7 @@ def share_nothing_near_analysis(clauses, amb):
                 continue
             t = tier(x, y)
             if t in ("same_line", "near", "mid",
-                     "far720"):
+                     "far720", "far2134"):
                 amb_tiers[t].append((ai, ci))
             else:
                 amb_tiers[t] += 1
@@ -3520,27 +3553,39 @@ def share_nothing_near_analysis(clauses, amb):
                 main_near=main["near"],
                 main_mid=main["mid"],
                 main_far720=main["far720"],
+                main_far2134=main["far2134"],
                 main_same_section_far=len(main["mid"])
                 + len(main["far720"])
-                + main["same_section_beyond20"],
+                + len(main["far2134"])
+                + main["same_section_beyond34"],
                 main_same_section_farther=len(
                     main["far720"])
-                + main["same_section_beyond20"],
-                main_same_section_beyond20=main[
-                    "same_section_beyond20"],
+                + len(main["far2134"])
+                + main["same_section_beyond34"],
+                main_same_section_beyond20=len(
+                    main["far2134"])
+                + main["same_section_beyond34"],
+                main_same_section_beyond34=main[
+                    "same_section_beyond34"],
                 main_diff_section=main["diff_section"],
                 amb_same_line=amb_tiers["same_line"],
                 amb_near=amb_tiers["near"],
                 amb_mid=amb_tiers["mid"],
                 amb_far720=amb_tiers["far720"],
+                amb_far2134=amb_tiers["far2134"],
                 amb_same_section_far=len(amb_tiers["mid"])
                 + len(amb_tiers["far720"])
-                + amb_tiers["same_section_beyond20"],
+                + len(amb_tiers["far2134"])
+                + amb_tiers["same_section_beyond34"],
                 amb_same_section_farther=len(
                     amb_tiers["far720"])
-                + amb_tiers["same_section_beyond20"],
-                amb_same_section_beyond20=amb_tiers[
-                    "same_section_beyond20"],
+                + len(amb_tiers["far2134"])
+                + amb_tiers["same_section_beyond34"],
+                amb_same_section_beyond20=len(
+                    amb_tiers["far2134"])
+                + amb_tiers["same_section_beyond34"],
+                amb_same_section_beyond34=amb_tiers[
+                    "same_section_beyond34"],
                 amb_diff_section=amb_tiers["diff_section"])
 
 
@@ -4252,6 +4297,55 @@ def generate(spec_text):
             len(share_nothing["amb_mid"]),
             len(share_nothing["amb_far720"]),
             share_nothing["amb_same_section_beyond20"],
+            outside["amb_partition"])
+    # Compiler43: the distance 21..34 tier (main 320 /
+    # ambiguous 86), enumerated in Lean as
+    # shareNothingDist2134CandidatePairs /
+    # ambShareNothingDist2134CandidatePairs.  The
+    # distance 21..34 lists plus the distance >= 35
+    # counts must reproduce the compiler42 distance
+    # >= 21 remainder, and near + mid + far720 +
+    # far2134 + beyond34 the compiler22
+    # nothing_same_section category, exactly; fail
+    # loudly if a future channel/lexicon change breaks
+    # the equivalence.
+    assert len(share_nothing["main_far2134"]) \
+        + share_nothing["main_same_section_beyond34"] \
+        == share_nothing["main_same_section_beyond20"], (
+            len(share_nothing["main_far2134"]),
+            share_nothing["main_same_section_beyond34"],
+            share_nothing["main_same_section_beyond20"])
+    assert len(share_nothing["amb_far2134"]) \
+        + share_nothing["amb_same_section_beyond34"] \
+        == share_nothing["amb_same_section_beyond20"], (
+            len(share_nothing["amb_far2134"]),
+            share_nothing["amb_same_section_beyond34"],
+            share_nothing["amb_same_section_beyond20"])
+    assert len(share_nothing["main_near"]) \
+        + len(share_nothing["main_mid"]) \
+        + len(share_nothing["main_far720"]) \
+        + len(share_nothing["main_far2134"]) \
+        + share_nothing["main_same_section_beyond34"] \
+        == outside["main_partition"].get(
+            "nothing_same_section", 0), (
+            len(share_nothing["main_near"]),
+            len(share_nothing["main_mid"]),
+            len(share_nothing["main_far720"]),
+            len(share_nothing["main_far2134"]),
+            share_nothing["main_same_section_beyond34"],
+            outside["main_partition"])
+    assert len(share_nothing["amb_near"]) \
+        + len(share_nothing["amb_mid"]) \
+        + len(share_nothing["amb_far720"]) \
+        + len(share_nothing["amb_far2134"]) \
+        + share_nothing["amb_same_section_beyond34"] \
+        == outside["amb_partition"].get(
+            "nothing_same_section", 0), (
+            len(share_nothing["amb_near"]),
+            len(share_nothing["amb_mid"]),
+            len(share_nothing["amb_far720"]),
+            len(share_nothing["amb_far2134"]),
+            share_nothing["amb_same_section_beyond34"],
             outside["amb_partition"])
     marked_counts = {name: sum(
         1 for r in marked_amb if r["amb_name"] == name)
@@ -5058,6 +5152,41 @@ def generate(spec_text):
             [(a, b, [])
              for a, b in share_nothing["amb_far720"]],
             target=25))
+    # Compiler43: the share-nothing distance 21..34
+    # pair lists (main 320 / ambiguous 86) use the
+    # same chunked form, split by live must clause /
+    # ambiguous segment respectively, chunk target 25
+    # as in compiler40/41/42 (the semantic71 Lean
+    # compile timed out at 180 seconds at compiler42,
+    # so new decide chunks stay small; chunking
+    # changes only the proof form).
+    share_nothing_far2134_block = subset_block(
+        "shareNothingDist2134PairsFor", "SClause",
+        "liveMusts",
+        "shareNothingDist2134CandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingDist2134ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_far2134"]],
+            target=25))
+    amb_share_nothing_far2134_block = subset_block(
+        "ambShareNothingDist2134PairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingDist2134CandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingDist2134ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_far2134"]],
+            target=25))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -5647,11 +5776,20 @@ def generate(spec_text):
    {len(share_nothing['amb_far720'])}), adjudicated in
    compiler round 42 (reports/compiler42-k08.md;
    confirmed contradictions 0 in that slice;
+   membership uses no df threshold).  Compiler round 43
+   enumerates the next share-nothing proximity tier,
+   same section at line distance 21..34, as
+   shareNothingDist2134CandidatePairs (main=
+   {len(share_nothing['main_far2134'])}) and
+   ambShareNothingDist2134CandidatePairs (ambiguous=
+   {len(share_nothing['amb_far2134'])}), adjudicated in
+   compiler round 43 (reports/compiler43-k08.md;
+   confirmed contradictions 0 in that slice;
    membership uses no df threshold).  Share-nothing
-   same-section pairs at line distance >= 21 (main=
-   {share_nothing['main_same_section_beyond20']},
+   same-section pairs at line distance >= 35 (main=
+   {share_nothing['main_same_section_beyond34']},
    ambiguous=
-   {share_nothing['amb_same_section_beyond20']}),
+   {share_nothing['amb_same_section_beyond34']}),
    share-nothing different-section pairs, plain
    marker-less する/とする duties and may/should
    pairings remain an
@@ -7697,6 +7835,114 @@ theorem share_nothing_dist720_nonvacuous :
         {{ synthShareNothingProhib with line := 18 }}
       = false ∧
     shareNothingDist720ConflictPair synthShareNothingDuty
+        synthShareNothingDuty = false := by
+  decide
+
+/-- Compiler round 43 share-nothing distance 21..34
+    slice: as shareNothingNearConflictPair but at line
+    distance 21..34 in the same section, the next
+    proximity tier after the compiler42 distance 7..20
+    tier, splitting the compiler42 distance >= 21
+    remainder with the distance >= 35 tier.  The
+    distance test uses truncated Nat subtraction in
+    both directions (a difference below 21 in the
+    direction that does not apply is 0).  Enumerated
+    separately, not merged into the code-less
+    channels; adjudicated in
+    reports/compiler43-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def shareNothingDist2134ConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.secIdx.isSome && a.secIdx == b.secIdx
+    && ((21 <= a.line - b.line && a.line - b.line <= 34)
+        || (21 <= b.line - a.line
+            && b.line - a.line <= 34))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler43 chunked pair-list proof, as for the
+    near list above (chunks split by live must
+    clause, chunk target 25; chunking changes only
+    the proof form). -/
+{share_nothing_far2134_block}
+
+/-- Non-vacuity and gate disjointness of the compiler43
+    share-nothing distance 21..34 predicate: a
+    same-section pair at line distance 25 sharing
+    nothing fires it and not the near, same-line,
+    distance 3..6 or distance 7..20 predicates;
+    distance 20, distance 35, the same line, a
+    different section, a shared surface / gatedLow /
+    rare backtick token or thEmit code, a mention side
+    or the same modality do not fire it. -/
+theorem share_nothing_dist2134_nonvacuous :
+    shareNothingDist2134ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 35 }}
+      = true ∧
+    shareNothingNearConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 35 }}
+      = false ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 35 }}
+      = false ∧
+    shareNothingDist36ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 35 }}
+      = false ∧
+    shareNothingDist720ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 35 }}
+      = false ∧
+    shareNothingDist2134ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 30 }}
+      = false ∧
+    shareNothingDist2134ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 45 }}
+      = false ∧
+    shareNothingDist2134ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 10 }}
+      = false ∧
+    shareNothingDist2134ConflictPair synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 35, secIdx := (some 4) }} = false ∧
+    shareNothingDist2134ConflictPair
+        {{ synthShareNothingDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 35, surfaceTokenMask := 1 }} = false ∧
+    shareNothingDist2134ConflictPair
+        {{ synthShareNothingDuty with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 35, gatedLowSurfaceTokenMask := 1 }}
+      = false ∧
+    shareNothingDist2134ConflictPair
+        {{ synthShareNothingDuty with
+          rareObjTokens := [0] }}
+        {{ synthShareNothingProhib with
+          line := 35, rareObjTokens := [0] }} = false ∧
+    shareNothingDist2134ConflictPair
+        {{ synthShareNothingDuty with thEmit := [9] }}
+        {{ synthShareNothingProhib with
+          line := 35, thEmit := [9] }} = false ∧
+    shareNothingDist2134ConflictPair
+        {{ synthShareNothingDuty with mention := true }}
+        {{ synthShareNothingProhib with line := 35 }}
+      = false ∧
+    shareNothingDist2134ConflictPair synthShareNothingDuty
         synthShareNothingDuty = false := by
   decide
 
@@ -10573,6 +10819,96 @@ theorem amb_share_nothing_dist720_nonvacuous :
       = false := by
   decide
 
+/-- Compiler round 43 ambiguous share-nothing distance
+    21..34 slice: as ambShareNothingNearConflictPair
+    but at line distance 21..34 in the same section
+    (the distance test uses truncated Nat subtraction
+    in both directions, as in the main predicate).
+    Enumerated separately; adjudicated in
+    reports/compiler43-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def ambShareNothingDist2134ConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.secIdx.isSome && a.secIdx == b.secIdx
+    && ((21 <= a.line - b.line && a.line - b.line <= 34)
+        || (21 <= b.line - a.line
+            && b.line - a.line <= 34))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler43 chunked pair-list proof, as for the
+    ambiguous near list above (chunks split by
+    ambiguous segment, chunk target 25; chunking
+    changes only the proof form). -/
+{amb_share_nothing_far2134_block}
+
+/-- Non-vacuity and gate disjointness of the compiler43
+    ambiguous share-nothing distance 21..34 predicate:
+    an ambPermit segment and a mustNot clause in the
+    same section at line distance 25 sharing nothing
+    fire it and not the near, same-line, distance
+    3..6 or distance 7..20 predicates; distance 20,
+    distance 35, a historical segment, a same-side
+    (must) clause or a shared gatedLow token do not
+    fire it. -/
+theorem amb_share_nothing_dist2134_nonvacuous :
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 35 }}
+      = true ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 35 }}
+      = false ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 35 }}
+      = false ∧
+    ambShareNothingDist36ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 35 }}
+      = false ∧
+    ambShareNothingDist720ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 35 }}
+      = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 30 }}
+      = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 45 }}
+      = false ∧
+    ambShareNothingDist2134ConflictPair
+        {{ synthAmbShareNothing with historical := true }}
+        {{ synthShareNothingClause with line := 35 }}
+      = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 35, modality := .must }} = false ∧
+    ambShareNothingDist2134ConflictPair
+        {{ synthAmbShareNothing with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingClause with
+          line := 35, gatedLowSurfaceTokenMask := 1 }}
+      = false := by
+  decide
+
 private def synthAmbGatedLowSurface : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 0, 0, 1, 1⟩
@@ -11668,6 +12004,10 @@ end TrueSharp
                      share_nothing["main_far720"]),
                  amb_share_nothing_dist720=len(
                      share_nothing["amb_far720"]),
+                 share_nothing_dist2134=len(
+                     share_nothing["main_far2134"]),
+                 amb_share_nothing_dist2134=len(
+                     share_nothing["amb_far2134"]),
                  marked_counts=marked_counts)
     return src, stats
 
@@ -11747,7 +12087,10 @@ def main():
               f"{st['amb_share_nothing_dist36']} "
               f"shareNothingDist720="
               f"{st['share_nothing_dist720']}/"
-              f"{st['amb_share_nothing_dist720']})")
+              f"{st['amb_share_nothing_dist720']} "
+              f"shareNothingDist2134="
+              f"{st['share_nothing_dist2134']}/"
+              f"{st['amb_share_nothing_dist2134']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -11827,6 +12170,9 @@ def main():
           f"shareNothingDist720="
           f"{st['share_nothing_dist720']}/"
           f"{st['amb_share_nothing_dist720']} "
+          f"shareNothingDist2134="
+          f"{st['share_nothing_dist2134']}/"
+          f"{st['amb_share_nothing_dist2134']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

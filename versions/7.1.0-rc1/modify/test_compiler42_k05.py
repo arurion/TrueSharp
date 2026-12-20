@@ -126,14 +126,17 @@ def main() -> int:
              'PUSHB[0] 0; SZP2[]; ' + CLAMP5
              + 'MPPEM[]; PUSHB[0] 7; MIN[]; PUSHB[0] 0; MAX[]; '
              'ADD[]; GC[0]; POP[];', 13),
-            ('clamp[0,5]-clamp[-3,7] GC 点<=8',
+            # compiler43 追随: MPPEM>=0 のため
+            # MIN(MPPEM,7) MAX -3 は [-3,7] でなく [0,7]、
+            # MIN(MPPEM,0) は単点 0。期待は厳密化方向。
+            ('clamp[0,5]-[0,7] GC 点<=5',
              'PUSHB[0] 0; SZP2[]; ' + CLAMP5
              + 'MPPEM[]; PUSHB[0] 7; MIN[]; PUSHB[0] 3; NEG[]; '
-             'MAX[]; SUB[]; GC[0]; POP[];', 9),
-            ('NEG clamp[-5,0] GC 点<=5',
+             'MAX[]; SUB[]; GC[0]; POP[];', 6),
+            ('NEG MIN(MPPEM,0)=0 GC 点=0',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 0; MIN[]; '
              'PUSHB[0] 5; NEG[]; MAX[]; NEG[]; GC[0]; POP[];',
-             6),
+             1),
             ('MUL clamp[0,5]*64 GC 点<=5',
              'PUSHB[0] 0; SZP2[]; ' + CLAMP5
              + 'PUSHB[0] 64; MUL[]; GC[0]; POP[];', 6),
@@ -145,14 +148,16 @@ def main() -> int:
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
              'PUSHB[0] 0; MAX[]; PUSHB[0] 32; DIV[]; GC[0]; '
              'POP[];', 641),
-            ('MUL clamp[-320,320]*-32 GC 点<=160',
+            # compiler43 追随: MPPEM>=0 のため被演算子は
+            # [-320,320] でなく [0,320]、結果上界は 0。
+            ('MUL [0,320]*-32 GC 点<=0',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
              'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
-             'MUL[]; GC[0]; POP[];', 161),
-            ('DIV clamp[-320,320]/-32 GC 点<=640',
+             'MUL[]; GC[0]; POP[];', 1),
+            ('DIV [0,320]/-32 GC 点<=0',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
              'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
-             'DIV[]; GC[0]; POP[];', 641),
+             'DIV[]; GC[0]; POP[];', 1),
             ('IF合流 clamp[0,5]/[0,7] ABS GC 点<=7',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; IF[]; ' + CLAMP5
              + 'ELSE[]; MPPEM[]; PUSHB[0] 7; MIN[]; '
@@ -264,14 +269,18 @@ def main() -> int:
           f"({r.codes}, {r.resource.get('asm_ws_dynamic')})")
 
     # --- 残FAIL・非証明範囲 ---
+    # compiler43 追随: MPPEM>=0 (仕様7.3.4節1項) のため
+    # MIN(MPPEM,5) は [0,5] で ABS/-1 形は計上される
+    # ようになった (旧期待 0 は安全側でない既存受理)。
+    # 下界の無い形の残FAILは MPS 版で compiler43 が固定。
     expect_twilight(
-        "残FAIL: 下界なしABSは上界証明なし",
+        "compiler43: MIN(MPPEM,5) ABSは計上",
         'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
-        'ABS[]; GC[0]; POP[];', 0)
+        'ABS[]; GC[0]; POP[];', 6)
     expect_twilight(
-        "残FAIL: 負定数ADDは巻き戻りで証明なし",
+        "compiler43: MIN(MPPEM,5)-1は計上",
         'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
-        'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 0)
+        'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5)
     expect_twilight(
         "残FAIL: DIV除数区間が0を含む",
         'PUSHB[0] 0; SZP2[]; PUSHW[0] 320; MPPEM[]; '
