@@ -1276,8 +1276,18 @@ class Compiler:
             entry_states = {'glyph': not asm_call_unknown,
                             'prep': not asm_call_unknown,
                             'fn': True}
+        # compiler41: a proven prep/fn entry also proves
+        # RP0/RP1/RP2 = 0 (VM initial GS / GS_INIT before the
+        # added prep, entry RestoreDefaultGS in a direct-asm
+        # fn; spec 5.2 initial state), so those contexts start
+        # from the reset state.  A proven glyph entry does
+        # not: Phase 1/2 geometry runs before the Phase 3
+        # scalar stream and sets RP through MDAP/MDRP/MIRP,
+        # so the glyph RP entry stays unknown (INIT).
         self.entry_states = {
-            ctx: (self._ASM_STATE_INIT if entry_states.get(ctx)
+            ctx: ((self._ASM_STATE_INIT if ctx == 'glyph'
+                   else self._ASM_STATE_RESET)
+                  if entry_states.get(ctx)
                   else self._ASM_STATE_UNKNOWN)
             for ctx in ('glyph', 'prep', 'fn')}
         # Modify Profile: glyph names that exist in the input font
@@ -6479,49 +6489,97 @@ class Compiler:
     # re-issues only SZPS 1 / SLOOP 1 and does NOT restore
     # the round mode (compiler32).  The fourth component
     # (compiler40) is RP0/RP1/RP2 for the Zone 0 indirect
-    # references of spec 5.2 item 3: the context entry does
-    # not prove it (Phase 1/2 geometry runs before the
+    # references of spec 5.2 item 3: the glyph context entry
+    # does not prove it (Phase 1/2 geometry runs before the
     # glyph Phase 3 scalar stream and sets RP through
     # MDAP/MDRP/MIRP, so an entry RP=0 assumption would
-    # under-count a later SHP[1] under ZP0=0), while
-    # RestoreDefaultGS re-issues SRP0/SRP1/SRP2 = 0, so the
-    # reset state proves RP=(0,0,0).  A Shift statement
-    # leaves RP unchanged (spec 5.2).  An unproven RP is
-    # the dynamic-point-number residual: the indirect
-    # reference cannot be counted.
+    # under-count a later SHP[1] under ZP0=0), while a
+    # proven prep entry (VM initial GS, or GS_INIT before
+    # the added prep under Modify keep-append) and a proven
+    # fn entry (entry RestoreDefaultGS) do prove RP=(0,0,0)
+    # (compiler41; the former uniform INIT left a prep/fn
+    # entry SHP[1] under ZP0=0 uncounted although RP1=0 is
+    # spec 5.2's initial state there).  RestoreDefaultGS
+    # re-issues SRP0/SRP1/SRP2 = 0, so the reset state
+    # proves RP=(0,0,0) everywhere.  A Shift statement
+    # leaves RP unchanged (spec 5.2).  An RP component is
+    # an int constant, ('le', bound) when only an upper
+    # bound is proven (compiler41: a bounded dynamic point
+    # number, e.g. MIN-clamped or an IF join of two
+    # constants, still determines a safe twilight
+    # allocation), or None when nothing is proven; the
+    # last is the dynamic-point-number residual and the
+    # indirect reference cannot be counted.
     _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG', (None, None, None))
     _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG', (0, 0, 0))
     _ASM_STATE_UNKNOWN = (None, (None, None, None), None,
                           (None, None, None))
 
     @staticmethod
-    def _asm_join_state(a, b):
+    def _rp_bound(v):
+        """Proven upper bound of an RP component, or None."""
+        if isinstance(v, int):
+            return v
+        if isinstance(v, tuple) and len(v) == 2 \
+                and v[0] == 'le' and isinstance(v[1], int):
+            return v[1]
+        return None
+
+    @classmethod
+    def _rp_join(cls, a, b):
+        """Join of two RP components: the same constant
+        carries, otherwise the larger proven upper bound
+        carries as ('le', bound), otherwise unknown."""
+        if a == b:
+            return a
+        ba, bb = cls._rp_bound(a), cls._rp_bound(b)
+        if ba is None or bb is None:
+            return None
+        return ('le', max(ba, bb))
+
+    @staticmethod
+    def _rp_repr(const, bound):
+        """RP component for a popped point operand."""
+        if isinstance(const, int):
+            return const
+        if isinstance(bound, int):
+            return ('le', bound)
+        return None
+
+    @classmethod
+    def _asm_join_state(cls, a, b):
         """Componentwise join of two proven branch-exit states
         (compiler31, round component compiler32): a component
         carries only when both branches prove the same value;
-        otherwise it is unknown.  Sound for a two-path merge
-        (if/else, or if/skip); asm-block loop bodies use full
-        equality instead (see _asm_block_entry)."""
+        otherwise it is unknown (the RP components keep the
+        larger proven upper bound, compiler41).  Sound for a
+        two-path merge (if/else, or if/skip); asm-block loop
+        bodies use full equality instead (see
+        _asm_block_entry)."""
         loop = a[0] if a[0] == b[0] else None
         zp = tuple(x if x == y else None
                    for x, y in zip(a[1], b[1]))
         rnd = a[2] if a[2] == b[2] else None
-        rp = tuple(x if x == y else None
+        rp = tuple(cls._rp_join(x, y)
                    for x, y in zip(a[3], b[3]))
         return (loop, zp, rnd, rp)
 
-    @staticmethod
-    def _asm_apply_summary_comp(comp, cur, reset):
+    @classmethod
+    def _asm_apply_summary_comp(cls, comp, cur, reset,
+                                rp=False):
         """One component of a proven fn summary applied to a
         caller component (compiler34): ('const', v) is the
         value on every returning path, 'id' preserves the
         caller value on every returning path, 'may' is the
         compiler32 join of the caller value with the reset
         value (the restore may or may not have run), and
-        'unknown' proves nothing."""
+        'unknown' proves nothing.  An RP 'may' keeps the
+        larger proven upper bound (compiler41)."""
         if comp == 'id':
             return cur
         if comp == 'may':
+            if rp:
+                return cls._rp_join(cur, reset)
             return cur if cur == reset else None
         if comp == 'unknown':
             return None
@@ -6575,7 +6633,8 @@ class Compiler:
                     tuple(apply(c, cur, rst) for c, cur, rst
                           in zip(kind[1], state[1], reset[1])),
                     apply(kind[2], state[2], reset[2]),
-                    tuple(apply(c, cur, rst) for c, cur, rst
+                    tuple(apply(c, cur, rst, rp=True)
+                          for c, cur, rst
                           in zip(kind[3], state[3], reset[3])))
         return state
 
@@ -6666,6 +6725,16 @@ class Compiler:
                     comp = 'id'
                 elif alt_out is None \
                         and reset_out == flat_reset[i]:
+                    comp = 'may'
+                elif i >= 5 and reset_out == flat_reset[i] \
+                        and self._rp_bound(alt_out) is not None \
+                        and self._rp_bound(alt_out) \
+                        >= flat_alt[i]:
+                    # compiler41: an RP may-join now keeps
+                    # ('le', max(caller, 0)) instead of
+                    # unknown, so the alternate entry exits
+                    # with a bound at least the alternate
+                    # value rather than None.
                     comp = 'may'
                 else:
                     comp = 'unknown'
@@ -7464,7 +7533,7 @@ class Compiler:
             # block can move loop/ZP away from it (scalar code
             # does not write them, geometry SLOOP batches are
             # consumed, Shift / asm-fn calls reset to it), so
-            # loop/ZP stay INIT's even when a recorded
+            # loop/ZP stay proven even when a recorded
             # structure entry above is unmodelled; the round
             # component is the gap transition's proven
             # component, so a block the gap model cannot
@@ -7478,7 +7547,10 @@ class Compiler:
             # the unknown entry and proves nothing.
             gap_state = self._asm_gap_transition(
                 body[cursor:span[0]], state, asm_fns)
-            if entry == self._ASM_STATE_INIT:
+            if entry in (self._ASM_STATE_INIT,
+                         self._ASM_STATE_RESET):
+                # Proven context entry (compiler38; prep/fn
+                # also prove RP=(0,0,0), compiler41).
                 return (1, (1, 1, 1), gap_state[2],
                         gap_state[3])
             return gap_state
@@ -8240,11 +8312,17 @@ class Compiler:
         return ((r + 2 ** 31) % 2 ** 32) - 2 ** 31
 
     def _asm_analyze(self, instrs, stack, loop_const, accesses=None,
-                     unknown=None, zstate=None, rstate=None):
+                     unknown=None, zstate=None, rstate=None,
+                     bounds=None):
         """Abstract interpretation over [(name,args)].
 
-        Stack elements are int constants or None (unknown).
-        Returns (stack, loop_const, known, underflow, peak).
+        Stack elements are int constants or None (unknown);
+        a parallel bounds list carries each element's proven
+        upper bound (int) or None (compiler41, Zone 0
+        accounting for bounded dynamic point numbers only;
+        it never proves a loop/delta count, a WS slot or a
+        zone register).  Returns (stack, loop_const, known,
+        underflow, peak, bounds).
         When accesses is a list, each WS[]/RS[] appends
         (kind, slot) with the statically known slot (int) or None
         for a dynamic/unknown slot, in analysis order;
@@ -8265,6 +8343,11 @@ class Compiler:
                 unknown.append(reason)
         stack = list(stack); known = True; under = False
         peak = len(stack)
+        bounds = list(bounds) if bounds is not None else \
+            [v if isinstance(v, int) else None for v in stack]
+        if len(bounds) != len(stack):
+            bounds = [None] * len(stack)
+        popped_bounds = []
         # Zone registers for the twilight (Zone 0) requirement,
         # TH109 (spec 3.2.2): zstate['zp'] is [ZP0, ZP1, ZP2]
         # (int or None when not statically known; default 1) and
@@ -8274,8 +8357,10 @@ class Compiler:
         # Reference-point registers RP0/RP1/RP2 (compiler40,
         # spec 5.2 items 2-3): zstate['rp'] carries the proven
         # entry values in and the exit values out, like zp.
-        # An unproven RP (None) is a dynamic point number for
-        # the indirect Zone 0 references and cannot be counted.
+        # A component is a constant, ('le', bound) with only
+        # an upper bound proven (compiler41), or None; the
+        # last is a dynamic point number for the indirect
+        # Zone 0 references and cannot be counted.
         rp = zstate['rp'] if zstate is not None \
             and 'rp' in zstate else [None, None, None]
         if zstate is not None:
@@ -8284,37 +8369,62 @@ class Compiler:
         # rstate['mode'] carries it in/out like zstate['zp'].
         round_mode = rstate['mode'] if rstate is not None else None
 
-        def zone0_ref(zone, point):
+        def zone0_ref(zone, point, bound=None):
             # compiler30: an unknown zone register (dynamic SZP
             # value, or an entry state that could not be proven
             # across asm blocks / control flow) cannot exclude
             # Zone 0, so the twilight requirement is counted
             # (over-counting is the safe direction for TH109
             # accounting; under-counting leaves Zone 0 points
-            # unallocated).  A dynamic point number still cannot
-            # be counted and remains a residual gap.
-            if zstate is not None and zp[zone] in (0, None) \
-                    and isinstance(point, int) and point >= 0:
-                zstate['zone0'].append(point + 1)
+            # unallocated).  compiler41: a dynamic point number
+            # with a proven upper bound (MIN clamp, comparison
+            # result, IF join of constants, ...) is counted at
+            # that bound, so every non-negative value it can
+            # take is allocated; the former analysis accepted
+            # e.g. MIN(MPPEM, 5) as a Zone 0 point with zero
+            # twilight points.  A bound-only requirement is
+            # capped at the 65,535 allocation maximum instead
+            # of diagnosing TH109: spec 3.2.2/5.2 reserves
+            # TH109 for the statically determined constant
+            # requirement and puts a dynamic excess in 7.2
+            # item 9 undefined behaviour, so rejecting the
+            # bounded form would be a new false rejection;
+            # allocating the maximum is the safe direction
+            # that remains.  An unbounded dynamic point number
+            # still cannot be counted (residual gap).
+            if zstate is None or zp[zone] not in (0, None):
+                return
+            if isinstance(point, int):
+                if point >= 0:
+                    zstate['zone0'].append(point + 1)
+            elif isinstance(bound, int) and bound >= 0:
+                zstate['zone0'].append(min(bound + 1, 65535))
 
         def zone0_rp_ref(zone, rp_index):
             # Indirect reference through RP0/RP1/RP2 (spec 5.2
-            # item 3, compiler40): counted only when the RP
-            # value itself is proven; an unknown RP is the
-            # dynamic-point-number residual.
-            zone0_ref(zone, rp[rp_index])
+            # item 3, compiler40): counted when the RP value
+            # or its upper bound is proven (compiler41); an
+            # unknown RP is the dynamic-point-number residual.
+            v = rp[rp_index]
+            zone0_ref(zone, v if isinstance(v, int) else None,
+                      self._rp_bound(v))
         def pop(n=1):
-            nonlocal under
-            vals = []
+            nonlocal under, popped_bounds
+            vals = []; popped_bounds = []
             for _ in range(n):
                 if stack:
                     vals.append(stack.pop())
+                    popped_bounds.append(bounds.pop())
                 else:
                     under = True; vals.append(None)
+                    popped_bounds.append(None)
             return vals
-        def push(v):
+        def push(v, bound=None):
             nonlocal peak
-            stack.append(v); peak = max(peak, len(stack))
+            stack.append(v)
+            bounds.append(bound if bound is not None else
+                          v if isinstance(v, int) else None)
+            peak = max(peak, len(stack))
         i = 0
         while i < len(instrs):
             name, args = instrs[i]; i += 1
@@ -8373,29 +8483,37 @@ class Compiler:
                     if zstate is not None else None
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
-                s1, l1, k1, u1, p1 = self._asm_analyze(
+                s1, l1, k1, u1, p1, b1 = self._asm_analyze(
                     then, stack, loop_const, accesses, unknown, z1,
-                    r1)
-                s2, l2, k2, u2, p2 = self._asm_analyze(
+                    r1, bounds)
+                s2, l2, k2, u2, p2, b2 = self._asm_analyze(
                     els, stack, loop_const, accesses, unknown, z2,
-                    r2)
+                    r2, bounds)
                 round_mode = r1['mode'] \
                     if r1['mode'] == r2['mode'] else None
                 if zstate is not None:
                     for q in range(3):
                         zp[q] = z1['zp'][q] \
                             if z1['zp'][q] == z2['zp'][q] else None
-                        rp[q] = z1['rp'][q] \
-                            if z1['rp'][q] == z2['rp'][q] else None
+                        rp[q] = self._rp_join(z1['rp'][q],
+                                              z2['rp'][q])
                 known = known and k1 and k2
                 under = under or u1 or u2
                 peak = max(peak, p1, p2)
                 if len(s1) != len(s2):
                     known = False; unk('if-merge-mismatch')
                     stack = [None] * max(len(s1), len(s2))
+                    bounds = [None] * len(stack)
                 else:
                     stack = [a if a == b else None
                              for a, b in zip(s1, s2)]
+                    # compiler41: the join of two proven upper
+                    # bounds is their maximum (e.g. 5 in one
+                    # branch, 7 in the other bounds the merged
+                    # point number by 7).
+                    bounds = [max(x, y) if isinstance(x, int)
+                              and isinstance(y, int) else None
+                              for x, y in zip(b1, b2)]
                 loop_const = l1 if l1 == l2 else None
                 i = j + 1
                 continue
@@ -8404,7 +8522,7 @@ class Compiler:
                 known = False; unk(name.lower() + '-unknown')
                 continue
             if name == 'CLEAR':
-                stack = []; continue
+                stack = []; bounds = []; continue
             if name == 'SLOOP':
                 v = pop(1)[0]
                 loop_const = v if isinstance(v, int) and v >= 1 else None
@@ -8439,10 +8557,12 @@ class Compiler:
                 else:
                     vals = pop(loop_const
                                + (1 if name == 'SHPIX' else 0))
+                    bvals = popped_bounds
                     pts = vals[1:] if name == 'SHPIX' else vals
+                    bpts = bvals[1:] if name == 'SHPIX' else bvals
                     zone = {'ALIGNRP': 1, 'FLIPPT': 0}.get(name, 2)
-                    for pt in pts:
-                        zone0_ref(zone, pt)
+                    for pt, bpt in zip(pts, bpts):
+                        zone0_ref(zone, pt, bpt)
                 loop_const = 1
                 continue
             if name.startswith(('DELTAP', 'DELTAC')):
@@ -8455,8 +8575,9 @@ class Compiler:
                         # and pt_i is in ZP0 (spec 5.2 item 3,
                         # compiler40).  DELTAC pairs are CVT
                         # indices, not points.
-                        for pt in vals[0::2]:
-                            zone0_ref(0, pt)
+                        for pt, bpt in zip(vals[0::2],
+                                           popped_bounds[0::2]):
+                            zone0_ref(0, pt, bpt)
                 else:
                     known = False; unk('delta-count')
                 continue
@@ -8483,15 +8604,18 @@ class Compiler:
             if name == 'DEPTH':
                 push(len(stack)); continue
             if name == 'DUP':
-                v = pop(1)[0]; push(v); push(v); continue
+                v = pop(1)[0]; bv = popped_bounds[0]
+                push(v, bv); push(v, bv); continue
             if name == 'SWAP':
-                a, b = pop(2); push(a); push(b); continue
+                a, b = pop(2); ba, bb = popped_bounds
+                push(a, ba); push(b, bb); continue
             if name == 'ROLL':
-                a, b, c = pop(3); push(b); push(a); push(c); continue
+                a, b, c = pop(3); ba, bb, bc = popped_bounds
+                push(b, bb); push(a, ba); push(c, bc); continue
             if name == 'CINDEX':
                 idx = pop(1)[0]
                 if isinstance(idx, int) and 1 <= idx <= len(stack):
-                    push(stack[-idx])
+                    push(stack[-idx], bounds[-idx])
                 else:
                     if isinstance(idx, int): under = True
                     else: known = False; unk('cindex-dynamic')
@@ -8501,10 +8625,12 @@ class Compiler:
                 idx = pop(1)[0]
                 if isinstance(idx, int) and 1 <= idx <= len(stack):
                     stack.append(stack.pop(-idx))
+                    bounds.append(bounds.pop(-idx))
                 else:
                     if isinstance(idx, int): under = True
                     else: known = False; unk('mindex-dynamic')
                     stack = [None] * len(stack)
+                    bounds = [None] * len(bounds)
                 continue
             eff = self._ASM_EFFECT.get(name)
             if eff is None:
@@ -8522,6 +8648,7 @@ class Compiler:
                     peak = max(peak, len(stack)
                                + (5 if name == 'WS' else 3))
             vals = pop(pops)
+            bvals = popped_bounds
             if name in ('SZP0', 'SZP1', 'SZP2', 'SZPS'):
                 v = vals[0] if vals else None
                 v = v if v in (0, 1) else None
@@ -8565,7 +8692,7 @@ class Compiler:
             }
             for vi, zone in _pt_zone.get(name, ()):
                 if vi < len(vals):
-                    zone0_ref(zone, vals[vi])
+                    zone0_ref(zone, vals[vi], bvals[vi])
             # Indirect RP references (spec 5.2 item 3):
             # MDRP/MIRP/MSIRP read RP0 in ZP0; SHC/SHZ read
             # RP1 in ZP0 under flag 1 and RP2 in ZP1 under
@@ -8582,20 +8709,23 @@ class Compiler:
             # MDAP/MIAP set RP0=RP1=point, MDRP/MIRP/MSIRP set
             # RP1=old RP0 and RP2=point, and RP0=point only
             # under MDRP/MIRP flag bit 4 or MSIRP[1]; an
-            # unknown flag joins the two RP0 outcomes.
+            # unknown flag joins the two RP0 outcomes.  A
+            # bounded dynamic point keeps its upper bound in
+            # the RP component (compiler41).
             if name in ('SRP0', 'SRP1', 'SRP2'):
-                v = vals[0] if vals else None
-                rp[int(name[-1])] = v if isinstance(v, int) \
-                    else None
+                rp[int(name[-1])] = self._rp_repr(
+                    vals[0] if vals else None,
+                    bvals[0] if bvals else None)
             elif name in ('MDAP', 'MIAP'):
                 vi = 0 if name == 'MDAP' else 1
-                pt = vals[vi] if vi < len(vals) else None
-                rp[0] = rp[1] = pt if isinstance(pt, int) \
-                    else None
+                rp[0] = rp[1] = self._rp_repr(
+                    vals[vi] if vi < len(vals) else None,
+                    bvals[vi] if vi < len(bvals) else None)
             elif name in ('MDRP', 'MIRP', 'MSIRP'):
                 vi = 0 if name == 'MDRP' else 1
-                pt = vals[vi] if vi < len(vals) else None
-                pt = pt if isinstance(pt, int) else None
+                pt = self._rp_repr(
+                    vals[vi] if vi < len(vals) else None,
+                    bvals[vi] if vi < len(bvals) else None)
                 old_rp0 = rp[0]
                 rp[1] = old_rp0
                 rp[2] = pt
@@ -8607,7 +8737,7 @@ class Compiler:
                 if sets_rp0 is True:
                     rp[0] = pt
                 elif sets_rp0 is None:
-                    rp[0] = pt if pt == old_rp0 else None
+                    rp[0] = self._rp_join(pt, old_rp0)
             if accesses is not None and name in ('WS', 'RS'):
                 # WS stack [..., slot, value]: vals[1] is the slot;
                 # RS stack [..., slot]: vals[0] is the slot.
@@ -8680,12 +8810,69 @@ class Compiler:
                             }.get(name)
                 except Exception:
                     result = None
+            # Proven upper bound of a single result
+            # (compiler41, Zone 0 accounting only; the
+            # constant result above is unchanged, so no loop/
+            # delta count, WS slot or zone register is ever
+            # proven by a bound).  Only rules that hold for
+            # every operand value, overflow included, are
+            # used: comparisons and AND/OR/NOT/ODD/EVEN yield
+            # 0 or 1; MIN is at most each operand and MAX at
+            # most the larger bound; ADD of a non-negative
+            # constant and SUB of a non-positive constant
+            # cannot underflow-wrap past the bound (the
+            # opposite signs can, so they prove nothing);
+            # MUL by constant 0 is exactly 0 in F26Dot6;
+            # FLOOR does not increase its operand and CEILING
+            # adds less than 64.  ABS/NEG/ROUND/NROUND and
+            # the measurement reads (GC/MD/RS/RCVT/GETINFO/
+            # MPPEM/MPS) prove no bound here.
+            result_bound = None
+            if pushes == 1:
+                if isinstance(result, int):
+                    result_bound = result
+                elif name in ('EQ', 'NEQ', 'LT', 'LTEQ', 'GT',
+                              'GTEQ', 'AND', 'OR', 'NOT',
+                              'ODD', 'EVEN'):
+                    result_bound = 1
+                elif name == 'MIN':
+                    known_b = [x for x in bvals
+                               if isinstance(x, int)]
+                    result_bound = min(known_b) if known_b \
+                        else None
+                elif name == 'MAX' and len(bvals) == 2 and all(
+                        isinstance(x, int) for x in bvals):
+                    result_bound = max(bvals)
+                elif name == 'ADD' and len(vals) == 2:
+                    for c, ob in ((vals[0], bvals[1]),
+                                  (vals[1], bvals[0])):
+                        if isinstance(c, int) and c >= 0 \
+                                and isinstance(ob, int) \
+                                and ob + c <= 2 ** 31 - 1:
+                            result_bound = ob + c
+                            break
+                elif name == 'SUB' and len(vals) == 2 \
+                        and isinstance(vals[0], int) \
+                        and vals[0] <= 0 \
+                        and isinstance(bvals[1], int) \
+                        and bvals[1] - vals[0] <= 2 ** 31 - 1:
+                    result_bound = bvals[1] - vals[0]
+                elif name == 'MUL' and 0 in vals:
+                    result_bound = 0
+                elif name == 'FLOOR' and bvals \
+                        and isinstance(bvals[0], int):
+                    result_bound = bvals[0]
+                elif name == 'CEILING' and bvals \
+                        and isinstance(bvals[0], int) \
+                        and bvals[0] + 63 <= 2 ** 31 - 1:
+                    result_bound = bvals[0] + 63
             for _ in range(pushes):
-                push(result)
+                push(result, result_bound if pushes == 1
+                     else None)
             peak = max(peak, len(stack))
         if rstate is not None:
             rstate['mode'] = round_mode
-        return stack, loop_const, known, under, peak
+        return stack, loop_const, known, under, peak, bounds
 
     def _asm_stack_effect(self, toks, accesses=None, unknown=None,
                           zstate=None, entry_depth=0,
@@ -8745,9 +8932,10 @@ class Compiler:
                     args = [flag]
                 instrs.append((name, args))
         rstate = {'mode': entry_round}
-        stack, exit_loop, known, under, peak = self._asm_analyze(
-            instrs, [None] * entry_depth, entry_loop, accesses,
-            unknown, zstate, rstate)
+        stack, exit_loop, known, under, peak, _bounds = \
+            self._asm_analyze(
+                instrs, [None] * entry_depth, entry_loop,
+                accesses, unknown, zstate, rstate)
         return (len(stack) - entry_depth, peak, known, under,
                 len(stack), exit_loop, rstate['mode'])
 

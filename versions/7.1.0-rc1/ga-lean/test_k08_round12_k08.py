@@ -605,7 +605,7 @@ for pad, sec, want in ((4, 0, "weak-surface"),
           f"pair in {want}", got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:24000]  # widened compiler34 (header grew)  # compiler21 header, widened compiler26
+head = main[:26000]  # widened compiler41 (header grew)  # compiler21 header, widened compiler26
 check("main header: round12 section subset/residual, "
       "not a proof",
       "Round 12 (K08)" in head
