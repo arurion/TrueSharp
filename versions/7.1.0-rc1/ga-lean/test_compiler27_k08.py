@@ -716,14 +716,14 @@ check("amb adjudication categories snapshot "
 # --- header accounting -----------------------------------------
 check("lean header: compiler27 slice main=552 / "
       "ambiguous=86 enumerated in Lean, gated-surface "
-      "residual 2275/99 (after compiler34, no df 2..54 token) and "
+      "residual 1736/99 (after compiler35, no df 2..54 token) and "
       "outside UNADJUDICATED, absence NOT established, "
       "no sorry/axiom/native_decide",
       "round 27" in lean_head
       and "gatedBandSurfaceCandidatePairs (main="
       in lean_head
       and "552" in lean_head and "86" in lean_head
-      and "2275" in lean_head and "99" in lean_head
+      and "1736" in lean_head and "99" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -828,7 +828,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "enumerated in Lean + adjudicated main 552 / "
       "amb 86, main C 22 / D 530, amb C 2 / D 84, "
       "confirmed contradictions 0 in that slice; "
-      "gated-surface residual 2275/99 (after compiler34, no df 2..54 "
+      "gated-surface residual 1736/99 (after compiler35, no df 2..54 "
       "dictionary token) and remaining outside "
       "partition counted in the header and "
       "UNADJUDICATED; absence of contradiction "

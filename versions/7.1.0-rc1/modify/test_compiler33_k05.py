@@ -352,12 +352,15 @@ def main() -> int:
              f'glyph("A") {{ compute {{ var cnt: int = 1; '
              f'while (cnt < 3) {{ {SHP1} {SHP1} '
              f'cnt = cnt + 1; }} }} {ALIGN} }}', []),
-            # 入れ子ループ内 asm の不変性は未証明 (保守側)。
-            ('入れ子ループCONS2_TH115維持',
+            # compiler35 追随: 入れ子ループ内 asm の反復
+            # 不変性が証明できるようになったため、入口
+            # loop=2 を消費して loop=2 へ戻す均衡形は
+            # 受理化する (従来は未知化で TH115)。
+            ('入れ子ループCONS2受理',
              f'glyph("A") {{ {S2} compute {{ var cnt: int = 1; '
              f'while (cnt < 3) {{ while (cnt < 2) {{ {CONS2} '
              f'cnt = cnt + 1; }} cnt = cnt + 1; }} }} '
-             f'{ALIGN} }}', ['TH115'])]:
+             f'{ALIGN} }}', [])]:
         check(f"不変性: {name}", codes(src) == want,
               f"({codes(src)})")
 

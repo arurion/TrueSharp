@@ -6759,7 +6759,7 @@ class Compiler:
         return (parts[0], parts[1], parts[2])
 
     def _asm_loop_exits(self, kind, header, inner, head,
-                        asm_fns):
+                        asm_fns, capture=None):
         """Exits of a while/for loop whose head state (after
         any for-init, before cond) is `head` (compiler33).
         cond re-evaluates at every head arrival and once
@@ -6777,6 +6777,8 @@ class Compiler:
         dict with break/continue consumed."""
         parts = self._asm_loop_header(kind, header)
         if parts is None:
+            if capture is not None:
+                capture['unmodelled'] = True
             return {'fall': self._ASM_STATE_UNKNOWN,
                     'break': None, 'continue': None,
                     'return': self._ASM_STATE_UNKNOWN}
@@ -6786,7 +6788,7 @@ class Compiler:
             cstate = self._asm_expr_transition(
                 cond, head, asm_fns) if cond else head
             body_exits = self._asm_seq_exits(
-                inner, cstate, asm_fns)
+                inner, cstate, asm_fns, capture)
             arrivals = self._asm_join_maybe(
                 body_exits['fall'], body_exits['continue'])
             if arrivals is not None and update:
@@ -6797,6 +6799,8 @@ class Compiler:
                 break
             head = new_head
         else:
+            if capture is not None:
+                capture['unmodelled'] = True
             return {'fall': self._ASM_STATE_UNKNOWN,
                     'break': None, 'continue': None,
                     'return': self._ASM_STATE_UNKNOWN}
@@ -6810,11 +6814,14 @@ class Compiler:
                 'continue': None,
                 'return': body_exits['return']}
 
-    def _asm_seq_exits(self, toks, state, asm_fns):
+    def _asm_seq_exits(self, toks, state, asm_fns,
+                       capture=None):
         """Exits of a complete token sequence (compiler32
         branchwise gap evaluation; compiler33 exit kinds,
         header modelling, short-circuit may-resets and
-        asm-block transitions).  Returns a dict mapping
+        asm-block transitions; compiler35 optional capture
+        of one target asm block's entry states, see
+        _asm_nested_loop_entry).  Returns a dict mapping
         'fall' / 'break' / 'continue' / 'return' to the
         proven state on that path, or None when no such path
         exists.  if/else and else-if chains join branch
@@ -6832,6 +6839,8 @@ class Compiler:
                  'continue': None, 'return': None}
 
         def unknown_all():
+            if capture is not None:
+                capture['unmodelled'] = True
             return {k: self._ASM_STATE_UNKNOWN
                     for k in exits}
 
@@ -6896,6 +6905,22 @@ class Compiler:
                 if end is None:
                     return unknown_all()
                 entry = exits['fall']
+                if capture is not None \
+                        and tok is capture['token']:
+                    # Target block (compiler35): record the
+                    # joined entry over every abstract pass
+                    # that reaches it and continue with the
+                    # exit state the caller proved for its
+                    # current joined entry.  The caller joins
+                    # this capture into that entry and
+                    # re-analyses until stable, so a capture
+                    # that disagrees widens the entry (and
+                    # hence this exit) before any verdict.
+                    capture['entry'] = self._asm_join_maybe(
+                        capture['entry'], entry)
+                    exits['fall'] = capture['exit']
+                    i = end
+                    continue
                 zstate = {'zp': list(entry[1]), 'zone0': []}
                 (_net, _peak, known, _under, _fd, exit_loop,
                  exit_round) = self._asm_stack_effect(
@@ -6927,7 +6952,7 @@ class Compiler:
                 head = self._asm_expr_transition(
                     header, exits['fall'], asm_fns)
                 then_exits = self._asm_seq_exits(
-                    inner, head, asm_fns)
+                    inner, head, asm_fns, capture)
                 if end < len(toks) \
                         and toks[end].text == 'else':
                     if end + 1 < len(toks) and \
@@ -6937,7 +6962,7 @@ class Compiler:
                             return unknown_all()
                         else_exits = self._asm_seq_exits(
                             toks[end + 2:eend - 1], head,
-                            asm_fns)
+                            asm_fns, capture)
                         i = eend
                     elif end + 1 < len(toks) and \
                             toks[end + 1].text == 'if':
@@ -6947,7 +6972,7 @@ class Compiler:
                             return unknown_all()
                         else_exits = self._asm_seq_exits(
                             toks[end + 1:stmt_end], head,
-                            asm_fns)
+                            asm_fns, capture)
                         i = stmt_end
                     else:
                         return unknown_all()
@@ -6968,7 +6993,7 @@ class Compiler:
                 parts[0], exits['fall'], asm_fns) \
                 if parts[0] else exits['fall']
             loop_exits = self._asm_loop_exits(
-                text, header, inner, head, asm_fns)
+                text, header, inner, head, asm_fns, capture)
             exits['fall'] = loop_exits['fall']
             merge_into(loop_exits)
             i = end
@@ -7456,6 +7481,61 @@ class Compiler:
             return self._ASM_STATE_UNKNOWN
         return next_entry if next_entry is not None else entry
 
+    def _asm_nested_loop_entry(self, body, path, span,
+                               exit_state, asm_fns, head0):
+        """Joined entry state of an asm block over every
+        iteration of two or more enclosing loops
+        (compiler35), or unknown when unmodelled.
+
+        Formerly _asm_loop_segments returned None for nested
+        loops, so the caller joined the entry with unknown
+        and every entry-dependent block in a nested loop was
+        TH115 in both its balanced and its leaking form
+        (measured: SHP 1-point under loop=1 and SHP 2-point
+        under a proven loop=2 alike).  No loop enclosing the
+        outermost one can re-enter it (it is the first loop
+        on the path; anything outside it runs at most once
+        per context execution), so every arrival at the
+        block is generated inside that loop's execution.
+        Evaluating the whole outermost loop from its recorded
+        head state with the exit-kind model therefore reaches
+        the block under a componentwise join of all its
+        iteration entries: inner-loop heads, outer suffix /
+        prefix, break/continue/return, for update, cond
+        re-evaluation, branch joins, short-circuit may-resets
+        and other asm blocks are all composed by the same
+        _asm_seq_exits / _asm_loop_exits fixed points the
+        single-loop and gap models already use, and a known
+        captured component is one every modelled arrival
+        agrees on.  The target block itself continues with
+        `exit_state`, proved by the caller for its current
+        joined entry; the caller joins this capture back
+        into that entry and re-analyses until stable (each
+        change unknowns a component), so the verdict is only
+        taken at a fixed point where the exit matches the
+        joined entry.  An unmodelled structure anywhere in
+        the outermost loop (when/stab/compose, unparseable
+        header/body, non-converging head) or a block the
+        model never reaches keeps the former unknown entry:
+        no arrival is assumed away."""
+        loop_els = [el for el in path
+                    if el[0] in ('while', 'for')]
+        if len(loop_els) < 2 or head0 is None:
+            return self._ASM_STATE_UNKNOWN
+        element = loop_els[0]
+        sp = self._asm_structure_span(body, element)
+        if sp is None:
+            return self._ASM_STATE_UNKNOWN
+        brace, end = sp
+        capture = {'token': body[span[0]], 'exit': exit_state,
+                   'entry': None, 'unmodelled': False}
+        self._asm_loop_exits(
+            element[0], body[element[1] + 1:brace],
+            body[brace + 1:end - 1], head0, asm_fns, capture)
+        if capture['unmodelled'] or capture['entry'] is None:
+            return self._ASM_STATE_UNKNOWN
+        return capture['entry']
+
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
         contexts = []
@@ -7558,27 +7638,41 @@ class Compiler:
                      *entry_state)
                 if any(kind in ('while', 'for')
                        for kind, _i in path):
-                    # Loop body (compiler33): the entry state
-                    # must be invariant over the whole rest of
-                    # the iteration (suffix, for update, cond,
+                    # Loop body (compiler33; nested loops
+                    # compiler35): the entry state must be
+                    # invariant over the whole rest of the
+                    # iteration (suffix, for update, cond,
                     # prefix), not just over the block itself.
                     # Join the proven entry with the proven
-                    # next-iteration entry and re-analyse until
-                    # stable; joins only unknown components, so
-                    # this converges in a few passes and keeps
-                    # components that do agree (the block may
-                    # still be provably balanced independent of
-                    # the components that do not).
+                    # next-iteration entry (single loop) or
+                    # the joined entry over every iteration
+                    # of the outermost loop (nested loops)
+                    # and re-analyse until stable; joins only
+                    # unknown components, so this converges in
+                    # a few passes and keeps components that
+                    # do agree (the block may still be provably
+                    # balanced independent of the components
+                    # that do not).  A head recorded for a
+                    # different body under the same context key
+                    # is not this loop's head and is not used.
                     rec0 = self._asm_state.get(rkey) or {}
                     heads = rec0.get('head') or {}
                     loop_els = [el for el in path
                                 if el[0] in ('while', 'for')]
                     head0 = heads.get(loop_els[0]) \
-                        if len(loop_els) == 1 else None
+                        if rec0.get('body') is body else None
                     for _pass in range(8):
-                        next_entry = self._asm_loop_next_entry(
-                            body, path, span, entry_state,
-                            exit_state, asm_fns, head0)
+                        if len(loop_els) == 1:
+                            next_entry = \
+                                self._asm_loop_next_entry(
+                                    body, path, span,
+                                    entry_state, exit_state,
+                                    asm_fns, head0)
+                        else:
+                            next_entry = \
+                                self._asm_nested_loop_entry(
+                                    body, path, span,
+                                    exit_state, asm_fns, head0)
                         joined = self._asm_join_state(
                             entry_state, next_entry)
                         if joined == entry_state:
