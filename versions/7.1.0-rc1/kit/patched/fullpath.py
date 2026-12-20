@@ -6550,8 +6550,10 @@ class Compiler:
         on every returning path; alternate->alternate with
         reset->reset is identity; alternate->unknown with
         reset->reset is the may-join; anything else (in
-        particular an unmodelled when/stab/compose or an
-        unparseable structure, which unknowns every output)
+        particular an unparseable structure, which unknowns
+        every output; a when/stab/compose statement in the
+        body is the identity transition of compiler36 and
+        keeps its TH022 placement diagnostic)
         proves nothing and keeps the previous component, so
         no caller state is ever widened or narrowed beyond
         the compiler32 'may' join on an unproven component.
@@ -6832,9 +6834,29 @@ class Compiler:
         sequence (later tokens are unreachable on that
         path); an asm block steps through its proven exit
         state (unknown when its stack effect is not proven).
-        when/stab/compose (different phase / conditional
-        actions), a stray else and any unparseable structure
-        make every exit unknown."""
+        A when/stab/compose statement is the identity
+        transition (compiler36): none of them executes in
+        the Phase 3 scalar stream whose loop/ZP/round state
+        this model tracks -- a legal when is scheduled in
+        Phase 4 (or Phase 5 post-IP), a legal stab in
+        Phase 7, after every Phase 3 asm block and the
+        Phase 3-exit RestoreDefaultGS (spec 5.3), and
+        compose only declares glyph structure and emits no
+        instruction in this glyph's stream.  The scalar
+        generation path likewise skips all three wherever
+        they textually appear, so the raw blocks around one
+        are already adjacent in the generated stream; the
+        former unknown transition only made the diagnostic
+        reject both the balanced and the leaking form.
+        An illegal placement (when/stab in compute/control,
+        prep or a fn, when in a composite glyph, stab
+        without AllowCorruptor, compose outside a glyph)
+        keeps its own placement diagnostic
+        (TH056/TH022/TH032/TH046/TH047/TH001) and is not
+        accepted by this identity: it generates nothing in
+        the Phase 3 stream either.  A stray else and any
+        unparseable structure still make every exit
+        unknown."""
         exits = {'fall': state, 'break': None,
                  'continue': None, 'return': None}
 
@@ -6879,7 +6901,35 @@ class Compiler:
                     toks[i:j], exits['fall'], asm_fns)
                 i = j
                 continue
-            if text in ('when', 'stab', 'compose', 'else'):
+            if text in ('when', 'stab', 'compose'):
+                # Phase statement (compiler36): skip its whole
+                # span, state unchanged (see docstring).  A
+                # span that does not parse is unmodelled and
+                # unknowns every exit, as before.
+                j = i + 1
+                if text == 'when' and j < len(toks) \
+                        and toks[j].text == '(':
+                    j = self._asm_paren_span(toks, j)
+                    if j is None:
+                        return unknown_all()
+                if text == 'compose':
+                    if j >= len(toks) or toks[j].text != '(':
+                        return unknown_all()
+                    j = self._asm_paren_span(toks, j)
+                    if j is None:
+                        return unknown_all()
+                    if j < len(toks) and toks[j].text == ';':
+                        j += 1
+                    i = j
+                    continue
+                if j >= len(toks) or toks[j].text != '{':
+                    return unknown_all()
+                end = _brace_span(toks, j)
+                if end is None:
+                    return unknown_all()
+                i = end
+                continue
+            if text == 'else':
                 return unknown_all()
             if text in ('break', 'continue'):
                 exits[text] = self._asm_join_maybe(
@@ -7144,8 +7194,14 @@ class Compiler:
           head and exit, update after fallthrough/continue
           only, break bypassing both), so a resetting cond
           pins the exit state and a break state joins in;
-        - leaving when/stab/compose and every other unproven
-          transition are unknown.  A structure containing no
+        - leaving a when/stab/compose structure that itself
+          contains the preceding asm block (an illegal
+          placement, diagnosed elsewhere) and every other
+          unproven transition are unknown; a when/stab/
+          compose statement in the gap between blocks is
+          the identity transition (compiler36, Phase 4/7 /
+          structure declaration, never Phase 3).  A
+          structure containing no
           asm block at all no longer breaks the chain by
           itself (compiler32): the gap transition evaluates
           its conditional Shift / asm-fn call branchwise and
@@ -7350,8 +7406,11 @@ class Compiler:
         """(loop_element, header_toks, prefix_segments,
         suffix_segments) for the innermost enclosing while/for
         of an asm block (compiler33), or None when unmodelled
-        (nested loops, when/stab/compose inside the loop, or a
-        structure span that does not parse).  Prefix segments
+        (nested loops, the block itself inside a
+        when/stab/compose structure in the loop, or a
+        structure span that does not parse; a when/stab/
+        compose statement in a prefix/suffix segment is the
+        identity transition, compiler36).  Prefix segments
         compose from the loop body head to the block (entering
         if/else headers included); suffix segments compose
         from the block back to the loop body end.  Each segment
@@ -7514,10 +7573,13 @@ class Compiler:
         change unknowns a component), so the verdict is only
         taken at a fixed point where the exit matches the
         joined entry.  An unmodelled structure anywhere in
-        the outermost loop (when/stab/compose, unparseable
-        header/body, non-converging head) or a block the
-        model never reaches keeps the former unknown entry:
-        no arrival is assumed away."""
+        the outermost loop (unparseable header/body,
+        non-converging head; a when/stab/compose statement
+        is the identity transition, compiler36, but a
+        target block inside one is never reached by the
+        model) or a block the model never reaches keeps
+        the former unknown entry: no arrival is assumed
+        away."""
         loop_els = [el for el in path
                     if el[0] in ('while', 'for')]
         if len(loop_els) < 2 or head0 is None:

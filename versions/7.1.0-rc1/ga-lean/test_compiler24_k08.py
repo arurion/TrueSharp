@@ -587,13 +587,13 @@ check("adjudication categories snapshot C 69 / D 772, "
 # --- header accounting -----------------------------------------
 check("lean header: compiler24 slice main=841 / "
       "ambiguous=0 enumerated in Lean, gated-surface "
-      "residual 1736/99 (after compiler35) and remaining outside "
+      "residual 1261/99 (after compiler36) and remaining outside "
       "UNADJUDICATED, absence NOT established, no "
       "sorry/axiom/native_decide",
       "round 24" in lean_head
       and "(main=841," in lean_head
       and "841, ambiguous=\n   0" in lean_head
-      and "1736" in lean_head and "99" in lean_head
+      and "1261" in lean_head and "99" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -663,7 +663,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "tier outside candidate generation enumerated in "
       "Lean + adjudicated main 841 / amb 0, C 69 / "
       "D 772, confirmed contradictions 0 in that slice; "
-      "gated-surface residual 1736/99 (after compiler35) and remaining "
+      "gated-surface residual 1261/99 (after compiler36) and remaining "
       "outside partition counted in the header and "
       "UNADJUDICATED; absence of contradiction "
       "unproven; no GA/freeze declaration)")
