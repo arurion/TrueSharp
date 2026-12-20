@@ -1370,6 +1370,14 @@ class Compiler:
         # (ctx, fn_name, required twilight points) per asm block,
         # for TH109 in resource_stage.
         self._asm_zone0 = []
+        # (ctx, fn_name, required CVT entries) per asm block
+        # (compiler46): a constant / bounded-dynamic CVT index
+        # in asm (RCVT/WCVTP/WCVTF/MIAP/MIRP/DELTAC) needs
+        # that many cvt entries, like a Zone 0 point needs
+        # twilight points; formerly only token entries were
+        # emitted, so e.g. RCVT[100] with no tokens was
+        # accepted into a font with no cvt table at all.
+        self._asm_cvt = []
         self._plan = None
         self._plan_base_cache = {}
         self._ctx_spans = []      # (lo,hi,code) context-priority spans
@@ -7834,7 +7842,7 @@ class Compiler:
                     accesses = []
                     unknown = []
                     zstate = {'zp': list(zp_in), 'zone0': [],
-                              'rp': list(rp_in)}
+                              'cvt': [], 'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
                         self._asm_stack_effect(
@@ -7914,6 +7922,9 @@ class Compiler:
                 if zstate['zone0']:
                     self._asm_zone0.append(
                         (ctx, fn_name, max(zstate['zone0'])))
+                if zstate.get('cvt'):
+                    self._asm_cvt.append(
+                        (ctx, fn_name, max(zstate['cvt'])))
                 for kind, slot in accesses:
                     record = (ctx, fn_name, pos, gi, slot,
                                self._asm_access_seq)
@@ -8781,6 +8792,35 @@ class Compiler:
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
                       self._rp_bound(v))
+        def cvt_ref(index, bound=None):
+            # CVT index reference (compiler46): RCVT/WCVTP/
+            # WCVTF/MIAP/MIRP/DELTAC pop a CVT index, and the
+            # emitted cvt table must cover it, exactly as a
+            # Zone 0 point must be covered by maxTwilightPoints
+            # (compiler40/41).  Formerly only token entries
+            # were emitted, so a constant RCVT[100] with no
+            # tokens was accepted into a font with no cvt
+            # table and the VM read/wrote out of range.  A
+            # constant (or interval-singleton) index counts
+            # index+1 entries (over 65,535 is TH105 in
+            # resource_stage); a bounded dynamic index counts
+            # its bound, capped at the 65,535 allocation
+            # maximum instead of diagnosing, as for twilight
+            # (a dynamic excess stays undefined behaviour).
+            # A negative or unbounded index cannot be counted
+            # and stays the residual.  Modify validation
+            # (asm_call_unknown) does not count: there the
+            # absolute CVT reference is stopped as TH073 by
+            # the profile phase, and the existing font's
+            # BaseCVT is not this program's allocation.
+            if zstate is None or self.asm_call_unknown:
+                return
+            if isinstance(index, int):
+                if index >= 0:
+                    zstate.setdefault('cvt', []).append(index + 1)
+            elif isinstance(bound, int) and bound >= 0:
+                zstate.setdefault('cvt', []).append(
+                    min(bound + 1, 65535))
         def pop(n=1):
             nonlocal under, popped_bounds, popped_lowers
             vals = []; popped_bounds = []; popped_lowers = []
@@ -8861,10 +8901,12 @@ class Compiler:
                 then = instrs[i:else_at if else_at is not None else j]
                 els = instrs[else_at + 1:j] if else_at is not None else []
                 z1 = {'zp': list(zp), 'rp': list(rp),
-                      'zone0': zstate['zone0']} \
+                      'zone0': zstate['zone0'],
+                      'cvt': zstate.setdefault('cvt', [])} \
                     if zstate is not None else None
                 z2 = {'zp': list(zp), 'rp': list(rp),
-                      'zone0': zstate['zone0']} \
+                      'zone0': zstate['zone0'],
+                      'cvt': zstate['cvt']} \
                     if zstate is not None else None
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
@@ -8966,6 +9008,16 @@ class Compiler:
                         popped_bounds[0])
                 if isinstance(v, int) and v >= 0:
                     vals = pop(2 * v)
+                    if name.startswith('DELTAC'):
+                        # Pairs are pushed (arg_i, cvt_i), so
+                        # the pop order is cvt, arg, cvt, arg
+                        # and cvt_i is a CVT index reference
+                        # (compiler46), not a point.
+                        for ci, bci, lci in zip(
+                                vals[0::2],
+                                popped_bounds[0::2],
+                                popped_lowers[0::2]):
+                            cvt_ref(effval(ci, lci, bci), bci)
                     if name.startswith('DELTAP'):
                         # Pairs are pushed (arg_i, pt_i), so
                         # the pop order is pt, arg, pt, arg...
@@ -9109,6 +9161,20 @@ class Compiler:
                               effval(vals[vi], lvals[vi],
                                      bvals[vi]),
                               bvals[vi])
+            # CVT index references (compiler46): vals index of
+            # the popped CVT index.  RCVT pops the index;
+            # WCVTP/WCVTF stack [index, value] so the index
+            # is the second pop; MIAP/MIRP stack [point, cvt]
+            # so the index is the first pop (the point is
+            # vals[1] in _pt_zone above).
+            _cvt_idx = {'RCVT': 0, 'WCVTP': 1, 'WCVTF': 1,
+                        'MIAP': 0, 'MIRP': 0}
+            if name in _cvt_idx:
+                vi = _cvt_idx[name]
+                if vi < len(vals):
+                    cvt_ref(effval(vals[vi], lvals[vi],
+                                   bvals[vi]),
+                            bvals[vi])
             # Indirect RP references (spec 5.2 item 3):
             # MDRP/MIRP/MSIRP read RP0 in ZP0; SHC/SHZ read
             # RP1 in ZP0 under flag 1 and RP2 in ZP1 under
@@ -11551,6 +11617,19 @@ class Compiler:
                         if ctx != 'fn' or fn_name in reach] + [0])
         if twilight > 65535:
             self.diag('TH109', 0)
+        # CVT entries required by asm CVT references
+        # (compiler46): prep/glyph asm and reachable functions
+        # count, a dead function's asm does not (as twilight).
+        # The emitted table is the token entries padded with
+        # zero entries up to this requirement (generate), so
+        # a constant index over 65,534 needs over 65,535
+        # entries and is TH105, like a token overflow; a
+        # bounded dynamic index was already capped at 65,535
+        # in cvt_ref and never diagnoses here.
+        asm_cvt = max([n for ctx, fn_name, n in self._asm_cvt
+                       if ctx != 'fn' or fn_name in reach] + [0])
+        if asm_cvt > 65535:
+            self.diag('TH105', 0)
         plan = self._plan or {}
         # Output function count (spec 5.7.7.2): reachable user
         # functions plus referenced shared helpers, tz stages
@@ -11598,6 +11677,7 @@ class Compiler:
                 'tz_k': plan.get('tz_k'),
                 'tz_helpers': plan.get('tz_helpers', []),
                 'twilight': twilight,
+                'asm_cvt': asm_cvt,
                 'function_count': function_count,
                 'cvt_count': len(getattr(self, '_cvt_count', []) or [])}
 
@@ -13104,6 +13184,16 @@ class Compiler:
         return code
 
     def generate(self, result):
+        # Pad the cvt table with zero entries up to the asm
+        # CVT requirement (compiler46, resource_stage): token
+        # entries keep their indices and values, and an asm
+        # RCVT/WCVTP/MIAP/... index beyond them lands on a
+        # real (zero, i.e. scaled 0) entry instead of reading
+        # or writing out of range.  No requirement, no pad:
+        # classification-invariant forms keep their bytes.
+        asm_cvt = result.resource.get('asm_cvt', 0)
+        if asm_cvt > len(result.cvt):
+            result.cvt.extend([0] * (asm_cvt - len(result.cvt)))
         comp, glyph_frags = self._build_scalar(result)
         for gi, (name, body, text, _pos) in enumerate(self.glyphs):
             text = strip_comments_preserve(text)
