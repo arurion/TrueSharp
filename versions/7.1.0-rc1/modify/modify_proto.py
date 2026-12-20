@@ -2052,6 +2052,21 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     maxp.maxStackElements = max(maxp.maxStackElements,
                                 composed_max_stack)
     maxp.maxTwilightPoints = max(maxp.maxTwilightPoints, payload.max_twilight)
+    # maxZones は maxTwilightPoints と連動する (仕様5.2節の式:
+    # twilight>0 なら2、0なら1。5.7.8節は生成要求量と既存値の
+    # 大きい方)。従来は既存値を素通ししていたため、maxZones=1
+    # の入力へ Zone 0 要求101点を足すと maxTwilightPoints=101
+    # なのに maxZones=1 のまま出力され、VM が twilight zone を
+    # 確保しないまま Zone 0 を参照し得た (compiler48。Zone 0 点
+    # compiler40・CVT compiler46・maxFunctionDefs compiler47 と
+    # 同形の計上済み資源の出力欠落)。結果の twilight が正なら
+    # 2、0なら既存値を1..2へ正規化する (2の安全側過剰は残し、
+    # 正常な入力の生成バイトは変えない。0や3以上は仕様の
+    # 「常に1または2」に合わせて直す)。
+    if maxp.maxTwilightPoints > 0:
+        maxp.maxZones = 2
+    else:
+        maxp.maxZones = min(2, max(1, maxp.maxZones))
     # maxSizeOfInstructions: 全グリフ命令列の最大長 (仕様5.2節の式、
     # OpenType の "Maximum byte count for glyph instructions")。
     # prep / fpgm は算入しない (round6 裁定。maxStackElements が
