@@ -825,6 +825,54 @@ Compiler round 36 extension outside candidate generation
   are separate enumerated lists, not merged into
   the overflow channel.
 
+Compiler round 37 extension outside candidate generation
+(reports/compiler37-k08.md):
+- The next tier is the mustNot-coded remainder of the
+  must-backticked / mustNot-token-less remainder of the
+  df > 54 band tier left by compiler36: pairs sharing a
+  df > 54 surface token (on the current spec the single
+  token J:場合, df 68), sharing no df 2..54 surface
+  token, no backtick token and no thEmit code, with the
+  MUST side backticked and the mustNot side token-less
+  and coded (thEmit or thMention non-empty; coded
+  mustNot-only 234 plus both coded 306; main 540 /
+  ambiguous 0; there is no ambiguous list, the
+  ambiguous case-word pairs being already exhausted by
+  the compiler34 both-backticked sub-tier and an
+  ambiguous token-less-side pair being the ambiguous
+  overflow channel).  This completes the df > 54 band
+  tier: the whole band is main 2062 = compiler34 508 +
+  compiler35 539 + compiler36 475 + this remainder 540,
+  ambiguous 275 = compiler34 275 + 0 + 0 + 0, and the
+  must-backticked / mustNot-token-less case remainder
+  splits as main 1015 = compiler36 475 + this slice
+  540, ambiguous 0 = 0 + 0.  The eligible-df 0..1 layer
+  (main 721 / ambiguous 99) is deferred again: it still
+  needs a representation change (no df 0..1 surface
+  dictionary in the Lean rows; 1981 such tokens, a new
+  row field and large-mask decide cost), not a mask.
+  This remainder is mask-only (the existing
+  surfaceBand7Mask plus the objTokenCount and
+  thEmit/thMention gates already in the rows), follows
+  the compiler32/34/35/36 gate split to its end, and
+  its adjudication load is 80 must members / 8 mustNot
+  groups for 540 pairs.  Enumerated in Lean as
+  gatedBand7MustNotCodedSurfaceCandidatePairs (main
+  only) and adjudicated (confirmed contradictions 0 in
+  that slice).  Membership is df-boundary dependent at
+  the lower band edge only (df 54 -> 55 enters from the
+  df 39..54 tier; the band has no upper edge).  The
+  remaining gated residual (main 721 / ambiguous 99)
+  is then exactly the eligible-df 0..1 layer: pairs
+  sharing no df 2..54 dictionary token and no df > 54
+  token, only eligible-df 0..1 surface tokens, which
+  stays UNADJUDICATED, as do share-nothing same-section
+  / different-section pairs, bare marker-less duties,
+  ambiguous forms inside marked segments and
+  may/should pairings.  Candidate generation itself is
+  unchanged: these pairs are a separate enumerated
+  list, not merged into the overflow channel.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -2810,6 +2858,112 @@ def gated_band7_must_coded_only_surface_analysis(
     return dict(main_pairs=main_pairs, amb_pairs=[])
 
 
+def gated_band7_mustnot_coded_surface_analysis(
+        clauses, amb, analysis):
+    """Compiler37 slice: the mustNot-coded remainder of
+    the must-backticked / mustNot-token-less remainder
+    of the df > 54 band tier of the gated
+    shared-surface residual left by compiler36
+    (main 540 / ambiguous 0), enumerated in Lean as
+    gatedBand7MustNotCodedSurfaceCandidatePairs
+    (main only) and adjudicated in
+    reports/compiler37-k08.md.  On the current spec
+    the df > 54 band dictionary
+    (analysis["surface_band7_tokens"]) is the single
+    token J:場合 (df 68); K:グリフ (df 54) is the
+    highest dictionary token at or below 54.
+
+    Main pairs are live (non-mention, non-historical)
+    must x mustNot pairs sharing a df > 54 surface
+    token, sharing no df 2..54 surface token, no
+    backtick object token and no thEmit code, with
+    the MUST side backticked and the mustNot side
+    token-less and coded (thEmit or thMention
+    non-empty; the must side may be coded or
+    code-less).  That gate is exactly what drops
+    them from candidate generation: a both-code-less
+    pair with a token-less side sharing only df > 5
+    tokens is in the overflow channel, a
+    both-backticked pair sharing a df > 54 token is
+    the compiler34 slice, a must-side token-less
+    coded pair sharing a df > 54 token is the
+    compiler35 slice, a coded-must-only
+    must-backticked / mustNot-token-less pair
+    sharing a df > 54 token is the compiler36 slice,
+    a pair sharing a df 2..54 token is in a surface
+    channel or an earlier gated slice, a pair sharing
+    a backtick token is in a backtick channel or the
+    compiler24 gated-obj category, and thEmit-sharing
+    pairs are the separate th_emit category.  So the
+    slice is exactly the mustNot-coded part of the
+    compiler36 gated residual sharing a df > 54
+    token; the test cross-checks that equivalence
+    pair-for-pair against the partition, and the
+    split arithmetic must-backticked /
+    mustNot-token-less case remainder main 1015 =
+    compiler36 475 + slice 540, ambiguous 0 = 0 + 0,
+    completing the df > 54 band tier at main 2062 =
+    compiler34 508 + compiler35 539 + compiler36 475
+    + slice 540, ambiguous 275 = 275 + 0 + 0 + 0.
+
+    There is no ambiguous list: an ambiguous pair
+    with a token-less side is in the ambiguous
+    overflow channel whatever the clause side's
+    coding (that channel has no coded-side gate),
+    and on the current spec every ambiguous
+    case-word pair was already both-backticked, so
+    the ambiguous df > 54 band tier was exhausted by
+    the compiler34 sub-tier.  The amb argument is
+    accepted for signature symmetry with the other
+    band tiers and the returned amb_pairs is always
+    empty.
+
+    Membership is df-boundary dependent at the lower
+    band edge only (df 54 -> 55 enters from the
+    df 39..54 tier; no upper edge).  The rest of the
+    outside partition stays UNADJUDICATED."""
+    def live(c):
+        return not c["mention"] and not c["historical"]
+
+    def coded(c):
+        return bool(c["th_emit"] or c["th_mention"])
+
+    surface = set(analysis["surface"])
+    band = set(analysis["surface_band_tokens"])
+    band2 = set(analysis["surface_band2_tokens"])
+    band3 = set(analysis["surface_band3_tokens"])
+    band4 = set(analysis["surface_band4_tokens"])
+    band5 = set(analysis["surface_band5_tokens"])
+    band6 = set(analysis["surface_band6_tokens"])
+    band7 = set(analysis["surface_band7_tokens"])
+    lower = surface | band | band2 | band3 | band4 \
+        | band5 | band6
+    main_pairs = []
+    musts = [i for i, c in enumerate(clauses)
+             if live(c) and c["modality"] == "must"]
+    mustnots = [i for i, c in enumerate(clauses)
+                if live(c) and c["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            x, y = clauses[a], clauses[b]
+            if not x["obj_tokens"] or y["obj_tokens"]:
+                continue
+            if not coded(y):
+                continue
+            if x["obj_tokens"] & y["obj_tokens"]:
+                continue
+            if set(x["th_emit"]) & set(y["th_emit"]):
+                continue
+            shared = x["surface_tokens"] \
+                & y["surface_tokens"]
+            if shared & lower:
+                continue
+            shared_band7 = sorted(shared & band7)
+            if shared_band7:
+                main_pairs.append((a, b, shared_band7))
+    return dict(main_pairs=main_pairs, amb_pairs=[])
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -3331,6 +3485,22 @@ def generate(spec_text):
     # residual.
     gated_band7_must_coded_only = \
         gated_band7_must_coded_only_surface_analysis(
+            clauses, amb, analysis)
+    # Compiler37: the mustNot-coded remainder of the
+    # must-backticked / mustNot-token-less remainder
+    # of the df > 54 band tier (main 540 /
+    # ambiguous 0, the single band token being J:場合
+    # df 68), completing the band tier: enumerated in
+    # Lean as gatedBand7MustNotCodedSurfaceCandidatePairs
+    # (main only); the clause rows already carry the
+    # surface mask, the overflow mask with
+    # surfaceBand7Mask, the token lists,
+    # thEmit/thMention and objTokenCount the predicate
+    # needs, so no representation change is required.
+    # Only the eligible-df 0..1 layer (main 721 /
+    # ambiguous 99) stays in the gated residual.
+    gated_band7_mustnot_coded = \
+        gated_band7_mustnot_coded_surface_analysis(
             clauses, amb, analysis)
     amb_counts = {name: sum(1 for a in amb
                             if a["amb_name"] == name)
@@ -3914,6 +4084,28 @@ def generate(spec_text):
             live_must_ids,
             gated_band7_must_coded_only["main_pairs"],
             target=100))
+    # Compiler37: the gated band7 mustNot-coded
+    # surface pair list (main 540, no ambiguous list)
+    # uses the same chunked form, split by live must
+    # clause, chunk target 100 as in compiler34/35/36
+    # (the semantic71 Lean compile did not complete
+    # within 600 seconds at compiler35 and was not
+    # re-attempted at compiler36, so new decide
+    # chunks are kept small; chunking changes only
+    # the proof form).
+    gated_band7_mustnot_coded_block = subset_block(
+        "gatedBand7MustNotCodedSurfacePairsFor",
+        "SClause", "liveMusts",
+        "gatedBand7MustNotCodedSurfaceCandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      gatedBand7MustNotCodedSurfaceConflictPair"
+        " a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            gated_band7_mustnot_coded["main_pairs"],
+            target=100))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -4387,17 +4579,43 @@ def generate(spec_text):
    (reports/compiler36-k08.md; confirmed
    contradictions 0 in that slice).  The sub-tier is
    df-boundary dependent at the lower band edge only,
-   as in compiler34/35.  The rest of the gated
+   as in compiler34/35.  Compiler round 37 enumerates
+   the mustNot-coded remainder of the
+   must-backticked / mustNot-token-less remainder of
+   the same df > {SURFACE_BAND6_DF_MAX} band tier as
+   gatedBand7MustNotCodedSurfaceCandidatePairs
+   (main=
+   {len(gated_band7_mustnot_coded['main_pairs'])}, no
+   ambiguous list): sharing a df > {SURFACE_BAND6_DF_MAX} surface
+   token (on the current spec the single token
+   J:場合, df 68), no df 2..{SURFACE_BAND6_DF_MAX} surface
+   token, backtick token or thEmit code, with the
+   must side backticked and the mustNot side
+   token-less and coded.  The
+   must-backticked / mustNot-token-less case
+   remainder splits as main 1015 = compiler36 475 +
+   compiler37 540, ambiguous 0 = 0 + 0, completing
+   the df > {SURFACE_BAND6_DF_MAX} band tier at main 2062 =
+   compiler34 508 + compiler35 539 + compiler36 475 +
+   compiler37 540, ambiguous 275 = 275 + 0 + 0 + 0
+   (the ambiguous case-word pairs were already
+   exhausted by compiler34, and an ambiguous
+   token-less-side pair is the ambiguous overflow
+   channel).  Only the eligible-df 0..1 layer
+   (main 721 / ambiguous 99) stays in the gated
+   residual.  Adjudicated in compiler round 37
+   (reports/compiler37-k08.md; confirmed
+   contradictions 0 in that slice).  The sub-tier is
+   df-boundary dependent at the lower band edge only,
+   as in compiler34/35/36.  The rest of the gated
    shared-surface category (main=
-   {outside['main_partition'].get('gated_shared_surface', 0) - len(gated['main_pairs']) - len(gated_coded['main_pairs']) - len(gated_band['main_pairs']) - len(gated_band2['main_pairs']) - len(gated_band3['main_pairs']) - len(gated_band4['main_pairs']) - len(gated_band5['main_pairs']) - len(gated_band6['main_pairs']) - len(gated_band6_tokenless['main_pairs']) - len(gated_band7['main_pairs']) - len(gated_band7_must_tokenless['main_pairs']) - len(gated_band7_must_coded_only['main_pairs'])},
+   {outside['main_partition'].get('gated_shared_surface', 0) - len(gated['main_pairs']) - len(gated_coded['main_pairs']) - len(gated_band['main_pairs']) - len(gated_band2['main_pairs']) - len(gated_band3['main_pairs']) - len(gated_band4['main_pairs']) - len(gated_band5['main_pairs']) - len(gated_band6['main_pairs']) - len(gated_band6_tokenless['main_pairs']) - len(gated_band7['main_pairs']) - len(gated_band7_must_tokenless['main_pairs']) - len(gated_band7_must_coded_only['main_pairs']) - len(gated_band7_mustnot_coded['main_pairs'])},
    ambiguous=
    {outside['amb_partition'].get('gated_shared_surface', 0) - len(gated['amb_pairs']) - len(gated_coded['amb_pairs']) - len(gated_band['amb_pairs']) - len(gated_band2['amb_pairs']) - len(gated_band3['amb_pairs']) - len(gated_band4['amb_pairs']) - len(gated_band5['amb_pairs']) - len(gated_band6['amb_pairs']) - len(gated_band7['amb_pairs'])}; now exactly the pairs sharing no
-   df 2..{SURFACE_BAND6_DF_MAX} dictionary token and neither
-   both-backticked, must-side token-less nor
-   coded-must-only sharing a df > {SURFACE_BAND6_DF_MAX} token:
-   the mustNot-coded case-word remainder (main
-   540 / ambiguous 0) plus the eligible-df 0..1
-   layer (main 721 / ambiguous 99)),
+   df 2..{SURFACE_BAND6_DF_MAX} dictionary token and no
+   df > {SURFACE_BAND6_DF_MAX} token, only eligible-df 0..1
+   surface tokens: the eligible-df 0..1 layer
+   (main 721 / ambiguous 99)),
    share-nothing same-section / different-section
    pairs, plain marker-less する/とする duties,
    ambiguous forms inside marked segments and
@@ -5857,6 +6075,113 @@ private def synthGatedBand7MustCodedOnlySurfaceProhib :
     SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [],
    [], "", 0, 0, 0, [], [], [], [], 0,
+   surfaceBand7Mask, 0⟩
+
+
+/-- Compiler round 37 gated band7 mustNot-coded
+    surface slice: the mustNot-coded remainder of
+    the must-backticked / mustNot-token-less
+    remainder of the df > 54 band tier of the gated
+    shared-surface residual left by compiler round 36
+    (on the current spec the df > 54 band dictionary
+    is the single token J:場合, df 68, marked by
+    `surfaceBand7Mask`).  A live (non-mention,
+    non-historical) must clause and mustNot clause
+    sharing a df > 54 surface token, no df 2..54
+    surface token, backtick object token (specific,
+    generic or rare dictionary) or thEmit code, with
+    the MUST side backticked (`objTokenCount != 0`;
+    coded or code-less) and the mustNot side
+    token-less (`objTokenCount = 0`) and coded
+    (`thEmit` or `thMention` non-empty).  This
+    completes the df > 54 band tier (main 2062 =
+    compiler34 508 + compiler35 539 + compiler36 475
+    + compiler37 540, ambiguous 275): a
+    both-code-less token-less-side pair sharing only
+    df > 5 tokens is in the overflow channel, a
+    both-backticked pair sharing a df > 54 token is
+    the compiler34 slice
+    (`gatedBand7SurfaceConflictPair`), a must-side
+    token-less coded pair sharing a df > 54 token is
+    the compiler35 slice
+    (`gatedBand7MustTokenlessSurfaceConflictPair`), a
+    coded-must-only must-backticked /
+    mustNot-token-less pair sharing a df > 54 token
+    is the compiler36 slice
+    (`gatedBand7MustCodedOnlySurfaceConflictPair`), a
+    pair sharing a df 2..5 token is in
+    `surfaceCandidatePairs`,
+    `gatedSurfaceCandidatePairs` or
+    `gatedCodedSurfaceCandidatePairs`, a pair sharing
+    a df 6..8 / 9..11 / 12..16 / 17..18 / 19..38 /
+    39..54 token is in the corresponding gated band
+    slice, a pair sharing a backtick token is in a
+    backtick channel or `gatedObjCandidatePairs`, and
+    thEmit-sharing pairs are the separate th_emit
+    category.  There is no ambiguous list: an
+    ambiguous token-less-side pair is in the
+    ambiguous overflow channel whatever the clause
+    side's coding.  Enumerated separately, not merged
+    into the overflow channel; adjudicated in
+    reports/compiler37-k08.md.  The rest of the gated
+    shared-surface category (now exactly the
+    eligible-df 0..1 layer) stays UNADJUDICATED,
+    counted in the header.  A candidate is not a
+    contradiction, and absence of candidates would
+    not prove absence of contradiction. -/
+def gatedBand7MustNotCodedSurfaceConflictPair
+    (a b : SClause) : Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.objTokenCount != 0 && b.objTokenCount == 0
+    && (!b.thEmit.isEmpty || !b.thMention.isEmpty)
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBandMask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand2Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand3Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand4Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand5Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand6Mask) == 0
+    && ((a.surfaceOverflowTokenMask
+          &&& b.surfaceOverflowTokenMask)
+        &&& surfaceBand7Mask) != 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any
+        (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler37 chunked pair-list proof, as for the
+    gated-obj list above (chunks split by live must
+    clause, chunk target 100; chunking changes only
+    the proof form). -/
+{gated_band7_mustnot_coded_block}
+
+private def synthGatedBand7MustNotCodedSurfaceDuty :
+    SClause :=
+  ⟨0, none, 0, .must, 0, false, false, false, 0, [],
+   [], "", 0, 0, 0, [], [], [], [], 0,
+   surfaceBand7Mask, 1⟩
+
+private def synthGatedBand7MustNotCodedSurfaceProhib :
+    SClause :=
+  ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [],
+   [7], "", 0, 0, 0, [], [], [], [], 0,
    surfaceBand7Mask, 0⟩
 
 /-- Round 11 overflow signal: at least two shared overflow
@@ -7389,6 +7714,256 @@ theorem gated_band7_must_coded_only_surface_nonvacuous :
     gatedBand7MustCodedOnlySurfaceConflictPair
         synthGatedBand7MustCodedOnlySurfaceDuty
         synthGatedBand7MustCodedOnlySurfaceDuty
+      = false := by
+  decide
+
+/-- Non-vacuity and gate disjointness of the compiler37
+    gated band7 mustNot-coded surface predicate: a
+    code-less backticked must / coded token-less
+    mustNot pair sharing a df > 54 band token (and
+    no df 2..54 token) fires it and not the surface,
+    gated-surface, gated coded-surface, gated
+    band-surface, gated band2-surface, gated
+    band3-surface, gated band4-surface, gated
+    band5-surface, gated band6-surface, gated band6
+    token-less-surface, gated band7-surface
+    (both-backticked), gated band7 must-token-less
+    surface (compiler35), gated band7
+    coded-must-only surface (compiler36) or overflow
+    subset predicates; making the must side
+    token-less moves it out of this slice and into
+    the compiler35 predicate; making the mustNot
+    side backticked moves it into the compiler34
+    predicate; a code-less mustNot side does not
+    fire it (both sides code-less with a token-less
+    side is in the overflow subset, adjword signal,
+    and a coded must with a code-less mustNot is
+    the compiler36 predicate); a both-coded pair
+    still fires it (the must side may be coded);
+    sharing a df 2..5 token, a df 6..8 token, a
+    df 9..11 token, a df 12..16 token, a df 17..18
+    token, a df 19..38 token, a df 39..54 token, a
+    thEmit code or a rare backtick token moves the
+    pair out of the slice; same-modality pairs do
+    not fire. -/
+theorem gated_band7_mustnot_coded_surface_nonvacuous :
+    gatedBand7MustNotCodedSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = true ∧
+    surfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedCodedSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBandSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand2SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand3SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand4SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand5SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand6SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand6TokenlessSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand7SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand7MustTokenlessSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand7MustCodedOnlySurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    surfaceOverflowSubsetConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          objTokenCount := 0 }}
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = false ∧
+    gatedBand7MustTokenlessSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          objTokenCount := 0 }}
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          objTokenCount := 1 }}
+      = false ∧
+    gatedBand7SurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          objTokenCount := 1 }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with thMention := [] }}
+      = false ∧
+    surfaceOverflowSubsetConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with thMention := [] }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with thMention := [7] }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with thMention := [] }}
+      = false ∧
+    gatedBand7MustCodedOnlySurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with thMention := [7] }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with thMention := [] }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with thMention := [7] }}
+        synthGatedBand7MustNotCodedSurfaceProhib
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceTokenMask := 1 }}
+      = false ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand7Mask }}
+      = false ∧
+    gatedBandSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBandMask ||| surfaceBand7Mask }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand7Mask }}
+      = false ∧
+    gatedBand2SurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand2Mask ||| surfaceBand7Mask }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand7Mask }}
+      = false ∧
+    gatedBand3SurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand3Mask ||| surfaceBand7Mask }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand7Mask }}
+      = false ∧
+    gatedBand4SurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand4Mask ||| surfaceBand7Mask }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand7Mask }}
+      = false ∧
+    gatedBand5SurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand5Mask ||| surfaceBand7Mask }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand6Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand6Mask ||| surfaceBand7Mask }}
+      = false ∧
+    gatedBand6TokenlessSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          surfaceOverflowTokenMask :=
+            surfaceBand6Mask ||| surfaceBand7Mask }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          surfaceOverflowTokenMask :=
+            surfaceBand6Mask ||| surfaceBand7Mask }}
+      = true ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          thEmit := [9] }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          thEmit := [9] }}
+      = false ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        {{ synthGatedBand7MustNotCodedSurfaceDuty with
+          rareObjTokens := [0] }}
+        {{ synthGatedBand7MustNotCodedSurfaceProhib with
+          rareObjTokens := [0] }}
+      = false ∧
+    gatedBand7MustNotCodedSurfaceConflictPair
+        synthGatedBand7MustNotCodedSurfaceDuty
+        synthGatedBand7MustNotCodedSurfaceDuty
       = false := by
   decide
 
@@ -9089,6 +9664,9 @@ end TrueSharp
                          "main_pairs"]),
                  gated_band7_must_coded_only=len(
                      gated_band7_must_coded_only[
+                         "main_pairs"]),
+                 gated_band7_mustnot_coded=len(
+                     gated_band7_mustnot_coded[
                          "main_pairs"]))
     return src, stats
 
@@ -9149,7 +9727,9 @@ def main():
               f"gatedBand7MustTokenlessSurface="
               f"{st['gated_band7_must_tokenless']}/0 "
               f"gatedBand7MustCodedOnlySurface="
-              f"{st['gated_band7_must_coded_only']}/0)")
+              f"{st['gated_band7_must_coded_only']}/0 "
+              f"gatedBand7MustNotCodedSurface="
+              f"{st['gated_band7_mustnot_coded']}/0)")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -9210,6 +9790,8 @@ def main():
           f"{st['gated_band7_must_tokenless']}/0 "
           f"gatedBand7MustCodedOnlySurface="
           f"{st['gated_band7_must_coded_only']}/0 "
+          f"gatedBand7MustNotCodedSurface="
+          f"{st['gated_band7_mustnot_coded']}/0 "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

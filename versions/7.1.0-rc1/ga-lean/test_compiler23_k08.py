@@ -174,7 +174,7 @@ outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 gated = ex.gated_surface_analysis(clauses, amb, analysis)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:20000]
+lean_head = lean[:26000]  # widened compiler37 (header grew)
 sdf = analysis["sdf"]
 mpairs = [(a, b) for a, b, _t in gated["main_pairs"]]
 apairs = [(a, b) for a, b, _t in gated["amb_pairs"]]
@@ -330,7 +330,7 @@ check("false-prohib amb rows pinned: 49/53/55/57/62/66 "
 # --- header accounting -----------------------------------------
 check("lean header: compiler23 slice main=67 / "
       "ambiguous=95 enumerated in Lean, gated residual "
-      "1261/99 (after compiler36 df 39..54 token-less-side remainder, band tier complete) and remaining outside UNADJUDICATED, "
+      "721/99 (after compiler37 df 39..54 token-less-side remainder, band tier complete) and remaining outside UNADJUDICATED, "
       "absence NOT established, no sorry/axiom/"
       "native_decide",
       "round 23 enumerates" in lean_head
@@ -338,7 +338,7 @@ check("lean header: compiler23 slice main=67 / "
       in lean_head
       and "ambGatedSurfaceCandidatePairs (ambiguous=\n   95)"
       in lean_head
-      and "1261" in lean_head and "99" in lean_head
+      and "721" in lean_head and "99" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -402,7 +402,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "candidate generation enumerated in Lean + "
       "adjudicated main 67 / amb 95, confirmed "
       "contradictions 0 in that slice; gated residual "
-      "1261/99 (after compiler36) and remaining outside partition counted "
+      "721/99 (after compiler37) and remaining outside partition counted "
       "in the header and UNADJUDICATED; absence of "
       "contradiction unproven; no GA/freeze declaration)")
 sys.exit(1 if fails else 0)

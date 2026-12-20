@@ -188,15 +188,25 @@ def main():
     # mechanically identical, generated diff is the
     # spec-hash line only).  Pins follow measured
     # values; no expectation is loosened.
-    assert report["main_lines"] == 18484, report["main_lines"]
+    # compiler37 K08: gated-surface df > 54 band tier
+    # mustNot-coded remainder (main 540 / amb 0)
+    # enumerated in Lean (chunked pair-list proof,
+    # chunk target 100) + adjudicated, completing the
+    # band tier; semantic decls 329 -> 343, private
+    # 70 -> 72, main header paragraph extended, main
+    # 18484 -> 18977 lines;
+    # reports/compiler37-k08.md.  Pins follow measured
+    # values; no expectation is loosened.
+    assert report["main_lines"] == 18977, report["main_lines"]
     assert report["main_sha256"] == (
-        "9d4874768470e234b9c9a4206f4f0b9a839ebabebc28b06ff00c0a20400dcafa")
+        # compiler37 integration: spec changelog36 hash line only
+        "4b43c47a314de01adfbb1b232f40b7a29ca11fd7220144668f10001bd82ac970")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {
-        "pre": 899, "normative71": 46, "semantic71": 329}
+        "pre": 899, "normative71": 46, "semantic71": 343}
     assert report["private_counts"] == {
-        "pre": 83, "normative71": 25, "semantic71": 70}
+        "pre": 83, "normative71": 25, "semantic71": 72}
     assert report["subname_counts"] == {
         "pre": 474, "normative71": 19, "semantic71": 47}
     assert not any(report["parse_errors"].values())
@@ -216,7 +226,7 @@ def main():
             assert text.startswith("set_option ") and \
                 text.endswith(" in"), (piece, text)
     assert [len(report["globals"][p])
-            for p in ("pre", "normative71", "semantic71")] == [1, 1, 149]
+            for p in ("pre", "normative71", "semantic71")] == [1, 1, 162]
     assert report["attributes"] == {
         "pre": {}, "normative71": {}, "semantic71": {}}
     # deriving only DecidableEq / Repr / BEq on own-piece types
@@ -236,7 +246,7 @@ def main():
     assert report["level_name_counts"] == {
         "TrueSharp (body)": 686,
         "TrueSharp.NormativeLaw71": 46,
-        "TrueSharp.NormativeSemantic71": 329}
+        "TrueSharp.NormativeSemantic71": 343}
     assert all(not v for v in report["shadow_candidates"].values()), \
         report["shadow_candidates"]
 
@@ -270,10 +280,10 @@ def main():
 
     # skeleton holds every declaration exactly once
     skel = c.skeleton(c.parse(_main))
-    assert skel.count(" : Unit := ()") == 899 + 46 + 329 + 474 + 19 + 47
+    assert skel.count(" : Unit := ()") == 899 + 46 + 343 + 474 + 19 + 47
 
     print("PASS compiler10 lean split cohabitation checks "
-          "(decls 899+46+329, collisions 0, shadow candidates 0)")
+          "(decls 899+46+343, collisions 0, shadow candidates 0)")
     return 0
 
 

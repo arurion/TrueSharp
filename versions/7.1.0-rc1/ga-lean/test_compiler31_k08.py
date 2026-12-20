@@ -181,7 +181,7 @@ gated_band4 = ex.gated_band4_surface_analysis(
 gated_band5 = ex.gated_band5_surface_analysis(
     clauses, amb, analysis)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:20000]
+lean_head = lean[:26000]  # widened compiler37 (header grew)
 pairs = gated_band5["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 apairs_rows = gated_band5["amb_pairs"]
@@ -748,14 +748,14 @@ check("amb adjudication categories snapshot "
 # --- header accounting -----------------------------------------
 check("lean header: compiler31 slice main=432 / "
       "ambiguous=17 enumerated in Lean, gated-surface "
-      "residual 1261/99 (after compiler36, no df 2..54 token) and "
+      "residual 721/99 (after compiler37, no df 2..54 token) and "
       "outside UNADJUDICATED, absence NOT established, "
       "no sorry/axiom/native_decide",
       "round 31" in lean_head
       and "gatedBand5SurfaceCandidatePairs (main="
       in lean_head
       and "432" in lean_head and "17" in lean_head
-      and "1261" in lean_head and "99" in lean_head
+      and "721" in lean_head and "99" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -887,7 +887,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "enumerated in Lean + adjudicated main 432 / "
       "amb 17, main C 15 / D 417, amb C 0 / D 17, "
       "confirmed contradictions 0 in that slice; "
-      "gated-surface residual 1261/99 (after compiler36, no df 2..54 "
+      "gated-surface residual 721/99 (after compiler37, no df 2..54 "
       "dictionary token) and remaining outside "
       "partition counted in the header and "
       "UNADJUDICATED; absence of contradiction "

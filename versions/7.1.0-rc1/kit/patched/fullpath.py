@@ -6428,7 +6428,9 @@ class Compiler:
     # ZP=[1,1,1], round mode unknown (compiler32 adds the
     # round component; the entry mode is not assumed, for
     # the same reason the tsc entry loop is not -- a setter
-    # in an earlier block must prove it).  prep/top starts
+    # in an earlier block, or since compiler37 a proven
+    # resetting call in the scalar stream before the first
+    # block, must prove it).  prep/top starts
     # from the VM initial GS (fpgm only defines functions);
     # a glyph Phase 3 scalar stream starts after the
     # prep-exit GS restore (or the VM initial GS) and
@@ -7164,7 +7166,12 @@ class Compiler:
         runtime, the balanced 2-point form was TH115, and a
         preceding SZP2=0 was forgotten for twilight accounting.
         Rules (conservative; unproven is unknown, never assumed
-        1), by path change from the preceding block:
+        1), by path change from the preceding block.  The
+        first block in a context takes loop/ZP from INIT and
+        its round component from the gap transition over the
+        preceding scalar stream (compiler37: a proven
+        resetting call before it pins RTG, the context entry
+        mode itself is still not assumed):
         - same path: exit state through the gap transition
           (break/continue/return paths in the gap do not reach
           the block; only the fallthrough state carries);
@@ -7392,13 +7399,32 @@ class Compiler:
             # can move loop/ZP away from the initial state
             # (scalar code does not write them, geometry
             # SLOOP batches are consumed, Shift / asm-fn calls
-            # reset to it), so the entry is INIT even when the
-            # recorded structure entries above are unknown.
-            # The round component of INIT is unknown: the
-            # context entry mode is not assumed (compiler32),
-            # so a setter-less first block still cannot fold
-            # ODD/EVEN.
-            return self._ASM_STATE_INIT
+            # reset to it), so loop/ZP are INIT's even when
+            # the recorded structure entries above are
+            # unknown.  The round component is not assumed
+            # from the context entry (compiler32), but since
+            # compiler37 it is the proven component of the
+            # same gap transition the later blocks use,
+            # evaluated from INIT over everything before this
+            # block: the scalar stream (glyph Phase 3, prep,
+            # fn body) executes in source order interleaved
+            # with asm blocks, while geometry statements are
+            # Phase 2 and when/stab/compose are Phase 4/7 /
+            # structure declarations (compiler36), so none of
+            # them can disturb a mode a preceding call proved.
+            # A direct-asm fn call (or a transitive call whose
+            # summary proves the round component constant)
+            # that every path to this block executes therefore
+            # pins round=RTG via the callee's exit
+            # RestoreDefaultGS; a conditional, short-circuit
+            # right-hand, loop-body-only or for-update-only
+            # call joins with the unknown entry mode and
+            # proves nothing, exactly as between blocks.  A
+            # block the gap model cannot reach (fallthrough
+            # absent, e.g. after return) keeps round unknown.
+            gap_state = self._asm_gap_transition(
+                body[cursor:span[0]], state, asm_fns)
+            return (1, (1, 1, 1), gap_state[2])
         return self._asm_gap_transition(
             body[cursor:span[0]], state, asm_fns)
 

@@ -319,12 +319,12 @@ check("rareTokenNames + weak predicates in lean, no sorry",
                         lean, re.M))
 check("lean header: round10 weak/rare/overflow/boundary "
       "disclosure, UNADJUDICATED overflow residual",
-      "Round 10" in lean[:20000]
-      and "ambWeakGenericCandidatePairs" in lean[:20000]
-      and "ambRareCandidatePairs" in lean[:20000]
-      and "surface" in lean[:20000]
-      and "UNADJUDICATED" in lean[:20000]
-      and "NOT established" in lean[:20000])
+      "Round 10" in lean[:26000]  # widened compiler37 (header grew)
+      and "ambWeakGenericCandidatePairs" in lean[:26000]
+      and "ambRareCandidatePairs" in lean[:26000]
+      and "surface" in lean[:26000]
+      and "UNADJUDICATED" in lean[:26000]
+      and "NOT established" in lean[:26000])
 
 # --- weak-generic adjudication (355 pairs, 18 groups) ----------
 # Compiler23 integration: the K05 spec edit adds amb

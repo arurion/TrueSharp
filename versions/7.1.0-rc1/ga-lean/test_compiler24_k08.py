@@ -112,7 +112,7 @@ amb_channel = {(a, b) for rows in (
 gated_obj = ex.gated_obj_analysis(clauses, amb,
                                   amb_channel)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:20000]
+lean_head = lean[:26000]  # widened compiler37 (header grew)
 pairs = gated_obj["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 
@@ -587,13 +587,13 @@ check("adjudication categories snapshot C 69 / D 772, "
 # --- header accounting -----------------------------------------
 check("lean header: compiler24 slice main=841 / "
       "ambiguous=0 enumerated in Lean, gated-surface "
-      "residual 1261/99 (after compiler36) and remaining outside "
+      "residual 721/99 (after compiler37) and remaining outside "
       "UNADJUDICATED, absence NOT established, no "
       "sorry/axiom/native_decide",
       "round 24" in lean_head
       and "(main=841," in lean_head
       and "841, ambiguous=\n   0" in lean_head
-      and "1261" in lean_head and "99" in lean_head
+      and "721" in lean_head and "99" in lean_head
       and "UNADJUDICATED residual outside candidate"
       in lean_head
       and "NOT established" in lean_head
@@ -663,7 +663,7 @@ print(f"RESULT: {count - len(fails)}/{count} PASS, "
       "tier outside candidate generation enumerated in "
       "Lean + adjudicated main 841 / amb 0, C 69 / "
       "D 772, confirmed contradictions 0 in that slice; "
-      "gated-surface residual 1261/99 (after compiler36) and remaining "
+      "gated-surface residual 721/99 (after compiler37) and remaining "
       "outside partition counted in the header and "
       "UNADJUDICATED; absence of contradiction "
       "unproven; no GA/freeze declaration)")
