@@ -821,6 +821,173 @@ def _outline_maxp_requirements(font: TTFont) -> tuple[int, ...]:
     return tuple(min(65535, v) for v in req)
 
 
+def _table_state(font: TTFont, tag: str):
+    """(実体化済みテーブル|None, 生バイト列|None) を返す。
+
+    生バイト列は lazy テーブルを展開せず reader から読む
+    (_check_dsig_font と同方式)。hmtx は実体化すると再コンパイルで
+    バイトが変わる書体がある (実測: システムフォント1,844件中
+    DejaVuSansMono系4件で2バイト短縮) ため、宣言修復が不要な
+    正常入力では hhea/hmtx を実体化しないための読み取り専用経路。
+    """
+    tables = getattr(font, "tables", {}) or {}
+    if tables.get(tag) is not None:
+        return tables[tag], None
+    reader = getattr(font, "reader", None)
+    entry = getattr(reader, "tables", {}).get(tag) \
+        if reader is not None else None
+    if entry is None:
+        return None, None
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(entry.offset)
+            raw = reader.file.read(entry.length)
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return None, None
+    return None, raw if len(raw) == entry.length else None
+
+
+def _hmtx_metrics(font: TTFont, order: list):
+    """グリフ順の (advance, lsb) 列。証明できなければ None。
+
+    実体化済み hmtx は metrics 辞書、未実体化は生バイト列と
+    hhea.numberOfHMetrics から読む (末尾グリフは最後の advance を
+    共有し lsb のみを持つ)。numberOfHMetrics が 0・グリフ数超過・
+    生バイト列不足の形は数えず残FAILとする。
+    """
+    hmtx, raw = _table_state(font, "hmtx")
+    if hmtx is not None:
+        metrics = getattr(hmtx, "metrics", None)
+        if not isinstance(metrics, dict) \
+                or any(name not in metrics for name in order):
+            return None
+        try:
+            return [(int(metrics[name][0]), int(metrics[name][1]))
+                    for name in order]
+        except Exception:
+            return None
+    if raw is None or not order:
+        return None
+    hhea, hhea_raw = _table_state(font, "hhea")
+    if hhea is not None:
+        num_h = getattr(hhea, "numberOfHMetrics", None)
+    elif hhea_raw is not None and len(hhea_raw) >= 36:
+        num_h = struct.unpack_from(">H", hhea_raw, 34)[0]
+    else:
+        return None
+    if not isinstance(num_h, int) or not 1 <= num_h <= len(order):
+        return None
+    if len(raw) < 4 * num_h + 2 * (len(order) - num_h):
+        return None
+    out = [struct.unpack_from(">Hh", raw, 4 * i) for i in range(num_h)]
+    last_advance = out[-1][0]
+    pos = 4 * num_h
+    for _ in range(len(order) - num_h):
+        out.append((last_advance,
+                    struct.unpack_from(">h", raw, pos)[0]))
+        pos += 2
+    return out
+
+
+def _metrics_requirements(font: TTFont) -> tuple:
+    """head バウンディングボックス・hhea 4欄の実態要求量 (compiler57)。
+
+    (head_bbox|None, advanceWidthMax|None, minLeftSideBearing|None,
+    minRightSideBearing|None, xMaxExtent|None) の順。仕様5.7.8節は
+    「head のバウンディングボックス、hhea、OS/2 のメトリクス系
+    フィールド: 輪郭・メトリクス不変のため保持する」と定めるが、
+    宣言が実態を包含しない破損入力 (head 全0、advanceWidthMax=1、
+    minLeftSideBearing/minRightSideBearing が実態最小値より大きい、
+    xMaxExtent が実態最大値より小さい) でもそのまま保持・出力
+    されていた (実測は test_compiler57_k05)。compiler56 の輪郭・
+    点数系 maxp 修復と同形に、宣言を包含方向へだけ広げるための
+    実態側である。広げる方向は head bbox の拡大・
+    advanceWidthMax/xMaxExtent の引上げ・
+    minLeftSideBearing/minRightSideBearing の引下げのみで、
+    宣言が実態を包含する正常入力では何も変わらない。
+
+    実態はグリフヘッダの bbox (生 glyf は先頭10バイト、展開済みは
+    xMin 等の属性。出力でも recalcBBoxes=False でヘッダが保持
+    されるため、宣言が包含すべきは保存されるヘッダである) と
+    hmtx の advance/lsb から数え、座標は展開しない。輪郭数0
+    グリフは fontTools hhea.recalc と同じく対象外とする。
+    hhea.ascender/descender・OS/2 の sTypo*/usWin* は設計上の
+    行メトリクスで bbox を包含しない書体が実在するため
+    (システムフォント1,844件中 usWinAscent が yMax 未満468件・
+    usWinDescent が -yMin 未満560件) 対象外とする。切断した
+    グリフヘッダ (1〜9バイト)・bbox 属性の無い展開済みグリフ・
+    証明できない hmtx (numberOfHMetrics 不正等) は数えず残FAILと
+    する。minRightSideBearing/xMaxExtent の実態が int16 範囲外の
+    形は欄へ書けないため頭打ちとし超過分は残る。
+    """
+    if "glyf" not in font:
+        return (None, None, None, None, None)
+    order = font.getGlyphOrder()
+    glyphs = font["glyf"].glyphs
+    metrics = _hmtx_metrics(font, order)
+    bbox = None
+    min_lsb = min_rsb = x_extent = None
+    for i, name in enumerate(order):
+        glyph = glyphs.get(name)
+        if glyph is None:
+            continue
+        raw = glyph.__dict__.get("data")
+        if raw is not None:
+            if len(raw) < 10:
+                continue        # 空グリフ・切断ヘッダは数えない
+            n_contours, x_min, y_min, x_max, y_max = \
+                struct.unpack_from(">hhhhh", raw, 0)
+        else:
+            n_contours = getattr(glyph, "numberOfContours", 0)
+            x_min = getattr(glyph, "xMin", None)
+            y_min = getattr(glyph, "yMin", None)
+            x_max = getattr(glyph, "xMax", None)
+            y_max = getattr(glyph, "yMax", None)
+            if None in (x_min, y_min, x_max, y_max):
+                continue
+        if n_contours == 0:
+            continue
+        if bbox is None:
+            bbox = [x_min, y_min, x_max, y_max]
+        else:
+            bbox[0] = min(bbox[0], x_min)
+            bbox[1] = min(bbox[1], y_min)
+            bbox[2] = max(bbox[2], x_max)
+            bbox[3] = max(bbox[3], y_max)
+        if metrics is not None:
+            advance, lsb = metrics[i]
+            width = x_max - x_min
+            rsb = advance - lsb - width
+            extent = lsb + width
+            min_lsb = lsb if min_lsb is None else min(min_lsb, lsb)
+            min_rsb = rsb if min_rsb is None else min(min_rsb, rsb)
+            x_extent = extent if x_extent is None \
+                else max(x_extent, extent)
+    advance_max = max((adv for adv, _lsb in metrics), default=None) \
+        if metrics is not None else None
+    return (tuple(bbox) if bbox is not None else None,
+            advance_max, min_lsb, min_rsb, x_extent)
+
+
+def _hhea_declared(font: TTFont):
+    """hhea 4欄の現在値。実体化せずに読めなければ None。"""
+    hhea, raw = _table_state(font, "hhea")
+    if hhea is not None:
+        try:
+            return (int(hhea.advanceWidthMax),
+                    int(hhea.minLeftSideBearing),
+                    int(hhea.minRightSideBearing),
+                    int(hhea.xMaxExtent))
+        except Exception:
+            return None
+    if raw is not None and len(raw) >= 18:
+        return struct.unpack_from(">Hhhh", raw, 10)
+    return None
+
+
 # --- 定数畳み込み (compiler52/53 共用) --------------------------------------
 #
 # compiler53: 定数スタック模擬が2箇所 (保持 FDEF ID 証明
@@ -4104,6 +4271,40 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                                     outline_comp_elements)
     maxp.maxComponentDepth = max(maxp.maxComponentDepth,
                                  outline_comp_depth)
+    # compiler57: head バウンディングボックスと hhea 4欄
+    # (advanceWidthMax/minLeftSideBearing/minRightSideBearing/
+    # xMaxExtent) も実態を包含する方向へだけ広げる (仕様5.7.8節は
+    # 保持と定めるが、宣言が実態を包含しない破損入力の保持は
+    # compiler56 の輪郭・点数系と同形の安全側でない既存受理で
+    # ある)。宣言が実態を包含する正常入力では何も変わらず、
+    # hhea/hmtx も実体化しない (実体化すると再コンパイルで
+    # バイトが変わる書体がある)。metrics 明示時は上の分岐が
+    # 実態値を書いているため広げても不変である。診断追加は無い。
+    (head_bbox, advance_max, min_lsb, min_rsb,
+     x_extent) = _metrics_requirements(font)
+    if head_bbox is not None and "head" in font:
+        head = font["head"]
+        head.xMin = min(head.xMin, head_bbox[0])
+        head.yMin = min(head.yMin, head_bbox[1])
+        head.xMax = max(head.xMax, head_bbox[2])
+        head.yMax = max(head.yMax, head_bbox[3])
+    declared = _hhea_declared(font)
+    if declared is not None:
+        widened = (
+            declared[0] if advance_max is None
+            else max(declared[0], advance_max),
+            declared[1] if min_lsb is None
+            else min(declared[1], min_lsb),
+            declared[2] if min_rsb is None
+            else min(declared[2], max(-32768, min_rsb)),
+            declared[3] if x_extent is None
+            else max(declared[3], min(32767, x_extent)),
+        )
+        if widened != declared:
+            hhea = font["hhea"]
+            (hhea.advanceWidthMax, hhea.minLeftSideBearing,
+             hhea.minRightSideBearing,
+             hhea.xMaxExtent) = widened
 
 
 # --- 原子的出力 (B15) -------------------------------------------------------

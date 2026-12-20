@@ -44,8 +44,13 @@ SAZANAMI = (WORKSPACE / "projects/github-review/OpenSyobonAction"
             / "res/sazanami-gothic.ttf")
 DEJAVU = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
 # compiler8 実測アンカー (高速化前の出力と同一であること)。
+# compiler57 旧期待追随: Sazanami の hhea.minRightSideBearing
+# 宣言 -51 はグリフヘッダ bbox 基準の実態 -53 (copyright /
+# registered のヘッダが座標より左右1ずつ広い) を包含しておらず、
+# head/hhea 宣言修復で -53 へ広がるためアンカーを更新した
+# (変化は同欄とチェックサムのみ。期待の緩和ではない)。
 EXTREMES_KANJI_SHA256 = (
-    "e4ccde9fb0e16c81c7c69830f635d091332b3271f9af91ff65b28cedc25a7bf1")
+    "755a4630cc12fac97bc0009807ff88a4638412bf5f686e64154994bad36a4748")
 RESULTS = []
 
 

@@ -149,7 +149,7 @@ gated_coded = ex.gated_coded_surface_analysis(
 gated_band = ex.gated_band_surface_analysis(
     clauses, amb, analysis)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:30000]  # widened compiler50 (header grew)  # widened compiler47 (header grew)  # widened compiler37 (header grew)  # widened compiler33 (header grew)
+lean_head = lean[:40000]  # widened compiler57 (header grew)
 pairs = gated_band["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 apairs_rows = gated_band["amb_pairs"]

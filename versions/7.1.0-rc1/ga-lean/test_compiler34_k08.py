@@ -207,7 +207,7 @@ gated_band6_tokenless = \
 gated_band7 = ex.gated_band7_surface_analysis(
     clauses, amb, analysis)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:30000]  # widened compiler50 (header grew)  # widened compiler47 (header grew)  # widened compiler42 (header grew)
+lean_head = lean[:40000]  # widened compiler57 (header grew)
 pairs = gated_band7["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 apairs = gated_band7["amb_pairs"]
