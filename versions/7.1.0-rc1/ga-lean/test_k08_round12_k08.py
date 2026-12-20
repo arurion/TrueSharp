@@ -277,10 +277,10 @@ check("lean section signal + nonvacuity witness, no sorry",
                         lean, re.M))
 check("lean header: round12 section signal + UNADJUDICATED "
       "residual + df-dependent boundary",
-      "round 12 adds" in lean[:26000]  # widened compiler37 (header grew)
-      and "section: same spec section" in lean[:26000]
-      and "UNADJUDICATED" in lean[:26000]
-      and "NOT established" in lean[:26000])
+      "round 12 adds" in lean[:27000]  # widened compiler47 (header grew)  # widened compiler37 (header grew)
+      and "section: same spec section" in lean[:27000]  # widened compiler47 (header grew)
+      and "UNADJUDICATED" in lean[:27000]  # widened compiler47 (header grew)
+      and "NOT established" in lean[:27000])
 
 # --- main section-only adjudication (137 pairs, 50 groups) -----
 MAIN_ADJ = {
@@ -605,7 +605,7 @@ for pad, sec, want in ((4, 0, "weak-surface"),
           f"pair in {want}", got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:26000]  # widened compiler41 (header grew)  # compiler21 header, widened compiler26
+head = main[:27000]  # widened compiler47 (header grew)  # widened compiler41 (header grew)  # compiler21 header, widened compiler26
 check("main header: round12 section subset/residual, "
       "not a proof",
       "Round 12 (K08)" in head

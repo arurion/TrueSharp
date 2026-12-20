@@ -231,7 +231,7 @@ gated_band7_must_coded_only = \
     ex.gated_band7_must_coded_only_surface_analysis(
         clauses, amb, analysis)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:26000]
+lean_head = lean[:27000]  # widened compiler47 (header grew)
 pairs = gated_band7_must_coded_only["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 surface = set(analysis["surface"])

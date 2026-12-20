@@ -13720,7 +13720,21 @@ class Compiler:
                 max_storage=result.resource.get('generated_storage', 0),
                 max_stack=max(32, result.resource.get('peak', 0)),
                 max_twilight=result.resource.get('twilight', 0),
-                max_fdefs=80,
+                # maxFunctionDefs (spec 5.2) is the reachable
+                # user functions plus referenced helpers, the
+                # resource_stage function_count (TH110 basis).
+                # It was hard-coded 80 (compiler47), so a
+                # program with 81+ emitted FDEFs shipped with
+                # maxFunctionDefs=80 and the VM could reject
+                # or misallocate the excess definitions -- the
+                # same counted-but-not-output shape as the
+                # twilight (compiler40) and CVT (compiler46)
+                # requirements.  The 80 floor is kept as a
+                # safe-side excess (like maxZones=2 and the
+                # maxStackElements floor of 32) so forms at or
+                # below 80 keep their bytes.
+                max_fdefs=max(80, result.resource.get(
+                    'function_count', 0)),
                 gasp_value=self.gasp_value())
             with open(path, 'rb') as fh:
                 result.font_bytes = fh.read()

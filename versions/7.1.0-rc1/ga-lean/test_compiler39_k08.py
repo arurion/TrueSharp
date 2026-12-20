@@ -146,7 +146,7 @@ amb_channel = {(a, b) for rows in (
 th = ex.th_emit_analysis(clauses, amb, amb_channel)
 marked = ex.marked_amb_analysis(spec_text, clauses)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:26000]
+lean_head = lean[:27000]  # widened compiler47 (header grew)
 pairs = th["main_pairs"]
 mpairs = [(a, b) for a, b, _c in pairs]
 

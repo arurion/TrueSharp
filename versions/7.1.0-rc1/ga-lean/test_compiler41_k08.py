@@ -139,7 +139,7 @@ outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 near = ex.share_nothing_near_analysis(clauses, amb)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:26000]
+lean_head = lean[:27000]  # widened compiler47 (header grew)
 mpairs = near["main_mid"]
 apairs = near["amb_mid"]
 

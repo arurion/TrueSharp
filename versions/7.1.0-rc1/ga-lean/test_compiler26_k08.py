@@ -127,7 +127,7 @@ amb_covered = amb_channel | {
 gated_coded = ex.gated_coded_surface_analysis(
     clauses, amb, analysis, amb_covered)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:26000]  # widened compiler37 (header grew)  # widened compiler33 (header grew)
+lean_head = lean[:27000]  # widened compiler47 (header grew)  # widened compiler37 (header grew)  # widened compiler33 (header grew)
 pairs = gated_coded["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 surface = set(analysis["surface"])
