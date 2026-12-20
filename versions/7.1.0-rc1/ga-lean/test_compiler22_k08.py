@@ -128,7 +128,7 @@ amb_an = ex.ambiguous_analysis(clauses, amb, analysis)
 outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:27000]  # widened compiler47 (header grew)  # widened compiler37 (header grew)
+lean_head = lean[:30000]  # widened compiler50 (header grew)  # widened compiler47 (header grew)  # widened compiler37 (header grew)
 
 # --- universe partition ---------------------------------------
 # Round23 integration (compiler25 DSIG + K05 WS may-write):

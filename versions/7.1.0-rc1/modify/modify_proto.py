@@ -1450,6 +1450,303 @@ def _check_orphan_references(font: TTFont, plan: "Plan",
         [fid for gid, fid in fdef_maxima if gid not in removed],
         default=-1)
 
+# --- 保持コードの定数資源要求 (compiler50) ---------------------------------
+#
+# 資源計上の対称性監査の続き。compiler48 maxZones・49 fpgm=keep の
+# maxFunctionDefs と同形に、保持コードの実使用が宣言値を超える破損
+# 入力が素通しされていた (実測: RS[100] を含む保持 prep に
+# maxStorage=1、RCVT[100] に cvt 1件/テーブル無し、IDEF 1件に
+# maxInstructionDefs=0、ピーク50の保持 prep に maxStackElements=1
+# のいずれも受理・生成され、宣言が実態より小さいまま出力された)。
+# Storage/CVT は宣言だけでなく割当ベース (BaseStorage/BaseCVT) も
+# 宣言値から決まるため、新規割当が保持スロット/エントリへ重なり
+# 得た。ここでは定数添字で証明できる範囲だけを数え、ベースと宣言
+# を実態まで上げる。宣言が実態以上の正常入力では何も変わらない
+# (生成バイト不変)。動的添字・負添字・65,535以上の定数添字、
+# 保持 Zone 0 点 (maxTwilightPoints)、警告付きスタックピークは
+# 証明できないため残FAILとする。
+
+# 定数資源走査の対象 opcode が命令列に現れるかの高速ゲート。
+# MIRP (0xE0..0xFF) は最大バイトで見る。
+_RESOURCE_OPS = (0x42, 0x43,                    # WS, RS
+                 0x3E, 0x3F, 0x44, 0x45, 0x70,  # MIAP, WCVTP, RCVT, WCVTF
+                 0x73, 0x74, 0x75,              # DELTAC1-3
+                 0x89)                          # IDEF
+
+# 固定スタック効果 (pops, pushes)。特殊命令 (PUSH 系・分岐・呼出・
+# loop 系・CLEAR/DUP/SWAP/ROLL/CINDEX/MINDEX/DEPTH・FDEF/IDEF・
+# DELTA 系) は走査側で個別処理し、ここには入れない。
+_CONST_EFFECT: dict[int, tuple[int, int]] = {}
+for _op in (0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B, 0x27, 0x3A, 0x3B,
+            0x48, 0x81, 0x82, 0x86, 0x87, 0x8E):
+    _CONST_EFFECT[_op] = (2, 0)
+_CONST_EFFECT[0x0F] = (5, 0)                    # ISECT
+for _op in (0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x1A,
+            0x1D, 0x1E, 0x1F, 0x21, 0x29, 0x2E, 0x2F, 0x34, 0x35,
+            0x36, 0x37, 0x5E, 0x5F, 0x76, 0x77, 0x7E, 0x7F, 0x85,
+            0x8D):
+    _CONST_EFFECT[_op] = (1, 0)
+for _op in (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x0E, 0x18, 0x19,
+            0x30, 0x31, 0x3D, 0x4D, 0x4E, 0x7A, 0x7C, 0x7D):
+    _CONST_EFFECT[_op] = (0, 0)
+for _op in (0x46, 0x47, 0x88):                  # GC, GETINFO
+    _CONST_EFFECT[_op] = (1, 1)
+for _op in (0x49, 0x4A):                        # MD
+    _CONST_EFFECT[_op] = (2, 1)
+for _op in (0x4B, 0x4C):                        # MPPEM, MPS
+    _CONST_EFFECT[_op] = (0, 1)
+for _op in (0x0C, 0x0D):                        # GPV, GFV
+    _CONST_EFFECT[_op] = (0, 2)
+for _op in range(0xC0, 0xE0):                   # MDRP
+    _CONST_EFFECT[_op] = (1, 0)
+# 二項・単項演算は定数畳み込み対象を除き (pops, 1) で未知化する。
+for _op in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x5A, 0x5B,
+            0x62, 0x63):
+    _CONST_EFFECT[_op] = (2, 1)
+for _op in (0x56, 0x57, 0x5C, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B,
+            0x6C, 0x6D, 0x6E, 0x6F):
+    _CONST_EFFECT[_op] = (1, 1)
+
+# 資源参照 opcode -> 添字のスタック位置 (頂上から数えた負添字)。
+_STORAGE_INDEX_POS = {0x42: -2, 0x43: -1}       # WS, RS
+_CVT_INDEX_POS = {0x3E: -1, 0x3F: -1,          # MIAP[0/1] ([point, cvt])
+                  0x44: -2, 0x70: -2,          # WCVTP, WCVTF ([index, value])
+                  0x45: -1}                    # RCVT
+_DELTA_CVT_OPS = {0x73, 0x74, 0x75}             # DELTAC1-3
+_DELTA_POINT_OPS = {0x5D, 0x71, 0x72}           # DELTAP1-3
+_LOOP_OPS = {0x32, 0x33, 0x38, 0x39, 0x3C, 0x80}  # SHP/SHPIX/IP/ALIGNRP/FLIPPT
+# 意味が確定しない opcode は走査を止める (そこまでの要求は数える)。
+_CONST_STOP_OPS = ({0x28, 0x4F, 0x7B, 0x83, 0x84, 0x8F, 0x90}
+                   | set(range(0x92, 0xB0)))
+
+
+def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
+    """命令列の定数資源要求 (storage_req, cvt_req, idef_count)。
+
+    定数スタック (int または未知 None) を模擬し、WS/RS・CVT 参照・
+    MIRP・DELTAC の定数添字と IDEF の個数を数える。証明できない
+    形 (動的添字、呼出・loop・ジャンプ・分岐合流で未知化した
+    スタック、予約 opcode 以後) は数えずに落とす (過小側のみ)。
+    要求量は添字+1 を 65,535 で頭打ちとする (それ以上の定数添字は
+    uint16 宣言では賄えず残FAIL)。FDEF/IDEF 本体は入口スタック
+    未知の新セグメントとして走査する。
+    """
+    if not bc or (max(bc) < 0xE0
+                  and not any(op in bc for op in _RESOURCE_OPS)):
+        return (0, 0, 0)
+    storage_req = cvt_req = idef_count = 0
+    stack: list[int | None] = []
+    saved: list[list[int | None]] = []
+    defined: set[int] = set()
+
+    def record(req: int, idx: int | None) -> int:
+        if idx is not None and idx >= 0:
+            return min(65535, max(req, idx + 1))
+        return req
+
+    def pad(n: int) -> None:
+        if len(stack) < n:
+            stack[:0] = [None] * (n - len(stack))
+
+    i = 0
+    while i < len(bc):
+        op = bc[i]
+        i += 1
+        if 0xB0 <= op <= 0xB7:                  # PUSHB[n]
+            n = op - 0xAF
+            if i + n > len(bc):
+                break
+            stack.extend(bc[i:i + n])
+            i += n
+            continue
+        if 0xB8 <= op <= 0xBF:                  # PUSHW[n]
+            n = op - 0xB7
+            if i + 2 * n > len(bc):
+                break
+            for k in range(n):
+                stack.append(struct.unpack(
+                    ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+            i += 2 * n
+            continue
+        if op in (0x40, 0x41):                  # NPUSHB / NPUSHW
+            if i >= len(bc):
+                break
+            n = bc[i]
+            i += 1
+            size = n if op == 0x40 else 2 * n
+            if i + size > len(bc):
+                break
+            if op == 0x40:
+                stack.extend(bc[i:i + n])
+            else:
+                for k in range(n):
+                    stack.append(struct.unpack(
+                        ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
+            i += size
+            continue
+        if op in defined:
+            # 同一命令列内で IDEF 再定義された opcode は効果不明。
+            stack.clear()
+            continue
+        if op in _CONST_STOP_OPS:
+            break
+        if op == 0x89:                          # IDEF
+            idef_count += 1
+            pad(1)
+            opcode = stack.pop()
+            if opcode is not None:
+                if opcode in (0x40, 0x41, 0x89) \
+                        or 0xB0 <= opcode <= 0xBF:
+                    # PUSH 系・IDEF 自体の再定義は以後の復号が
+                    # 確定しないため走査を止める。
+                    break
+                defined.add(opcode)
+            saved.append(stack)
+            stack = []
+            continue
+        if op == 0x2C:                          # FDEF
+            pad(1)
+            stack.pop()
+            saved.append(stack)
+            stack = []
+            continue
+        if op == 0x2D:                          # ENDF
+            stack = saved.pop() if saved else []
+            continue
+        if op in _STORAGE_INDEX_POS:
+            pos = _STORAGE_INDEX_POS[op]
+            pad(-pos)
+            storage_req = record(storage_req, stack[pos])
+            pops, pushes = (2, 0) if op == 0x42 else (1, 1)
+            del stack[len(stack) - pops:]
+            stack.extend([None] * pushes)
+            continue
+        if op in _CVT_INDEX_POS or op >= 0xE0:  # CVT 参照 / MIRP ([point, cvt])
+            pos = _CVT_INDEX_POS.get(op, -1)
+            pad(-pos)
+            cvt_req = record(cvt_req, stack[pos])
+            pops, pushes = (1, 1) if op == 0x45 else (2, 0)
+            del stack[len(stack) - pops:]
+            stack.extend([None] * pushes)
+            continue
+        if op in _DELTA_CVT_OPS or op in _DELTA_POINT_OPS:
+            # 頂上が件数 k、その下に (引数, 添字) が k 組
+            # (compiler46 の DELTAC 順序と同一)。
+            pad(1)
+            k = stack[-1]
+            if k is None or k < 0 or len(stack) < 2 * k + 1:
+                stack.clear()
+                continue
+            if op in _DELTA_CVT_OPS:
+                for j in range(k):
+                    cvt_req = record(cvt_req, stack[-2 - 2 * j])
+            del stack[len(stack) - (2 * k + 1):]
+            continue
+        if op in (0x60, 0x61, 0x8B, 0x8C):      # ADD/SUB/MAX/MIN
+            pad(2)
+            b, a = stack.pop(), stack.pop()
+            value = None
+            if a is not None and b is not None:
+                value = {0x60: a + b, 0x61: a - b,
+                         0x8B: max(a, b), 0x8C: min(a, b)}[op]
+                if not (-2**31 <= value < 2**31):
+                    value = None
+            stack.append(value)
+            continue
+        if op in (0x64, 0x65):                  # ABS/NEG
+            pad(1)
+            a = stack.pop()
+            value = None
+            if a is not None and a != -2**31:
+                value = abs(a) if op == 0x64 else -a
+            stack.append(value)
+            continue
+        if op == 0x20:                          # DUP
+            pad(1)
+            stack.append(stack[-1])
+            continue
+        if op == 0x22:                          # CLEAR
+            stack.clear()
+            continue
+        if op == 0x23:                          # SWAP
+            pad(2)
+            stack[-1], stack[-2] = stack[-2], stack[-1]
+            continue
+        if op == 0x24:                          # DEPTH
+            stack.append(None)
+            continue
+        if op == 0x25:                          # CINDEX
+            pad(1)
+            k = stack[-1]
+            stack[-1] = stack[-1 - k] if (
+                k is not None and 1 <= k < len(stack)) else None
+            continue
+        if op == 0x26:                          # MINDEX
+            pad(1)
+            k = stack.pop()
+            if k is not None and 1 <= k <= len(stack):
+                stack.append(stack.pop(len(stack) - k))
+            else:
+                stack.clear()
+            continue
+        if op == 0x8A:                          # ROLL
+            pad(3)
+            stack[-3], stack[-2], stack[-1] = \
+                stack[-2], stack[-1], stack[-3]
+            continue
+        if op == 0x58:                          # IF (cond を pop)
+            pad(1)
+            stack.pop()
+            continue
+        if op in (0x1B, 0x59):                  # ELSE/EIF: 合流は未知
+            stack.clear()
+            continue
+        if op in (0x1C, 0x78, 0x79, 0x2A, 0x2B, 0x91) \
+                or op in _LOOP_OPS:
+            # ジャンプ・呼出・GETVARIATION・loop 系は深度も値も
+            # 確定しないため未知化する (要求は数えない)。
+            stack.clear()
+            continue
+        effect = _CONST_EFFECT.get(op)
+        if effect is None:
+            break
+        pops, pushes = effect
+        pad(pops)
+        if pops:
+            del stack[len(stack) - pops:]
+        stack.extend([None] * pushes)
+    return (storage_req, cvt_req, idef_count)
+
+
+def _retained_resource_requirements(
+        font: TTFont, modes: dict[str, str],
+        targets: set[int] | None = None,
+        stack_declared: int | None = None) -> tuple[int, int, int, int]:
+    """保持コードの (storage_req, cvt_req, idef_count, peak_req)。
+
+    targets=None は計画段用で、glyph_instr=replace の対象が未確定
+    なため全グリフを保持候補として保守的に数える (宣言が実態以上
+    の正常入力ではベース・宣言とも不変)。peak_req は stack_declared
+    を渡した場合のみ、命令長が宣言を超える保持命令列について
+    警告なし stackpeak の頂上ピークで数える (関数本体ピークと
+    呼出深度の合成は含まない下界。警告付き・無界は数えない)。
+    """
+    storage_req = cvt_req = idef_count = peak_req = 0
+    for _label, bc, _is_fpgm, _gid, _name in _retained_chunks(
+            font, modes, targets if targets is not None else set()):
+        if bc is None:
+            continue
+        s_req, c_req, i_count = _scan_constant_resources(bc)
+        storage_req = max(storage_req, s_req)
+        cvt_req = max(cvt_req, c_req)
+        idef_count += i_count
+        if stack_declared is not None and len(bc) > stack_declared:
+            hit = existing_exit_residual(bc)
+            if hit is not None:
+                peak_req = max(peak_req, hit[0])
+    return (storage_req, cvt_req, idef_count, peak_req)
+
+
 # --- 計画 (B10, B12) --------------------------------------------------------
 
 def plan_bases(font: TTFont, config: ModifyConfig,
@@ -1467,11 +1764,20 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # コンポーネント混在: ベースはコンポーネントごとに決める。
     # Storage は保持される既存命令 (fpgm/prep/glyph のいずれか keep 系)
     # が使う可能性があるため、その場合は既存 maxStorage の後ろから。
+    # compiler50: 宣言が保持コードの定数添字実使用より小さい破損
+    # 入力では、宣言値の後ろから割り当てると保持スロット/エントリ
+    # へ重なるため、ベースは実使用要求量まで上げる (仕様5.7節の
+    # BaseStorage「既存コードが使用し得るスロット範囲の直後」の
+    # 前提を実態で満たす。宣言が実態以上なら従来どおり不変)。
+    retained_storage_req, retained_cvt_req, _idef, _peak = \
+        _retained_resource_requirements(font, modes)
     base_fdef = existing_max_fdef(font) + 1 if modes["fpgm"] == "keep-append" else 0
-    base_cvt = (len(font["cvt "].values) if "cvt " in font else 0) \
+    base_cvt = max(len(font["cvt "].values) if "cvt " in font else 0,
+                   retained_cvt_req) \
         if modes["cvt"] == "keep-append" else 0
     kept_code = any(modes[c] != "replace" for c in ("fpgm", "prep", "glyph_instr"))
-    base_storage = font["maxp"].maxStorage if kept_code else 0
+    base_storage = max(font["maxp"].maxStorage, retained_storage_req) \
+        if kept_code else 0
 
     # Storage[0] / stab 共存 (B12)
     stab_slot: int | None = None
@@ -1878,6 +2184,27 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
             TH073, "gasp=keep で置換内容が与えられた"
             " (gasp=replace を使うこと)")
 
+    # compiler50: 変更前の保持コードから定数資源要求を数える。
+    # 宣言 (maxStorage/cvt 件数/maxInstructionDefs/maxStackElements)
+    # が保持実使用より小さい破損入力では、出力宣言と cvt 件数を
+    # 実態まで上げる (ベース側の整合は plan_bases)。Payload 側の
+    # Storage/CVT 添字は呼出側の資源申告 (new_storage/payload.cvt)
+    # の範囲であり数えないが、IDEF は申告フィールドが無いため
+    # 適用される Payload 分も数える。宣言が実態以上なら不変。
+    (retained_storage_req, retained_cvt_req, retained_idef_count,
+     retained_peak_req) = _retained_resource_requirements(
+         font, modes, targets=set(payload.glyph_instr),
+         stack_declared=font["maxp"].maxStackElements)
+    payload_idef_count = 0
+    for _mode, _bc in ((modes["fpgm"], payload.fpgm),
+                       (modes["prep"], payload.prep)):
+        if _mode != "keep" and _bc:
+            payload_idef_count += _scan_constant_resources(_bc)[2]
+    if modes["glyph_instr"] != "keep":
+        for _bc in payload.glyph_instr.values():
+            if _bc:
+                payload_idef_count += _scan_constant_resources(_bc)[2]
+
     # Existing-part residual composition for maxStackElements
     # (K06 round9): Keep+Append added parts run on the depth
     # the existing part leaves (+ GS_INIT push).  The direct
@@ -1953,12 +2280,31 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
         elif "cvt " in font:
             del font["cvt "]
     elif modes["cvt"] == "keep-append" and payload.cvt:
-        if "cvt " in font:
-            font["cvt "].values = array('h', list(font["cvt "].values) + list(payload.cvt))
-        else:
+        # compiler50: BaseCVT は保持定数参照の実使用まで上がり得る
+        # ため、新規エントリは BaseCVT 位置へ置く (不足分は 0 で
+        # パディング。BaseCVT == 既存件数の正常入力では従来どおり)。
+        existing_values = list(font["cvt "].values) \
+            if "cvt " in font else []
+        if len(existing_values) < plan.base_cvt:
+            existing_values += [0] * (plan.base_cvt
+                                      - len(existing_values))
+        if "cvt " not in font:
             from fontTools.ttLib.tables._c_v_t import table__c_v_t
             font["cvt "] = table__c_v_t()
-            font["cvt "].values = array('h', payload.cvt)
+        font["cvt "].values = array(
+            'h', existing_values + list(payload.cvt))
+    if modes["cvt"] != "replace" and retained_cvt_req:
+        # compiler50: 保持定数 CVT 参照が既存件数を超える破損入力
+        # では、範囲外参照のまま出力せず 0 エントリで賄う
+        # (compiler46 の生成側パディングと同形。cvt=replace では
+        # 保持 CVT 参照自体が孤立参照として TH073 で止まる)。
+        current = list(font["cvt "].values) if "cvt " in font else []
+        if len(current) < retained_cvt_req:
+            if "cvt " not in font:
+                from fontTools.ttLib.tables._c_v_t import table__c_v_t
+                font["cvt "] = table__c_v_t()
+            font["cvt "].values = array(
+                'h', current + [0] * (retained_cvt_req - len(current)))
 
     # gasp: replace 指定時のみ置換する (既定 keep)。内容未指定は矛盾として
     # TH073、空リストはテーブル削除。behavior は下位4ビットのみ許容する。
@@ -2090,8 +2436,16 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                               plan.base_storage + payload.new_storage)
     else:
         maxp.maxStorage = payload.new_storage
+    # compiler50: 保持定数 Storage 参照・警告なし保持ピーク・
+    # IDEF 実数が宣言を超える破損入力では宣言を実態まで上げる
+    # (全 replace で BaseStorage=0 の場合も保持非対象グリフ分を
+    # 賄う。宣言が実態以上なら不変で正常入力のバイトは変わらない)。
+    maxp.maxStorage = max(maxp.maxStorage, retained_storage_req)
     maxp.maxStackElements = max(maxp.maxStackElements,
-                                composed_max_stack)
+                                composed_max_stack, retained_peak_req)
+    maxp.maxInstructionDefs = max(
+        maxp.maxInstructionDefs,
+        retained_idef_count + payload_idef_count)
     maxp.maxTwilightPoints = max(maxp.maxTwilightPoints, payload.max_twilight)
     # maxZones は maxTwilightPoints と連動する (仕様5.2節の式:
     # twilight>0 なら2、0なら1。5.7.8節は生成要求量と既存値の

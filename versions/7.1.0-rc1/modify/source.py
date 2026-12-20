@@ -700,7 +700,15 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     if config is not None:
         kept_code = any(config.component_mode(c) != "replace"
                         for c in ("fpgm", "prep", "glyph_instr"))
-        base_storage = font["maxp"].maxStorage if kept_code else 0
+        # compiler50: plan_bases と同一に、保持定数 Storage 参照の
+        # 実使用が宣言を超える破損入力ではベースを実態まで上げる
+        # (TH116 の既存スロット範囲判定を割当ベースと一致させる)。
+        modes = {c: config.component_mode(c)
+                 for c in ("fpgm", "prep", "cvt", "glyph_instr", "gasp")}
+        retained_req = mp._retained_resource_requirements(
+            font, modes)[0] if kept_code else 0
+        base_storage = max(font["maxp"].maxStorage, retained_req) \
+            if kept_code else 0
     try:
         _check_asm_relocatable(src, base_storage)
     except gen.GenerateError as e:
