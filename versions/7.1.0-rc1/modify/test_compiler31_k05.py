@@ -279,9 +279,12 @@ def main() -> int:
             ('RTG_ODD受理',
              'asm { RTG[]; PUSHW[0] 192; ODD[]; PUSHB[0] 1; '
              'ADD[]; SLOOP[]; PUSHB[1] 0, 1; SHP[1]; }', []),
-            ('setter無しODD_TH115',
+            # compiler38 で期待変更: 入口 RTG が生成経路で
+            # 証明できるため setter 無しでも均衡形を受理する。
+            # 旧期待 TH115 は入口丸め未証明を固定していた。
+            ('setter無しODD_入口RTG受理',
              'asm { PUSHW[0] 192; ODD[]; PUSHB[0] 1; ADD[]; '
-             'SLOOP[]; PUSHB[1] 0, 1; SHP[1]; }', ['TH115']),
+             'SLOOP[]; PUSHB[1] 0, 1; SHP[1]; }', []),
             ('RTG同点ODD_TH115',
              'asm { RTG[]; PUSHB[0] 32; ODD[]; PUSHB[0] 1; '
              'ADD[]; SLOOP[]; PUSHB[1] 0, 1; SHP[1]; }',

@@ -193,6 +193,20 @@ def main() -> int:
               f"({codes(src)})")
 
     # --- 証明できない形: TH115 維持 ---
+    # compiler38 で期待変更: 入口 RTG が生成経路で証明
+    # できるようになったため、呼出なし・Shiftのみ・may/
+    # 純粋/条件付き呼出後・ループ内/後・別グリフ・prep
+    # 呼出等の均衡形は受理へ移った (入口証明の詳細は
+    # test_compiler38_k05)。return 後と ROFF/SROUND
+    # 上書きは TH115 のまま。
+    accepted38 = {
+        '呼出なし_ODD', 'Shiftのみ_ODD', 'may推移呼出_ODD',
+        '純粋呼出_ODD', '条件付き呼出後_ODD',
+        'then呼出_else_ODD', '短絡右辺呼出_ODD',
+        'while_ODD後呼出', 'while本体内呼出後_ODD',
+        'for_update呼出_ODD本体', 'for_update呼出後_ODD',
+        '入れ子_ODD後外側呼出', '別グリフ呼出_ODD',
+        'prep呼出_glyph_ODD'}
     for name, src in [
             ('呼出なし_ODD',
              f'glyph("A") {{ {ODD} {ALIGN} }}'),
@@ -264,8 +278,9 @@ def main() -> int:
             ('呼出_SROUND_ODD',
              glyph(CALL + ' '
                    + wrap("PUSHB[0] 64; SROUND[];")))]:
-        check(f"TH115維持: {name}", codes(src) == ['TH115'],
-              f"({codes(src)})")
+        want = [] if name in accepted38 else ['TH115']
+        check(f"TH115維持/入口証明: {name}",
+              codes(src) == want, f"({codes(src)})")
 
     # --- 違法配置・定数式位置: 診断が残り受理にならない ---
     for name, src, want in [
@@ -300,13 +315,15 @@ def main() -> int:
                 ('Modify_呼出_ODD',
                  f'fpgm {{ {F} }} glyph("H") '
                  f'{{ {CALL} {ODD} {mal} }}', True),
+                # compiler38: 既定 keep-append の GS_INIT で
+                # 入口 RTG が証明でき受理へ移った。
                 ('Modify_呼出なし_ODD',
-                 f'glyph("H") {{ {ODD} {mal} }}', False),
+                 f'glyph("H") {{ {ODD} {mal} }}', True),
                 ('Modify_条件付き呼出_ODD',
                  f'fpgm {{ {F} }} glyph("H") {{ compute '
                  f'{{ var a: int = 1; if (a == 1) '
                  f'{{ var y: int = f(); }} }} '
-                 f'{ODD} {mal} }}', False)]:
+                 f'{ODD} {mal} }}', True)]:
             try:
                 srcmod.modify_source(
                     dejavu, str(Path(td) / 'out.ttf'),

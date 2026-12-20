@@ -828,7 +828,7 @@ for pad, want_ws, want_over in ((4, 1, 0), (5, 0, 1)):
           and aa["surface_overflow"] == want_over)
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:22000]  # widened round 12, compiler23/28
+head = main[:26000]  # widened round 12, compiler23/28/38
 check("main header: round10 weak/rare/union/overflow + "
       "regenerate at integration, not a proof",
       "Round 10 (K08)" in head

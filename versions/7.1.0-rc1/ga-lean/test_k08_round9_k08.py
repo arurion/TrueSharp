@@ -148,7 +148,7 @@ amb_row_re = re.compile(
     r"(?:true|false), (?:true|false), \d+, "
     r"\[([0-9, ]*)\], \[[0-9, ]*\], " + STR +
     r", \d+, \d+, \d+, \[[0-9, ]*\], \[([0-9, ]*)\], "
-    r"\[[0-9, ]*\], \[[0-9, ]*\], \d+, \d+, (\d+)⟩")
+    r"\[[0-9, ]*\], \[[0-9, ]*\], \d+, \d+, (\d+), \d+⟩")  # +compiler38 mask field
 
 
 def nums(s):
@@ -341,7 +341,7 @@ check("synthetic: promoted prohibitions counted, changelog "
       f"amb={[a['amb_name'] for a in synth_amb]}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:22000]  # widened round 12, compiler23/28
+head = main[:26000]  # widened round 12, compiler23/28/38
 check("main header: round9 promotion + amb layer + residual "
       "UNADJUDICATED + regenerate at integration, not a proof",
       "Round 9 (K08)" in head

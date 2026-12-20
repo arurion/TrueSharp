@@ -1250,7 +1250,7 @@ def preserve_scan_seq():
 class Compiler:
     def __init__(self, src: str, contours=None, asm_call_unknown=False,
                  known_glyph_names=None, selector_band=20,
-                 cap_ref=None):
+                 cap_ref=None, entry_states=None):
         self.src = src
         # Modify Profile: existing FDEFs occupy the low function IDs
         # (BaseFDEF offset), so an absolute asm CALL/LOOPCALL target
@@ -1258,6 +1258,28 @@ class Compiler:
         # stack effect is MayLeakAsm-unknown; the profile phase then
         # rejects the absolute reference itself (TH073).
         self.asm_call_unknown = asm_call_unknown
+        # Proven asm entry state per context (compiler38):
+        # entry_states maps 'glyph'/'prep'/'fn' to True when the
+        # generation path proves the initial GS (loop=1,
+        # ZP=[1,1,1], round=RTG) at that context's head, False
+        # when it does not.  Standalone proves all three (VM
+        # initial GS at prep, prep-exit RestoreDefaultGS or the
+        # VM initial GS at glyph Phase 3, entry RestoreDefaultGS
+        # in a direct-asm fn; spec 5.2 initial state).  Modify
+        # depends on the component modes (keep-append GS_INIT,
+        # replace from the VM initial GS, kept existing prep
+        # proving nothing), so modify/source derives the map
+        # from the config; a Modify caller that passes nothing
+        # gets only the fn entry (entry RestoreDefaultGS in the
+        # generated FDEF) and unknown glyph/prep entries.
+        if entry_states is None:
+            entry_states = {'glyph': not asm_call_unknown,
+                            'prep': not asm_call_unknown,
+                            'fn': True}
+        self.entry_states = {
+            ctx: (self._ASM_STATE_INIT if entry_states.get(ctx)
+                  else self._ASM_STATE_UNKNOWN)
+            for ctx in ('glyph', 'prep', 'fn')}
         # Modify Profile: glyph names that exist in the input font
         # (post names and cmap characters) resolve kerning /
         # metrics / compose component references even without a
@@ -6424,27 +6446,39 @@ class Compiler:
                 i += 1
         return walk, out
 
-    # Proven asm entry state at a context head: loop=1,
-    # ZP=[1,1,1], round mode unknown (compiler32 adds the
-    # round component; the entry mode is not assumed, for
-    # the same reason the tsc entry loop is not -- a setter
-    # in an earlier block, or since compiler37 a proven
-    # resetting call in the scalar stream before the first
-    # block, must prove it).  prep/top starts
-    # from the VM initial GS (fpgm only defines functions);
-    # a glyph Phase 3 scalar stream starts after the
-    # prep-exit GS restore (or the VM initial GS) and
-    # Phase 1/2 geometry, whose SLOOP batches are always
-    # consumed (loop back to 1) and which issues no SZP
-    # except the GS restore itself; a direct-asm fn starts
-    # with RestoreDefaultGS at entry.  Unknown state is
+    # Proven asm entry state at a context head (compiler38,
+    # split by generation path): loop=1, ZP=[1,1,1],
+    # round=RTG, but only where the path proves it
+    # (self.entry_states, derived in __init__ / modify
+    # source from the component modes).  Standalone proves
+    # every context: prep/top starts from the VM initial GS
+    # (fpgm only defines functions), a glyph Phase 3 scalar
+    # stream starts after the prep-exit GS restore (or the
+    # VM initial GS) and Phase 1/2 geometry, whose SLOOP
+    # batches are always consumed (loop back to 1) and
+    # which issues no SZP or round setter, and a direct-asm
+    # fn starts with RestoreDefaultGS at entry (spec 5.2
+    # initial state, round_state=RTG).  Modify proves the
+    # fn entry the same way (the generated FDEF carries the
+    # entry/exit restore), the prep entry under replace
+    # (VM initial GS) and keep-append (GS_INIT before the
+    # added prep), and the glyph entry under keep-append
+    # (GS_INIT) or replace over a proven prep exit; a kept
+    # existing prep proves nothing, so the glyph entry
+    # over it is unknown, loop/ZP included (the former
+    # unconditional loop/ZP INIT accepted a sole SHP
+    # 1-point block there although the kept prep may leave
+    # loop=2).  The tsc raw-column derivation stays
+    # entry-unknown: it is shared with generation paths
+    # that have no entry restore, so a sole raw column is
+    # still MayLeakAsm (safe side).  Unknown state is
     # (None, (None, None, None), None).  The reset state
-    # after a direct-asm fn call is loop=1/ZP=[1,1,1] with
-    # round=RTG, because RestoreDefaultGS (entry and the
-    # shared return label) re-issues RTG; a Shift reset
-    # column re-issues only SZPS 1 / SLOOP 1 and does NOT
-    # restore the round mode (compiler32).
-    _ASM_STATE_INIT = (1, (1, 1, 1), None)
+    # after a direct-asm fn call is the same INIT state,
+    # because RestoreDefaultGS (entry and the shared
+    # return label) re-issues RTG; a Shift reset column
+    # re-issues only SZPS 1 / SLOOP 1 and does NOT restore
+    # the round mode (compiler32).
+    _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG')
     _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG')
     _ASM_STATE_UNKNOWN = (None, (None, None, None), None)
 
@@ -7167,11 +7201,13 @@ class Compiler:
         preceding SZP2=0 was forgotten for twilight accounting.
         Rules (conservative; unproven is unknown, never assumed
         1), by path change from the preceding block.  The
-        first block in a context takes loop/ZP from INIT and
-        its round component from the gap transition over the
-        preceding scalar stream (compiler37: a proven
-        resetting call before it pins RTG, the context entry
-        mode itself is still not assumed):
+        first block in a context starts from the context
+        entry state the generation path proves
+        (self.entry_states, compiler38: INIT with round=RTG
+        where proven, unknown where not, e.g. a Modify glyph
+        over a kept existing prep) and crosses the preceding
+        scalar stream through the same gap transition the
+        later blocks use (compiler37):
         - same path: exit state through the gap transition
           (break/continue/return paths in the gap do not reach
           the block; only the fallthrough state carries);
@@ -7229,7 +7265,9 @@ class Compiler:
         if rec['body'] is not body or rec['span'][1] > span[0]:
             return self._ASM_STATE_UNKNOWN
         prev_path = rec['path']
-        state = self._ASM_STATE_INIT if first else rec['state']
+        entry = self.entry_states.get(
+            rkey[0], self._ASM_STATE_UNKNOWN)
+        state = entry if first else rec['state']
         cursor = rec['span'][1]
         common = 0
         while common < len(prev_path) and common < len(path) \
@@ -7395,36 +7433,35 @@ class Compiler:
             state = entry_state
             cursor = brace + 1
         if first:
-            # Nothing before the first asm block in a context
-            # can move loop/ZP away from the initial state
-            # (scalar code does not write them, geometry
-            # SLOOP batches are consumed, Shift / asm-fn calls
-            # reset to it), so loop/ZP are INIT's even when
-            # the recorded structure entries above are
-            # unknown.  The round component is not assumed
-            # from the context entry (compiler32), but since
-            # compiler37 it is the proven component of the
-            # same gap transition the later blocks use,
-            # evaluated from INIT over everything before this
-            # block: the scalar stream (glyph Phase 3, prep,
-            # fn body) executes in source order interleaved
-            # with asm blocks, while geometry statements are
-            # Phase 2 and when/stab/compose are Phase 4/7 /
-            # structure declarations (compiler36), so none of
-            # them can disturb a mode a preceding call proved.
-            # A direct-asm fn call (or a transitive call whose
-            # summary proves the round component constant)
-            # that every path to this block executes therefore
-            # pins round=RTG via the callee's exit
-            # RestoreDefaultGS; a conditional, short-circuit
-            # right-hand, loop-body-only or for-update-only
-            # call joins with the unknown entry mode and
-            # proves nothing, exactly as between blocks.  A
-            # block the gap model cannot reach (fallthrough
-            # absent, e.g. after return) keeps round unknown.
+            # The scalar stream (glyph Phase 3, prep, fn body)
+            # executes in source order interleaved with asm
+            # blocks, while geometry statements are Phase 2
+            # and when/stab/compose are Phase 4/7 / structure
+            # declarations (compiler36), so the gap transition
+            # over everything before this block, evaluated
+            # from the proven context entry state, is the
+            # block entry state (compiler37/38).  Where the
+            # entry is proven INIT, nothing before the first
+            # block can move loop/ZP away from it (scalar code
+            # does not write them, geometry SLOOP batches are
+            # consumed, Shift / asm-fn calls reset to it), so
+            # loop/ZP stay INIT's even when a recorded
+            # structure entry above is unmodelled; the round
+            # component is the gap transition's proven
+            # component, so a block the gap model cannot
+            # reach (fallthrough absent, e.g. after return)
+            # keeps round unknown.  Where the entry is not
+            # proven (Modify glyph/prep over kept existing
+            # code), the whole gap state carries: a Shift
+            # before the block proves loop/ZP only, a
+            # direct-asm fn call on every path proves the
+            # full reset, and a conditional call joins with
+            # the unknown entry and proves nothing.
             gap_state = self._asm_gap_transition(
                 body[cursor:span[0]], state, asm_fns)
-            return (1, (1, 1, 1), gap_state[2])
+            if entry == self._ASM_STATE_INIT:
+                return (1, (1, 1, 1), gap_state[2])
+            return gap_state
         return self._asm_gap_transition(
             body[cursor:span[0]], state, asm_fns)
 
@@ -8139,14 +8176,13 @@ class Compiler:
         return out
 
     # Plain round-state setters (compiler31, matching
-    # tsc._ROUND_MODES): ODD/EVEN fold only under a mode
-    # proven by an in-block setter and a non-tie operand.
+    # tsc._ROUND_MODES): ODD/EVEN fold only under a proven
+    # mode (in-block setter, preceding block / gap
+    # transition, or the proven context entry of
+    # compiler38) and a non-tie operand.
     # SROUND/S45ROUND reset the known mode to unknown;
     # ROUND/NROUND never fold (engine compensation amount
-    # is not fixed by the instruction-set prose).  The block
-    # entry mode arrives proven from the preceding block /
-    # gap transition (compiler32) or unknown; the context
-    # entry mode is not assumed.
+    # is not fixed by the instruction-set prose).
     _ASM_ROUND_MODES = {'RTG': 'RTG', 'RTHG': 'RTHG',
                         'RTDG': 'RTDG', 'RUTG': 'RUTG',
                         'RDTG': 'RDTG', 'ROFF': 'ROFF'}

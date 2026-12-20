@@ -209,6 +209,11 @@ class Program:
     # 非0のとき IUP 後に変位する。本体 (RNG/lerp) は未実装。
     stab_shift: tuple[int, int, int] | None = None
     prep_stmts: list = field(default_factory=list)   # prep 本体 tsc AST
+    # ソース経路 prep に直接 asm があるとき True: prep 末尾へ
+    # RestoreDefaultGS を出す (仕様5.5.4節、compiler38)。
+    # 直接 API の raw は出力指定そのものなので既定 False
+    # (呼出側 GS を使う raw 関数/prep を書き換えない)。
+    prep_asm_restore: bool = False
     top_tapes: list = field(default_factory=list)    # [(名前, 長さ[, 要素型])]
     metrics: dict = field(default_factory=dict)      # gid -> (advance, lsb)
     kerning: list = field(default_factory=list)      # [(左gid, 右gid, 値)]
@@ -7186,7 +7191,8 @@ def _validate_program(program, num_glyphs):
         program,
         ('glyphs', 'cvt', 'functions', 'prep_call', 'max_stack',
          'uses_stab', 'stab_shift', 'prep_stmts', 'top_tapes',
-         'metrics', 'kerning', 'warnings', 'strict_types'),
+         'metrics', 'kerning', 'warnings', 'strict_types',
+         'prep_asm_restore'),
         "program")
     if not _is_int(program.max_stack) \
             or not (1 <= program.max_stack <= 256):
@@ -7195,6 +7201,8 @@ def _validate_program(program, num_glyphs):
         _bad(f"uses_stab {program.uses_stab!r} は bool でなければならない")
     if not isinstance(program.strict_types, bool):
         _bad(f"strict_types {program.strict_types!r} は bool でなければならない")
+    if not isinstance(program.prep_asm_restore, bool):
+        _bad(f"prep_asm_restore {program.prep_asm_restore!r} は bool でなければならない")
     _check_seq(program.cvt, "cvt")
     for v in program.cvt:
         if not _is_int(v):
@@ -7271,7 +7279,8 @@ def _validate_program(program, num_glyphs):
         if not isinstance(fn, dict):
             _bad(f"関数 {name!r} の定義 {fn!r} は辞書でなければならない")
         unknown = sorted(set(fn) - {'params', 'body', 'param_types',
-                                    'return_type'}, key=repr)
+                                    'return_type', 'asm_restore'},
+                         key=repr)
         if unknown:
             _bad(f"関数 {name!r} の未知キー {unknown!r}")
         if 'params' not in fn or 'body' not in fn:
@@ -7284,6 +7293,9 @@ def _validate_program(program, num_glyphs):
         if len(set(params)) != len(params):
             _bad(f"関数 {name!r} の引数名が重複している: {params!r}")
         fn_params[name] = params
+        if 'asm_restore' in fn \
+                and not isinstance(fn['asm_restore'], bool):
+            _bad(f"関数 {name!r} asm_restore {fn['asm_restore']!r} は bool でなければならない")
         if 'param_types' in fn:
             _check_seq(fn['param_types'], f"関数 {name!r} param_types")
             if len(fn['param_types']) != len(params):
@@ -7600,7 +7612,9 @@ def _normalized_program(program: Program) -> Program:
             gp, scalar_stmts=_strip_type_annotations(gp.scalar_stmts))
             for gp in program.glyphs],
         functions={name: {'params': list(fn['params']),
-                          'body': _strip_type_annotations(fn['body'])}
+                          'body': _strip_type_annotations(fn['body']),
+                          **({'asm_restore': True}
+                             if fn.get('asm_restore') else {})}
                    for name, fn in program.functions.items()},
         prep_stmts=_strip_type_annotations(program.prep_stmts),
         top_tapes=[(entry[0], entry[1]) for entry in program.top_tapes])
@@ -7824,7 +7838,7 @@ class _GenComp(tsc.Comp):
     cvt_base = 0
     plan = None            # _splan.StoragePlan
     used_slots = None      # set[int]
-    asm_fns = frozenset()  # 直接 asm を含むユーザー関数名
+    asm_fns = frozenset()  # 入口/出口復元を出すユーザー関数名
     shift_slots = {}       # scope 'glyph:<i>' -> s_tmp スロット
 
     def slot(self, scope, name):
@@ -8025,6 +8039,31 @@ class _GenComp(tsc.Comp):
             seen[key] = seen.get(key, 0) + 1
             return []
         return super().S(st, scope, retvar)
+
+    def compile_fn(self, name):
+        # ソース経路の直接 asm 関数 (asm_restore) は入口
+        # (引数格納後) と出口 (共有 __ret__ ラベル) に
+        # RestoreDefaultGS を挿入する (仕様5.5.3節8項、
+        # compiler38)。従来 Modify 生成はこれを出しておらず、
+        # 呼出先 asm が変えた loop/ZP/丸めが呼出元へ漏れる
+        # 形を fullpath 解析 (出口復元前提) が受理していた。
+        # 直接 API の raw 関数は出力指定そのもの (呼出側 GS
+        # を使う場合がある) なので復元を足さない。復元列は
+        # 各即値を1要素ずつ消費するため呼出元残余・戻り値の
+        # 上でも深度中立 (+1 ピーク)。
+        if name not in self.asm_fns:
+            return super().compile_fn(name)
+        f = self.fns[name]
+        sc = name
+        code = b''
+        for p in f['params']:
+            code += tsc.PCS(self.slot(sc, p)) + op('SWAP') \
+                + op('WS')
+        items = [mp.GS_INIT] + self.B(f['body'], sc, None) \
+            + [('label', '__ret__'), mp.GS_INIT]
+        body = self.assemble(items)
+        return tsc.PCS(self.fid[name]) + op('FDEF') + code \
+            + body + op('ENDF')
 
     tz_fid = None          # {段 j: FID}、_generate が計画から設定
 
@@ -9030,9 +9069,7 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
                             in splan.shift_slots.items()}
         comp.asm_fns = frozenset(
             n for n, f in program.functions.items()
-            if any(isinstance(node, tuple) and node
-                   and node[0] == 'raw'
-                   for node in _walk_ast(f.get('body'))))
+            if f.get('asm_restore'))
         # 保護列トリガはガード変換前の本体から求める。
         comp.may_leak_fns = tsc.may_leak_fns(program.functions)
         comp.tz_fid = {int(n[3:]): fid_map[n] for n in helpers
@@ -9080,6 +9117,14 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
                 prep_items.append(_shadow_save_code(splan))
                 for gslot, shadow in splan.shadow_targets:
                     used_slots.update((gslot, shadow))
+            # ソース経路 prep に直接 asm があれば prep 末尾に
+            # RestoreDefaultGS を出す (仕様5.5.4節、compiler38)。
+            # 従来 Modify 生成はこれを出しておらず、prep asm が
+            # 変えた loop/ZP/丸めがグリフ入口へ漏れていた。
+            # shadow 保存の後 (Standalone と同順序)。直接 API
+            # の raw prep は出力指定そのものなので足さない。
+            if program.prep_asm_restore:
+                prep_items.append(mp.GS_INIT)
             prep = comp.assemble(prep_items) if prep_items else b''
             # グリフ compute/asm: tape 初期化 + 本体 (IUP 前へ挿入)
             for i, gp in enumerate(program.glyphs):

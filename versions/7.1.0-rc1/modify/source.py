@@ -476,6 +476,68 @@ def _split_top_level(arg):
     return [p.strip() for p in parts]
 
 
+def _prep_payload_nonempty(src: str) -> bool:
+    """True# prep 生成分が空でないとソースから証明できるか。
+
+    keep-append では生成分が空だと GS_INIT も出ず、保持された
+    既存 prep の出口 GS がそのままグリフ入口になる
+    (compiler38)。生成 prep の材料は大域 tape 初期化・
+    prep/compute 本体・トップレベル decl・shadow 保存
+    (大域宣言が前提) だけなので、トップレベルの
+    prep/compute 非空本体と var/val/tape 宣言の有無で
+    保守的に判定する (証明できなければ False)。
+    """
+    try:
+        toks = fullpath.refparser.lex(src.encode()).tokens
+    except Exception:  # noqa: BLE001 - 証明不能は保守側
+        return False
+    depth = 0
+    for i, t in enumerate(toks):
+        if t.text == '{':
+            depth += 1
+        elif t.text == '}':
+            depth = max(0, depth - 1)
+        elif depth == 0 and t.text in ('var', 'val', 'tape'):
+            return True
+        elif depth == 0 and t.text in ('prep', 'compute'):
+            # 本体が非空 (次の '{' の直後が '}' でない) 場合のみ。
+            j = i + 1
+            if j < len(toks) and toks[j].text == '{' \
+                    and j + 1 < len(toks) \
+                    and toks[j + 1].text != '}':
+                return True
+    return False
+
+
+def _entry_states(config, src: str) -> dict:
+    """文脈ごとの入口 GS 証明 (compiler38)。
+
+    fn は生成 FDEF の入口 RestoreDefaultGS で常に証明できる。
+    prep は replace (VM 初期 GS) と keep-append (追加部先頭の
+    GS_INIT) で証明でき、keep では生成分が出ないため証明
+    できない。glyph は keep-append (追加部先頭の GS_INIT)、
+    replace かつ prep replace (VM 初期 GS から True# prep を
+    経て、直接 asm があれば prep 末尾復元で戻る)、replace
+    かつ prep keep-append で生成 prep が空でない場合
+    (GS_INIT + True# prep + 末尾復元) に証明できる。保持
+    された既存 prep の出口は証明できないため、prep keep
+    や生成分空の keep-append の上では glyph 入口は未知
+    (loop/ZP/丸めとも) とする。config 省略は既定
+    keep-append として扱う。
+    """
+    cfg = config if config is not None else mp.ModifyConfig()
+    prep_mode = cfg.component_mode('prep')
+    glyph_mode = cfg.component_mode('glyph_instr')
+    glyph = glyph_mode == 'keep-append' or (
+        glyph_mode == 'replace' and (
+            prep_mode == 'replace' or (
+                prep_mode == 'keep-append'
+                and _prep_payload_nonempty(src))))
+    return {'glyph': glyph,
+            'prep': prep_mode in ('replace', 'keep-append'),
+            'fn': True}
+
+
 def program_from_source(font, src: str, config=None) -> gen.Program:
     contours = _font_contours(font)
     # Absolute asm CALL/LOOPCALL targets are not standalone helper
@@ -503,7 +565,8 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
                        and config.selector_band is not None
                        else mp.selector_band(
                            font["head"].unitsPerEm)),
-        cap_ref=gen.cap_height_ref(font))
+        cap_ref=gen.cap_height_ref(font),
+        entry_states=_entry_states(config, src))
     result = comp.compile()
     fatal = [d for d in result.diagnostics
              if not d.code.startswith(WARNING_PREFIX)]
@@ -631,6 +694,10 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
                        for i in range(len(fn.params))],
                    "body": comp._scalar_stmts(
                        fn.body, env=env, context='fn', typed=True)}
+        # 直接 asm を含むソース関数は入口/出口復元を出す
+        # (仕様5.5.3節8項、compiler38)。
+        if any(t.text == 'asm' for t in fn.body):
+            fn_dict["asm_restore"] = True
         if ret is None:
             fn_dict["return_type"] = 'void'
         elif ret in _SCALAR_TYPES:
@@ -1017,6 +1084,12 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     return gen.Program(
         glyphs=glyphs, cvt=cvt, functions=functions,
         prep_stmts=prep_stmts, top_tapes=top_tapes,
+        # prep/compute に直接 asm があれば prep 末尾復元
+        # (仕様5.5.4節、compiler38)。
+        prep_asm_restore=any(
+            t.text == 'asm'
+            for label, toks in comp.entries
+            if label in ('prep', 'compute') for t in toks),
         metrics=metrics, kerning=kerning,
         warnings=[d.code for d in result.diagnostics
                   if d.code.startswith(WARNING_PREFIX)])

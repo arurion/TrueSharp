@@ -126,6 +126,9 @@ def main() -> int:
                    'Baseline.ShiftY(1.px); }')),
             ('RTG_when_ODD均衡', glyph(WHEN, block=ODD,
                                        pre=RTG)),
+            # compiler38: 入口 RTG 証明で setter 無しでも均衡。
+            ('入口ODD_when後',
+             f'glyph("A") {{ {WHEN} {ODD} {ALIGN} }}'),
             ('compute_asm_when_compute_asm',
              f'glyph("A") {{ compute {{ {S2} }} {WHEN} '
              f'compute {{ {SHP2} }} {ALIGN} }}'),
@@ -172,12 +175,12 @@ def main() -> int:
              f'glyph("A") {{ compute {{ var a: int = 1; '
              f'if (a == 1) {{ {S2} }} }} {WHEN} {SHP1} '
              f'{ALIGN} }}'),
-            # 入口状態は仮定しない: when の後の第一
-            # ブロックでも入口 loop/丸めは未証明のまま。
+            # 入口 loop=1 証明下では SHP 2点はリーク。
+            # compiler38 で入口丸め RTG も証明できるように
+            # なったため、入口 ODD 均衡形は受理へ移した
+            # (恒等遷移側の RTG_when_ODD均衡と同分類)。
             ('入口SHP2_when後',
              f'glyph("A") {{ {WHEN} {SHP2} {ALIGN} }}'),
-            ('入口ODD_when後',
-             f'glyph("A") {{ {WHEN} {ODD} {ALIGN} }}'),
             # SROUND で未知化した丸めは when を挟んでも
             # 復活しない。
             ('SROUND_when_ODD',
