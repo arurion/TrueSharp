@@ -324,15 +324,21 @@ def main() -> int:
              f'{{ var cnt: int = 1; if (cnt == 1) '
              f'{{ cnt = f(); }} else {{ cnt = 2; }} }} '
              f'{SHP1} {ALIGN} }}', ['TH115']),
-            ('whileヘッダasm呼出TH115維持',
+            # compiler33: while cond は出口でも再評価され
+            # asm 呼出が常時リセットするため受理化 (旧期待
+            # TH115 はヘッダ未モデル化の保守側だった)。
+            ('whileヘッダasm呼出受理',
              F + f'glyph("A") {{ {S2} compute '
              f'{{ var cnt: int = 1; while (f() == 1) '
              f'{{ cnt = cnt + 1; }} }} {SHP1} {ALIGN} }}',
-             ['TH115']),
-            ('gap内break_TH115維持',
+             []),
+            # compiler33: gap 内 break の脱出状態を合流する
+            # ため scalar break では loop=2 が保たれ受理化
+            # (旧期待 TH115 は break 未モデル化の保守側)。
+            ('gap内break_scalar受理',
              f'glyph("A") {{ {S2} compute {{ var cnt: int = 1; '
              f'while (cnt < 3) {{ break; }} }} {SHP2} '
-             f'{ALIGN} }}', ['TH115']),
+             f'{ALIGN} }}', []),
             ('elseif_asm全枝SLOOP2_SHP2受理',
              f'glyph("A") {{ compute {{ var cnt: int = 1; '
              f'if (cnt == 1) {{ {S2} }} else if (cnt == 2) '
