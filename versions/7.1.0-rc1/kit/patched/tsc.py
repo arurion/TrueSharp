@@ -243,11 +243,24 @@ def _interval_fixed(b, x, y=None, round_mode=None):
     constant-sign rules of compiler41 and their lower
     mirrors; ABS/NEG prove nothing when the operand
     may be -2**31 (its negation wraps); MUL/DIV need
-    both intervals and an intermediate product inside
-    int32, and the result is bracketed by
-    floor/ceil of the exact F26Dot6 quotient range, so
-    no rounding convention (nearest, truncating,
-    floor or ceiling) can leave the interval.
+    an intermediate product inside int32, and the
+    result is bracketed by floor/ceil of the exact
+    F26Dot6 quotient range, so no rounding
+    convention (nearest, truncating, floor or
+    ceiling) can leave the interval.  compiler44:
+    an ADD/SUB end proven on both operands, a MUL
+    end attained at a corner of proven operand ends,
+    and a DIV with a proven-sign divisor (the
+    dividend interval itself proven) also prove
+    their end when only the other end is unproven:
+    the unproven end is read as the int32 extreme
+    it cannot pass for the wrap/intermediate check
+    only, and that implicit extreme is never itself
+    claimed as an end (MPPEM itself still has no
+    upper bound; the DIV far corner quotient has
+    absolute value below 1 by the intermediate
+    bound, so the end it determines is only the
+    -1/0/1 sign end).
     ROUND/NROUND prove no interval (engine
     compensation is not fixed); the one proven
     measurement bound, MPPEM >= 0 (spec 7.3.4 item 1),
@@ -346,35 +359,87 @@ def _interval_fixed(b, x, y=None, round_mode=None):
                 if xhi is not None and yhi is not None
                 else None)
     if name == 'ADD':
-        if None not in (xlo, xhi, ylo, yhi) \
-                and xlo + ylo >= -2 ** 31 \
-                and xhi + yhi <= 2 ** 31 - 1:
-            return (xlo + ylo, xhi + yhi)
+        # compiler44: a proven end on each operand
+        # (xhi and yhi, or xlo and ylo) proves that
+        # end of the sum when the whole sum range,
+        # with an unproven end read as the int32
+        # extreme it cannot pass, stays inside
+        # int32, so no wrap can carry the result
+        # past the claimed end.  The implicit
+        # extreme itself is never claimed.  The
+        # former rule needed both intervals or a
+        # single constant operand, so e.g.
+        # MIN(MPPEM, 5) + MIN(MPS, 0) (<= 5) had
+        # no upper bound and its MAX(..., 0) Zone 0
+        # point was counted as zero twilight.  The
+        # single-constant rules are kept and merged
+        # so no formerly proven end is lost.
         lo = hi = None
+        if xlo is not None and ylo is not None \
+                and xlo + ylo >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                + (yhi if yhi is not None
+                   else 2 ** 31 - 1) <= 2 ** 31 - 1:
+            lo = xlo + ylo
+        if xhi is not None and yhi is not None \
+                and xhi + yhi <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                + (ylo if ylo is not None
+                   else -2 ** 31) >= -2 ** 31:
+            hi = xhi + yhi
         for civ, oiv in ((x, y), (y, x)):
             if single(civ):
                 c = civ[0]
                 if c >= 0 and oiv[1] is not None \
                         and oiv[1] + c <= 2 ** 31 - 1:
-                    hi = oiv[1] + c
+                    v = oiv[1] + c
+                    hi = v if hi is None else min(hi, v)
                 if c <= 0 and oiv[0] is not None \
                         and oiv[0] + c >= -2 ** 31:
-                    lo = oiv[0] + c
+                    v = oiv[0] + c
+                    lo = v if lo is None else max(lo, v)
         return (lo, hi)
     if name == 'SUB':
-        if None not in (xlo, xhi, ylo, yhi) \
-                and xlo - yhi >= -2 ** 31 \
-                and xhi - ylo <= 2 ** 31 - 1:
-            return (xlo - yhi, xhi - ylo)
+        # compiler44: as for ADD, xhi - ylo (or
+        # xlo - yhi) is proven when both ends are
+        # proven and the whole difference range,
+        # unproven ends read as int32 extremes,
+        # stays inside int32.  The former rule
+        # needed both intervals or a single
+        # subtrahend, so 5 - MPPEM (<= 5, since
+        # MPPEM >= 0) had no upper bound and its
+        # MAX(..., 0) Zone 0 point was counted as
+        # zero twilight, and MAX(5 - MPPEM, 5)
+        # did not collapse to the single point 5.
+        # The single-subtrahend rules are kept and
+        # merged so no formerly proven end is lost.
         lo = hi = None
+        if xlo is not None and yhi is not None \
+                and xlo - yhi >= -2 ** 31 \
+                and (xhi if xhi is not None
+                     else 2 ** 31 - 1) \
+                - (ylo if ylo is not None
+                   else -2 ** 31) <= 2 ** 31 - 1:
+            lo = xlo - yhi
+        if xhi is not None and ylo is not None \
+                and xhi - ylo <= 2 ** 31 - 1 \
+                and (xlo if xlo is not None
+                     else -2 ** 31) \
+                - (yhi if yhi is not None
+                   else 2 ** 31 - 1) >= -2 ** 31:
+            hi = xhi - ylo
         if single(y):
             c = ylo
             if c <= 0 and xhi is not None \
                     and xhi - c <= 2 ** 31 - 1:
-                hi = xhi - c
+                v = xhi - c
+                hi = v if hi is None else min(hi, v)
             if c >= 0 and xlo is not None \
                     and xlo - c >= -2 ** 31:
-                lo = xlo - c
+                v = xlo - c
+                lo = v if lo is None else max(lo, v)
         return (lo, hi)
     if name in ('LT', 'LTEQ', 'GT', 'GTEQ', 'EQ', 'NEQ'):
         if name == 'LT':
@@ -432,29 +497,76 @@ def _interval_fixed(b, x, y=None, round_mode=None):
         if (single(x) and xlo == 0) \
                 or (single(y) and ylo == 0):
             return (0, 0)
-        if None not in (xlo, xhi, ylo, yhi):
-            prods = [a * b for a in (xlo, xhi)
-                     for b in (ylo, yhi)]
-            pmin, pmax = min(prods), max(prods)
-            if abs(pmin) <= 2 ** 31 - 1 \
-                    and abs(pmax) <= 2 ** 31 - 1:
-                if pmin == pmax and pmin % 64 == 0:
-                    return (pmin // 64, pmin // 64)
-                return (pmin // 64,
-                        -((-pmax) // 64))
+        # compiler44: the product range is taken
+        # over the operand rectangles with an
+        # unproven end read as the int32 extreme
+        # it cannot pass, for the intermediate
+        # product check; an end of the result is
+        # claimed only when the extreme product
+        # is attained at a corner whose both
+        # coordinates are proven operand ends, so
+        # the implicit extreme's magnitude is
+        # never claimed (MIN(MPPEM, 1) * MPPEM
+        # proves lo = 0 but no upper bound, and
+        # its MIN(..., 5) ABS Zone 0 point is now
+        # counted; formerly both intervals had to
+        # be proven and it counted as zero).
+        xs = [(xlo, True) if xlo is not None
+              else (-2 ** 31, False),
+              (xhi, True) if xhi is not None
+              else (2 ** 31 - 1, False)]
+        ys = [(ylo, True) if ylo is not None
+              else (-2 ** 31, False),
+              (yhi, True) if yhi is not None
+              else (2 ** 31 - 1, False)]
+        corners = [(a * b, pa and pb)
+                   for a, pa in xs for b, pb in ys]
+        pmin = min(p for p, _pr in corners)
+        pmax = max(p for p, _pr in corners)
+        if abs(pmin) <= 2 ** 31 - 1 \
+                and abs(pmax) <= 2 ** 31 - 1:
+            lo = pmin // 64 if any(
+                p == pmin and pr
+                for p, pr in corners) else None
+            hi = -((-pmax) // 64) if any(
+                p == pmax and pr
+                for p, pr in corners) else None
+            return (lo, hi)
         return (None, None)
     if name == 'DIV':
         if single(x) and xlo == 0 and nonzero(y):
             return (0, 0)
-        if None not in (xlo, xhi, ylo, yhi) \
-                and (ylo > 0 or yhi < 0) \
+        # compiler44: the divisor needs only a
+        # proven sign (ylo > 0 or yhi < 0); its
+        # unproven far end is read as the int32
+        # extreme it cannot pass for the quotient
+        # range.  That far corner quotient has
+        # absolute value below 1 (the numerator
+        # is below 2**31 in absolute value by
+        # the intermediate bound), so the end it
+        # determines is only the -1/0/1 sign end,
+        # never the implicit extreme's magnitude.
+        # The dividend interval itself must still
+        # be proven on both ends (an unproven end
+        # could overflow x * 64).  Formerly both
+        # intervals had to be proven, so e.g.
+        # MIN(MPPEM, 5) / MAX(MPPEM, 1) (<= 320)
+        # had no upper bound and its Zone 0
+        # point was counted as zero twilight.
+        if xlo is not None and xhi is not None \
+                and ((ylo is not None and ylo > 0)
+                     or (yhi is not None
+                         and yhi < 0)) \
                 and xlo >= -(2 ** 31 - 1) // 64 \
                 and xhi <= (2 ** 31 - 1) // 64:
             # Exact quotient range of (x * 64) / y over
             # the corners, as (num, den) with den > 0.
             corners = []
             for a in (xlo * 64, xhi * 64):
-                for b in (ylo, yhi):
+                for b in (ylo if ylo is not None
+                          else -2 ** 31,
+                          yhi if yhi is not None
+                          else 2 ** 31 - 1):
                     corners.append((a, b) if b > 0
                                    else (-a, -b))
             lo = min(n // d for n, d in corners)
