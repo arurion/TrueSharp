@@ -214,11 +214,16 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # eligible-df 0..1 layer, main 721 / amb 99, chunk
 # target 100, bounded dictionary + row field,
 # completing the gated category;
-# reports/compiler38-k08.md).
-check("header declaration snapshot 437/594/54/43/1 = 1129 matches",
-      decl == {"theorem": 437, "def": 594, "inductive": 54,
-               "structure": 43, "abbrev": 1}
-      and "437/594/54/43/1 = 1129" in head, str(decl))
+# reports/compiler38-k08.md) and 1129 -> 1141
+# in compiler39 (theorem +7 / def +4 / structure +1:
+# thEmit-sharing category main 28 / amb 0, chunk
+# target 10, plus marked-segment ambiguous-form
+# inventory 23 segments;
+# reports/compiler39-k08.md).
+check("header declaration snapshot 444/598/54/44/1 = 1141 matches",
+      decl == {"theorem": 444, "def": 598, "inductive": 54,
+               "structure": 44, "abbrev": 1}
+      and "444/598/54/44/1 = 1141" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

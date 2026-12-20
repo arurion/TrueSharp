@@ -293,8 +293,11 @@ def main() -> int:
     ok, detail, font = modify(glyph_shp)
     bc = font['glyf']['H'].program.getBytecode() if ok else b''
     got = hashlib.sha256(bc).hexdigest()
-    check("Modify生成: 既定SHP1命令列不変",
-          ok and got.startswith('14576c5a52f22671'),
+    # compiler39 追随: SHP1 は Phase 3 直接 asm グリフのため、
+    # Phase 3 末尾 RestoreDefaultGS 42バイト挿入 (仕様5.3節
+    # 3項(ii) の欠落是正) で命令列が変わる。分類は不変。
+    check("Modify生成: 既定SHP1命令列 (compiler39復元挿入後)",
+          ok and got.startswith('36355e63d8f19f02'),
           f"({detail}, {got[:12]}…)")
 
     passed = sum(1 for _n, ok, _d in RESULTS if ok)

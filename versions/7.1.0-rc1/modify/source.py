@@ -1046,6 +1046,10 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
         glyphs.append(gen.GlyphProgram(
             unicode_cp=_name_to_cp(font, gname), ops=ops, stab=stab,
             scalar_stmts=scalar_stmts,
+            # Phase 3 直接 asm があれば Phase 3 末尾復元を出す
+            # (仕様5.3節3項(ii)、compiler39)。_direct_asm は
+            # dyn_shift の SZPS/SLOOP 前置判定と同一の検出。
+            asm_restore=_direct_asm,
             ignore_dof='IgnoreDof' in _flags))
     # 大域 tape の要素型 (K05 round4: top_tape_decls の elem)
     _top_elem = {}

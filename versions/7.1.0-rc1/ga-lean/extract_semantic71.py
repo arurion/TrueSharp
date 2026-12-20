@@ -912,6 +912,39 @@ Compiler round 38 extension outside candidate generation
   these pairs are separate enumerated lists, not merged
   into the overflow channel.
 
+Compiler round 39 extension outside candidate generation
+(reports/compiler39-k08.md):
+- The thEmit-sharing category of the compiler22 outside
+  partition is enumerated in Lean as
+  thEmitCandidatePairs (main 28 / ambiguous 0 outside
+  the existing channels): live must x mustNot pairs
+  sharing a thEmit diagnostic code.  Both sides are
+  coded by construction, so no such pair is in a
+  code-less channel; the ambiguous thEmit-sharing
+  pairs (8) are already in the round-9 strong channel
+  (ambCandidatePairs), so the ambiguous side of the
+  category is empty by construction, not hard-coded
+  empty.  Membership uses no df threshold.  Adjudicated
+  in compiler round 39 (confirmed contradictions 0 in
+  that slice).
+- Ambiguous forms inside already-marked segments,
+  counted but not inventoried since round 9, are now
+  inventoried as markedAmbSegments (23 segments, 24
+  ambiguous-form occurrences; one segment carries both
+  a できる and a できない form, priority kind
+  ambProhib) and adjudicated against the co-occurring
+  marked clause(s) of the same segment (27 clause
+  rows; confirmed contradictions 0 in that slice).
+  The co-occurring main clause(s) already enter the
+  pair universes above; the ambiguous form is NOT
+  separately paired against opposite-modality clauses
+  elsewhere, so this closes the segment-level
+  inventory, not a new pair universe.  Share-nothing
+  same-section / different-section pairs, bare
+  marker-less duties and may/should pairings stay
+  UNADJUDICATED.  Candidate generation itself is
+  unchanged.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -1189,6 +1222,32 @@ def th_roles(seg):
     return sorted(emit), sorted(mention - emit)
 
 
+def merged_markers(seg):
+    """Main markers of a segment with the bilingual merge:
+    a Japanese marker immediately followed by a
+    parenthetical English marker of the same modality is
+    ONE clause (kind 2), not two.  Returns [(modality,
+    kind)] in segment order, one entry per clause row
+    extract() emits for the segment."""
+    ms = markers_in(seg)
+    merged, skip = [], set()
+    for idx, (s, e, mod, t) in enumerate(ms):
+        if idx in skip:
+            continue
+        kind = 0 if t.isascii() else 1  # 0=en 1=ja 2=both
+        if not t.isascii():
+            for j in range(idx + 1, len(ms)):
+                s2, _e2, mod2, t2 = ms[j]
+                if (mod2 == mod and t2.isascii()
+                        and s2 - e <= 14
+                        and "(" in seg[e:s2]):
+                    kind = 2
+                    skip.add(j)
+                    break
+        merged.append((mod, kind))
+    return merged
+
+
 def extract(spec_text):
     lines = spec_text.splitlines()
     sections, sec_index = [], {}
@@ -1214,22 +1273,7 @@ def extract(spec_text):
             cur_idx = sec_index[cur_sec]
             continue
         for seg in segments(line):
-            ms = markers_in(seg)
-            merged, skip = [], set()
-            for idx, (s, e, mod, t) in enumerate(ms):
-                if idx in skip:
-                    continue
-                kind = 0 if t.isascii() else 1  # 0=en 1=ja 2=both
-                if not t.isascii():
-                    for j in range(idx + 1, len(ms)):
-                        s2, _e2, mod2, t2 = ms[j]
-                        if (mod2 == mod and t2.isascii()
-                                and s2 - e <= 14
-                                and "(" in seg[e:s2]):
-                            kind = 2
-                            skip.add(j)
-                            break
-                merged.append((mod, kind))
+            merged = merged_markers(seg)
             if not merged:
                 continue
             emit, mention_th = th_roles(seg)
@@ -1266,8 +1310,10 @@ def extract_ambiguous(spec_text):
     """Round 9 ambiguous-form inventory: segments with no main
     marker, outside 1.2, carrying an AMB_MARKERS form.  One
     row per segment (priority kind).  Also returns counts of
-    ambiguous forms inside already-marked segments and inside
-    1.2, which stay outside this layer (stated residual)."""
+    ambiguous forms inside already-marked segments
+    (inventoried separately by marked_amb_analysis since
+    compiler39) and inside 1.2, which stay outside this
+    layer."""
     lines = spec_text.splitlines()
     sections, sec_index = [], {}
     amb = []
@@ -3135,6 +3181,161 @@ def gated_low_surface_analysis(clauses, amb, analysis):
                 amb_pairs=amb_pairs, tokens=tokens)
 
 
+def th_emit_analysis(clauses, amb, amb_channel):
+    """Compiler39 slice: the thEmit-sharing category of
+    the compiler22 outside partition (main 28 /
+    ambiguous 0), enumerated in Lean as
+    thEmitCandidatePairs and adjudicated in
+    reports/compiler39-k08.md.
+
+    Main pairs are live (non-mention, non-historical)
+    must x mustNot pairs sharing a thEmit diagnostic
+    code.  Both sides carry a code by construction, so
+    no such pair is in a code-less channel, and the
+    partition places the category before the gated
+    shared-token categories, so this is exactly the
+    partition category; the test cross-checks the
+    equivalence pair-for-pair.  Ambiguous pairs are
+    computed the same way against the existing
+    ambiguous channels (amb_channel): opposite modality,
+    shared thEmit code, not in a channel.  The result
+    is empty on the real table by construction (the
+    round-9 strong channel already enumerates every
+    ambiguous thEmit-sharing pair, 8 on the current
+    spec, returned as amb_sharing_pairs for the split
+    arithmetic), not hard-coded empty; the synthetic
+    controls in the compiler39 test show the definition
+    fires when a pair is outside the channels.
+    Membership uses no df threshold.  The rest of the
+    outside partition stays UNADJUDICATED."""
+    def live(c):
+        return not c["mention"] and not c["historical"]
+
+    main_pairs = []
+    musts = [i for i, c in enumerate(clauses)
+             if live(c) and c["modality"] == "must"]
+    mustnots = [i for i, c in enumerate(clauses)
+                if live(c) and c["modality"] == "mustNot"]
+    for a in musts:
+        for b in mustnots:
+            shared = sorted(set(clauses[a]["th_emit"])
+                            & set(clauses[b]["th_emit"]))
+            if shared:
+                main_pairs.append((a, b, shared))
+    amb_sharing_pairs = []
+    amb_pairs = []
+    for ai, x in enumerate(amb):
+        if x["historical"]:
+            continue
+        opp = AMB_OPPOSITE[x["amb_name"]]
+        for ci, y in enumerate(clauses):
+            if y["modality"] != opp or not live(y):
+                continue
+            shared = sorted(set(x["th_emit"])
+                            & set(y["th_emit"]))
+            if not shared:
+                continue
+            amb_sharing_pairs.append((ai, ci, shared))
+            if (ai, ci) not in amb_channel:
+                amb_pairs.append((ai, ci, shared))
+    return dict(main_pairs=main_pairs,
+                amb_pairs=amb_pairs,
+                amb_sharing_pairs=amb_sharing_pairs)
+
+
+def marked_amb_analysis(spec_text, clauses):
+    """Compiler39 inventory: ambiguous forms inside
+    already-marked segments (23 segments / 24 form
+    occurrences on the current spec), enumerated in
+    Lean as markedAmbSegments and adjudicated in
+    reports/compiler39-k08.md against the co-occurring
+    marked clause(s) of the same segment.
+
+    A segment is in the inventory iff it carries an
+    AMB_MARKERS form and a main marker -- exactly the
+    segments extract_ambiguous counts as n_in_marked
+    (including any inside 1.2, which the count also
+    includes; none on the current spec).  One row per
+    segment: priority amb kind as in extract_ambiguous,
+    every ambiguous-form occurrence in segment order
+    (one current segment carries both できる and
+    できない), the merged main markers, and the clause
+    indices extract() emitted for the segment, matched
+    by (line, segment) occurrence order so duplicate
+    segment texts map to successive clause groups.
+    The co-occurring main clause(s) already enter the
+    pair universes; the ambiguous form is not
+    separately paired against opposite-modality clauses
+    elsewhere (stated scope limit)."""
+    by_key = {}
+    for idx, c in enumerate(clauses):
+        by_key.setdefault((c["line"], c["segment"]),
+                          []).append(idx)
+    used = {}
+    rows = []
+    lines = spec_text.splitlines()
+    sections, sec_index = [], {}
+    cur_idx, cur_sec = None, None
+    in_fence = False
+    for i, line in enumerate(lines, 1):
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        m = HEADING.match(line)
+        if m:
+            if m.group(2) == "7.4":
+                break
+            cur_sec = m.group(2)
+            if cur_sec not in sec_index:
+                sec_index[cur_sec] = len(sections)
+                sections.append(cur_sec)
+            cur_idx = sec_index[cur_sec]
+            continue
+        for seg in segments(line):
+            forms = []
+            for k, (name, pat) in enumerate(AMB_MARKERS):
+                for mm in pat.finditer(seg):
+                    forms.append((mm.start(), k, name,
+                                  mm.group(0)))
+            if not forms:
+                continue
+            merged = merged_markers(seg)
+            if not merged:
+                continue
+            forms.sort()
+            kind = next(
+                k for k, (_name, pat)
+                in enumerate(AMB_MARKERS) if pat.search(seg))
+            seg_stripped = seg.strip()
+            key = (i, seg_stripped)
+            start = used.get(key, 0)
+            clause_idxs = by_key.get(key, [])[
+                start:start + len(merged)]
+            used[key] = start + len(merged)
+            if len(clause_idxs) != len(merged) or [
+                    clauses[c]["modality"]
+                    for c in clause_idxs] != [
+                        mod for mod, _kind in merged]:
+                raise AssertionError(
+                    ("marked segment clause mapping", i,
+                     seg_stripped, clause_idxs, merged))
+            rows.append(dict(
+                idx=len(rows), sec_idx=cur_idx, sec=cur_sec,
+                line=i, amb_kind=kind,
+                amb_name=AMB_MARKERS[kind][0],
+                amb_forms=[(name, text)
+                           for _s, _k, name, text in forms],
+                markers=merged, clause_idxs=clause_idxs,
+                mention=(cur_sec == "1.2"),
+                historical=("rc64 では" in seg
+                            and "だった" in seg),
+                excerpt=seg_stripped[:EXCERPT_CAP],
+                segment=seg_stripped))
+    return rows
+
+
 def candidates(clauses):
     duty, prohib = set(), set()
     for c in clauses:
@@ -3690,6 +3891,34 @@ def generate(spec_text):
     # ambiguous 0.
     gated_low = gated_low_surface_analysis(
         clauses, amb, analysis)
+    # Compiler39: the thEmit-sharing category (main 28 /
+    # ambiguous 0 outside the channels; the 8 ambiguous
+    # thEmit-sharing pairs are already in the strong
+    # channel), enumerated in Lean as
+    # thEmitCandidatePairs; and the ambiguous forms
+    # inside already-marked segments (23 segments / 24
+    # form occurrences), inventoried in Lean as
+    # markedAmbSegments and adjudicated against the
+    # co-occurring marked clause(s) of the same segment.
+    # The slice definitions must reproduce the compiler22
+    # partition category and the round-9 marked count
+    # exactly; fail loudly if a future channel/lexicon
+    # change breaks the equivalence.
+    th_emit = th_emit_analysis(clauses, amb, amb_channel)
+    assert len(th_emit["main_pairs"]) == outside[
+        "main_partition"].get("th_emit", 0), (
+        len(th_emit["main_pairs"]),
+        outside["main_partition"])
+    assert len(th_emit["amb_pairs"]) == outside[
+        "amb_partition"].get("th_emit", 0), (
+        len(th_emit["amb_pairs"]),
+        outside["amb_partition"])
+    marked_amb = marked_amb_analysis(spec_text, clauses)
+    assert len(marked_amb) == amb_in_marked, (
+        len(marked_amb), amb_in_marked)
+    marked_counts = {name: sum(
+        1 for r in marked_amb if r["amb_name"] == name)
+        for name, _p in AMB_MARKERS}
     amb_counts = {name: sum(1 for a in amb
                             if a["amb_name"] == name)
                   for name, _p in AMB_MARKERS}
@@ -3729,6 +3958,18 @@ def generate(spec_text):
             f"{len(a['obj_tokens'])}, "
             f"{a['gated_low_surface_token_mask']}⟩")
     amb_rows_lean = "\n".join(f"  {r}," for r in amb_rows)
+    marked_rows = []
+    for r in marked_amb:
+        sec = "none" if r["sec_idx"] is None \
+            else f"(some {r['sec_idx']})"
+        marked_rows.append(
+            f"⟨{r['idx']}, {sec}, {r['line']}, "
+            f"{r['amb_kind']}, {len(r['amb_forms'])}, "
+            f"{str(r['historical']).lower()}, "
+            f"{r['clause_idxs']}, "
+            f"{lean_str(r['excerpt'])}⟩")
+    marked_rows_lean = "\n".join(
+        f"  {r}," for r in marked_rows)
     n_tokenless = len(analysis["tokenless"])
     n_tokenless_must = sum(
         1 for i in analysis["tokenless"]
@@ -4328,6 +4569,25 @@ def generate(spec_text):
         subset_chunks(list(range(len(amb))),
                       gated_low["amb_pairs"],
                       target=100))
+    # Compiler39: the thEmit-sharing pair list (main 28,
+    # no ambiguous list) uses the same chunked form,
+    # split by live must clause.  The chunk target is
+    # 10, far below the compiler34-38 target of 100:
+    # the slice is small, and keeping each decide chunk
+    # small is the compiler39 retry condition for the
+    # semantic71 Lean compile, which timed out at 240
+    # seconds at compiler37/38; chunking changes only
+    # the proof form.
+    th_emit_block = subset_block(
+        "thEmitPairsFor", "SClause", "liveMusts",
+        "thEmitCandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      thEmitConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(live_must_ids,
+                      th_emit["main_pairs"],
+                      target=10))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
     cond_names_lean = "[" + ", ".join(
@@ -4439,8 +4699,10 @@ def generate(spec_text):
    as ambClausesS={len(amb)} (ambProhib={amb_counts['ambProhib']},
    ambPermit={amb_counts['ambPermit']}, ambDuty={amb_counts['ambDuty']},
    ambShould={amb_counts['ambShould']}; ambiguous forms inside
-   already-marked segments={amb_in_marked} and inside 1.2=
-   {amb_in_mention} stay outside this layer).  Ambiguous
+   already-marked segments={amb_in_marked} are inventoried
+   separately in compiler round 39 below, and marker-less
+   ambiguous forms inside 1.2={amb_in_mention} stay outside
+   this layer).  Ambiguous
    forms are NOT merged into the modality counts above.
    Strong-channel ambiguous candidate pairs (opposite main
    modality, sharing a specific token or a thEmit code)=
@@ -4861,11 +5123,23 @@ def generate(spec_text):
    ambiguous=
    {outside['amb_partition'].get('gated_shared_surface', 0) - len(gated['amb_pairs']) - len(gated_coded['amb_pairs']) - len(gated_band['amb_pairs']) - len(gated_band2['amb_pairs']) - len(gated_band3['amb_pairs']) - len(gated_band4['amb_pairs']) - len(gated_band5['amb_pairs']) - len(gated_band6['amb_pairs']) - len(gated_band7['amb_pairs']) - len(gated_low['amb_pairs'])}; the gated category is
    fully partitioned into the enumerated slices above
-   on the current spec),
-   share-nothing same-section / different-section
-   pairs, plain marker-less する/とする duties,
-   ambiguous forms inside marked segments and
-   may/should pairings remain an
+   on the current spec).  Compiler round 39 enumerates
+   the thEmit-sharing category as thEmitCandidatePairs
+   (main={len(th_emit['main_pairs'])}, ambiguous=
+   {len(th_emit['amb_pairs'])} outside the channels; the
+   {len(th_emit['amb_sharing_pairs'])} ambiguous
+   thEmit-sharing pairs are already in the strong
+   channel) and inventories ambiguous forms inside
+   marked segments as markedAmbSegments
+   ({len(marked_amb)} segments), adjudicated against
+   the co-occurring marked clause(s) of the same
+   segment (reports/compiler39-k08.md; confirmed
+   contradictions 0 in those slices; the ambiguous
+   form is not separately paired against
+   opposite-modality clauses elsewhere).  Share-nothing
+   same-section / different-section pairs, plain
+   marker-less する/とする duties and may/should
+   pairings remain an
    UNADJUDICATED residual outside candidate
    generation.
    Mechanical classification groups pairs for
@@ -6512,6 +6786,61 @@ private def synthGatedLowSurfaceDuty : SClause :=
 private def synthGatedLowSurfaceProhib : SClause :=
   ⟨1, none, 0, .mustNot, 0, false, false, false, 0, [],
    [8], "", 0, 0, 0, [], [], [], [], 0, 0, 0, 1⟩
+
+/-- Compiler round 39 thEmit-sharing slice: the
+    th_emit category of the compiler22 outside
+    partition.  A live (non-mention, non-historical)
+    must clause and mustNot clause sharing a thEmit
+    diagnostic code (ordered form of `conflictPair`).
+    Both sides carry a code, so no such pair is in a
+    code-less channel, and the partition places the
+    category before the gated shared-token categories,
+    so this is exactly the partition category (main 28
+    on the current spec; the ambiguous thEmit-sharing
+    pairs are already in `ambCandidatePairs`, so there
+    is no ambiguous list).  Enumerated separately, not
+    merged into the code-less channels; adjudicated in
+    reports/compiler39-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction, and
+    absence of candidates would not prove absence of
+    contradiction. -/
+def thEmitConflictPair (a b : SClause) : Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler39 chunked pair-list proof, as for the
+    gated-obj list above (chunks split by live must
+    clause, chunk target 10; chunking changes only
+    the proof form). -/
+{th_emit_block}
+
+/-- Non-vacuity and gate disjointness of the compiler39
+    thEmit predicate: a must/mustNot pair sharing a
+    thEmit code fires it (and the unordered
+    `conflictPair`) and not the gated-obj or gated
+    low-surface predicates, which both require no
+    shared thEmit code; disjoint codes, a
+    mention/historical side or the same modality do
+    not fire it. -/
+theorem th_emit_nonvacuous :
+    thEmitConflictPair synthDuty synthProhib = true ∧
+    conflictPair synthDuty synthProhib = true ∧
+    gatedObjConflictPair synthDuty synthProhib
+      = false ∧
+    gatedLowSurfaceConflictPair synthDuty synthProhib
+      = false ∧
+    thEmitConflictPair synthDuty
+        {{ synthProhib with thEmit := [998] }} = false ∧
+    thEmitConflictPair
+        {{ synthDuty with mention := true }}
+        synthProhib = false ∧
+    thEmitConflictPair synthDuty
+        {{ synthProhib with historical := true }}
+      = false ∧
+    thEmitConflictPair synthDuty synthDuty = false := by
+  decide
 
 /-- Round 11 overflow signal: at least two shared overflow
     tokens (clearing the lowest set bit leaves a bit). -/
@@ -8404,6 +8733,56 @@ theorem ambClausesS_kind_counts :
       = {amb_counts['ambShould']} := by
   decide
 
+/-- Compiler round 39 marked-segment ambiguous-form
+    inventory: one row per segment carrying both an
+    ambiguous deontic form and a main marker (counted
+    but not inventoried since round 9).  `ambKind`
+    indexes `ambKindNames` (priority kind, as for
+    `AClause`); `ambFormCount` counts every
+    ambiguous-form occurrence in the segment (one
+    current segment carries both a できる and a
+    できない form); `clauseIdxs` are the `clausesS`
+    rows extract emitted for the same segment, against
+    which the form is adjudicated in
+    reports/compiler39-k08.md.  The co-occurring main
+    clause(s) already enter the pair universes; the
+    ambiguous form is not separately paired against
+    opposite-modality clauses elsewhere, and these rows
+    are NOT merged into the modality or `ambClausesS`
+    counts. -/
+structure MarkedAmbSegment where
+  idx : Nat
+  secIdx : Option Nat
+  line : Nat
+  ambKind : Nat
+  ambFormCount : Nat
+  historical : Bool
+  clauseIdxs : List Nat
+  excerpt : String
+  deriving DecidableEq, Repr
+
+def markedAmbSegments : List MarkedAmbSegment := [
+{marked_rows_lean}
+]
+
+theorem markedAmbSegments_counts :
+    markedAmbSegments.length = {len(marked_amb)} ∧
+    (markedAmbSegments.filter
+      (fun a => a.ambKind == 0)).length
+      = {marked_counts['ambProhib']} ∧
+    (markedAmbSegments.filter
+      (fun a => a.ambKind == 1)).length
+      = {marked_counts['ambPermit']} ∧
+    (markedAmbSegments.filter
+      (fun a => a.ambKind == 2)).length
+      = {marked_counts['ambDuty']} ∧
+    (markedAmbSegments.filter
+      (fun a => a.ambKind == 3)).length
+      = {marked_counts['ambShould']} ∧
+    markedAmbSegments.all
+      (fun a => !a.clauseIdxs.isEmpty) = true := by
+  decide
+
 /-- Opposite main modality for an ambiguous kind:
     ambProhib (0) is checked against must clauses;
     ambPermit/ambDuty/ambShould against mustNot clauses. -/
@@ -10133,7 +10512,13 @@ end TrueSharp
                  amb_gated_low=len(
                      gated_low["amb_pairs"]),
                  gated_low_tokens=len(
-                     gated_low["tokens"]))
+                     gated_low["tokens"]),
+                 th_emit=len(th_emit["main_pairs"]),
+                 amb_th_emit=len(th_emit["amb_pairs"]),
+                 amb_th_sharing=len(
+                     th_emit["amb_sharing_pairs"]),
+                 marked_amb=len(marked_amb),
+                 marked_counts=marked_counts)
     return src, stats
 
 
@@ -10198,7 +10583,10 @@ def main():
               f"{st['gated_band7_mustnot_coded']}/0 "
               f"gatedLowSurface={st['gated_low']}/"
               f"{st['amb_gated_low']} "
-              f"gatedLowTokens={st['gated_low_tokens']})")
+              f"gatedLowTokens={st['gated_low_tokens']} "
+              f"thEmit={st['th_emit']}/{st['amb_th_emit']} "
+              f"ambThSharing={st['amb_th_sharing']} "
+              f"markedAmb={st['marked_amb']})")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -10264,6 +10652,9 @@ def main():
           f"gatedLowSurface={st['gated_low']}/"
           f"{st['amb_gated_low']} "
           f"gatedLowTokens={st['gated_low_tokens']} "
+          f"thEmit={st['th_emit']}/{st['amb_th_emit']} "
+          f"ambThSharing={st['amb_th_sharing']} "
+          f"markedAmb={st['marked_amb']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

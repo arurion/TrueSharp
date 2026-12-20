@@ -163,6 +163,12 @@ class GlyphProgram:
     # ('dyn_shift', pts_tuple, axis, arg_ast[, direct_asm]) として
     # 文ストリーム内の位置 (条件付き含む) で生成する (C10)
     scalar_stmts: list = field(default_factory=list)
+    # ソース経路グリフに Phase 3 直接 asm があるとき True:
+    # Phase 3 末尾 (Phase 4 開始直前) へ RestoreDefaultGS を
+    # 出す (仕様5.3節3項(ii)、compiler39)。直接 API の raw は
+    # 出力指定そのものなので既定 False (呼出側 GS を使う raw
+    # グリフを書き換えない。compiler38 の関数/prep 裁定と同形)。
+    asm_restore: bool = False
     gid: int | None = None
     name: str | None = None
 
@@ -7528,7 +7534,7 @@ def _validate_program(program, num_glyphs):
             _bad(f"{what} {gp!r} は GlyphProgram でなければならない")
         _check_no_extra_attrs(
             gp, ('unicode_cp', 'ops', 'ignore_dof', 'stab',
-                 'scalar_stmts', 'gid', 'name'), what)
+                 'scalar_stmts', 'asm_restore', 'gid', 'name'), what)
         if gp.unicode_cp is None and gp.gid is None and gp.name is None:
             _bad(f"{what} 対象指定 (unicode_cp/gid/name) が空",
                  code=mp.TH071)
@@ -7550,6 +7556,8 @@ def _validate_program(program, num_glyphs):
             _bad(f"{what} name {gp.name!r} は非空文字列でなければならない")
         if not isinstance(gp.ignore_dof, bool):
             _bad(f"{what} ignore_dof {gp.ignore_dof!r} は bool でなければならない")
+        if not isinstance(gp.asm_restore, bool):
+            _bad(f"{what} asm_restore {gp.asm_restore!r} は bool でなければならない")
         _check_seq(gp.ops, f"{what} ops")
         for oi, o in enumerate(gp.ops):
             _validate_op(o, cvt_len, f"{what} ops[{oi}]")
@@ -9158,7 +9166,8 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
         if gp.unicode_cp is not None:
             gids[gp.unicode_cp] = gid
         if not gp.ops and not gp.scalar_stmts and gp.stab is None \
-                and program.stab_shift is None:
+                and program.stab_shift is None \
+                and not gp.asm_restore:
             # 空操作対象 ([[modify.glyphs]] の宣言なし指定等):
             # 幾何拘束が無いので DoF 判定対象にしない。生成列は
             # 空 (replace では既存命令の明示除去、keep-append では
@@ -9361,11 +9370,24 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
             # Replace は通常フラグ。AlignToGrid は通常フラグのまま。
             # scalar 文ストリームは Phase 3 として Phase 2 後・
             # Phase 5 IP 前へ置く (仕様5.3(3)。when/curve の
-            # extra は従来どおり IUP 前)
+            # extra は従来どおり IUP 前)。Phase 3 に直接 asm が
+            # あるソースグリフ (asm_restore) は Phase 3 完了直後
+            # (Phase 4 開始直前) に RestoreDefaultGS 42バイトを
+            # 出し、asm が変えた loop/ZP/丸め/delta_base 等を
+            # when (Phase 4)・IP (Phase 5)・IUP (Phase 6)・
+            # stab (Phase 7) へ漏らさない (仕様5.3節3項(ii)、
+            # compiler39)。深度中立 (+1 ピーク) で、長さ・
+            # ピークは生成列そのものから算定されるため
+            # TH111/TH113・maxStackElements へ自動で算入される。
+            # 直接 API の raw グリフは既定 asm_restore=False で
+            # 従来バイトのまま (出力指定そのもの)。
+            phase3 = glyph_scalar.get(gi, b'')
+            if gp.asm_restore:
+                phase3 += mp.GS_INIT
             code, geo_touched = geo.compile_geo(
                 g, geo_ops, preserve=False, ignore_dof=True,
                 constrain_flags=0x00 if keep_append else None,
-                phase3=glyph_scalar.get(gi, b''))
+                phase3=phase3)
         except geo.DoF as e:
             raise GenerateError(TH002, f"DoF 未解決: {e}") from e
         except geo.Undef as e:
