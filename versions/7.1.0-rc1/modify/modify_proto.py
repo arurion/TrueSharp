@@ -988,6 +988,417 @@ def _hhea_declared(font: TTFont):
     return None
 
 
+def _tight_simple_bbox(glyph):
+    """単純グリフの曲線タイト bbox (Fraction 4つ組) か None。
+
+    オンカーブ点・暗黙中点と2次ベジェ極値だけから数える。
+    オフカーブ制御点そのものは曲線上の点ではないため含めない
+    (制御点 bbox まで広げると、タイト bbox を宣言する正常書体
+    ―実測 Sazanami Gothic の3,297グリフ― のヘッダを軒並み
+    広げてしまう)。座標が整数でない・endPts/flags が座標数と
+    合わない形は証明できないため None を返す。
+    """
+    coords = getattr(glyph, "coordinates", None)
+    flags = getattr(glyph, "flags", None)
+    ends = getattr(glyph, "endPtsOfContours", None)
+    if coords is None or flags is None or not ends:
+        return None
+    try:
+        n = len(coords)
+        if len(flags) < n or ends[-1] != n - 1 or ends[0] < 0 \
+                or any(ends[i] >= ends[i + 1]
+                       for i in range(len(ends) - 1)):
+            return None
+        raw_a = getattr(coords, "_a", None)
+        if raw_a is not None and len(raw_a) == 2 * n:
+            xs = raw_a[0::2]
+            ys = raw_a[1::2]
+        else:
+            xs = [c[0] for c in coords]
+            ys = [c[1] for c in coords]
+    except Exception:
+        return None
+    # オンカーブ側 bbox は2倍整数で追い、極値候補だけ Fraction。
+    # CJK 全量でも支配項にしないため、点列は作らず直接走査する。
+    inf = 1 << 62
+    mnx2 = mny2 = inf
+    mxx2 = mxy2 = -inf
+    mnx = mny = mxx = mxy = None    # 極値由来の Fraction 候補
+
+    def quad(curx, cury, ctrlx, ctrly, x2, y2):
+        # 極値 (a*c - b*b) / (2*(a - 2b + c)) (2倍座標)。
+        # 制御点が現在の実態を超える場合だけ厳密計算する
+        # (極値は制御点と端点の間にあるため、それ以外は
+        # 現在の最小/最大を更新し得ない)。
+        nonlocal mnx, mny, mxx, mxy
+        if ctrlx < curx and ctrlx < x2:
+            if ctrlx < mnx2 and (mnx is None or ctrlx < 2 * mnx):
+                v = Fraction(curx * x2 - ctrlx * ctrlx,
+                             2 * (curx - 2 * ctrlx + x2))
+                if mnx is None or v < mnx:
+                    mnx = v
+        elif ctrlx > curx and ctrlx > x2:
+            if ctrlx > mxx2 and (mxx is None or ctrlx > 2 * mxx):
+                v = Fraction(curx * x2 - ctrlx * ctrlx,
+                             2 * (curx - 2 * ctrlx + x2))
+                if mxx is None or v > mxx:
+                    mxx = v
+        if ctrly < cury and ctrly < y2:
+            if ctrly < mny2 and (mny is None or ctrly < 2 * mny):
+                v = Fraction(cury * y2 - ctrly * ctrly,
+                             2 * (cury - 2 * ctrly + y2))
+                if mny is None or v < mny:
+                    mny = v
+        elif ctrly > cury and ctrly > y2:
+            if ctrly > mxy2 and (mxy is None or ctrly > 2 * mxy):
+                v = Fraction(cury * y2 - ctrly * ctrly,
+                             2 * (cury - 2 * ctrly + y2))
+                if mxy is None or v > mxy:
+                    mxy = v
+
+    start = 0
+    for end in ends:
+        if flags[start] & 1:
+            close = start
+            seq = range(start + 1, end + 1)
+        elif flags[end] & 1:
+            close = end
+            seq = range(start, end)
+        else:
+            close = -1      # 暗黙中点で閉じる
+            seq = range(start, end + 1)
+        if close >= 0:
+            xf, yf = xs[close], ys[close]
+            curx, cury = int(xf) * 2, int(yf) * 2
+            if curx != xf * 2 or cury != yf * 2:
+                return None
+        else:
+            xf, yf = xs[start], ys[start]
+            xl, yl = xs[end], ys[end]
+            curx, cury = int(xf) + int(xl), int(yf) + int(yl)
+            if curx != xf + xl or cury != yf + yl:
+                return None
+        startx, starty = curx, cury
+        if curx < mnx2:
+            mnx2 = curx
+        if cury < mny2:
+            mny2 = cury
+        if curx > mxx2:
+            mxx2 = curx
+        if cury > mxy2:
+            mxy2 = cury
+        ctrlx = None
+        ctrly = 0
+        for i in seq:
+            xf, yf = xs[i], ys[i]
+            x2, y2 = int(xf) * 2, int(yf) * 2
+            if x2 != xf * 2 or y2 != yf * 2:
+                return None
+            if flags[i] & 1:
+                if ctrlx is not None:
+                    quad(curx, cury, ctrlx, ctrly, x2, y2)
+                    ctrlx = None
+                if x2 < mnx2:
+                    mnx2 = x2
+                if y2 < mny2:
+                    mny2 = y2
+                if x2 > mxx2:
+                    mxx2 = x2
+                if y2 > mxy2:
+                    mxy2 = y2
+                curx, cury = x2, y2
+            elif ctrlx is None:
+                ctrlx, ctrly = x2, y2
+            else:
+                midx = (ctrlx + x2) // 2
+                midy = (ctrly + y2) // 2
+                quad(curx, cury, ctrlx, ctrly, midx, midy)
+                if midx < mnx2:
+                    mnx2 = midx
+                if midy < mny2:
+                    mny2 = midy
+                if midx > mxx2:
+                    mxx2 = midx
+                if midy > mxy2:
+                    mxy2 = midy
+                curx, cury = midx, midy
+                ctrlx, ctrly = x2, y2
+        if ctrlx is not None:
+            quad(curx, cury, ctrlx, ctrly, startx, starty)
+        start = end + 1
+    if mnx2 == inf:
+        return None
+    lo_x = Fraction(mnx2, 2)
+    lo_y = Fraction(mny2, 2)
+    hi_x = Fraction(mxx2, 2)
+    hi_y = Fraction(mxy2, 2)
+    if mnx is not None and mnx < lo_x:
+        lo_x = mnx
+    if mny is not None and mny < lo_y:
+        lo_y = mny
+    if mxx is not None and mxx > hi_x:
+        hi_x = mxx
+    if mxy is not None and mxy > hi_y:
+        hi_y = mxy
+    return (lo_x, lo_y, hi_x, hi_y)
+
+
+def _repair_glyph_header_bboxes(font: TTFont) -> int:
+    """グリフヘッダ bbox が座標実態より小さい破損入力の修復
+    (compiler58)。修復したグリフ数を返す。
+
+    compiler57 は head/hhea 宣言をグリフヘッダ bbox 基準で
+    広げたが、ヘッダ自体が座標より小さい形 (実測: 座標
+    (100,0,900,1400) にヘッダ (400,400,600,1000) の単純・
+    複合グリフが整列のみで受理・生成され、出力ヘッダも
+    破損したままだった) は残っていた。ヘッダを信じて
+    クリップ・確保する消費者では輪郭が欠け得る。
+
+    実態は曲線タイト bbox (_tight_simple_bbox) で数え、
+    複合はコンポーネントのタイト bbox をオフセット・軸平行
+    スケールで変換して合成する。アンカー点指定・2x2 変換・
+    循環・欠落・var 複合・切断形は証明できないためその
+    グリフ分を数えず残FAILとする (空コンポーネントは無視)。
+    スケール時のオフセットは SCALED_COMPONENT_OFFSET
+    (0x0800) ならスケール後、UNSCALED (0x1000)・無指定
+    ならスケール前として fontTools getCoordinates と同じ
+    解釈を取る (両指定は証明不能)。
+
+    広げるのはタイト実態がヘッダを1以上超える辺だけとし、
+    floor/ceil まで広げる。タイト bbox の整数丸め (内向き
+    丸めを含む) では差は1未満に収まるため (実測 Sazanami
+    Gothic 最大0.843、DejaVuSans/Mono・Liberation・Noto
+    は差0以下)、丸めの範囲の正常書体はバイト不変である。
+    制御点 bbox まで広げることはしない (タイト宣言の正常
+    書体を広げてしまうため)。実態が int16 範囲外の形は
+    頭打ちとし超過分は残る。診断・誤拒否の追加は無い。
+
+    apply_modify の maxSize 走査で全グリフ展開済みの時点で
+    呼ぶ前提だが、生データのままのグリフは輪郭数0以外を
+    展開して読む (輪郭数0は埋め込み命令保持を壊さないため
+    展開せず対象外とする)。
+    """
+    if "glyf" not in font:
+        return 0
+    order = font.getGlyphOrder()
+    glyf = font["glyf"]
+    glyphs = glyf.glyphs
+    empty = object()
+    memo: dict = {}
+
+    def expanded(name):
+        glyph = glyphs.get(name)
+        if glyph is None:
+            return None
+        if getattr(glyph, "numberOfContours", None) is None:
+            raw = glyph.__dict__.get("data")
+            if raw is None or len(raw) < 10:
+                return None
+            if struct.unpack_from(">h", raw, 0)[0] == 0:
+                return glyph    # 輪郭数0は展開しない (対象外)
+            try:
+                glyph = _expand_glyph(glyf, name)
+            except Exception:
+                return None
+        return glyph
+
+    kinds: dict = {}
+
+    def classify(name):
+        """(種別, glyph)。種別は simple/composite/empty/unknown。"""
+        if name in kinds:
+            return kinds[name]
+        glyph = expanded(name)
+        if glyph is None:
+            result = ("unknown", None)
+        else:
+            n = getattr(glyph, "numberOfContours", None)
+            if n is None:
+                result = ("unknown", None)
+            elif n > 0:
+                result = ("simple", glyph)
+            elif n == 0:
+                result = ("empty", glyph)
+            elif n == -1 and getattr(glyph, "components",
+                                     None) is not None:
+                result = ("composite", glyph)
+            else:
+                result = ("unknown", glyph)  # var 複合 (-2 以下) 等
+        kinds[name] = result
+        return result
+
+    def component_box(comp, sub):
+        """コンポーネント変換後のタイト bbox。証明不能は None。"""
+        if sub is empty:
+            return empty
+        if sub is None:
+            return None
+        if hasattr(comp, "firstPt"):
+            return None             # アンカー点指定
+        try:
+            ox, oy = comp.x, comp.y
+            if int(ox) != ox or int(oy) != oy:
+                return None
+            ox, oy = int(ox), int(oy)
+            transform = getattr(comp, "transform", None)
+            if transform is None:
+                return (sub[0] + ox, sub[1] + oy,
+                        sub[2] + ox, sub[3] + oy)
+            else:
+                (sx, s01), (s10, sy) = transform
+                if s01 or s10:
+                    return None     # 2x2 変換 (回転・剪断)
+                sx, sy = Fraction(sx), Fraction(sy)
+                flags = getattr(comp, "flags", 0)
+                if flags & 0x0800 and flags & 0x1000:
+                    return None
+                scaled = bool(flags & 0x0800)
+        except Exception:
+            return None
+        if scaled:
+            xs = (sx * (sub[0] + ox), sx * (sub[2] + ox))
+            ys = (sy * (sub[1] + oy), sy * (sub[3] + oy))
+        else:
+            xs = (sx * sub[0] + ox, sx * sub[2] + ox)
+            ys = (sy * sub[1] + oy, sy * sub[3] + oy)
+        return (min(xs), min(ys), max(xs), max(ys))
+
+    def resolve(root):
+        """タイト bbox | empty | None (証明不能)。"""
+        if root in memo:
+            return memo[root]
+        kind, glyph = classify(root)
+        if kind == "simple":
+            memo[root] = _tight_simple_bbox(glyph)
+            return memo[root]
+        if kind == "empty":
+            memo[root] = empty
+            return empty
+        if kind != "composite":
+            memo[root] = None
+            return None
+        # frame: [name, components, 次index, boxes, 親からの comp]
+        stack = [[root, list(glyph.components), 0, [], None]]
+        path = {root}
+        while stack:
+            frame = stack[-1]
+            name, comps, idx = frame[0], frame[1], frame[2]
+            if idx >= len(comps):
+                boxes = frame[3]
+                if not boxes:
+                    result = empty
+                else:
+                    result = list(boxes[0])
+                    for b in boxes[1:]:
+                        if b[0] < result[0]:
+                            result[0] = b[0]
+                        if b[1] < result[1]:
+                            result[1] = b[1]
+                        if b[2] > result[2]:
+                            result[2] = b[2]
+                        if b[3] > result[3]:
+                            result[3] = b[3]
+                    result = tuple(result)
+                memo[name] = result
+                via = frame[4]
+                stack.pop()
+                path.discard(name)
+                if via is not None:
+                    box = component_box(via, result)
+                    if box is None:
+                        for f in stack:
+                            memo[f[0]] = None
+                        return None
+                    if box is not empty:
+                        stack[-1][3].append(box)
+                continue
+            frame[2] = idx + 1
+            comp = comps[idx]
+            comp_name = getattr(comp, "glyphName", None)
+            if comp_name is None or comp_name in path:
+                for f in stack:
+                    memo[f[0]] = None
+                return None         # 欠落・循環
+            if comp_name in memo:
+                box = component_box(comp, memo[comp_name])
+                if box is None:
+                    for f in stack:
+                        memo[f[0]] = None
+                    return None
+                if box is not empty:
+                    frame[3].append(box)
+                continue
+            ckind, cglyph = classify(comp_name)
+            if ckind == "simple":
+                memo[comp_name] = _tight_simple_bbox(cglyph)
+            elif ckind == "empty":
+                memo[comp_name] = empty
+            elif ckind == "composite":
+                stack.append([comp_name, list(cglyph.components),
+                              0, [], comp])
+                path.add(comp_name)
+                continue
+            else:
+                memo[comp_name] = None
+            box = component_box(comp, memo[comp_name])
+            if box is None:
+                for f in stack:
+                    memo[f[0]] = None
+                return None
+            if box is not empty:
+                frame[3].append(box)
+        return memo[root]
+
+    # 複合から参照される単純グリフは親の実態計算に正確な
+    # タイト bbox が要る。参照されない単純グリフは、ヘッダが
+    # 制御点 bbox を包含すればタイト実態も包含するため
+    # 詳細計算を省く (CJK 全量で支配項にしない)。
+    referenced = set()
+    for name in order:
+        kind, glyph = classify(name)
+        if kind == "composite":
+            referenced.update(
+                getattr(c, "glyphName", None) for c in glyph.components)
+
+    repaired = 0
+    for name in order:
+        kind, glyph = classify(name)
+        if kind not in ("simple", "composite"):
+            continue
+        try:
+            header = [glyph.xMin, glyph.yMin, glyph.xMax, glyph.yMax]
+        except AttributeError:
+            continue
+        if any(int(v) != v for v in header):
+            continue
+        if kind == "simple" and name not in referenced:
+            coords = getattr(glyph, "coordinates", None)
+            raw_a = getattr(coords, "_a", None)
+            if raw_a is not None and len(raw_a) >= 2:
+                if header[0] <= min(raw_a[0::2]) \
+                        and header[1] <= min(raw_a[1::2]) \
+                        and header[2] >= max(raw_a[0::2]) \
+                        and header[3] >= max(raw_a[1::2]):
+                    continue
+        tight = resolve(name)
+        if tight is None or tight is empty:
+            continue
+        widened = list(header)
+        if header[0] - tight[0] >= 1:
+            widened[0] = max(-32768, math.floor(tight[0]))
+        if header[1] - tight[1] >= 1:
+            widened[1] = max(-32768, math.floor(tight[1]))
+        if tight[2] - header[2] >= 1:
+            widened[2] = min(32767, math.ceil(tight[2]))
+        if tight[3] - header[3] >= 1:
+            widened[3] = min(32767, math.ceil(tight[3]))
+        if widened != header:
+            (glyph.xMin, glyph.yMin,
+             glyph.xMax, glyph.yMax) = widened
+            repaired += 1
+    return repaired
+
+
 # --- 定数畳み込み (compiler52/53 共用) --------------------------------------
 #
 # compiler53: 定数スタック模擬が2箇所 (保持 FDEF ID 証明
@@ -4271,6 +4682,13 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                                     outline_comp_elements)
     maxp.maxComponentDepth = max(maxp.maxComponentDepth,
                                  outline_comp_depth)
+    # compiler58: グリフヘッダ bbox 自体が座標実態より小さい
+    # 破損入力では、まずヘッダを曲線タイト実態まで広げる
+    # (compiler57 の head/hhea 修復はヘッダ基準のため、先に
+    # 直さないと宣言も破損ヘッダ基準のままになる)。タイト
+    # bbox の整数丸め範囲 (差1未満) の正常書体は不変で、
+    # アンカー・2x2・循環・欠落・var 複合は数えず残FAIL。
+    _repair_glyph_header_bboxes(font)
     # compiler57: head バウンディングボックスと hhea 4欄
     # (advanceWidthMax/minLeftSideBearing/minRightSideBearing/
     # xMaxExtent) も実態を包含する方向へだけ広げる (仕様5.7.8節は
