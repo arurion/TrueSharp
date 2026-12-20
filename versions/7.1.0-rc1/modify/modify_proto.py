@@ -641,6 +641,66 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
     return len(coords)
 
 
+# --- 定数畳み込み (compiler52/53 共用) --------------------------------------
+#
+# compiler53: 定数スタック模擬が2箇所 (保持 FDEF ID 証明
+# _scan_fdef_ids と保持コード定数資源走査 _scan_constant_resources)
+# にあり、畳み込み範囲が食い違っていた (資源走査は ADD/SUB/MAX/MIN・
+# ABS/NEG のみで、exact MUL/DIV・FLOOR/CEILING・比較/論理・NOT 由来の
+# Storage/CVT 添字・Zone 0 点番号・SZP/SLOOP/SRP 値・IDEF opcode を
+# 証明できず宣言不足のまま素通しした。実測は test_compiler53_k05)。
+# 規則の乖離自体が根本原因のため、畳み込みをここへ一本化し両走査で
+# 共用する。MUL/DIV は 26.6 固定小数で数学的に exact な場合だけ畳み
+# (compiler30 の規則と同一)、ADD/SUB の int32 溢れ・CEILING 溢れ域は
+# 未知化する。ODD/EVEN・ROUND/NROUND は丸め状態・エンジン補償に
+# 依存するため畳まない。
+
+_BINARY_FOLD_OPS = frozenset(
+    (0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x5A, 0x5B,
+     0x60, 0x61, 0x62, 0x63, 0x8B, 0x8C))
+_UNARY_FOLD_OPS = frozenset((0x5C, 0x64, 0x65, 0x66, 0x67))
+
+
+def _fold_binary(op: int, c: int | None, a: int | None) -> int | None:
+    """二項演算の定数畳み込み。c が深い側、a が頂上。証明できなければ
+    None (未知)。_BINARY_FOLD_OPS 以外では呼ばない。"""
+    if a is None or c is None:
+        return None
+    if op == 0x63:                              # MUL: (c * a) / 64
+        prod = c * a
+        if prod % 64 == 0 and abs(prod) <= 2**31 - 1:
+            return prod // 64
+        return None
+    if op == 0x62:                              # DIV: (c * 64) / a
+        if a and (c * 64) % a == 0 and abs(c * 64) <= 2**31 - 1:
+            return (c * 64) // a
+        return None
+    if op in (0x60, 0x61):                      # ADD / SUB
+        value = c + a if op == 0x60 else c - a
+        return value if -2**31 <= value < 2**31 else None
+    return {0x50: int(c < a), 0x51: int(c <= a),   # LT/LEQ/GT/GEQ
+            0x52: int(c > a), 0x53: int(c >= a),
+            0x54: int(c == a), 0x55: int(c != a),  # EQ/NEQ
+            0x5A: int(bool(c) and bool(a)),       # AND
+            0x5B: int(bool(c) or bool(a)),        # OR
+            0x8B: max(c, a), 0x8C: min(c, a)}[op]  # MAX/MIN
+
+
+def _fold_unary(op: int, a: int | None) -> int | None:
+    """単項演算の定数畳み込み。証明できなければ None。
+    _UNARY_FOLD_OPS 以外では呼ばない。"""
+    if a is None:
+        return None
+    if op == 0x5C:                              # NOT
+        return int(not a)
+    if op in (0x64, 0x65):                      # ABS / NEG
+        return None if a == -2**31 else (abs(a) if op == 0x64 else -a)
+    if op == 0x66:                              # FLOOR (26.6)
+        return (a >> 6) << 6
+    ceil = -((-a >> 6) << 6)                    # CEILING (26.6)
+    return ceil if ceil <= 2**31 - 1 else None
+
+
 # --- 既存 FDEF 最大ID -------------------------------------------------------
 #
 # compiler52: 保持 FDEF ID の証明範囲拡大。従来は既存 fpgm の最大IDを
@@ -852,55 +912,18 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
         if op in (0x2A, 0x2B, 0x91):            # LOOPCALL/CALL/GETVARIATION
             stack = []
             continue
-        if op in (0x50, 0x51, 0x52, 0x53, 0x54, 0x55, 0x5A, 0x5B,
-                  0x60, 0x61, 0x62, 0x63, 0x8B, 0x8C):
-            # 二項演算。MUL/DIV は 26.6 固定小数で、数学的に exact
-            # な場合だけ畳む (compiler30 の規則と同一)。ADD/SUB の
-            # int32 溢れは巻き戻りに依存しないよう未知化する。
+        if op in _BINARY_FOLD_OPS:
+            # 二項演算の定数畳み込み (規則は _fold_binary、資源
+            # 走査と共用)。
             pad(2)
             a = stack.pop()
             c = stack.pop()
-            value = None
-            if a is not None and c is not None:
-                if op == 0x63:                  # MUL: (c * a) / 64
-                    prod = c * a
-                    if prod % 64 == 0 and abs(prod) <= 2**31 - 1:
-                        value = prod // 64
-                elif op == 0x62:                # DIV: (c * 64) / a
-                    if a and (c * 64) % a == 0 \
-                            and abs(c * 64) <= 2**31 - 1:
-                        value = (c * 64) // a
-                elif op in (0x60, 0x61):
-                    value = c + a if op == 0x60 else c - a
-                    if not -2**31 <= value < 2**31:
-                        value = None
-                else:
-                    value = {0x50: int(c < a), 0x51: int(c <= a),
-                             0x52: int(c > a), 0x53: int(c >= a),
-                             0x54: int(c == a), 0x55: int(c != a),
-                             0x5A: int(bool(c) and bool(a)),
-                             0x5B: int(bool(c) or bool(a)),
-                             0x8B: max(c, a), 0x8C: min(c, a)}[op]
-            stack.append(value)
+            stack.append(_fold_binary(op, c, a))
             continue
-        if op in (0x5C, 0x64, 0x65, 0x66, 0x67):
-            # NOT/ABS/NEG/FLOOR/CEILING。ODD/EVEN・ROUND/NROUND は
-            # 丸め状態・エンジン補償に依存するため畳まない。
+        if op in _UNARY_FOLD_OPS:
+            # NOT/ABS/NEG/FLOOR/CEILING (規則は _fold_unary)。
             pad(1)
-            a = stack.pop()
-            value = None
-            if a is not None:
-                if op == 0x5C:
-                    value = int(not a)
-                elif op in (0x64, 0x65):
-                    if a != -2**31:
-                        value = abs(a) if op == 0x64 else -a
-                elif op == 0x66:                # FLOOR (26.6)
-                    value = (a >> 6) << 6
-                else:                           # CEILING (26.6)
-                    ceil = -((-a >> 6) << 6)
-                    value = ceil if ceil <= 2**31 - 1 else None
-            stack.append(value)
+            stack.append(_fold_unary(op, stack.pop()))
             continue
         if op == 0x20:                          # DUP
             pad(1)
@@ -1790,6 +1813,23 @@ def _check_orphan_references(font: TTFont, plan: "Plan",
 # 切れる形、動的点番号、他コンポーネント/Payload の IDEF で
 # 再定義され得る opcode は数えない (残FAIL)。宣言が実態以上
 # の正常入力では不変で、診断追加は無い。
+#
+# compiler53: この走査の定数畳み込みが FDEF ID 証明
+# (_scan_fdef_ids、compiler52) より狭く (ADD/SUB/MAX/MIN・
+# ABS/NEG のみ)、分岐合流でも stack を捨てていたため、exact
+# MUL/DIV・FLOOR/CEILING・比較/論理・NOT 由来、両枝一致・
+# 分岐前 PUSH 由来の Storage/CVT 添字・Zone 0 点番号が宣言へ
+# 反映されず素通しした (実測: PUSH 100,64; MUL; RS の保持
+# prep に maxStorage=1、両枝 PUSH 100 の RS に同宣言1、
+# MUL 由来 RCVT[100] に cvt 1件、SZP2=0+MUL 由来 GC 点100 に
+# maxTwilightPoints=0 のいずれも受理・生成され宣言不足のまま
+# だった)。畳み込みを _fold_binary/_fold_unary へ一本化して
+# 両走査で共用し、分岐合流は状態に加えて stack も両枝一致分
+# だけ保持する。SZP/SLOOP/SRP 値と IDEF opcode も同じ畳み込み
+# で証明できるようになる (IDEF opcode が確定すれば他命令列の
+# Zone 0 計上は全面停止でなく当該 opcode の遮断だけになる)。
+# 非 exact MUL/DIV・ODD/EVEN・ROUND/NROUND・動的値・両枝
+# 不一致・深さ不一致合流は従来どおり数えない (残FAIL)。
 
 # 定数資源走査の対象 opcode が命令列に現れるかの高速ゲート。
 # MIRP (0xE0..0xFF) は最大バイトで見る。
@@ -1891,6 +1931,10 @@ def _scan_constant_resources(
     idef_dynamic は動的 opcode の IDEF・PUSH 系/IDEF 自体の
     再定義・走査打ち切り後に残る IDEF の有無で、呼出側が
     他命令列の Zone 0 計上を止めるために使う。
+    compiler53: 定数畳み込みは FDEF ID 証明と共用の
+    _fold_binary/_fold_unary (exact MUL/DIV・FLOOR/CEILING・
+    比較/論理・NOT を含む) で、分岐合流では状態に加えて
+    stack も両枝一致分だけ保持する。
     """
     if not bc or (max(bc) < 0xE0
                   and not any(op in bc for op in _RESOURCE_OPS)):
@@ -1905,7 +1949,12 @@ def _scan_constant_resources(
     zp: list[int | None] = [None, None, None]
     rp: list[int | None] = [None, None, None]
     loop: int | None = None
-    # IF フレーム: [入口状態, then 出口状態 (ELSE 前は None)]。
+    # IF フレーム: [入口状態, then 出口状態 (ELSE 前は None),
+    # 入口 stack, then 出口 stack (ELSE 前は None)]。
+    # compiler53: 状態だけでなく stack も両枝合流する (従来は
+    # ELSE/EIF で stack を捨てていたため、両枝で同じ添字・点番号を
+    # 積む形や分岐前に積んだ添字を分岐後に使う形を数えられず
+    # 宣言不足のまま素通しした。FDEF ID 証明の合流と同形)。
     if_frames: list[list] = []
     # 動的 IDEF 以後は標準 opcode の意味が証明できないため
     # Zone 0 計上を止める (Storage/CVT 計上は従来どおり)。
@@ -2087,26 +2136,22 @@ def _scan_constant_resources(
             if blocked:
                 invalidate()
             continue
-        if op in (0x60, 0x61, 0x8B, 0x8C):      # ADD/SUB/MAX/MIN
+        if op in _BINARY_FOLD_OPS:
+            # 二項演算の定数畳み込み (compiler53: FDEF ID 証明と
+            # 共用の _fold_binary。従来は ADD/SUB/MAX/MIN のみで、
+            # exact MUL/DIV・比較/論理由来の添字・点番号・SZP/
+            # SLOOP/SRP 値・IDEF opcode を証明できなかった)。
             pad(2)
             b, a = stack.pop(), stack.pop()
-            value = None
-            if a is not None and b is not None:
-                value = {0x60: a + b, 0x61: a - b,
-                         0x8B: max(a, b), 0x8C: min(a, b)}[op]
-                if not (-2**31 <= value < 2**31):
-                    value = None
-            stack.append(value)
+            stack.append(_fold_binary(op, a, b))
             if blocked:
                 invalidate()
             continue
-        if op in (0x64, 0x65):                  # ABS/NEG
+        if op in _UNARY_FOLD_OPS:
+            # NOT/ABS/NEG/FLOOR/CEILING (compiler53: 従来は
+            # ABS/NEG のみ)。
             pad(1)
-            a = stack.pop()
-            value = None
-            if a is not None and a != -2**31:
-                value = abs(a) if op == 0x64 else -a
-            stack.append(value)
+            stack.append(_fold_unary(op, stack.pop()))
             if blocked:
                 invalidate()
             continue
@@ -2163,23 +2208,27 @@ def _scan_constant_resources(
             if blocked:
                 invalidate()
             else:
-                if_frames.append([snapshot(), None])
+                if_frames.append([snapshot(), None, list(stack), None])
             continue
         if op == 0x1B:                          # ELSE
-            stack.clear()
             if not blocked and if_frames \
                     and if_frames[-1][1] is None:
                 if_frames[-1][1] = snapshot()
+                if_frames[-1][3] = list(stack)
                 restore(if_frames[-1][0])
+                stack = list(if_frames[-1][2])
             else:
+                stack.clear()
                 invalidate()
             continue
-        if op == 0x59:                          # EIF: 両枝で一致する状態のみ保持
-            stack.clear()
+        if op == 0x59:                          # EIF: 両枝で一致する状態・stack のみ保持
             if not blocked and if_frames:
-                entry, then_exit = if_frames.pop()
+                entry, then_exit, entry_stack, then_stack = \
+                    if_frames.pop()
                 then_snap = then_exit if then_exit is not None \
                     else entry
+                then_stk = then_stack if then_stack is not None \
+                    else entry_stack
                 else_snap = snapshot()
                 for q in range(3):
                     zp[q] = then_snap[0][q] \
@@ -2190,7 +2239,14 @@ def _scan_constant_resources(
                         else None
                 loop = then_snap[2] \
                     if then_snap[2] == else_snap[2] else None
+                # 深さが両枝で一致する場合だけ要素ごとに合流し、
+                # 一致しない場合は深さ自体が未知として捨てる
+                # (以後の PUSH 分だけが証明できる)。
+                stack = [a if a == b else None
+                         for a, b in zip(then_stk, stack)] \
+                    if len(then_stk) == len(stack) else []
             else:
+                stack.clear()
                 invalidate()
             continue
         if op in _LOOP_OPS:

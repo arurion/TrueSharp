@@ -267,11 +267,15 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # compiler52 (theorem +25 / def +6:
 # share-nothing different-section distance 72..79 tier
 # main 349 / amb 90, chunk target 25;
-# reports/compiler52-k08.md).
-check("header declaration snapshot 778/682/54/44/1 = 1559 matches",
-      decl == {"theorem": 778, "def": 682, "inductive": 54,
+# reports/compiler52-k08.md) and 1559 -> 1591 in
+# compiler53 (theorem +26 / def +6:
+# share-nothing different-section distance 80..86 tier
+# main 336 / amb 113, chunk target 25;
+# reports/compiler53-k08.md).
+check("header declaration snapshot 804/688/54/44/1 = 1591 matches",
+      decl == {"theorem": 804, "def": 688, "inductive": 54,
                "structure": 44, "abbrev": 1}
-      and "778/682/54/44/1 = 1559" in head, str(decl))
+      and "804/688/54/44/1 = 1591" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 
