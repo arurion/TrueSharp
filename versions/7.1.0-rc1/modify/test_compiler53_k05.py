@@ -235,13 +235,19 @@ def main() -> int:
     unproven = [
         ('動的RS (MPPEM)', bytes([0x4B, 0x43, 0x21])),
         ('ROUND由来RS', PUSHW(6400) + bytes([0x68, 0x43, 0x21])),
-        ('片枝のみPUSH RS', PUSHB(1) + bytes([0x58]) + PUSHB(100)
-         + bytes([0x59, 0x43, 0x21])),
     ]
     for label, bc in unproven:
         ok, detail, f = modify_src(GLYPH_SRC, prep_bc=bc, maxStorage=1)
         check(f'保持prep {label}/宣言1 -> maxStorage=1 (残FAIL)',
               ok and f['maxp'].maxStorage == 1, f"({detail})")
+    # compiler55 追随: 片枝のみPUSH RS は条件 PUSHB(1) が証明済み
+    # 真のため then 枝が残り maxStorage=101 へ修復される。
+    ok, detail, f = modify_src(
+        GLYPH_SRC,
+        prep_bc=PUSHB(1) + bytes([0x58]) + PUSHB(100)
+        + bytes([0x59, 0x43, 0x21]), maxStorage=1)
+    check('保持prep 証明済み真IF片枝PUSH RS/宣言1 -> 101 (compiler55)',
+          ok and f['maxp'].maxStorage == 101, f"({detail})")
 
     # --- 定数畳み込み・分岐合流の証明範囲 (単体) ---
     forms = [
@@ -306,8 +312,9 @@ def main() -> int:
     zero_forms = [
         ('DIV 0除算 RS', PUSHB(100, 0) + bytes([0x62, 0x43])),
         ('ROUND由来RS', PUSHW(6400) + bytes([0x68, 0x43])),
-        ('深さ不一致合流RS', PUSHB(1) + bytes([0x58]) + PUSHB(100)
-         + bytes([0x1B]) + PUSHB(100, 7) + bytes([0x59, 0x43])),
+        # compiler55 追随: 深さ不一致合流RS は証明済み真IFのため
+        # 数えられるようになり zero_forms から外した
+        # (test_compiler55_k05 で固定)。
         ('片枝POP分岐前PUSH RS', PUSHB(100, 1)
          + bytes([0x58, 0x21, 0x59, 0x43])),
         ('呼出越しRS', MUL100 + PUSHB(0) + bytes([0x2B, 0x43])),

@@ -231,9 +231,8 @@ def main() -> int:
         ('入口loop FLIPPT点100',
          PUSHB(0) + bytes([0x13]) + PUSHB(100) + bytes([0x80]),
          'twilight'),
-        ('深さ不一致合流RS',
-         PUSHB(1) + bytes([0x58]) + PUSHB(100) + bytes([0x1B])
-         + PUSHB(100, 7) + bytes([0x59, 0x43, 0x21]), 'storage'),
+        # compiler55 追随: 深さ不一致合流RS は条件 PUSHB(1) が
+        # 証明済み真のため then 枝だけが残り storage_forms へ移管。
     ]
     idx = {'storage': 0, 'cvt': 1, 'twilight': 3}
     for label, bc, kind in unproven:
@@ -243,6 +242,9 @@ def main() -> int:
 
     # --- 区間計上の証明範囲 (単体) ---
     storage_forms = [
+        ('証明済み真IF深さ不一致RS (compiler55追随)',
+         PUSHB(1) + bytes([0x58]) + PUSHB(100) + bytes([0x1B])
+         + PUSHB(100, 7) + bytes([0x59, 0x43, 0x21]), 101),
         ('両枝不一致RS', BR_RS, 101),
         ('ODD RS', PUSHW(6400) + bytes([0x56, 0x43]), 2),
         ('EVEN RS', PUSHW(6400) + bytes([0x57, 0x43]), 2),
@@ -347,9 +349,11 @@ def main() -> int:
         ('RTG ODD(1.0) ID1',
          bytes([0x18]) + PUSHW(64) + bytes([0x56, 0x2C, 0x2D]),
          [1], True),
-        ('非単点両枝不一致ID (残FAIL)',
+        # compiler55 追随: 条件 PUSHB(1) が証明済み真のため
+        # then 枝 ID100 が単点として確定する (期待緩和ではない)。
+        ('証明済み真IF両枝不一致ID100 (compiler55追随)',
          PUSHB(1) + bytes([0x58]) + PUSHB(100) + bytes([0x1B])
-         + PUSHB(99) + bytes([0x59, 0x2C, 0x2D]), [], False),
+         + PUSHB(99) + bytes([0x59, 0x2C, 0x2D]), [100], True),
         ('非単点ODD ID (残FAIL)',
          PUSHW(6400) + bytes([0x56, 0x2C, 0x2D]), [], False),
         ('SROUND下ODD ID (残FAIL)',

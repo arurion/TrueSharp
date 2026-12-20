@@ -749,6 +749,15 @@ def _iv_union(a, b):
     return (lo, hi)
 
 
+def _cond_possible(iv):
+    """条件区間の真偽可能性 (can_true, can_false) (compiler55)。
+    単点0だけが真を排除し、0を含み得る区間だけが偽を許す。"""
+    lo, hi = iv
+    can_true = not (lo == 0 and hi == 0)
+    can_false = (lo is None or lo <= 0) and (hi is None or hi >= 0)
+    return can_true, can_false
+
+
 def _wrap32(v):
     return ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
 
@@ -1188,6 +1197,12 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
     (クランプ・ODD/EVEN・分岐合流等) の ID/opcode/個数も確定と
     する。非単点区間の ID は上界が証明できても確定とはせず
     証明不能のまま残す (衝突判定の誤拒否を増やさない)。
+    compiler55: 単点オフセットの前方ジャンプは着地で状態を
+    合流 (条件ジャンプ) / 置換 (JMPR・証明済み条件で跳ぶ側
+    だけ) し、証明済み条件で跳ばないジャンプと証明済み条件の
+    IF は到達不能枝を合流から外す。後方・非単点・範囲外
+    オフセット、構造 (FDEF/IDEF/IF 対応) を跨ぐ着地は従来
+    どおり証明不能とする。
     """
     ids: list[int] = []
     defined: set[int] = set()
@@ -1223,6 +1238,14 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
     if_frames: list[list] = []
     jump_seen = False
     round_mode: str | None = None               # 入口は仮定しない
+    # compiler55: 前方ジャンプ合流待ち。target pc -> [(排他か,
+    # stack, 丸め, defined, saved, if_frames, jump_seen,
+    # idef_dynamic)]。排他 (JMPR・証明済み条件で跳ぶ側だけ) は
+    # 着地で状態を置き換え、条件ジャンプは fallthrough と合流する。
+    pending: dict[int, list[tuple]] = {}
+
+    def unreachable() -> bool:
+        return any(e[0] for es in pending.values() for e in es)
 
     def pad(n: int) -> None:
         if len(stack) < n:
@@ -1230,6 +1253,33 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
 
     i = 0
     while i < len(bc):
+        if pending:
+            for t in [t for t in pending if t < i]:
+                del pending[t]      # 境界でない着地は残FAIL
+            for entry in pending.pop(i, []):
+                (excl, p_stack, p_round, p_defined, p_saved,
+                 p_frames, p_jump, p_dyn) = entry
+                if excl:
+                    stack = list(p_stack)
+                    round_mode = p_round
+                    defined = set(p_defined)
+                    saved = list(p_saved)
+                    if_frames = list(p_frames)
+                    jump_seen = p_jump
+                    idef_dynamic = p_dyn
+                elif len(saved) != len(p_saved) \
+                        or len(if_frames) != len(p_frames) \
+                        or defined != p_defined:
+                    stack = []
+                    round_mode = None
+                    jump_seen = True
+                else:
+                    stack = [_iv_union(a, b) for a, b
+                             in zip(p_stack, stack)] \
+                        if len(p_stack) == len(stack) else []
+                    round_mode = p_round \
+                        if p_round == round_mode else None
+                    jump_seen = jump_seen or p_jump
         op = bc[i]
         i += 1
         if op in defined or op in blocked_ops:
@@ -1311,7 +1361,9 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
         if op == 0x2C:                          # FDEF
             pad(1)
             fid = _iv_exact(stack.pop())
-            if jump_seen:
+            if unreachable():
+                pass                # 跳び越された定義は実行されない
+            elif jump_seen:
                 fail("ジャンプ以後の FDEF ID を証明できない")
             elif fid is None:
                 fail("FDEF ID を証明できない (動的 ID 等)")
@@ -1336,9 +1388,9 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
             continue
         if op == 0x58:                          # IF
             pad(1)
-            stack.pop()
+            can_t, can_f = _cond_possible(stack.pop())
             if_frames.append([list(stack), None, jump_seen, None,
-                              round_mode, None])
+                              round_mode, None, can_t, can_f])
             continue
         if op == 0x1B:                          # ELSE
             if if_frames and if_frames[-1][1] is None:
@@ -1355,25 +1407,72 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
         if op == 0x59:                          # EIF: 区間和集合で合流
             if if_frames:
                 (entry, then_exit, entry_jump, then_jump,
-                 entry_round, then_round) = if_frames.pop()
-                then_stack = then_exit if then_exit is not None \
-                    else entry
-                then_j = then_jump if then_exit is not None \
-                    else entry_jump
-                then_r = then_round if then_exit is not None \
-                    else entry_round
-                jump_seen = jump_seen or bool(then_j)
-                round_mode = then_r if then_r == round_mode else None
-                if len(then_stack) == len(stack):
-                    stack = [_iv_union(a, b)
-                             for a, b in zip(then_stack, stack)]
-                else:
-                    stack = []
+                 entry_round, then_round, can_t, can_f) = \
+                    if_frames.pop()
+                if not can_t and then_exit is None:
+                    # compiler55: 証明済み偽・ELSE無しは入口状態。
+                    stack = list(entry)
+                    jump_seen = entry_jump
+                    round_mode = entry_round
+                elif not can_f and then_exit is not None:
+                    # 証明済み真は then 出口だけ (else は到達不能)。
+                    stack = list(then_exit)
+                    jump_seen = bool(then_jump)
+                    round_mode = then_round
+                elif can_t and can_f:
+                    then_stack = then_exit if then_exit is not None \
+                        else entry
+                    then_j = then_jump if then_exit is not None \
+                        else entry_jump
+                    then_r = then_round if then_exit is not None \
+                        else entry_round
+                    jump_seen = jump_seen or bool(then_j)
+                    round_mode = then_r \
+                        if then_r == round_mode else None
+                    if len(then_stack) == len(stack):
+                        stack = [_iv_union(a, b)
+                                 for a, b in zip(then_stack, stack)]
+                    else:
+                        stack = []
+                # 残り (証明済み真・ELSE無し / 証明済み偽・ELSE有り)
+                # は現在状態が唯一の出口なのでそのまま。
             else:
                 stack = []
                 round_mode = None
             continue
         if op in (0x1C, 0x78, 0x79):            # JMPR/JROT/JROF
+            # compiler55: 単点オフセットの前方ジャンプは着地で
+            # 状態を合流 (条件) / 置換 (JMPR・証明済み条件) し、
+            # 証明済み条件で跳ばない場合は状態を保つ。オフセット
+            # はジャンプ命令自体の pc 相対 (stackpeak と同一規約)。
+            # 後方・非単点・範囲外オフセットは従来どおり未知化する。
+            pc = i - 1
+            if op == 0x1C:
+                pad(1)
+                off = _iv_exact(stack.pop())
+                take, fall = True, False
+            else:
+                pad(2)
+                cond = stack.pop()
+                off = _iv_exact(stack.pop())
+                can_t, can_f = _cond_possible(cond)
+                take = can_t if op == 0x78 else can_f
+                fall = can_f if op == 0x78 else can_t
+            if not take:
+                continue            # 証明済み fallthrough
+            target = pc + off if off is not None else None
+            if target is not None and pc < target <= len(bc) \
+                    and not unreachable() \
+                    and (fall or not pending):
+                pending.setdefault(target, []).append(
+                    (not fall, list(stack), round_mode,
+                     frozenset(defined), list(saved),
+                     list(if_frames), jump_seen, idef_dynamic))
+                if not fall:
+                    stack = []
+                    round_mode = None
+                    jump_seen = True
+                continue
             jump_seen = True
             stack = []
             round_mode = None
@@ -2447,6 +2546,11 @@ def _scan_constant_resources(
     compiler54: スタック要素は証明区間 (_interval_fixed、
     FDEF ID 証明と共用) で、分岐合流は区間和集合、状態は
     ZP 可能集合の和集合と RP/loop 上界の最大で合流する。
+    compiler55: 単点オフセットの前方ジャンプは着地で状態を
+    合流 (条件ジャンプ) / 置換 (JMPR・証明済み条件で跳ぶ側
+    だけ) し、証明済み条件で跳ばないジャンプと証明済み条件の
+    IF は到達不能枝を合流から外す。後方・非単点・範囲外
+    オフセット、構造を跨ぐ着地は従来どおり数えない。
     """
     if not bc or (max(bc) < 0xE0
                   and not any(op in bc for op in _RESOURCE_OPS)):
@@ -2479,6 +2583,13 @@ def _scan_constant_resources(
     # 動的 IDEF 以後は標準 opcode の意味が証明できないため
     # Zone 0 計上を止める (Storage/CVT 計上は従来どおり)。
     twilight_dead = twilight_blocked_all
+    # compiler55: 前方ジャンプ合流待ち (FDEF ID 証明と同形)。
+    # target pc -> [(排他か, stack, 状態, defined, twilight_dead,
+    # idef_dynamic, saved, if_frames)]。
+    pending: dict[int, list[tuple]] = {}
+
+    def unreachable() -> bool:
+        return any(e[0] for es in pending.values() for e in es)
 
     def record(req: int, iv) -> int:
         hi = iv[1]
@@ -2526,6 +2637,41 @@ def _scan_constant_resources(
 
     i = 0
     while i < len(bc):
+        if pending:
+            for t in [t for t in pending if t < i]:
+                del pending[t]      # 境界でない着地は残FAIL
+            for entry in pending.pop(i, []):
+                (excl, p_stack, p_snap, p_defined, p_dead,
+                 p_dyn, p_saved, p_frames) = entry
+                if excl:
+                    stack = list(p_stack)
+                    restore(p_snap)
+                    defined = set(p_defined)
+                    twilight_dead = p_dead
+                    idef_dynamic = p_dyn
+                    saved = list(p_saved)
+                    if_frames = list(p_frames)
+                elif len(saved) != len(p_saved) \
+                        or len(if_frames) != len(p_frames) \
+                        or defined != p_defined \
+                        or twilight_dead != p_dead:
+                    stack.clear()
+                    invalidate()
+                else:
+                    cur = snapshot()
+                    for q in range(3):
+                        zp[q] = p_snap[0][q] | cur[0][q]
+                        his = [v for v in (p_snap[1][q], cur[1][q])
+                               if v is not None]
+                        rp_hi[q] = max(his) if his else None
+                    his = [v for v in (p_snap[2], cur[2])
+                           if v is not None]
+                    loop_hi = max(his) if his else None
+                    round_mode = p_snap[3] \
+                        if p_snap[3] == cur[3] else None
+                    stack = [_iv_union(a, b) for a, b
+                             in zip(p_stack, stack)] \
+                        if len(p_stack) == len(stack) else []
         op = bc[i]
         i += 1
         if 0xB0 <= op <= 0xB7:                  # PUSHB[n]
@@ -2748,11 +2894,12 @@ def _scan_constant_resources(
             continue
         if op == 0x58:                          # IF (cond を pop)
             pad(1)
-            stack.pop()
+            can_t, can_f = _cond_possible(stack.pop())
             if blocked:
                 invalidate()
             else:
-                if_frames.append([snapshot(), None, list(stack), None])
+                if_frames.append([snapshot(), None, list(stack),
+                                  None, can_t, can_f])
             continue
         if op == 0x1B:                          # ELSE
             if not blocked and if_frames \
@@ -2767,8 +2914,22 @@ def _scan_constant_resources(
             continue
         if op == 0x59:                          # EIF: 区間・可能集合で合流
             if not blocked and if_frames:
-                entry, then_exit, entry_stack, then_stack = \
-                    if_frames.pop()
+                (entry, then_exit, entry_stack, then_stack,
+                 can_t, can_f) = if_frames.pop()
+                if not can_t and then_exit is None:
+                    # compiler55: 証明済み偽・ELSE無しは入口状態。
+                    restore(entry)
+                    stack = list(entry_stack)
+                    continue
+                if not can_f and then_exit is not None:
+                    # 証明済み真は then 出口だけ (else は到達不能)。
+                    restore(then_exit)
+                    stack = list(then_stack)
+                    continue
+                if not (can_t and can_f):
+                    # 証明済み真・ELSE無し / 証明済み偽・ELSE有りは
+                    # 現在状態が唯一の出口。
+                    continue
                 then_snap = then_exit if then_exit is not None \
                     else entry
                 then_stk = then_stack if then_stack is not None \
@@ -2827,9 +2988,50 @@ def _scan_constant_resources(
                 loop_hi = 1
             stack.clear()
             continue
-        if op in (0x1C, 0x78, 0x79, 0x2A, 0x2B, 0x91):
-            # ジャンプ・呼出・GETVARIATION は深度も値も状態も
-            # 確定しないため未知化する (要求は数えない)。
+        if op in (0x1C, 0x78, 0x79):
+            # compiler55: 単点オフセットの前方ジャンプは着地で
+            # 状態を合流 (条件) / 置換 (JMPR・証明済み条件) し、
+            # 証明済み条件で跳ばない場合は状態を保つ。オフセット
+            # はジャンプ命令自体の pc 相対 (stackpeak と同一規約)。
+            # 後方・非単点・範囲外・再定義され得るジャンプは
+            # 従来どおり未知化する。跳び越された区間の資源計上は
+            # 従来どおり線形走査分を残す (安全側の過大計上)。
+            pc = i - 1
+            if blocked:
+                stack.clear()
+                invalidate()
+                continue
+            if op == 0x1C:
+                pad(1)
+                off = _iv_exact(stack.pop())
+                take, fall = True, False
+            else:
+                pad(2)
+                cond = stack.pop()
+                off = _iv_exact(stack.pop())
+                can_t, can_f = _cond_possible(cond)
+                take = can_t if op == 0x78 else can_f
+                fall = can_f if op == 0x78 else can_t
+            if not take:
+                continue            # 証明済み fallthrough
+            target = pc + off if off is not None else None
+            if target is not None and pc < target <= len(bc) \
+                    and not unreachable() \
+                    and (fall or not pending):
+                pending.setdefault(target, []).append(
+                    (not fall, list(stack), snapshot(),
+                     frozenset(defined), twilight_dead,
+                     idef_dynamic, list(saved), list(if_frames)))
+                if not fall:
+                    stack.clear()
+                    invalidate()
+                continue
+            stack.clear()
+            invalidate()
+            continue
+        if op in (0x2A, 0x2B, 0x91):
+            # 呼出・GETVARIATION は深度も値も状態も確定しない
+            # ため未知化する (要求は数えない)。
             stack.clear()
             invalidate()
             continue

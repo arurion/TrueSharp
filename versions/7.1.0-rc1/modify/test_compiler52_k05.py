@@ -243,10 +243,9 @@ def main() -> int:
         ('動的ID MPPEM', DYN_FDEF),
         ('MUL非exact', PUSHB(100, 63) + bytes([0x63]) + FDEF),
         ('ODD由来', PUSHW(6400) + bytes([0x56]) + FDEF),
-        ('IF片枝のみPUSH', PUSHB(1) + bytes([0x58]) + PUSHB(100)
-         + bytes([0x59]) + FDEF),
-        ('IF両枝不一致', PUSHB(1) + bytes([0x58]) + PUSHB(100)
-         + bytes([0x1B]) + PUSHB(99) + bytes([0x59]) + FDEF),
+        # compiler55 追随: IF片枝のみPUSH・IF両枝不一致は条件
+        # PUSHB(1) が証明済み真のため ID100 が確定するようになり
+        # unproven から外した (test_compiler55_k05 で固定)。
         ('ジャンプ後FDEF', PUSHB(0, 0x1C)[:1] + PUSHB(0)
          + bytes([0x1C]) + ADD100),
         ('IDEF(ADD)後のADD計算', IDEF_ADD + ADD100),
