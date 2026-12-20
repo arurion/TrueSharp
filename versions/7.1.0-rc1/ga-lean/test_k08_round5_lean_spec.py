@@ -130,7 +130,7 @@ check("sync_generated_into_main.py --check PASS",
 
 # --- main header disclosures (integration premises a-d) ---------
 # Header window widened in round 7 (disclosure paragraph).
-head = main[:28000]  # widened compiler47 (header grew)  # widened round 12, compiler21/27/28/36/40/45 (header grew)
+head = main[:30000]  # widened compiler51 (header grew; still-NOT phrase at 27870)  # widened compiler47  # widened round 12, compiler21/27/28/36/40/45 (header grew)
 check("header: generated regions hand-edit prohibition + procedure",
       "Do NOT hand-edit those regions" in head
       and "extract_normative71.py" in head
@@ -259,11 +259,15 @@ decl = {kw: len(re.findall(rf"^{kw}\b", main, re.M))
 # compiler50 (theorem +27 / def +6:
 # share-nothing different-section distance 55..63 tier
 # main 356 / amb 114, chunk target 25;
-# reports/compiler50-k08.md).
-check("header declaration snapshot 726/670/54/44/1 = 1495 matches",
-      decl == {"theorem": 726, "def": 670, "inductive": 54,
+# reports/compiler50-k08.md) and 1495 -> 1528 in
+# compiler51 (theorem +27 / def +6:
+# share-nothing different-section distance 64..71 tier
+# main 378 / amb 98, chunk target 25;
+# reports/compiler51-k08.md).
+check("header declaration snapshot 753/676/54/44/1 = 1528 matches",
+      decl == {"theorem": 753, "def": 676, "inductive": 54,
                "structure": 44, "abbrev": 1}
-      and "726/670/54/44/1 = 1495" in head, str(decl))
+      and "753/676/54/44/1 = 1528" in head, str(decl))
 check("main lean no anchored sorry/axiom",
       not re.search(r"^(sorry|axiom)\b", main, re.M))
 

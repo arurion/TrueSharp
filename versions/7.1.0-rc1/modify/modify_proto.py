@@ -1463,14 +1463,26 @@ def _check_orphan_references(font: TTFont, plan: "Plan",
 # 得た。ここでは定数添字で証明できる範囲だけを数え、ベースと宣言
 # を実態まで上げる。宣言が実態以上の正常入力では何も変わらない
 # (生成バイト不変)。動的添字・負添字・65,535以上の定数添字、
-# 保持 Zone 0 点 (maxTwilightPoints)、警告付きスタックピークは
-# 証明できないため残FAILとする。
+# 警告付きスタックピークは証明できないため残FAILとする。
+#
+# compiler51: 保持 Zone 0 点 (maxTwilightPoints) も同形だった
+# (実測: SZP2=0 + GC 点100 を含む保持 prep/glyph/fpgm に
+# maxTwilightPoints=0・maxZones=1 でも受理・生成され宣言は
+# 0/1 のままだった)。保持命令列内で明示 SZP* により該当
+# Zone レジスタが 0 と証明でき、点番号 (直接ポップ引数・
+# 定数 loop の点群・DELTAP・追跡中 RP 間接参照) が非負定数
+# の場合だけを数えて出力宣言を実態まで上げる。入口 ZP/RP/
+# loop は仮定せず未知とし、呼出・ジャンプ・分岐合流で証明が
+# 切れる形、動的点番号、他コンポーネント/Payload の IDEF で
+# 再定義され得る opcode は数えない (残FAIL)。宣言が実態以上
+# の正常入力では不変で、診断追加は無い。
 
 # 定数資源走査の対象 opcode が命令列に現れるかの高速ゲート。
 # MIRP (0xE0..0xFF) は最大バイトで見る。
 _RESOURCE_OPS = (0x42, 0x43,                    # WS, RS
                  0x3E, 0x3F, 0x44, 0x45, 0x70,  # MIAP, WCVTP, RCVT, WCVTF
                  0x73, 0x74, 0x75,              # DELTAC1-3
+                 0x13, 0x14, 0x15, 0x16,        # SZP0/1/2, SZPS (Zone 0)
                  0x89)                          # IDEF
 
 # 固定スタック効果 (pops, pushes)。特殊命令 (PUSH 系・分岐・呼出・
@@ -1515,29 +1527,75 @@ _CVT_INDEX_POS = {0x3E: -1, 0x3F: -1,          # MIAP[0/1] ([point, cvt])
 _DELTA_CVT_OPS = {0x73, 0x74, 0x75}             # DELTAC1-3
 _DELTA_POINT_OPS = {0x5D, 0x71, 0x72}           # DELTAP1-3
 _LOOP_OPS = {0x32, 0x33, 0x38, 0x39, 0x3C, 0x80}  # SHP/SHPIX/IP/ALIGNRP/FLIPPT
+# 直接点参照 opcode -> ((頂上からのスタック位置, Zone レジスタ), ...)。
+# 対応は仕様5.2節3項 (compiler40 の生成側表と同一)。MIAP/MIRP は
+# CVT 参照分岐、DELTAP・loop 点群・FLIPRGON/OFF は個別処理する。
+_POINT_ZONE_OPS: dict[int, tuple[tuple[int, int], ...]] = {
+    0x0F: ((-1, 0), (-2, 0), (-3, 1), (-4, 1), (-5, 2)),  # ISECT
+    0x27: ((-1, 0), (-2, 1)),                  # ALIGNPTS
+    0x29: ((-1, 0),),                          # UTP
+    0x2E: ((-1, 0),), 0x2F: ((-1, 0),),        # MDAP
+    0x3A: ((-2, 1),), 0x3B: ((-2, 1),),        # MSIRP
+    0x46: ((-1, 2),), 0x47: ((-1, 2),),        # GC
+    0x48: ((-2, 2),),                          # SCFS
+    0x49: ((-1, 1), (-2, 0)),                  # MD
+    0x4A: ((-1, 1), (-2, 0)),
+    0x86: ((-1, 2), (-2, 1)),                  # SDPVTL
+    0x87: ((-1, 2), (-2, 1)),
+}
+for _op in (0x06, 0x07, 0x08, 0x09):           # SPVTL / SFVTL
+    _POINT_ZONE_OPS[_op] = ((-1, 2), (-2, 1))
+for _op in range(0xC0, 0xE0):                   # MDRP
+    _POINT_ZONE_OPS[_op] = ((-1, 1),)
 # 意味が確定しない opcode は走査を止める (そこまでの要求は数える)。
 _CONST_STOP_OPS = ({0x28, 0x4F, 0x7B, 0x83, 0x84, 0x8F, 0x90}
                    | set(range(0x92, 0xB0)))
 
 
-def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
-    """命令列の定数資源要求 (storage_req, cvt_req, idef_count)。
+def _scan_constant_resources(
+        bc: bytes, twilight_blocked_ops=frozenset(),
+        twilight_blocked_all: bool = False,
+) -> tuple[int, int, int, int, frozenset, bool]:
+    """命令列の定数資源要求。
 
-    定数スタック (int または未知 None) を模擬し、WS/RS・CVT 参照・
-    MIRP・DELTAC の定数添字と IDEF の個数を数える。証明できない
-    形 (動的添字、呼出・loop・ジャンプ・分岐合流で未知化した
-    スタック、予約 opcode 以後) は数えずに落とす (過小側のみ)。
-    要求量は添字+1 を 65,535 で頭打ちとする (それ以上の定数添字は
-    uint16 宣言では賄えず残FAIL)。FDEF/IDEF 本体は入口スタック
-    未知の新セグメントとして走査する。
+    戻り値は (storage_req, cvt_req, idef_count, twilight_req,
+    idef_defined_ops, idef_dynamic)。定数スタック (int または
+    未知 None) を模擬し、WS/RS・CVT 参照・MIRP・DELTAC の
+    定数添字と IDEF の個数を数える (compiler50)。あわせて
+    ZP0/1/2・RP0/1/2・loop の証明状態を追跡し、該当 Zone
+    レジスタが明示 SZP* で 0 と証明でき点番号が非負定数の
+    Zone 0 参照だけを twilight_req へ数える (compiler51。
+    入口状態は仮定せず未知。呼出・ジャンプ・再定義 opcode の
+    実行・分岐合流で証明が切れた状態は未知化する。FDEF/IDEF
+    本体は入口未知の新セグメントとして走査し、定義自体は
+    外側状態を変えない)。証明できない形 (動的添字/点番号、
+    未知化したスタック、予約 opcode 以後、他コンポーネント
+    等の IDEF で再定義され得る opcode) は数えずに落とす
+    (過小側のみ)。要求量は添字/点番号+1 を 65,535 で頭打ち
+    とする (それ以上は uint16 宣言では賄えず残FAIL)。
+    idef_defined_ops は定数 opcode の IDEF 定義集合、
+    idef_dynamic は動的 opcode の IDEF・PUSH 系/IDEF 自体の
+    再定義・走査打ち切り後に残る IDEF の有無で、呼出側が
+    他命令列の Zone 0 計上を止めるために使う。
     """
     if not bc or (max(bc) < 0xE0
                   and not any(op in bc for op in _RESOURCE_OPS)):
-        return (0, 0, 0)
-    storage_req = cvt_req = idef_count = 0
+        return (0, 0, 0, 0, frozenset(), False)
+    storage_req = cvt_req = idef_count = twilight_req = 0
     stack: list[int | None] = []
-    saved: list[list[int | None]] = []
+    # FDEF/IDEF 本体へ入る前の (stack, 状態, IF フレーム) 退避。
+    saved: list[tuple] = []
     defined: set[int] = set()
+    idef_dynamic = False
+    # 証明状態。入口は仮定せず未知 (None)。
+    zp: list[int | None] = [None, None, None]
+    rp: list[int | None] = [None, None, None]
+    loop: int | None = None
+    # IF フレーム: [入口状態, then 出口状態 (ELSE 前は None)]。
+    if_frames: list[list] = []
+    # 動的 IDEF 以後は標準 opcode の意味が証明できないため
+    # Zone 0 計上を止める (Storage/CVT 計上は従来どおり)。
+    twilight_dead = twilight_blocked_all
 
     def record(req: int, idx: int | None) -> int:
         if idx is not None and idx >= 0:
@@ -1548,6 +1606,29 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
         if len(stack) < n:
             stack[:0] = [None] * (n - len(stack))
 
+    def snapshot():
+        return (list(zp), list(rp), loop)
+
+    def restore(snap) -> None:
+        nonlocal loop
+        zp[:] = snap[0]
+        rp[:] = snap[1]
+        loop = snap[2]
+
+    def invalidate() -> None:
+        nonlocal loop
+        zp[:] = [None, None, None]
+        rp[:] = [None, None, None]
+        loop = None
+
+    def count_point(zone: int, point: int | None) -> None:
+        nonlocal twilight_req
+        if zp[zone] == 0:
+            twilight_req = record(twilight_req, point)
+
+    def count_rp(zone: int, index: int) -> None:
+        count_point(zone, rp[index])
+
     i = 0
     while i < len(bc):
         op = bc[i]
@@ -1555,6 +1636,7 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
         if 0xB0 <= op <= 0xB7:                  # PUSHB[n]
             n = op - 0xAF
             if i + n > len(bc):
+                idef_dynamic = idef_dynamic or 0x89 in bc[i:]
                 break
             stack.extend(bc[i:i + n])
             i += n
@@ -1562,6 +1644,7 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
         if 0xB8 <= op <= 0xBF:                  # PUSHW[n]
             n = op - 0xB7
             if i + 2 * n > len(bc):
+                idef_dynamic = idef_dynamic or 0x89 in bc[i:]
                 break
             for k in range(n):
                 stack.append(struct.unpack(
@@ -1575,6 +1658,7 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
             i += 1
             size = n if op == 0x40 else 2 * n
             if i + size > len(bc):
+                idef_dynamic = idef_dynamic or 0x89 in bc[i:]
                 break
             if op == 0x40:
                 stack.extend(bc[i:i + n])
@@ -1584,34 +1668,54 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
                         ">h", bc[i + 2 * k:i + 2 * k + 2])[0])
             i += size
             continue
+        # 他コンポーネント等の IDEF で再定義され得る opcode は
+        # 標準の意味を証明できないため Zone 0 計上・状態更新を
+        # せず状態を未知化する (Storage/CVT 計上は従来どおり)。
+        blocked = twilight_dead or op in twilight_blocked_ops
         if op in defined:
             # 同一命令列内で IDEF 再定義された opcode は効果不明。
             stack.clear()
+            invalidate()
             continue
         if op in _CONST_STOP_OPS:
+            idef_dynamic = idef_dynamic or 0x89 in bc[i:]
             break
         if op == 0x89:                          # IDEF
             idef_count += 1
             pad(1)
             opcode = stack.pop()
-            if opcode is not None:
-                if opcode in (0x40, 0x41, 0x89) \
-                        or 0xB0 <= opcode <= 0xBF:
-                    # PUSH 系・IDEF 自体の再定義は以後の復号が
-                    # 確定しないため走査を止める。
-                    break
+            if opcode is None:
+                idef_dynamic = True
+                twilight_dead = True
+            elif opcode in (0x40, 0x41, 0x89) \
+                    or 0xB0 <= opcode <= 0xBF:
+                # PUSH 系・IDEF 自体の再定義は以後の復号が
+                # 確定しないため走査を止める。
+                idef_dynamic = True
+                break
+            else:
                 defined.add(opcode)
-            saved.append(stack)
+            saved.append((stack, snapshot(), if_frames))
             stack = []
+            if_frames = []
+            invalidate()
             continue
         if op == 0x2C:                          # FDEF
             pad(1)
             stack.pop()
-            saved.append(stack)
+            saved.append((stack, snapshot(), if_frames))
             stack = []
+            if_frames = []
+            invalidate()
             continue
         if op == 0x2D:                          # ENDF
-            stack = saved.pop() if saved else []
+            if saved:
+                stack, snap, if_frames = saved.pop()
+                restore(snap)
+            else:
+                stack = []
+                if_frames = []
+                invalidate()
             continue
         if op in _STORAGE_INDEX_POS:
             pos = _STORAGE_INDEX_POS[op]
@@ -1620,14 +1724,34 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
             pops, pushes = (2, 0) if op == 0x42 else (1, 1)
             del stack[len(stack) - pops:]
             stack.extend([None] * pushes)
+            if blocked:
+                invalidate()
             continue
         if op in _CVT_INDEX_POS or op >= 0xE0:  # CVT 参照 / MIRP ([point, cvt])
             pos = _CVT_INDEX_POS.get(op, -1)
             pad(-pos)
             cvt_req = record(cvt_req, stack[pos])
+            if not blocked and (op in (0x3E, 0x3F) or op >= 0xE0):
+                # MIAP 点は ZP0、MIRP 点は ZP1 (どちらも第2ポップ)。
+                # MIRP/MSIRP/MDRP は RP0 を ZP0 で間接参照する。
+                pad(2)
+                point = stack[-2]
+                if op >= 0xE0:                  # MIRP
+                    count_point(1, point)
+                    count_rp(0, 0)
+                    old_rp0 = rp[0]
+                    rp[1] = old_rp0
+                    rp[2] = point
+                    if op & 0x10:
+                        rp[0] = point
+                else:                           # MIAP
+                    count_point(0, point)
+                    rp[0] = rp[1] = point
             pops, pushes = (1, 1) if op == 0x45 else (2, 0)
             del stack[len(stack) - pops:]
             stack.extend([None] * pushes)
+            if blocked:
+                invalidate()
             continue
         if op in _DELTA_CVT_OPS or op in _DELTA_POINT_OPS:
             # 頂上が件数 k、その下に (引数, 添字) が k 組
@@ -1636,11 +1760,18 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
             k = stack[-1]
             if k is None or k < 0 or len(stack) < 2 * k + 1:
                 stack.clear()
+                invalidate()
                 continue
             if op in _DELTA_CVT_OPS:
                 for j in range(k):
                     cvt_req = record(cvt_req, stack[-2 - 2 * j])
+            elif not blocked:
+                # DELTAP の pt_i は ZP0 直接参照 (仕様5.2節3項)。
+                for j in range(k):
+                    count_point(0, stack[-2 - 2 * j])
             del stack[len(stack) - (2 * k + 1):]
+            if blocked:
+                invalidate()
             continue
         if op in (0x60, 0x61, 0x8B, 0x8C):      # ADD/SUB/MAX/MIN
             pad(2)
@@ -1652,6 +1783,8 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
                 if not (-2**31 <= value < 2**31):
                     value = None
             stack.append(value)
+            if blocked:
+                invalidate()
             continue
         if op in (0x64, 0x65):                  # ABS/NEG
             pad(1)
@@ -1660,26 +1793,38 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
             if a is not None and a != -2**31:
                 value = abs(a) if op == 0x64 else -a
             stack.append(value)
+            if blocked:
+                invalidate()
             continue
         if op == 0x20:                          # DUP
             pad(1)
             stack.append(stack[-1])
+            if blocked:
+                invalidate()
             continue
         if op == 0x22:                          # CLEAR
             stack.clear()
+            if blocked:
+                invalidate()
             continue
         if op == 0x23:                          # SWAP
             pad(2)
             stack[-1], stack[-2] = stack[-2], stack[-1]
+            if blocked:
+                invalidate()
             continue
         if op == 0x24:                          # DEPTH
             stack.append(None)
+            if blocked:
+                invalidate()
             continue
         if op == 0x25:                          # CINDEX
             pad(1)
             k = stack[-1]
             stack[-1] = stack[-1 - k] if (
                 k is not None and 1 <= k < len(stack)) else None
+            if blocked:
+                invalidate()
             continue
         if op == 0x26:                          # MINDEX
             pad(1)
@@ -1688,64 +1833,192 @@ def _scan_constant_resources(bc: bytes) -> tuple[int, int, int]:
                 stack.append(stack.pop(len(stack) - k))
             else:
                 stack.clear()
+            if blocked:
+                invalidate()
             continue
         if op == 0x8A:                          # ROLL
             pad(3)
             stack[-3], stack[-2], stack[-1] = \
                 stack[-2], stack[-1], stack[-3]
+            if blocked:
+                invalidate()
             continue
         if op == 0x58:                          # IF (cond を pop)
             pad(1)
             stack.pop()
+            if blocked:
+                invalidate()
+            else:
+                if_frames.append([snapshot(), None])
             continue
-        if op in (0x1B, 0x59):                  # ELSE/EIF: 合流は未知
+        if op == 0x1B:                          # ELSE
+            stack.clear()
+            if not blocked and if_frames \
+                    and if_frames[-1][1] is None:
+                if_frames[-1][1] = snapshot()
+                restore(if_frames[-1][0])
+            else:
+                invalidate()
+            continue
+        if op == 0x59:                          # EIF: 両枝で一致する状態のみ保持
+            stack.clear()
+            if not blocked and if_frames:
+                entry, then_exit = if_frames.pop()
+                then_snap = then_exit if then_exit is not None \
+                    else entry
+                else_snap = snapshot()
+                for q in range(3):
+                    zp[q] = then_snap[0][q] \
+                        if then_snap[0][q] == else_snap[0][q] \
+                        else None
+                    rp[q] = then_snap[1][q] \
+                        if then_snap[1][q] == else_snap[1][q] \
+                        else None
+                loop = then_snap[2] \
+                    if then_snap[2] == else_snap[2] else None
+            else:
+                invalidate()
+            continue
+        if op in _LOOP_OPS:
+            # loop 点群は ZP2 (SHP/IP/SHPIX)・ZP1 (ALIGNRP)・
+            # ZP0 (FLIPPT)。定数 loop が証明できる場合だけ点群と
+            # RP 間接参照を数え、消費後は loop=1 へ戻る。未知
+            # loop では数えず未知のまま (入口 loop を仮定しない)。
+            # スタックは従来どおり未知化する。
+            if not blocked and loop is not None and loop >= 1:
+                if op == 0x33:                  # SHP[1]: RP1 in ZP0
+                    count_rp(0, 1)
+                elif op == 0x32:                # SHP[0]: RP2 in ZP1
+                    count_rp(1, 2)
+                elif op == 0x39:                # IP: 両方
+                    count_rp(0, 1)
+                    count_rp(1, 2)
+                elif op == 0x3C:                # ALIGNRP: RP0 in ZP0
+                    count_rp(0, 0)
+                zone = 1 if op == 0x3C else 0 if op == 0x80 else 2
+                extra = 1 if op == 0x38 else 0  # SHPIX 変位が頂上
+                pad(loop + extra)
+                for j in range(loop):
+                    count_point(zone, stack[-1 - extra - j])
+                loop = 1
+            elif blocked:
+                invalidate()
             stack.clear()
             continue
-        if op in (0x1C, 0x78, 0x79, 0x2A, 0x2B, 0x91) \
-                or op in _LOOP_OPS:
-            # ジャンプ・呼出・GETVARIATION・loop 系は深度も値も
+        if op in (0x1C, 0x78, 0x79, 0x2A, 0x2B, 0x91):
+            # ジャンプ・呼出・GETVARIATION は深度も値も状態も
             # 確定しないため未知化する (要求は数えない)。
             stack.clear()
+            invalidate()
             continue
         effect = _CONST_EFFECT.get(op)
         if effect is None:
+            idef_dynamic = idef_dynamic or 0x89 in bc[i:]
             break
         pops, pushes = effect
         pad(pops)
+        if blocked:
+            invalidate()
+        elif op in (0x10, 0x11, 0x12):          # SRP0/1/2 (代入のみ)
+            rp[op - 0x10] = stack[-1]
+        elif op in (0x13, 0x14, 0x15):          # SZP0/1/2
+            v = stack[-1]
+            zp[op - 0x13] = v if v in (0, 1) else None
+        elif op == 0x16:                        # SZPS
+            v = stack[-1]
+            zp[:] = [v, v, v] if v in (0, 1) else [None, None, None]
+        elif op == 0x17:                        # SLOOP
+            v = stack[-1]
+            loop = v if v is not None and v >= 1 else None
+        elif op in (0x81, 0x82):                # FLIPRGON/OFF (ZP0 範囲)
+            lo, hi = stack[-2], stack[-1]
+            if lo is not None and hi is not None and 0 <= lo <= hi:
+                count_point(0, hi)
+        elif op in (0x34, 0x35, 0x36, 0x37):    # SHC/SHZ: RP 間接のみ
+            if op & 1:
+                count_rp(0, 1)
+            else:
+                count_rp(1, 2)
+        else:
+            for pos, zone in _POINT_ZONE_OPS.get(op, ()):
+                count_point(zone, stack[pos])
+            if op in (0x2E, 0x2F):              # MDAP: RP0=RP1=点
+                rp[0] = rp[1] = stack[-1]
+            elif 0xC0 <= op <= 0xDF or op in (0x3A, 0x3B):
+                # MDRP/MSIRP: RP0 を ZP0 で間接参照後、
+                # RP1=旧RP0・RP2=点 (MDRP ビット4/MSIRP[1] で
+                # RP0=点も更新)。
+                count_rp(0, 0)
+                point = stack[-1] if op >= 0xC0 else stack[-2]
+                old_rp0 = rp[0]
+                rp[1] = old_rp0
+                rp[2] = point
+                if (op >= 0xC0 and op & 0x10) or op == 0x3B:
+                    rp[0] = point
         if pops:
             del stack[len(stack) - pops:]
         stack.extend([None] * pushes)
-    return (storage_req, cvt_req, idef_count)
-
+    return (storage_req, cvt_req, idef_count, twilight_req,
+            frozenset(defined), idef_dynamic)
 
 def _retained_resource_requirements(
         font: TTFont, modes: dict[str, str],
         targets: set[int] | None = None,
-        stack_declared: int | None = None) -> tuple[int, int, int, int]:
-    """保持コードの (storage_req, cvt_req, idef_count, peak_req)。
+        stack_declared: int | None = None,
+        extra_idef_chunks=()) -> tuple[int, int, int, int, int]:
+    """保持コードの要求量。
 
-    targets=None は計画段用で、glyph_instr=replace の対象が未確定
-    なため全グリフを保持候補として保守的に数える (宣言が実態以上
-    の正常入力ではベース・宣言とも不変)。peak_req は stack_declared
-    を渡した場合のみ、命令長が宣言を超える保持命令列について
+    戻り値は (storage_req, cvt_req, idef_count, peak_req,
+    twilight_req)。targets=None は計画段用で、
+    glyph_instr=replace の対象が未確定なため全グリフを保持
+    候補として保守的に数える (宣言が実態以上の正常入力では
+    ベース・宣言とも不変)。peak_req は stack_declared を
+    渡した場合のみ、命令長が宣言を超える保持命令列について
     警告なし stackpeak の頂上ピークで数える (関数本体ピークと
     呼出深度の合成は含まない下界。警告付き・無界は数えない)。
+    twilight_req は保持命令列内で ZP=0 と定数点番号が証明
+    できる Zone 0 参照だけを数える (compiler51)。保持コード
+    または extra_idef_chunks (適用される Payload 命令列) の
+    IDEF で再定義され得る opcode は標準の意味を証明できない
+    ため Zone 0 計上から外し、動的 IDEF・PUSH 系再定義が
+    あれば計上自体を止める (使用箇所の復号は残FAIL)。
     """
+    chunks = list(_retained_chunks(
+        font, modes, targets if targets is not None else set()))
+    blocked_ops: set[int] = set()
+    blocked_all = False
+    idef_sources = [bc for _l, bc, _f, _g, _n in chunks if bc]
+    idef_sources += [bc for bc in extra_idef_chunks if bc]
+    if any(0x89 in bc for bc in idef_sources):
+        for bc in idef_sources:
+            if 0x89 not in bc:
+                continue
+            _s, _c, _i, _t, defined, dynamic = \
+                _scan_constant_resources(bc)
+            blocked_ops |= defined
+            blocked_all = blocked_all or dynamic
+        if blocked_ops & ({0x40, 0x41, 0x89}
+                          | set(range(0xB0, 0xC0))):
+            # PUSH 系・IDEF 自体の再定義は復号自体が確定しない。
+            blocked_all = True
     storage_req = cvt_req = idef_count = peak_req = 0
-    for _label, bc, _is_fpgm, _gid, _name in _retained_chunks(
-            font, modes, targets if targets is not None else set()):
+    twilight_req = 0
+    for _label, bc, _is_fpgm, _gid, _name in chunks:
         if bc is None:
             continue
-        s_req, c_req, i_count = _scan_constant_resources(bc)
+        s_req, c_req, i_count, t_req, _d, _dyn = \
+            _scan_constant_resources(
+                bc, frozenset(blocked_ops), blocked_all)
         storage_req = max(storage_req, s_req)
         cvt_req = max(cvt_req, c_req)
         idef_count += i_count
+        twilight_req = max(twilight_req, t_req)
         if stack_declared is not None and len(bc) > stack_declared:
             hit = existing_exit_residual(bc)
             if hit is not None:
                 peak_req = max(peak_req, hit[0])
-    return (storage_req, cvt_req, idef_count, peak_req)
-
+    return (storage_req, cvt_req, idef_count, peak_req,
+            twilight_req)
 
 # --- 計画 (B10, B12) --------------------------------------------------------
 
@@ -1769,7 +2042,7 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # へ重なるため、ベースは実使用要求量まで上げる (仕様5.7節の
     # BaseStorage「既存コードが使用し得るスロット範囲の直後」の
     # 前提を実態で満たす。宣言が実態以上なら従来どおり不変)。
-    retained_storage_req, retained_cvt_req, _idef, _peak = \
+    retained_storage_req, retained_cvt_req, _idef, _peak, _tw = \
         _retained_resource_requirements(font, modes)
     base_fdef = existing_max_fdef(font) + 1 if modes["fpgm"] == "keep-append" else 0
     base_cvt = max(len(font["cvt "].values) if "cvt " in font else 0,
@@ -2191,10 +2464,24 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # Storage/CVT 添字は呼出側の資源申告 (new_storage/payload.cvt)
     # の範囲であり数えないが、IDEF は申告フィールドが無いため
     # 適用される Payload 分も数える。宣言が実態以上なら不変。
+    # compiler51: 保持 Zone 0 点 (maxTwilightPoints) も同じく
+    # 証明できる範囲だけ数える。適用される Payload の IDEF で
+    # 再定義され得る opcode は保持側の計上から外すため、
+    # Payload 命令列を IDEF 収集源として渡す。
+    _payload_chunks = []
+    if modes["fpgm"] != "keep" and payload.fpgm:
+        _payload_chunks.append(payload.fpgm)
+    if modes["prep"] != "keep" and payload.prep:
+        _payload_chunks.append(payload.prep)
+    if modes["glyph_instr"] != "keep":
+        _payload_chunks.extend(
+            bc for bc in payload.glyph_instr.values() if bc)
     (retained_storage_req, retained_cvt_req, retained_idef_count,
-     retained_peak_req) = _retained_resource_requirements(
-         font, modes, targets=set(payload.glyph_instr),
-         stack_declared=font["maxp"].maxStackElements)
+     retained_peak_req, retained_twilight_req) = \
+        _retained_resource_requirements(
+            font, modes, targets=set(payload.glyph_instr),
+            stack_declared=font["maxp"].maxStackElements,
+            extra_idef_chunks=_payload_chunks)
     payload_idef_count = 0
     for _mode, _bc in ((modes["fpgm"], payload.fpgm),
                        (modes["prep"], payload.prep)):
@@ -2446,7 +2733,14 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     maxp.maxInstructionDefs = max(
         maxp.maxInstructionDefs,
         retained_idef_count + payload_idef_count)
-    maxp.maxTwilightPoints = max(maxp.maxTwilightPoints, payload.max_twilight)
+    # compiler51: 保持コードの証明できる Zone 0 要求も含める
+    # (従来は既存宣言と生成要求量の大きい方だけで、保持
+    # SZP2=0 + GC 点100 に宣言0/1 の破損入力が素通しされた。
+    # 結果が正になれば下の maxZones 連動で 2 になる。宣言が
+    # 実態以上なら不変)。
+    maxp.maxTwilightPoints = max(maxp.maxTwilightPoints,
+                                 payload.max_twilight,
+                                 retained_twilight_req)
     # maxZones は maxTwilightPoints と連動する (仕様5.2節の式:
     # twilight>0 なら2、0なら1。5.7.8節は生成要求量と既存値の
     # 大きい方)。従来は既存値を素通ししていたため、maxZones=1
