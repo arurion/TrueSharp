@@ -8311,18 +8311,254 @@ class Compiler:
             return None
         return ((r + 2 ** 31) % 2 ** 32) - 2 ** 31
 
+    @classmethod
+    def _asm_interval(cls, name, x, y=None, round_mode=None):
+        """Proven interval (lo, hi) of one asm result
+        (compiler42; either end may be None = unproven).
+
+        x is the operand interval (lo, hi); for a binary op
+        y is the top-of-stack operand and x the one below
+        it.  This extends the compiler41 upper-bound stack
+        with lower bounds, so a value clamped on both sides
+        (MAX(MIN(v, 5), 0) and the like) keeps a proven
+        interval through ABS/NEG/ADD/SUB/MUL/DIV, and an
+        interval that collapses to one point
+        (MAX(MIN(v, 2), 2), MUL by 0, AND with 0, a
+        comparison the intervals decide, ...) proves the
+        exact value even though the operand is dynamic --
+        including a ROUND/NROUND or SROUND-ODD result
+        clamped to a single point, whose own value stays
+        unproven.  Only rules that hold for every operand
+        value, signed-32-bit wrap included, are used: an
+        ADD/SUB interval needs the whole sum/difference
+        range inside int32 (otherwise wrap can carry the
+        result past either end), apart from the one-sided
+        constant-sign rules of compiler41 and their lower
+        mirrors; ABS/NEG prove nothing when the operand
+        may be -2**31 (its negation wraps); MUL/DIV need
+        both intervals and an intermediate product inside
+        int32, and the result is bracketed by
+        floor/ceil of the exact F26Dot6 quotient range, so
+        no rounding convention (nearest, truncating,
+        floor or ceiling) can leave the interval.
+        ROUND/NROUND and the measurement reads prove no
+        interval.  tsc._interval_fixed and the
+        storage_plan copy carry the same rules for raw
+        columns."""
+        xlo, xhi = x
+        wrap = lambda v: ((v + 2 ** 31) % 2 ** 32) - 2 ** 31
+        single = lambda iv: iv[0] is not None and iv[0] == iv[1]
+        nonzero = lambda iv: (iv[0] is not None and iv[0] > 0) \
+            or (iv[1] is not None and iv[1] < 0)
+        if y is None:
+            if name in ('ODD', 'EVEN'):
+                if single(x):
+                    rv = cls._asm_round_value(
+                        round_mode, xlo)
+                    if rv is not None:
+                        odd = (rv >> 6) & 1
+                        v = int(odd if name == 'ODD'
+                                else not odd)
+                        return (v, v)
+                return (0, 1)
+            if name == 'NOT':
+                if single(x) and xlo == 0:
+                    return (1, 1)
+                if nonzero(x):
+                    return (0, 0)
+                return (0, 1)
+            if name == 'ABS':
+                if single(x):
+                    v = wrap(abs(xlo))
+                    return (v, v)
+                if xlo is not None and xlo >= 0:
+                    return (xlo, xhi)
+                if xlo is not None and xlo > -2 ** 31:
+                    if xhi is not None and xhi <= 0:
+                        return (-xhi, -xlo)
+                    if xhi is not None:
+                        return (0, max(-xlo, xhi))
+                    return (0, None)
+                return (None, None)
+            if name == 'NEG':
+                if single(x):
+                    v = wrap(-xlo)
+                    return (v, v)
+                if xlo is not None and xlo > -2 ** 31:
+                    return (-xhi if xhi is not None else None,
+                            -xlo)
+                return (None, None)
+            if name == 'FLOOR':
+                if single(x):
+                    v = (xlo >> 6) << 6
+                    return (v, v)
+                return ((xlo >> 6) << 6
+                        if xlo is not None else None, xhi)
+            if name == 'CEILING':
+                if single(x):
+                    v = -((-xlo >> 6) << 6)
+                    return (v, v)
+                return (-((-xlo >> 6) << 6)
+                        if xlo is not None else None,
+                        xhi + 63 if xhi is not None
+                        and xhi + 63 <= 2 ** 31 - 1 else None)
+            return (None, None)
+        ylo, yhi = y
+        if name == 'MIN':
+            his = [v for v in (xhi, yhi) if v is not None]
+            return (min(xlo, ylo)
+                    if xlo is not None and ylo is not None
+                    else None,
+                    min(his) if his else None)
+        if name == 'MAX':
+            los = [v for v in (xlo, ylo) if v is not None]
+            return (max(los) if los else None,
+                    max(xhi, yhi)
+                    if xhi is not None and yhi is not None
+                    else None)
+        if name == 'ADD':
+            if None not in (xlo, xhi, ylo, yhi) \
+                    and xlo + ylo >= -2 ** 31 \
+                    and xhi + yhi <= 2 ** 31 - 1:
+                return (xlo + ylo, xhi + yhi)
+            lo = hi = None
+            for civ, oiv in ((x, y), (y, x)):
+                if single(civ):
+                    c = civ[0]
+                    if c >= 0 and oiv[1] is not None \
+                            and oiv[1] + c <= 2 ** 31 - 1:
+                        hi = oiv[1] + c
+                    if c <= 0 and oiv[0] is not None \
+                            and oiv[0] + c >= -2 ** 31:
+                        lo = oiv[0] + c
+            return (lo, hi)
+        if name == 'SUB':
+            if None not in (xlo, xhi, ylo, yhi) \
+                    and xlo - yhi >= -2 ** 31 \
+                    and xhi - ylo <= 2 ** 31 - 1:
+                return (xlo - yhi, xhi - ylo)
+            lo = hi = None
+            if single(y):
+                c = ylo
+                if c <= 0 and xhi is not None \
+                        and xhi - c <= 2 ** 31 - 1:
+                    hi = xhi - c
+                if c >= 0 and xlo is not None \
+                        and xlo - c >= -2 ** 31:
+                    lo = xlo - c
+            return (lo, hi)
+        if name in ('LT', 'LTEQ', 'GT', 'GTEQ', 'EQ', 'NEQ'):
+            if name == 'LT':
+                t = xhi is not None and ylo is not None \
+                    and xhi < ylo
+                f = xlo is not None and yhi is not None \
+                    and xlo >= yhi
+            elif name == 'LTEQ':
+                t = xhi is not None and ylo is not None \
+                    and xhi <= ylo
+                f = xlo is not None and yhi is not None \
+                    and xlo > yhi
+            elif name == 'GT':
+                t = xlo is not None and yhi is not None \
+                    and xlo > yhi
+                f = xhi is not None and ylo is not None \
+                    and xhi <= ylo
+            elif name == 'GTEQ':
+                t = xlo is not None and yhi is not None \
+                    and xlo >= yhi
+                f = xhi is not None and ylo is not None \
+                    and xhi < ylo
+            elif name == 'EQ':
+                t = single(x) and single(y) and xlo == ylo
+                f = (xhi is not None and ylo is not None
+                     and xhi < ylo) \
+                    or (yhi is not None and xlo is not None
+                        and yhi < xlo)
+            else:
+                t = (xhi is not None and ylo is not None
+                     and xhi < ylo) \
+                    or (yhi is not None and xlo is not None
+                        and yhi < xlo)
+                f = single(x) and single(y) and xlo == ylo
+            if t:
+                return (1, 1)
+            if f:
+                return (0, 0)
+            return (0, 1)
+        if name == 'AND':
+            if (single(x) and xlo == 0) \
+                    or (single(y) and ylo == 0):
+                return (0, 0)
+            if nonzero(x) and nonzero(y):
+                return (1, 1)
+            return (0, 1)
+        if name == 'OR':
+            if nonzero(x) or nonzero(y):
+                return (1, 1)
+            if single(x) and xlo == 0 \
+                    and single(y) and ylo == 0:
+                return (0, 0)
+            return (0, 1)
+        if name == 'MUL':
+            if (single(x) and xlo == 0) \
+                    or (single(y) and ylo == 0):
+                return (0, 0)
+            if None not in (xlo, xhi, ylo, yhi):
+                prods = [a * b for a in (xlo, xhi)
+                         for b in (ylo, yhi)]
+                pmin, pmax = min(prods), max(prods)
+                if abs(pmin) <= 2 ** 31 - 1 \
+                        and abs(pmax) <= 2 ** 31 - 1:
+                    if pmin == pmax and pmin % 64 == 0:
+                        return (pmin // 64, pmin // 64)
+                    return (pmin // 64,
+                            -((-pmax) // 64))
+            return (None, None)
+        if name == 'DIV':
+            if single(x) and xlo == 0 and nonzero(y):
+                return (0, 0)
+            if None not in (xlo, xhi, ylo, yhi) \
+                    and (ylo > 0 or yhi < 0) \
+                    and xlo >= -(2 ** 31 - 1) // 64 \
+                    and xhi <= (2 ** 31 - 1) // 64:
+                # Exact quotient range of (x * 64) / y over
+                # the corners, as (num, den) with den > 0.
+                corners = []
+                for a in (xlo * 64, xhi * 64):
+                    for b in (ylo, yhi):
+                        corners.append((a, b) if b > 0
+                                       else (-a, -b))
+                lo = min(n // d for n, d in corners)
+                hi = max(-((-n) // d) for n, d in corners)
+                if all(n % d == 0 for n, d in corners) \
+                        and len({n // d
+                                 for n, d in corners}) == 1:
+                    v = corners[0][0] // corners[0][1]
+                    return (v, v)
+                return (lo, hi)
+            return (None, None)
+        return (None, None)
+
     def _asm_analyze(self, instrs, stack, loop_const, accesses=None,
                      unknown=None, zstate=None, rstate=None,
-                     bounds=None):
+                     bounds=None, lowers=None):
         """Abstract interpretation over [(name,args)].
 
         Stack elements are int constants or None (unknown);
-        a parallel bounds list carries each element's proven
-        upper bound (int) or None (compiler41, Zone 0
-        accounting for bounded dynamic point numbers only;
-        it never proves a loop/delta count, a WS slot or a
-        zone register).  Returns (stack, loop_const, known,
-        underflow, peak, bounds).
+        parallel bounds/lowers lists carry each element's
+        proven upper/lower bound (int) or None (compiler41
+        upper bounds for Zone 0 accounting, compiler42
+        intervals: a two-sided clamp keeps its interval
+        through ABS/NEG/ADD/SUB/MUL/DIV for Zone 0
+        accounting, and an interval collapsed to one point
+        proves the exact value for a loop/delta count, a
+        CINDEX/MINDEX index, a zone register and an RP
+        assignment -- but not for a WS[]/RS[] slot, which
+        stays dynamic-slot classified so the E03 guard
+        keeps applying instead of a TH116 reclassification
+        of a form the guard already makes safe).
+        Returns (stack, loop_const, known, underflow, peak,
+        bounds, lowers).
         When accesses is a list, each WS[]/RS[] appends
         (kind, slot) with the statically known slot (int) or None
         for a dynamic/unknown slot, in analysis order;
@@ -8347,7 +8583,12 @@ class Compiler:
             [v if isinstance(v, int) else None for v in stack]
         if len(bounds) != len(stack):
             bounds = [None] * len(stack)
+        lowers = list(lowers) if lowers is not None else \
+            [v if isinstance(v, int) else None for v in stack]
+        if len(lowers) != len(stack):
+            lowers = [None] * len(stack)
         popped_bounds = []
+        popped_lowers = []
         # Zone registers for the twilight (Zone 0) requirement,
         # TH109 (spec 3.2.2): zstate['zp'] is [ZP0, ZP1, ZP2]
         # (int or None when not statically known; default 1) and
@@ -8409,22 +8650,34 @@ class Compiler:
             zone0_ref(zone, v if isinstance(v, int) else None,
                       self._rp_bound(v))
         def pop(n=1):
-            nonlocal under, popped_bounds
-            vals = []; popped_bounds = []
+            nonlocal under, popped_bounds, popped_lowers
+            vals = []; popped_bounds = []; popped_lowers = []
             for _ in range(n):
                 if stack:
                     vals.append(stack.pop())
                     popped_bounds.append(bounds.pop())
+                    popped_lowers.append(lowers.pop())
                 else:
                     under = True; vals.append(None)
                     popped_bounds.append(None)
+                    popped_lowers.append(None)
             return vals
-        def push(v, bound=None):
+        def push(v, bound=None, lower=None):
             nonlocal peak
             stack.append(v)
             bounds.append(bound if bound is not None else
                           v if isinstance(v, int) else None)
+            lowers.append(lower if lower is not None else
+                          v if isinstance(v, int) else None)
             peak = max(peak, len(stack))
+        def effval(v, lo, hi):
+            # Exact value of a popped operand: its constant,
+            # or a proven interval collapsed to one point
+            # (compiler42).  WS[]/RS[] slots deliberately do
+            # not use this (see the docstring).
+            if isinstance(v, int):
+                return v
+            return lo if lo is not None and lo == hi else None
         i = 0
         while i < len(instrs):
             name, args = instrs[i]; i += 1
@@ -8483,12 +8736,12 @@ class Compiler:
                     if zstate is not None else None
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
-                s1, l1, k1, u1, p1, b1 = self._asm_analyze(
+                s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
                     then, stack, loop_const, accesses, unknown, z1,
-                    r1, bounds)
-                s2, l2, k2, u2, p2, b2 = self._asm_analyze(
+                    r1, bounds, lowers)
+                s2, l2, k2, u2, p2, b2, lo2 = self._asm_analyze(
                     els, stack, loop_const, accesses, unknown, z2,
-                    r2, bounds)
+                    r2, bounds, lowers)
                 round_mode = r1['mode'] \
                     if r1['mode'] == r2['mode'] else None
                 if zstate is not None:
@@ -8504,16 +8757,24 @@ class Compiler:
                     known = False; unk('if-merge-mismatch')
                     stack = [None] * max(len(s1), len(s2))
                     bounds = [None] * len(stack)
+                    lowers = [None] * len(stack)
                 else:
                     stack = [a if a == b else None
                              for a, b in zip(s1, s2)]
                     # compiler41: the join of two proven upper
                     # bounds is their maximum (e.g. 5 in one
                     # branch, 7 in the other bounds the merged
-                    # point number by 7).
+                    # point number by 7); compiler42 joins
+                    # lower bounds by their minimum, so two
+                    # branches clamping to [0, 5] / [0, 7]
+                    # merge to [0, 7] and branches both
+                    # proving one point merge to that point.
                     bounds = [max(x, y) if isinstance(x, int)
                               and isinstance(y, int) else None
                               for x, y in zip(b1, b2)]
+                    lowers = [min(x, y) if isinstance(x, int)
+                              and isinstance(y, int) else None
+                              for x, y in zip(lo1, lo2)]
                 loop_const = l1 if l1 == l2 else None
                 i = j + 1
                 continue
@@ -8522,9 +8783,10 @@ class Compiler:
                 known = False; unk(name.lower() + '-unknown')
                 continue
             if name == 'CLEAR':
-                stack = []; bounds = []; continue
+                stack = []; bounds = []; lowers = []; continue
             if name == 'SLOOP':
-                v = pop(1)[0]
+                v = effval(pop(1)[0], popped_lowers[0],
+                        popped_bounds[0])
                 loop_const = v if isinstance(v, int) and v >= 1 else None
                 continue
             if name in ('SHP', 'IP', 'ALIGNRP', 'FLIPPT', 'SHPIX'):
@@ -8558,15 +8820,18 @@ class Compiler:
                     vals = pop(loop_const
                                + (1 if name == 'SHPIX' else 0))
                     bvals = popped_bounds
+                    lvals = popped_lowers
                     pts = vals[1:] if name == 'SHPIX' else vals
                     bpts = bvals[1:] if name == 'SHPIX' else bvals
+                    lpts = lvals[1:] if name == 'SHPIX' else lvals
                     zone = {'ALIGNRP': 1, 'FLIPPT': 0}.get(name, 2)
-                    for pt, bpt in zip(pts, bpts):
-                        zone0_ref(zone, pt, bpt)
+                    for pt, bpt, lpt in zip(pts, bpts, lpts):
+                        zone0_ref(zone, effval(pt, lpt, bpt), bpt)
                 loop_const = 1
                 continue
             if name.startswith(('DELTAP', 'DELTAC')):
-                v = pop(1)[0]
+                v = effval(pop(1)[0], popped_lowers[0],
+                        popped_bounds[0])
                 if isinstance(v, int) and v >= 0:
                     vals = pop(2 * v)
                     if name.startswith('DELTAP'):
@@ -8575,9 +8840,12 @@ class Compiler:
                         # and pt_i is in ZP0 (spec 5.2 item 3,
                         # compiler40).  DELTAC pairs are CVT
                         # indices, not points.
-                        for pt, bpt in zip(vals[0::2],
-                                           popped_bounds[0::2]):
-                            zone0_ref(0, pt, bpt)
+                        for pt, bpt, lpt in zip(
+                                vals[0::2],
+                                popped_bounds[0::2],
+                                popped_lowers[0::2]):
+                            zone0_ref(0, effval(pt, lpt, bpt),
+                                      bpt)
                 else:
                     known = False; unk('delta-count')
                 continue
@@ -8604,33 +8872,44 @@ class Compiler:
             if name == 'DEPTH':
                 push(len(stack)); continue
             if name == 'DUP':
-                v = pop(1)[0]; bv = popped_bounds[0]
-                push(v, bv); push(v, bv); continue
+                v = pop(1)[0]
+                bv, lv = popped_bounds[0], popped_lowers[0]
+                push(v, bv, lv); push(v, bv, lv); continue
             if name == 'SWAP':
-                a, b = pop(2); ba, bb = popped_bounds
-                push(a, ba); push(b, bb); continue
+                a, b = pop(2)
+                ba, bb = popped_bounds
+                la, lb = popped_lowers
+                push(a, ba, la); push(b, bb, lb); continue
             if name == 'ROLL':
-                a, b, c = pop(3); ba, bb, bc = popped_bounds
-                push(b, bb); push(a, ba); push(c, bc); continue
+                a, b, c = pop(3)
+                ba, bb, bc = popped_bounds
+                la, lb, lc = popped_lowers
+                push(b, bb, lb); push(a, ba, la)
+                push(c, bc, lc); continue
             if name == 'CINDEX':
-                idx = pop(1)[0]
+                idx = effval(pop(1)[0], popped_lowers[0],
+                          popped_bounds[0])
                 if isinstance(idx, int) and 1 <= idx <= len(stack):
-                    push(stack[-idx], bounds[-idx])
+                    push(stack[-idx], bounds[-idx],
+                         lowers[-idx])
                 else:
                     if isinstance(idx, int): under = True
                     else: known = False; unk('cindex-dynamic')
                     push(None)
                 continue
             if name == 'MINDEX':
-                idx = pop(1)[0]
+                idx = effval(pop(1)[0], popped_lowers[0],
+                          popped_bounds[0])
                 if isinstance(idx, int) and 1 <= idx <= len(stack):
                     stack.append(stack.pop(-idx))
                     bounds.append(bounds.pop(-idx))
+                    lowers.append(lowers.pop(-idx))
                 else:
                     if isinstance(idx, int): under = True
                     else: known = False; unk('mindex-dynamic')
                     stack = [None] * len(stack)
                     bounds = [None] * len(bounds)
+                    lowers = [None] * len(lowers)
                 continue
             eff = self._ASM_EFFECT.get(name)
             if eff is None:
@@ -8649,8 +8928,10 @@ class Compiler:
                                + (5 if name == 'WS' else 3))
             vals = pop(pops)
             bvals = popped_bounds
+            lvals = popped_lowers
             if name in ('SZP0', 'SZP1', 'SZP2', 'SZPS'):
-                v = vals[0] if vals else None
+                v = effval(vals[0], lvals[0], bvals[0]) \
+                    if vals else None
                 v = v if v in (0, 1) else None
                 if name == 'SZPS':
                     zp[0] = zp[1] = zp[2] = v
@@ -8692,7 +8973,10 @@ class Compiler:
             }
             for vi, zone in _pt_zone.get(name, ()):
                 if vi < len(vals):
-                    zone0_ref(zone, vals[vi], bvals[vi])
+                    zone0_ref(zone,
+                              effval(vals[vi], lvals[vi],
+                                     bvals[vi]),
+                              bvals[vi])
             # Indirect RP references (spec 5.2 item 3):
             # MDRP/MIRP/MSIRP read RP0 in ZP0; SHC/SHZ read
             # RP1 in ZP0 under flag 1 and RP2 in ZP1 under
@@ -8711,20 +8995,25 @@ class Compiler:
             # under MDRP/MIRP flag bit 4 or MSIRP[1]; an
             # unknown flag joins the two RP0 outcomes.  A
             # bounded dynamic point keeps its upper bound in
-            # the RP component (compiler41).
+            # the RP component (compiler41); a point whose
+            # interval collapses to one value is the exact
+            # RP constant (compiler42).
             if name in ('SRP0', 'SRP1', 'SRP2'):
                 rp[int(name[-1])] = self._rp_repr(
-                    vals[0] if vals else None,
+                    effval(vals[0], lvals[0], bvals[0])
+                    if vals else None,
                     bvals[0] if bvals else None)
             elif name in ('MDAP', 'MIAP'):
                 vi = 0 if name == 'MDAP' else 1
                 rp[0] = rp[1] = self._rp_repr(
-                    vals[vi] if vi < len(vals) else None,
+                    effval(vals[vi], lvals[vi], bvals[vi])
+                    if vi < len(vals) else None,
                     bvals[vi] if vi < len(bvals) else None)
             elif name in ('MDRP', 'MIRP', 'MSIRP'):
                 vi = 0 if name == 'MDRP' else 1
                 pt = self._rp_repr(
-                    vals[vi] if vi < len(vals) else None,
+                    effval(vals[vi], lvals[vi], bvals[vi])
+                    if vi < len(vals) else None,
                     bvals[vi] if vi < len(bvals) else None)
                 old_rp0 = rp[0]
                 rp[1] = old_rp0
@@ -8741,6 +9030,10 @@ class Compiler:
             if accesses is not None and name in ('WS', 'RS'):
                 # WS stack [..., slot, value]: vals[1] is the slot;
                 # RS stack [..., slot]: vals[0] is the slot.
+                # The slot is the constant-stack value only:
+                # an interval-singleton slot stays dynamic
+                # here (compiler42, see the docstring), so
+                # the E03 guard classification is unchanged.
                 accesses.append((name, vals[1] if name == 'WS'
                                  and len(vals) > 1 else
                                  vals[0] if vals else None))
@@ -8810,69 +9103,38 @@ class Compiler:
                             }.get(name)
                 except Exception:
                     result = None
-            # Proven upper bound of a single result
-            # (compiler41, Zone 0 accounting only; the
-            # constant result above is unchanged, so no loop/
-            # delta count, WS slot or zone register is ever
-            # proven by a bound).  Only rules that hold for
-            # every operand value, overflow included, are
-            # used: comparisons and AND/OR/NOT/ODD/EVEN yield
-            # 0 or 1; MIN is at most each operand and MAX at
-            # most the larger bound; ADD of a non-negative
-            # constant and SUB of a non-positive constant
-            # cannot underflow-wrap past the bound (the
-            # opposite signs can, so they prove nothing);
-            # MUL by constant 0 is exactly 0 in F26Dot6;
-            # FLOOR does not increase its operand and CEILING
-            # adds less than 64.  ABS/NEG/ROUND/NROUND and
-            # the measurement reads (GC/MD/RS/RCVT/GETINFO/
-            # MPPEM/MPS) prove no bound here.
-            result_bound = None
+            # Proven interval of a single result
+            # (compiler41 upper bounds, compiler42 lower
+            # bounds and exact singletons; see
+            # _asm_interval).  An exact constant fold above
+            # is its own singleton interval.  The stack
+            # element itself stays None for a dynamic
+            # operand even when the interval collapses to
+            # one point, so the WS[]/RS[] slot
+            # classification above is unchanged; the
+            # collapsed value is read back through effval
+            # at the count/zone/RP use sites.
+            result_lo = result_hi = None
             if pushes == 1:
                 if isinstance(result, int):
-                    result_bound = result
-                elif name in ('EQ', 'NEQ', 'LT', 'LTEQ', 'GT',
-                              'GTEQ', 'AND', 'OR', 'NOT',
-                              'ODD', 'EVEN'):
-                    result_bound = 1
-                elif name == 'MIN':
-                    known_b = [x for x in bvals
-                               if isinstance(x, int)]
-                    result_bound = min(known_b) if known_b \
-                        else None
-                elif name == 'MAX' and len(bvals) == 2 and all(
-                        isinstance(x, int) for x in bvals):
-                    result_bound = max(bvals)
-                elif name == 'ADD' and len(vals) == 2:
-                    for c, ob in ((vals[0], bvals[1]),
-                                  (vals[1], bvals[0])):
-                        if isinstance(c, int) and c >= 0 \
-                                and isinstance(ob, int) \
-                                and ob + c <= 2 ** 31 - 1:
-                            result_bound = ob + c
-                            break
-                elif name == 'SUB' and len(vals) == 2 \
-                        and isinstance(vals[0], int) \
-                        and vals[0] <= 0 \
-                        and isinstance(bvals[1], int) \
-                        and bvals[1] - vals[0] <= 2 ** 31 - 1:
-                    result_bound = bvals[1] - vals[0]
-                elif name == 'MUL' and 0 in vals:
-                    result_bound = 0
-                elif name == 'FLOOR' and bvals \
-                        and isinstance(bvals[0], int):
-                    result_bound = bvals[0]
-                elif name == 'CEILING' and bvals \
-                        and isinstance(bvals[0], int) \
-                        and bvals[0] + 63 <= 2 ** 31 - 1:
-                    result_bound = bvals[0] + 63
+                    result_lo = result_hi = result
+                elif pops == 1:
+                    result_lo, result_hi = self._asm_interval(
+                        name, (lvals[0], bvals[0]),
+                        round_mode=round_mode)
+                elif pops == 2:
+                    result_lo, result_hi = self._asm_interval(
+                        name, (lvals[1], bvals[1]),
+                        (lvals[0], bvals[0]),
+                        round_mode=round_mode)
             for _ in range(pushes):
-                push(result, result_bound if pushes == 1
-                     else None)
+                push(result,
+                     result_hi if pushes == 1 else None,
+                     result_lo if pushes == 1 else None)
             peak = max(peak, len(stack))
         if rstate is not None:
             rstate['mode'] = round_mode
-        return stack, loop_const, known, under, peak, bounds
+        return stack, loop_const, known, under, peak, bounds, lowers
 
     def _asm_stack_effect(self, toks, accesses=None, unknown=None,
                           zstate=None, entry_depth=0,
@@ -8932,8 +9194,8 @@ class Compiler:
                     args = [flag]
                 instrs.append((name, args))
         rstate = {'mode': entry_round}
-        stack, exit_loop, known, under, peak, _bounds = \
-            self._asm_analyze(
+        stack, exit_loop, known, under, peak, _bounds, \
+            _lowers = self._asm_analyze(
                 instrs, [None] * entry_depth, entry_loop,
                 accesses, unknown, zstate, rstate)
         return (len(stack) - entry_depth, peak, known, under,

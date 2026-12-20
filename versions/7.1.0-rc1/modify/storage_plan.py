@@ -260,6 +260,243 @@ def _ml_fold_fixed(b, vals, round_mode=None):
     return None
 
 
+def _ml_interval_fixed(b, x, y=None, round_mode=None):
+    """Proven interval (lo, hi) of one raw result
+    (compiler42; either end may be None = unproven).
+
+    x is the operand interval (lo, hi); for a binary op
+    y is the top-of-stack operand and x the one below
+    it.  This extends the compiler41 upper-bound stack
+    with lower bounds, so a value clamped on both sides
+    (MAX(MIN(v, 5), 0) and the like) keeps a proven
+    interval through ABS/NEG/ADD/SUB/MUL/DIV, and an
+    interval that collapses to one point
+    (MAX(MIN(v, 2), 2), MUL by 0, AND with 0, a
+    comparison the intervals decide, ...) proves the
+    exact value even though the operand is dynamic --
+    including a ROUND/NROUND or SROUND-ODD result
+    clamped to a single point, whose own value stays
+    unproven.  Only rules that hold for every operand
+    value, signed-32-bit wrap included, are used: an
+    ADD/SUB interval needs the whole sum/difference
+    range inside int32 (otherwise wrap can carry the
+    result past either end), apart from the one-sided
+    constant-sign rules of compiler41 and their lower
+    mirrors; ABS/NEG prove nothing when the operand
+    may be -2**31 (its negation wraps); MUL/DIV need
+    both intervals and an intermediate product inside
+    int32, and the result is bracketed by
+    floor/ceil of the exact F26Dot6 quotient range, so
+    no rounding convention (nearest, truncating,
+    floor or ceiling) can leave the interval.
+    ROUND/NROUND and the measurement reads prove no
+    interval.  tsc._interval_fixed の複写 (compiler42)。
+    fullpath._asm_interval と同一規則。"""
+    name = {0x50: 'LT', 0x51: 'LTEQ', 0x52: 'GT',
+            0x53: 'GTEQ', 0x54: 'EQ', 0x55: 'NEQ',
+            0x56: 'ODD', 0x57: 'EVEN', 0x5A: 'AND',
+            0x5B: 'OR', 0x5C: 'NOT', 0x60: 'ADD',
+            0x61: 'SUB', 0x62: 'DIV', 0x63: 'MUL',
+            0x64: 'ABS', 0x65: 'NEG', 0x66: 'FLOOR',
+            0x67: 'CEILING', 0x8B: 'MAX',
+            0x8C: 'MIN'}.get(b)
+    if name is None:
+        return (None, None)
+    xlo, xhi = x
+    wrap = _ml_wrap32
+    single = lambda iv: iv[0] is not None and iv[0] == iv[1]
+    nonzero = lambda iv: (iv[0] is not None and iv[0] > 0) \
+        or (iv[1] is not None and iv[1] < 0)
+    if y is None:
+        if name in ('ODD', 'EVEN'):
+            if single(x):
+                rv = _ml_round_value(
+                    round_mode, xlo)
+                if rv is not None:
+                    odd = (rv >> 6) & 1
+                    v = int(odd if name == 'ODD'
+                            else not odd)
+                    return (v, v)
+            return (0, 1)
+        if name == 'NOT':
+            if single(x) and xlo == 0:
+                return (1, 1)
+            if nonzero(x):
+                return (0, 0)
+            return (0, 1)
+        if name == 'ABS':
+            if single(x):
+                v = wrap(abs(xlo))
+                return (v, v)
+            if xlo is not None and xlo >= 0:
+                return (xlo, xhi)
+            if xlo is not None and xlo > -2 ** 31:
+                if xhi is not None and xhi <= 0:
+                    return (-xhi, -xlo)
+                if xhi is not None:
+                    return (0, max(-xlo, xhi))
+                return (0, None)
+            return (None, None)
+        if name == 'NEG':
+            if single(x):
+                v = wrap(-xlo)
+                return (v, v)
+            if xlo is not None and xlo > -2 ** 31:
+                return (-xhi if xhi is not None else None,
+                        -xlo)
+            return (None, None)
+        if name == 'FLOOR':
+            if single(x):
+                v = (xlo >> 6) << 6
+                return (v, v)
+            return ((xlo >> 6) << 6
+                    if xlo is not None else None, xhi)
+        if name == 'CEILING':
+            if single(x):
+                v = -((-xlo >> 6) << 6)
+                return (v, v)
+            return (-((-xlo >> 6) << 6)
+                    if xlo is not None else None,
+                    xhi + 63 if xhi is not None
+                    and xhi + 63 <= 2 ** 31 - 1 else None)
+        return (None, None)
+    ylo, yhi = y
+    if name == 'MIN':
+        his = [v for v in (xhi, yhi) if v is not None]
+        return (min(xlo, ylo)
+                if xlo is not None and ylo is not None
+                else None,
+                min(his) if his else None)
+    if name == 'MAX':
+        los = [v for v in (xlo, ylo) if v is not None]
+        return (max(los) if los else None,
+                max(xhi, yhi)
+                if xhi is not None and yhi is not None
+                else None)
+    if name == 'ADD':
+        if None not in (xlo, xhi, ylo, yhi) \
+                and xlo + ylo >= -2 ** 31 \
+                and xhi + yhi <= 2 ** 31 - 1:
+            return (xlo + ylo, xhi + yhi)
+        lo = hi = None
+        for civ, oiv in ((x, y), (y, x)):
+            if single(civ):
+                c = civ[0]
+                if c >= 0 and oiv[1] is not None \
+                        and oiv[1] + c <= 2 ** 31 - 1:
+                    hi = oiv[1] + c
+                if c <= 0 and oiv[0] is not None \
+                        and oiv[0] + c >= -2 ** 31:
+                    lo = oiv[0] + c
+        return (lo, hi)
+    if name == 'SUB':
+        if None not in (xlo, xhi, ylo, yhi) \
+                and xlo - yhi >= -2 ** 31 \
+                and xhi - ylo <= 2 ** 31 - 1:
+            return (xlo - yhi, xhi - ylo)
+        lo = hi = None
+        if single(y):
+            c = ylo
+            if c <= 0 and xhi is not None \
+                    and xhi - c <= 2 ** 31 - 1:
+                hi = xhi - c
+            if c >= 0 and xlo is not None \
+                    and xlo - c >= -2 ** 31:
+                lo = xlo - c
+        return (lo, hi)
+    if name in ('LT', 'LTEQ', 'GT', 'GTEQ', 'EQ', 'NEQ'):
+        if name == 'LT':
+            t = xhi is not None and ylo is not None \
+                and xhi < ylo
+            f = xlo is not None and yhi is not None \
+                and xlo >= yhi
+        elif name == 'LTEQ':
+            t = xhi is not None and ylo is not None \
+                and xhi <= ylo
+            f = xlo is not None and yhi is not None \
+                and xlo > yhi
+        elif name == 'GT':
+            t = xlo is not None and yhi is not None \
+                and xlo > yhi
+            f = xhi is not None and ylo is not None \
+                and xhi <= ylo
+        elif name == 'GTEQ':
+            t = xlo is not None and yhi is not None \
+                and xlo >= yhi
+            f = xhi is not None and ylo is not None \
+                and xhi < ylo
+        elif name == 'EQ':
+            t = single(x) and single(y) and xlo == ylo
+            f = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+        else:
+            t = (xhi is not None and ylo is not None
+                 and xhi < ylo) \
+                or (yhi is not None and xlo is not None
+                    and yhi < xlo)
+            f = single(x) and single(y) and xlo == ylo
+        if t:
+            return (1, 1)
+        if f:
+            return (0, 0)
+        return (0, 1)
+    if name == 'AND':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        if nonzero(x) and nonzero(y):
+            return (1, 1)
+        return (0, 1)
+    if name == 'OR':
+        if nonzero(x) or nonzero(y):
+            return (1, 1)
+        if single(x) and xlo == 0 \
+                and single(y) and ylo == 0:
+            return (0, 0)
+        return (0, 1)
+    if name == 'MUL':
+        if (single(x) and xlo == 0) \
+                or (single(y) and ylo == 0):
+            return (0, 0)
+        if None not in (xlo, xhi, ylo, yhi):
+            prods = [a * b for a in (xlo, xhi)
+                     for b in (ylo, yhi)]
+            pmin, pmax = min(prods), max(prods)
+            if abs(pmin) <= 2 ** 31 - 1 \
+                    and abs(pmax) <= 2 ** 31 - 1:
+                if pmin == pmax and pmin % 64 == 0:
+                    return (pmin // 64, pmin // 64)
+                return (pmin // 64,
+                        -((-pmax) // 64))
+        return (None, None)
+    if name == 'DIV':
+        if single(x) and xlo == 0 and nonzero(y):
+            return (0, 0)
+        if None not in (xlo, xhi, ylo, yhi) \
+                and (ylo > 0 or yhi < 0) \
+                and xlo >= -(2 ** 31 - 1) // 64 \
+                and xhi <= (2 ** 31 - 1) // 64:
+            # Exact quotient range of (x * 64) / y over
+            # the corners, as (num, den) with den > 0.
+            corners = []
+            for a in (xlo * 64, xhi * 64):
+                for b in (ylo, yhi):
+                    corners.append((a, b) if b > 0
+                                   else (-a, -b))
+            lo = min(n // d for n, d in corners)
+            hi = max(-((-n) // d) for n, d in corners)
+            if all(n % d == 0 for n, d in corners) \
+                    and len({n // d
+                             for n, d in corners}) == 1:
+                v = corners[0][0] // corners[0][1]
+                return (v, v)
+            return (lo, hi)
+        return (None, None)
+    return (None, None)
+
+
 def _raw_may_leak_state(code, entry_loop=None,
                         entry_round=None):
     """tsc._raw_may_leak_state の複写 (上記同期注記参照)。
@@ -271,8 +508,9 @@ def _raw_may_leak_state(code, entry_loop=None,
     とする (生成列・呼出を挟んだ先行 raw や関数入口の値は
     任意であり得るため。関数入口 loop=1 は仮定しない)。
     loop 消費命令は個数が全経路で定数 >= 1 と証明できた場合
-    だけ解決し、消費後 loop は 1。デルタ個数は列内定数
-    n >= 0 のみ。CINDEX/MINDEX は定数・範囲内添字の場合だけ
+    だけ解決し (区間が単点へ潰れる形を含む、compiler42)、
+    消費後 loop は 1。デルタ個数は列内定数
+    n >= 0 のみ (単点区間を含む)。CINDEX/MINDEX は定数・範囲内添字の場合だけ
     自己完結とし、動的・範囲外添字は呼出元スタックを読み/
     動かし得るため MayLeakAsm とする (仕様 E09)。均衡かつ
     自己完結 (最終深度 0、列自身の push 未満を pop しない、
@@ -282,6 +520,21 @@ def _raw_may_leak_state(code, entry_loop=None,
     if not isinstance(code, (bytes, bytearray)):
         return True, None, None
     stack = []       # int constants or None, bottom..top
+    # Proven interval per stack element (compiler42):
+    # a two-sided clamp keeps its interval and an
+    # interval collapsed to one point proves the exact
+    # loop/delta count or CINDEX/MINDEX index even
+    # for a dynamic operand (MAX(MIN(v, 2), 2), MUL
+    # by 0, AND with 0, a comparison the intervals
+    # decide, a ROUND/SROUND-ODD result clamped to
+    # one point).  The constant stack itself is
+    # unchanged.
+    ivals = []
+    def effval(v, iv):
+        if isinstance(v, int):
+            return v
+        return iv[0] if iv[0] is not None \
+            and iv[0] == iv[1] else None
     loop = entry_loop if isinstance(entry_loop, int) \
         and entry_loop >= 1 else None
     # 列内 setter または前列から証明できた丸めモード
@@ -290,7 +543,8 @@ def _raw_may_leak_state(code, entry_loop=None,
     round_mode = entry_round \
         if entry_round in _ML_ROUND_MODES.values() else None
     # frames: [entry_stack, entry_loop, entry_round,
-    #          then_stack|None, then_loop, then_round]
+    #          then_stack|None, then_loop, then_round,
+    #          entry_ivals, then_ivals|None]
     frames = []
     i, n = 0, len(code)
     while i < n:
@@ -298,14 +552,17 @@ def _raw_may_leak_state(code, entry_loop=None,
         if 0xB0 <= b <= 0xB7:
             k = b - 0xB0 + 1
             if i + k > n: return True, None, None
-            stack.extend(code[i:i + k]); i += k
+            stack.extend(code[i:i + k])
+            ivals.extend((v, v) for v in code[i:i + k])
+            i += k
         elif 0xB8 <= b <= 0xBF:
             k = b - 0xB8 + 1
             if i + 2 * k > n: return True, None, None
             for j in range(k):
-                stack.append(int.from_bytes(
+                v = int.from_bytes(
                     code[i + 2 * j:i + 2 * j + 2], 'big',
-                    signed=True))
+                    signed=True)
+                stack.append(v); ivals.append((v, v))
             i += 2 * k
         elif b in (0x40, 0x41):
             if i >= n: return True, None, None
@@ -313,87 +570,120 @@ def _raw_may_leak_state(code, entry_loop=None,
             w = 1 if b == 0x40 else 2
             if i + w * k > n: return True, None, None
             for j in range(k):
-                stack.append(code[i + j] if w == 1 else
-                             int.from_bytes(
-                                 code[i + 2 * j:i + 2 * j + 2],
-                                 'big', signed=True))
+                v = code[i + j] if w == 1 else \
+                    int.from_bytes(
+                        code[i + 2 * j:i + 2 * j + 2],
+                        'big', signed=True)
+                stack.append(v); ivals.append((v, v))
             i += w * k
         elif b == 0x58:                    # IF
             if not stack: return True, None, None
-            stack.pop()
+            stack.pop(); ivals.pop()
             frames.append([list(stack), loop, round_mode,
-                           None, None, None])
+                           None, None, None,
+                           list(ivals), None])
         elif b == 0x1B:                    # ELSE
             if not frames or frames[-1][3] is not None: return True, None, None
             frames[-1][3] = list(stack); frames[-1][4] = loop
             frames[-1][5] = round_mode
+            frames[-1][7] = list(ivals)
             stack = list(frames[-1][0]); loop = frames[-1][1]
             round_mode = frames[-1][2]
+            ivals = list(frames[-1][6])
         elif b == 0x59:                    # EIF
             if not frames: return True, None, None
             entry, entry_loop, entry_round, then, then_loop, \
-                then_round = frames.pop()
+                then_round, entry_iv, then_iv = frames.pop()
             other = then if then is not None else entry
             other_loop = then_loop if then is not None \
                 else entry_loop
             other_round = then_round if then is not None \
                 else entry_round
+            other_iv = then_iv if then is not None \
+                else entry_iv
             if len(other) != len(stack): return True, None, None
             stack = [x if x == y else None
                      for x, y in zip(other, stack)]
+            ivals = [(min(a[0], c[0])
+                      if a[0] is not None and c[0] is not None
+                      else None,
+                      max(a[1], c[1])
+                      if a[1] is not None and c[1] is not None
+                      else None)
+                     for a, c in zip(other_iv, ivals)]
             loop = other_loop if other_loop == loop else None
             round_mode = other_round \
                 if other_round == round_mode else None
         elif b == 0x17:                    # SLOOP
             if not stack: return True, None, None
-            v = stack.pop()
+            v = effval(stack.pop(), ivals.pop())
             loop = v if isinstance(v, int) and v >= 1 else None
         elif b in _ML_LOOP_POPS:
             if loop is None: return True, None, None
             pops = loop + _ML_LOOP_POPS[b]
             if len(stack) < pops: return True, None, None
             del stack[len(stack) - pops:]
+            del ivals[len(ivals) - pops:]
             loop = 1
         elif b in _ML_DELTA_OPS:
             if not stack: return True, None, None
-            v = stack.pop()
+            v = effval(stack.pop(), ivals.pop())
             if not isinstance(v, int) or v < 0 \
                     or len(stack) < 2 * v:
                 return True, None, None
             del stack[len(stack) - 2 * v:]
+            del ivals[len(ivals) - 2 * v:]
         elif b == 0x20:                    # DUP
             if not stack: return True, None, None
-            stack.append(stack[-1])
+            stack.append(stack[-1]); ivals.append(ivals[-1])
         elif b == 0x23:                    # SWAP
             if len(stack) < 2: return True, None, None
             stack[-1], stack[-2] = stack[-2], stack[-1]
+            ivals[-1], ivals[-2] = ivals[-2], ivals[-1]
         elif b == 0x24:                    # DEPTH (caller depth)
-            stack.append(None)
+            stack.append(None); ivals.append((None, None))
         elif b in (0x25, 0x26):            # CINDEX / MINDEX
             if not stack: return True, None, None
-            idx = stack.pop()
+            idx = effval(stack.pop(), ivals.pop())
             if not isinstance(idx, int) \
                     or not 1 <= idx <= len(stack):
                 return True, None, None
             if b == 0x25:
                 stack.append(stack[-idx])
+                ivals.append(ivals[-idx])
             else:
                 stack.append(stack.pop(-idx))
+                ivals.append(ivals.pop(-idx))
         elif b == 0x8A:                    # ROLL
             if len(stack) < 3: return True, None, None
             a, c, d = stack.pop(), stack.pop(), stack.pop()
+            ia, ic, idd = ivals.pop(), ivals.pop(), ivals.pop()
             stack.extend([c, a, d])
+            ivals.extend([ic, ia, idd])
         elif b in _MAY_LEAK_FIXED:
             pops, pushes = _MAY_LEAK_FIXED[b]
             if len(stack) < pops: return True, None, None
             vals = [stack.pop() for _ in range(pops)]
+            op_ivals = [ivals.pop() for _ in range(pops)]
             result = _ml_fold_fixed(b, vals, round_mode) \
                 if pushes == 1 else None
+            if pushes == 1 and isinstance(result, int):
+                result_iv = (result, result)
+            elif pushes == 1 and pops == 1:
+                result_iv = _ml_interval_fixed(
+                    b, op_ivals[0], round_mode=round_mode)
+            elif pushes == 1 and pops == 2:
+                result_iv = _ml_interval_fixed(
+                    b, op_ivals[1], op_ivals[0],
+                    round_mode=round_mode)
+            else:
+                result_iv = (None, None)
             if b in _ML_ROUND_MODES:
                 round_mode = _ML_ROUND_MODES[b]
             elif b in (0x76, 0x77):        # SROUND / S45ROUND
                 round_mode = None
             stack.extend([result] * pushes)
+            ivals.extend([result_iv] * pushes)
         else:
             return True, None, None
     return bool(frames) or bool(stack), loop, \
