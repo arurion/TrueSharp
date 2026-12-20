@@ -1143,9 +1143,90 @@ def _tight_simple_bbox(glyph):
     return (lo_x, lo_y, hi_x, hi_y)
 
 
+def _tight_bbox_points(points, flags, ends):
+    """平坦化した点列の曲線タイト bbox (Fraction 4つ組) か None。
+
+    compiler59: アンカー点指定・2x2 変換の複合は、コンポーネント
+    のタイト bbox の変換では実態を数えられない (回転・剪断では
+    bbox の隅の変換は過大で、タイト宣言の正常書体を広げてしまう。
+    アンカーはオフセット自体が点座標で決まる)。平坦化した
+    オン/オフカーブ点列から _tight_simple_bbox と同じ定義
+    (オンカーブ点・暗黙中点・2次ベジェ極値、制御点そのものは
+    含めない) で数える。points は (Fraction, Fraction) の列。
+    """
+    n = len(points)
+    if not n or not ends or len(flags) < n or ends[-1] != n - 1 \
+            or ends[0] < 0 or any(ends[i] >= ends[i + 1]
+                                  for i in range(len(ends) - 1)):
+        return None
+    lo = [None, None]
+    hi = [None, None]
+
+    def include(p):
+        for axis in (0, 1):
+            v = p[axis]
+            if lo[axis] is None or v < lo[axis]:
+                lo[axis] = v
+            if hi[axis] is None or v > hi[axis]:
+                hi[axis] = v
+
+    def quad(p0, pc, p1):
+        for axis in (0, 1):
+            a, b, c = p0[axis], pc[axis], p1[axis]
+            if b < min(a, c) or b > max(a, c):
+                v = (a * c - b * b) / (a - 2 * b + c)
+                if v < lo[axis]:
+                    lo[axis] = v
+                if v > hi[axis]:
+                    hi[axis] = v
+
+    start = 0
+    for end in ends:
+        if flags[start] & 1:
+            close = start
+            seq = range(start + 1, end + 1)
+        elif flags[end] & 1:
+            close = end
+            seq = range(start, end)
+        else:
+            close = -1      # 暗黙中点で閉じる
+            seq = range(start, end + 1)
+        if close >= 0:
+            cur = points[close]
+        else:
+            cur = ((points[start][0] + points[end][0]) / 2,
+                   (points[start][1] + points[end][1]) / 2)
+        first = cur
+        include(cur)
+        ctrl = None
+        for i in seq:
+            p = points[i]
+            if flags[i] & 1:
+                if ctrl is not None:
+                    quad(cur, ctrl, p)
+                    ctrl = None
+                include(p)
+                cur = p
+            elif ctrl is None:
+                ctrl = p
+            else:
+                mid = ((ctrl[0] + p[0]) / 2, (ctrl[1] + p[1]) / 2)
+                quad(cur, ctrl, mid)
+                include(mid)
+                cur = mid
+                ctrl = p
+        if ctrl is not None:
+            quad(cur, ctrl, first)
+        start = end + 1
+    if lo[0] is None:
+        return None
+    return (lo[0], lo[1], hi[0], hi[1])
+
+
 def _repair_glyph_header_bboxes(font: TTFont) -> int:
     """グリフヘッダ bbox が座標実態より小さい破損入力の修復
-    (compiler58)。修復したグリフ数を返す。
+    (compiler58、compiler59 でアンカー・2x2 へ拡大)。
+    修復したグリフ数を返す。
 
     compiler57 は head/hhea 宣言をグリフヘッダ bbox 基準で
     広げたが、ヘッダ自体が座標より小さい形 (実測: 座標
@@ -1156,9 +1237,19 @@ def _repair_glyph_header_bboxes(font: TTFont) -> int:
 
     実態は曲線タイト bbox (_tight_simple_bbox) で数え、
     複合はコンポーネントのタイト bbox をオフセット・軸平行
-    スケールで変換して合成する。アンカー点指定・2x2 変換・
-    循環・欠落・var 複合・切断形は証明できないためその
-    グリフ分を数えず残FAILとする (空コンポーネントは無視)。
+    スケールで変換して合成する。compiler59 で、アンカー点
+    指定・2x2 変換 (回転・剪断) を直接含む複合は点列を
+    平坦化して _tight_bbox_points で数えるようにした
+    (実測: 2x2 回転で実態 (-700,50,0,450) の複合も、
+    アンカーで合成実態 (100,0,900,1400) の複合も、ヘッダ
+    (400,400,600,1000) のまま受理・生成されていた)。
+    平坦化は fontTools getCoordinates と同じ解釈を取る
+    (アンカーは変換後に firstPt と secondPt の差だけ移動、
+    2x2 の行列は x' = x*t00 + y*t10、y' = x*t01 + y*t11)。
+    先行点の無いアンカー・範囲外の点番号 (ファントム点
+    含む)・循環・欠落・var 複合・切断形・平坦化点数が
+    上限を超える形は証明できないためそのグリフ分を数えず
+    残FAILとする (空コンポーネントは無視)。
     スケール時のオフセットは SCALED_COMPONENT_OFFSET
     (0x0800) ならスケール後、UNSCALED (0x1000)・無指定
     ならスケール前として fontTools getCoordinates と同じ
@@ -1227,6 +1318,136 @@ def _repair_glyph_header_bboxes(font: TTFont) -> int:
         kinds[name] = result
         return result
 
+    # compiler59: アンカー・2x2 を直接含む複合だけ点列を
+    # 平坦化する。通常の複合は従来どおり bbox 合成のみで、
+    # 平坦化の費用を全グリフへ持ち込まない。平坦化結果は
+    # グリフ単位でメモ化し、点数上限を超える形 (DAG の指数
+    # 展開等) は証明不能として数えない。
+    flat_memo: dict = {}
+    flat_cap = 262144
+
+    def direct_complex(glyph):
+        """直接のアンカー・2x2 コンポーネントを含むか。"""
+        for comp in glyph.components:
+            if hasattr(comp, "firstPt"):
+                return True
+            transform = getattr(comp, "transform", None)
+            if transform is not None:
+                try:
+                    if transform[0][1] or transform[1][0]:
+                        return True
+                except Exception:
+                    return True     # 壊れた行列は平坦化側で落とす
+        return False
+
+    def flatten(name, path):
+        """(points, flags, ends) | None。points は Fraction 対。"""
+        if name in flat_memo:
+            return flat_memo[name]
+        kind, glyph = classify(name)
+        result = None
+        if kind == "empty":
+            result = ([], [], [])
+        elif kind == "simple":
+            try:
+                coords = glyph.coordinates
+                flags = glyph.flags
+                ends = list(glyph.endPtsOfContours)
+                points = []
+                for x, y in coords:
+                    if int(x) != x or int(y) != y:
+                        raise ValueError
+                    points.append((Fraction(int(x)), Fraction(int(y))))
+                if len(flags) < len(points) or not ends \
+                        or ends[-1] != len(points) - 1:
+                    raise ValueError
+                result = (points, list(flags), ends)
+            except Exception:
+                result = None
+        elif kind == "composite":
+            points, flags, ends = [], [], []
+            path.add(name)
+            try:
+                for comp in glyph.components:
+                    comp_name = getattr(comp, "glyphName", None)
+                    if comp_name is None or comp_name in path:
+                        raise ValueError    # 欠落・循環
+                    sub = flatten(comp_name, path)
+                    if sub is None:
+                        raise ValueError
+                    sub_points, sub_flags, sub_ends = sub
+                    transform = getattr(comp, "transform", None)
+                    matrix = None
+                    if transform is not None:
+                        (t00, t01), (t10, t11) = transform
+                        matrix = (Fraction(t00), Fraction(t01),
+                                  Fraction(t10), Fraction(t11))
+
+                    def apply(p, matrix=matrix):
+                        if matrix is None:
+                            return p
+                        return (p[0] * matrix[0] + p[1] * matrix[2],
+                                p[0] * matrix[1] + p[1] * matrix[3])
+
+                    if hasattr(comp, "firstPt"):
+                        first = comp.firstPt
+                        second = getattr(comp, "secondPt", None)
+                        if not isinstance(first, int) \
+                                or isinstance(first, bool) \
+                                or not isinstance(second, int) \
+                                or isinstance(second, bool) \
+                                or not 0 <= first < len(points) \
+                                or not 0 <= second < len(sub_points):
+                            raise ValueError
+                        moved = [apply(p) for p in sub_points]
+                        dx = points[first][0] - moved[second][0]
+                        dy = points[first][1] - moved[second][1]
+                        moved = [(x + dx, y + dy) for x, y in moved]
+                    else:
+                        ox, oy = comp.x, comp.y
+                        if int(ox) != ox or int(oy) != oy:
+                            raise ValueError
+                        ox, oy = Fraction(int(ox)), Fraction(int(oy))
+                        comp_flags = getattr(comp, "flags", 0)
+                        if matrix is not None and comp_flags & 0x0800 \
+                                and comp_flags & 0x1000:
+                            raise ValueError
+                        if matrix is not None and comp_flags & 0x0800:
+                            moved = [apply((x + ox, y + oy))
+                                     for x, y in sub_points]
+                        else:
+                            moved = [(x + ox, y + oy)
+                                     for x, y in
+                                     (apply(p) for p in sub_points)]
+                    if len(points) + len(moved) > flat_cap:
+                        raise ValueError
+                    offset = len(points)
+                    ends.extend(e + offset for e in sub_ends)
+                    points.extend(moved)
+                    flags.extend(sub_flags)
+                result = (points, flags, ends)
+            except RecursionError:
+                path.discard(name)
+                raise
+            except Exception:
+                result = None
+            path.discard(name)
+        flat_memo[name] = result
+        return result
+
+    def complex_tight(name):
+        """アンカー・2x2 複合のタイト bbox | empty | None。"""
+        try:
+            flat = flatten(name, set())
+        except RecursionError:
+            return None
+        if flat is None:
+            return None
+        points, flags, ends = flat
+        if not points:
+            return empty
+        return _tight_bbox_points(points, flags, ends)
+
     def component_box(comp, sub):
         """コンポーネント変換後のタイト bbox。証明不能は None。"""
         if sub is empty:
@@ -1277,6 +1498,9 @@ def _repair_glyph_header_bboxes(font: TTFont) -> int:
         if kind != "composite":
             memo[root] = None
             return None
+        if direct_complex(glyph):
+            memo[root] = complex_tight(root)
+            return memo[root]
         # frame: [name, components, 次index, boxes, 親からの comp]
         stack = [[root, list(glyph.components), 0, [], None]]
         path = {root}
@@ -1333,6 +1557,8 @@ def _repair_glyph_header_bboxes(font: TTFont) -> int:
                 memo[comp_name] = _tight_simple_bbox(cglyph)
             elif ckind == "empty":
                 memo[comp_name] = empty
+            elif ckind == "composite" and direct_complex(cglyph):
+                memo[comp_name] = complex_tight(comp_name)
             elif ckind == "composite":
                 stack.append([comp_name, list(cglyph.components),
                               0, [], comp])

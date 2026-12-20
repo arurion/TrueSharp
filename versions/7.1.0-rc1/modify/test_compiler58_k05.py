@@ -288,7 +288,14 @@ def main() -> int:
           headers['C'] == ACTUAL, f"(C={headers['C']})")
 
     # --- 証明できない形は数えない (残FAIL) ---
-    for mode in ('2x2', 'anchor', 'cycle'):
+    # compiler59 で 2x2 は平坦化して修復するようになった
+    # (計上強化方向の旧期待追随)。anchor は先行点の無い形
+    # のため証明不能のまま保持する。
+    headers, _head, _hhea = modify({'C': SHRUNK}, comp_mode='2x2')
+    check('2x2 (compiler59で修復) -> 超えた辺だけ修復',
+          headers['C'] == (-700, 50, 600, 1000),
+          f"(C={headers['C']})")
+    for mode in ('anchor', 'cycle'):
         headers, _head, _hhea = modify({'C': SHRUNK}, comp_mode=mode)
         check(f'証明不能 {mode} -> ヘッダ保持 (残FAIL)',
               headers['C'] == SHRUNK, f"(C={headers['C']})")
