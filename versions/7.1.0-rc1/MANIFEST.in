@@ -9,6 +9,7 @@
 # sync with the allowlist in setup.py; link integrity is checked
 # mechanically by test_compiler9_sdist.py.
 include pyproject.toml setup.py README.md MANIFEST.in STATUS.md
+include LICENSE NOTICE
 include truesharp.py test_cli.py test_outline_cli.py test_compiler4.py
 include test_compiler9_sdist.py test_compiler10_sdist_venv.py
 include test_compiler11_pkginfo.py

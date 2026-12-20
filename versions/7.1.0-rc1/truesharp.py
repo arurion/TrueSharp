@@ -40,7 +40,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PATCHED = ROOT / "kit" / "patched"
 MODIFY = ROOT / "modify"
-VERSION = "TrueSharp 7.1.0-rc1 (unfrozen draft, reference compiler)"
+VERSION = "TrueSharp 7.1.0-beta1 (practical beta, reference compiler; not GA)"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

@@ -6,19 +6,20 @@ hinting with runtime bytecode generation.
 
 ## Status
 
-This repository is being prepared as a **private working repository**.
+**TrueSharp 7.1.0-beta1 is a practical beta. It is not GA, not frozen,
+and not a completion declaration.** The language specification, CLI, and
+diagnostics may change incompatibly during the beta.
 
-- The language is not complete.
-- A generally usable compiler is not included yet.
+- A reference compiler CLI is included under `versions/7.1.0-rc1/`
+  (working name 7.1.0-rc1, renamed to 7.1.0-beta1 on 2026-12-20).
+  Start with its `README.md` and `docs/release-notes.md`, which list
+  the supported scope and known limitations.
 - The historical archive ends at TrueSharp 7.0.0-rc63.
 - TrueSharp 7.0.0-rc64, limited-frozen on 2026-12-18 as a safe-core
   specification (not GA), is imported under `versions/7.0.0-rc64/`.
-- TrueSharp 7.1.0-rc1 is an unfrozen draft snapshot (round12) under
-  `versions/7.1.0-rc1/`, with residual FAIL items explicitly marked.
+- Residual FAIL items are explicitly marked in
+  `versions/7.1.0-rc1/STATUS.md`; they are not hidden.
 - No GA or completion claim is made here.
-
-Public release is intended only after a usable compiler and its basic usage
-documentation are available.
 
 ## Repository layout
 
@@ -30,8 +31,7 @@ documentation are available.
   repository paths, sizes, and SHA-256 hashes
 - [`versions/7.0.0-rc64/`](versions/7.0.0-rc64/) — limited-frozen rc64
   safe-core specification and verification assets (see its `IMPORT.md`)
-- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — unfrozen 7.1.0-rc1 draft,
-  round12 snapshot (see its `IMPORT.md`)
+- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — 7.1.0-beta1 practical beta (see its `IMPORT.md`)
 - [`STATUS.md`](STATUS.md) — import scope and current limitations
 
 ## Archive provenance
@@ -48,5 +48,16 @@ every imported file is recorded in `archive/IMPORT-MAP.tsv`.
 
 ## License
 
-No license has been selected yet. Until one is added, do not assume permission
-to copy, modify, or redistribute the contents.
+TrueSharp 7.1.0-rc1 and later (`versions/7.1.0-rc1/`) are licensed under the
+Apache License, Version 2.0 (Apache-2.0), decided 2026-12-20. See
+[`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
+
+The historical archive (`archive/`) and the limited-frozen 7.0.0-rc64
+(`versions/7.0.0-rc64/`) predate this decision; whether Apache-2.0 applies
+to them retroactively is undecided and is not asserted here.
+
+Fonts generated or modified with TrueSharp are not covered by this license:
+all rights in such output fonts belong to their respective creators and
+rights holders.
+
+The repository was made public with 7.1.0-beta1 on 2026-12-20.

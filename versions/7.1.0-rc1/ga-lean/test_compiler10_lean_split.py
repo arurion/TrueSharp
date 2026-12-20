@@ -487,8 +487,14 @@ def main():
     # set mechanically identical, generated diff is
     # the spec-hash lines only).  Pins follow measured
     # values; no expectation is loosened.
+    # compiler61 beta1 rename: spec header version line only
+    # (7.1.0-rc1 -> 7.1.0-beta1) moved the spec hash; generated
+    # tables regenerated and synced (clauses 527 / amb 70 and
+    # the pair set mechanically identical, generated diff is
+    # the spec-hash lines only).  Pins follow measured values;
+    # no expectation is loosened.
     assert report["main_sha256"] == (
-        "d1443cf3ecddb0eb0aa7861597f946e71398ed34ece5f173c110505a18fb3ecc")
+        "26dc4abe3d24ed239da896fbbe10160dafc05bb724042cde17a00d49b6cf2d24")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

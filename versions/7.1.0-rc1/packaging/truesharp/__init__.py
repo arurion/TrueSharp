@@ -5,7 +5,7 @@ is not a GA / freeze / completion declaration.  Known limits are
 recorded in the source tree's STATUS.md.
 
 Public surface is deliberately small:
-  __version__     "7.1.0rc1"
+  __version__     "7.1.0b1"
   compile_entry   the existing single entry point
                   (kit/patched/fullpath.compile_entry), loaded lazily
   compile_entry_unified
@@ -22,7 +22,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-__version__ = "7.1.0rc1"
+__version__ = "7.1.0b1"
 __all__ = ["__version__", "compile_entry",
            "compile_entry_unified", "main"]
 

@@ -126,8 +126,8 @@ def build_sdist(tmp: Path):
     if len(sdists) != 1:
         return None
     sdist = sdists[0]
-    check("sdist is truesharp-7.1.0rc1.tar.gz",
-          sdist.name == "truesharp-7.1.0rc1.tar.gz",
+    check("sdist is truesharp-7.1.0b1.tar.gz",
+          sdist.name == "truesharp-7.1.0b1.tar.gz",
           f"{sdist.name} {sdist.stat().st_size} bytes "
           f"sha256={hashlib.sha256(sdist.read_bytes()).hexdigest()}")
     with tarfile.open(sdist) as tar:
@@ -216,8 +216,8 @@ def network_part(tmp: Path, sdist: Path):
         cwd=tmp)
     lines = out.decode("utf-8", "replace").strip().splitlines()
     ft_version = lines[0] if lines else "?"
-    check("venv resolved fonttools and truesharp 7.1.0rc1",
-          rc == 0 and len(lines) == 3 and lines[1] == "7.1.0rc1",
+    check("venv resolved fonttools and truesharp 7.1.0b1",
+          rc == 0 and len(lines) == 3 and lines[1] == "7.1.0b1",
           f"fonttools={ft_version} truesharp="
           f"{lines[1] if len(lines) > 1 else '?'}")
     check("installed package lives inside the venv",

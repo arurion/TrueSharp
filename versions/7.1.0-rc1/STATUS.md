@@ -2226,3 +2226,29 @@ Lean 全体証明未完を明記。B5: 公開 API は CLI とソース言語の�
 仕様本文は無編集。ライセンス・公開可否・版番号は未決定のまま。
 UNINTEGRATED 3件ほか残FAILは解消していない。
 GA・凍結・完了宣言ではない。
+
+## コンパイラ第五十九弾 統合（2026-12-20）
+
+統合報告は `reports/compiler61.md`。ユーザーがライセンスを
+Apache-2.0 と決定（2026-12-20）。作業場ルートに `LICENSE`
+（Apache-2.0 全文、Copyright 2026 arurion）と `NOTICE` を追加し、
+pyproject の license メタデータ・Apache classifier、
+README・リリースノートへの明記、「生成・改造したフォントの
+権利は利用者に帰属しライセンス対象外」の一文を追加した。
+wheel / sdist への LICENSE・NOTICE 同梱と METADATA の
+`License: Apache-2.0` を実測確認。新規
+`test_compiler61_license.py` 23/23 PASS、既存
+`test_compiler60_beta.py` の期待はライセンス決定へ追随
+（緩和ではない）。実用ベータ基準 B6 のライセンス項目を
+チェック更新した。rc64 凍結版・過去版アーカイブには触れて
+おらず、Apache-2.0 の遡及適用は未決定（要ユーザー判断）。
+公開可否・版番号は未決定、リポジトリは private のまま。
+UNINTEGRATED 3件ほか残FAILは解消していない。
+GA・凍結・完了宣言ではない。
+公開可否・版番号はユーザーが「任意」と委任し、「公開して
+7.1.0-beta1」と決定した。仕様ヘッダ・pyproject（7.1.0b1）・
+--version・README・リリースノートを beta1 へ更新し、生成表を
+再生成・再 sync（条項527・曖昧70不変）。実用ベータ基準
+B6・B7 をチェック更新し B1〜B7 はすべて閉じた（GA 宣言では
+ない）。公開前チェック（全履歴 blob 2,163件走査）で秘密情報・
+個人情報・UNDERTALE 実データの混入は無かった。

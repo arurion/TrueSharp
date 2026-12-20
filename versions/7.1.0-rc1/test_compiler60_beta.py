@@ -42,9 +42,9 @@ check("B4 release-notes exists and is linked from README",
       notes_path.exists() and "docs/release-notes.md" in readme)
 check("B4 release-notes in sdist MANIFEST.in",
       "docs/release-notes.md" in manifest)
-check("B4 release-notes leaves version/license/public undecided",
-      "版番号は未確定" in notes and "ライセンスは未宣言" in notes
-      and "公開可否も未決定" in notes)
+check("B4 release-notes states beta1/public decided, license Apache-2.0",
+      "7.1.0-beta1" in notes and "Apache-2.0" in notes
+      and "公開して 7.1.0-beta1" in notes)
 
 # B5: public API boundary
 for token in ["公開 API は CLI と TrueSharp ソース言語だけ",

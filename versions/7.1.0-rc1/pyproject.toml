@@ -1,4 +1,4 @@
-# TrueSharp 7.1.0-rc1 packaging (unfrozen draft, private only).
+# TrueSharp 7.1.0-beta1 packaging (practical beta; not GA).
 # NOT a GA / freeze / completion declaration.  Do not upload to PyPI
 # or any public index; build and install locally / privately only.
 # The "Private :: Do Not Upload" classifier below is a guard rail.
@@ -17,10 +17,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "truesharp"
-# PEP 440 pre-release spelling of 7.1.0-rc1; unfrozen draft.
-version = "7.1.0rc1"
-description = "TrueSharp 7.1.0-rc1 reference compiler (unfrozen draft, private; not GA)"
+# PEP 440 pre-release spelling of 7.1.0-beta1.
+version = "7.1.0b1"
+description = "TrueSharp 7.1.0-beta1 reference compiler (practical beta; not GA)"
 readme = "README.md"
+license = {text = "Apache-2.0"}
 requires-python = ">=3.10"
 dependencies = [
     # Lower bound is the oldest measured version (4.46.0); older
@@ -31,8 +32,9 @@ dependencies = [
 ]
 classifiers = [
     "Private :: Do Not Upload",
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: Apache Software License",
 ]
 
 [project.scripts]
