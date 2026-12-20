@@ -641,6 +641,186 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
     return len(coords)
 
 
+def _outline_maxp_requirements(font: TTFont) -> tuple[int, ...]:
+    """輪郭・点数系 maxp 6欄の実態要求量 (compiler56)。
+
+    (maxPoints, maxContours, maxCompositePoints,
+    maxCompositeContours, maxComponentElements,
+    maxComponentDepth) の順で、各欄 65,535 で頭打ちにする。
+    仕様5.7.8節は輪郭不変のため既存値保持とし、既存値が
+    実態より小さい破損フォントでは実態へ合わせてよいと
+    定めるが、従来は合わせていなかったため、宣言0の入力が
+    実態8点2輪郭のまま受理・生成されていた (実測は
+    test_compiler56_k05)。compiler48〜55 の宣言修復と同形に、
+    出力側で既存値と実態の大きい方を書くための実態側である。
+
+    実態は生 glyf のヘッダ・endPts・コンポーネント列だけから
+    数え、座標は展開しない (CJK 全量でも支配項にしない)。
+    展開済みグリフ (生データ無し) は endPts/coordinates・
+    components から数える。複合の点数・輪郭数はコンポーネント
+    再帰の平坦化合計、深さは単純・空を0として複合で1を足す
+    (fontTools maxp.recalc と同一定義。DejaVuSans の宣言と
+    完全一致をテストで固定)。循環・欠落コンポーネント・
+    切断形・var 複合 (輪郭数 -2 以下) の平坦化は証明できない
+    ためそのグリフ分を数えない (直接のコンポーネント個数
+    maxComponentElements だけは循環・欠落でも数える)。
+    実態が 65,535 を超える形は uint16 欄へ書けないため
+    65,535 で頭打ちとし、超過分は残FAILとする (診断追加なし)。
+    """
+    if "glyf" not in font:
+        return (0, 0, 0, 0, 0, 0)
+    order = font.getGlyphOrder()
+    glyphs = font["glyf"].glyphs
+    # base: name -> (kind, points, contours, components|None)
+    # kind は simple / composite / empty / unknown。
+    base_cache: dict[str, tuple] = {}
+
+    def base(name):
+        if name in base_cache:
+            return base_cache[name]
+        glyph = glyphs.get(name)
+        info = ("unknown", 0, 0, None)
+        if glyph is not None:
+            raw = glyph.__dict__.get("data")
+            if raw is not None:
+                if not raw:
+                    info = ("empty", 0, 0, None)
+                elif len(raw) >= 10:
+                    n_contours = struct.unpack_from(">h", raw, 0)[0]
+                    if n_contours > 0:
+                        if 10 + 2 * n_contours <= len(raw):
+                            end_pts = struct.unpack_from(
+                                f">{n_contours}H", raw, 10)
+                            info = ("simple", end_pts[-1] + 1,
+                                    n_contours, None)
+                    elif n_contours == 0:
+                        info = ("empty", 0, 0, None)
+                    elif n_contours == -1:
+                        comps = []
+                        pos = 10
+                        ok = True
+                        while True:
+                            if pos + 4 > len(raw):
+                                ok = False
+                                break
+                            flags, gid = struct.unpack_from(
+                                ">HH", raw, pos)
+                            pos += 4
+                            if gid >= len(order):
+                                ok = False
+                                break
+                            comps.append(order[gid])
+                            pos += 4 if flags & 0x0001 else 2
+                            if flags & 0x0008:    # WE_HAVE_A_SCALE
+                                pos += 2
+                            elif flags & 0x0040:  # X_AND_Y_SCALE
+                                pos += 4
+                            elif flags & 0x0080:  # TWO_BY_TWO
+                                pos += 8
+                            if pos > len(raw):
+                                ok = False
+                                break
+                            if not flags & 0x0020:  # MORE_COMPONENTS
+                                break
+                        if ok:
+                            info = ("composite", 0, 0, tuple(comps))
+                    # n_contours < -1 (var 複合) は unknown のまま。
+            else:
+                n_contours = getattr(glyph, "numberOfContours", 0)
+                if n_contours > 0:
+                    end_pts = getattr(glyph, "endPtsOfContours", None)
+                    coords = getattr(glyph, "coordinates", None)
+                    points = max(
+                        end_pts[-1] + 1 if end_pts else 0,
+                        len(coords) if coords is not None else 0)
+                    if points or end_pts or coords is not None:
+                        info = ("simple", points, n_contours, None)
+                elif n_contours == 0:
+                    info = ("empty", 0, 0, None)
+                elif n_contours == -1:
+                    comps = getattr(glyph, "components", None)
+                    if comps is not None and all(
+                            hasattr(c, "glyphName") for c in comps):
+                        info = ("composite", 0, 0,
+                                tuple(c.glyphName for c in comps))
+        base_cache[name] = info
+        return info
+
+    # flat: name -> (points, contours, depth) | None (証明不能)。
+    # 合計は 65,536 で頭打ちし、菱形複合の指数的膨張でも
+    # 巨大整数を作らない。
+    flat: dict[str, tuple | None] = {}
+
+    def flatten(root):
+        if root in flat:
+            return flat[root]
+        kind, points, contours, comps = base(root)
+        if kind != "composite":
+            flat[root] = (points, contours, 0) \
+                if kind in ("simple", "empty") else None
+            return flat[root]
+        # frame: [name, comps, 次index, points合計, contours合計,
+        #         コンポーネント深さ最大]
+        stack = [[root, comps, 0, 0, 0, 0]]
+        path = {root}
+        while stack:
+            frame = stack[-1]
+            name, fcomps, idx = frame[0], frame[1], frame[2]
+            if idx >= len(fcomps):
+                result = (frame[3], frame[4],
+                          min(65536, frame[5] + 1))
+                flat[name] = result
+                stack.pop()
+                path.discard(name)
+                if stack:
+                    parent = stack[-1]
+                    parent[3] = min(65536, parent[3] + result[0])
+                    parent[4] = min(65536, parent[4] + result[1])
+                    parent[5] = max(parent[5], result[2])
+                continue
+            frame[2] = idx + 1
+            comp = fcomps[idx]
+            if comp in flat:
+                sub = flat[comp]
+            elif comp in path:
+                sub = None          # 循環: 依存する全 frame が証明不能
+            else:
+                ckind, cpoints, ccontours, ccomps = base(comp)
+                if ckind in ("simple", "empty"):
+                    sub = (cpoints, ccontours, 0)
+                    flat[comp] = sub
+                elif ckind == "composite":
+                    stack.append([comp, ccomps, 0, 0, 0, 0])
+                    path.add(comp)
+                    continue
+                else:
+                    sub = None
+                    flat[comp] = None
+            if sub is None:
+                for f in stack:
+                    flat[f[0]] = None
+                return None
+            frame[3] = min(65536, frame[3] + sub[0])
+            frame[4] = min(65536, frame[4] + sub[1])
+            frame[5] = max(frame[5], sub[2])
+        return flat[root]
+
+    req = [0, 0, 0, 0, 0, 0]
+    for name in order:
+        kind, points, contours, comps = base(name)
+        if kind == "simple":
+            req[0] = max(req[0], points)
+            req[1] = max(req[1], contours)
+        elif kind == "composite":
+            req[4] = max(req[4], len(comps))
+            result = flatten(name)
+            if result is not None:
+                req[2] = max(req[2], result[0])
+                req[3] = max(req[3], result[1])
+                req[5] = max(req[5], result[2])
+    return tuple(min(65535, v) for v in req)
+
+
 # --- 定数畳み込み (compiler52/53 共用) --------------------------------------
 #
 # compiler53: 定数スタック模擬が2箇所 (保持 FDEF ID 証明
@@ -3905,6 +4085,25 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                 or hasattr(g, "_ts_zero_contour_raw")):
             max_instr = max(max_instr, len(g.program.getBytecode()))
     maxp.maxSizeOfInstructions = max_instr
+    # compiler56: 輪郭・点数系6欄も実態まで上げる (仕様5.7.8節
+    # 「既存値が実態より小さい破損フォントでは実態へ合わせて
+    # よい」)。従来は既存値保持のみで、宣言0の入力が実態
+    # 8点2輪郭のまま出力されていた。既存値が実態以上なら
+    # 不変で正常入力のバイトは変わらない。循環・欠落・切断・
+    # var 複合の平坦化と 65,535 超過分は数えず残FAILとする。
+    (outline_points, outline_contours, outline_comp_points,
+     outline_comp_contours, outline_comp_elements,
+     outline_comp_depth) = _outline_maxp_requirements(font)
+    maxp.maxPoints = max(maxp.maxPoints, outline_points)
+    maxp.maxContours = max(maxp.maxContours, outline_contours)
+    maxp.maxCompositePoints = max(maxp.maxCompositePoints,
+                                  outline_comp_points)
+    maxp.maxCompositeContours = max(maxp.maxCompositeContours,
+                                    outline_comp_contours)
+    maxp.maxComponentElements = max(maxp.maxComponentElements,
+                                    outline_comp_elements)
+    maxp.maxComponentDepth = max(maxp.maxComponentDepth,
+                                 outline_comp_depth)
 
 
 # --- 原子的出力 (B15) -------------------------------------------------------
