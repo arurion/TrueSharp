@@ -39,6 +39,10 @@ RP 間接参照 (SHP[1] の RP1 等) は対象外で残FAILの
 保持命令列 (modify_proto 側) の twilight 頭打ちにも
 触れていない。
 
+compiler78 追記: 上記 RP 間接参照の残FAILは閉じ、
+TH109 となった (本ファイルの残FAIL維持固定3件を
+更新。詳細は test_compiler78_k05b.py)。
+
 正常入力 (証明できる点・ZP=1・asm 無し・死関数) の
 生成バイトは不変で、ハッシュで固定する。旧期待の
 変更は、残FAILとして固定されていた負・無界・下界
@@ -283,17 +287,21 @@ def main() -> int:
     expect_twilight('正常: ZP=1 負定数点 GC は非計上',
                     glyph_asm('PUSHB[0] 1; NEG[]; GC[0]; '
                               'POP[];'), 0)
-    # RP 間接参照は本弾の対象外で残FAIL維持。
-    expect_twilight('残FAIL維持: glyph入口 RP1未知 SHP[1]',
-                    glyph_asm('PUSHB[0] 0; SZP0[]; PUSHB[0] 0; '
-                              'SHP[1];'), 0)
-    expect_twilight('残FAIL維持: 無界 SRP1 後 SHP[1]',
-                    glyph_asm('MPPEM[]; SRP1[]; PUSHB[0] 0; '
-                              'SZP0[]; PUSHB[0] 0; SHP[1];'), 0)
-    expect_twilight('残FAIL維持: 下界未証明 SRP1 後 SHP[1]',
-                    glyph_asm('MPS[]; PUSHB[0] 5; MIN[]; '
-                              'SRP1[]; PUSHB[0] 0; SZP0[]; '
-                              'PUSHB[0] 0; SHP[1];'), 6)
+    # compiler78: RP 間接参照の残FAILは閉じ TH109
+    # (旧期待は残FAIL維持固定。下界未証明形の上界計上6は
+    # 要求量として維持)。
+    expect_th109('compiler78: glyph入口 RP1未知 SHP[1]',
+                 glyph_asm('PUSHB[0] 0; SZP0[]; PUSHB[0] 0; '
+                           'SHP[1];'))
+    expect_th109('compiler78: 無界 SRP1 後 SHP[1]',
+                 glyph_asm('MPPEM[]; SRP1[]; PUSHB[0] 0; '
+                           'SZP0[]; PUSHB[0] 0; SHP[1];'))
+    r = glyph_asm('MPS[]; PUSHB[0] 5; MIN[]; SRP1[]; '
+                  'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];')
+    check('compiler78: 下界未証明 SRP1 後 SHP[1] は TH109',
+          r.codes == ['TH109'] and not r.font_bytes
+          and r.resource.get('twilight') == 6,
+          f"({r.codes}, twilight={r.resource.get('twilight')})")
 
     # --- 優先順位: TH115 / TH116 は従来どおり先に立つ ---
     for name, asm, want in [

@@ -50,6 +50,12 @@ ODD/EVEN、ROUND/NROUND、when/stab/compose 合流、
 リセットを含む while/for ヘッダ、gap 内 break/return、
 動的点番号 Zone 0 計上。tz_* と注釈なし素通りは現裁定
 どおり FAIL 維持。失敗は FAIL 明示・非0終了。
+
+compiler78 追記: else-if 全枝 asm 後 SHP2 形は、else-if
+枝 asm の入口状態が未モデルで合流後 ZP が未知になり、
+未知ゾーン・未知 RP の間接参照として TH109 となった
+(本ファイルの該当固定1件を更新。loop=2 の合流証明と
+SHP1 リーク形の TH115 は維持)。
 """
 from __future__ import annotations
 
@@ -344,11 +350,14 @@ def main() -> int:
              f'glyph("A") {{ {S2} compute {{ var cnt: int = 1; '
              f'while (cnt < 3) {{ break; }} }} {SHP2} '
              f'{ALIGN} }}', []),
-            ('elseif_asm全枝SLOOP2_SHP2受理',
+            # compiler78: else-if 枝 asm の入口未モデルで
+            # 合流後 ZP 未知・RP 未知のため TH109 (旧期待
+            # 受理は未知ゾーン/未知 RP 間接参照の残FAIL)。
+            ('elseif_asm全枝SLOOP2_SHP2_TH109',
              f'glyph("A") {{ compute {{ var cnt: int = 1; '
              f'if (cnt == 1) {{ {S2} }} else if (cnt == 2) '
              f'{{ {S2} }} else {{ {S2} }} }} {SHP2} '
-             f'{ALIGN} }}', []),
+             f'{ALIGN} }}', ['TH109']),
             ('elseif_asm全枝SLOOP2_SHP1リークTH115',
              f'glyph("A") {{ compute {{ var cnt: int = 1; '
              f'if (cnt == 1) {{ {S2} }} else if (cnt == 2) '

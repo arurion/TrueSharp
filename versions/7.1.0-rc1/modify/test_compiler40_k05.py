@@ -60,6 +60,10 @@ maxZones は twilight=0 でも 2 のまま (仕様式の 1 に対する
 compiler77 追記: 上記残FAILのうち直接参照の動的点番号
 (MPPEM 由来 GC) は閉じ、TH109 となった (本ファイルの
 残FAIL固定1件を更新。RP 間接参照は残FAILのまま)。
+compiler78 追記: RP 間接参照の未知・片枝合流も閉じ、
+TH109 となった (本ファイルの該当固定4件を更新:
+入口 RP1 未知の SHC[1]、初回 MDRP/MSIRP 自体が入口
+RP0 未知を参照する形、IF 片枝のみ SRP1=5)。
 """
 from __future__ import annotations
 
@@ -192,10 +196,15 @@ def main() -> int:
             ('DELTAC1 ZP0=0 CVT5は点でない',
              'PUSHB[0] 0; SZP0[]; PUSHB[2] 0, 5, 1; '
              'DELTAC1[];'),
-            ('SHC[1] 輪郭番号5は点でない',
-             'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; SHC[1];'),
     ]:
         expect_twilight(f"非計上: {name}", asm, 0)
+    # compiler78: SHC[1] の輪郭番号5は点でないが、ZP0=0 の
+    # RP1 間接参照は入口 RP1 未知のため TH109 (旧期待
+    # 非計上受理は未知 RP 間接参照の残FAIL)。
+    r, _maxp = probe('PUSHB[0] 0; SZP0[]; PUSHB[0] 5; SHC[1];')
+    check("compiler78: SHC[1] 入口RP1未知は TH109",
+          r.codes == ['TH109'] and not r.font_bytes,
+          f"({r.codes}, resource={r.resource.get('twilight')})")
 
     # --- RP 間接参照と RP 更新 ---
     for name, asm, want in [
@@ -226,15 +235,9 @@ def main() -> int:
             ('MDAP が RP1=5 を設定',
              'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; MDAP[0]; '
              'PUSHB[0] 0; SHP[1];', 6),
-            ('MDRP[16] が RP0=5 を設定',
-             'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; MDRP[16]; '
-             'PUSHB[0] 0; MDRP[0];', 6),
             ('MDRP[0] は RP0=7 を保持',
              'PUSHB[0] 7; SRP0[]; PUSHB[0] 0; SZP0[]; '
              'PUSHB[0] 5; MDRP[0]; PUSHB[0] 0; MDRP[0];', 8),
-            ('MSIRP[1] が RP0=5 を設定',
-             'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; PUSHB[0] 64; '
-             'MSIRP[1]; PUSHB[0] 0; MDRP[0];', 6),
             ('BYTE SHP[1] RP1=5 ZP0=0',
              'PUSHB[0] 5; SRP1[]; PUSHB[0] 0; SZP0[]; '
              'BYTE 0xb0, 0, 0x33;', 6),
@@ -242,13 +245,28 @@ def main() -> int:
              'PUSHB[0] 1; IF[]; PUSHB[0] 5; SRP1[]; ELSE[]; '
              'PUSHB[0] 5; SRP1[]; EIF[]; PUSHB[0] 0; SZP0[]; '
              'PUSHB[0] 0; SHP[1];', 6),
-            # 残FAIL: 片枝のみの設定は合流で未知になり計上
-            # できない (動的点番号として残す)。
-            ('残FAIL: IF 片枝のみ SRP1=5',
+    ]:
+        expect_twilight(f"RP間接: {name}", asm, want)
+    # compiler78: 初回 MDRP/MSIRP 自体が ZP0=0 で入口 RP0
+    # 未知を参照する形と、IF 片枝のみ SRP1=5 の合流未知は
+    # TH109 (旧期待受理は未知 RP 間接参照の残FAIL。
+    # 上界計上値6は要求量として維持)。
+    for name, asm, want_tw in [
+            ('MDRP[16] 初回RP0未知',
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; MDRP[16]; '
+             'PUSHB[0] 0; MDRP[0];', 6),
+            ('MSIRP[1] 初回RP0未知',
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; PUSHB[0] 64; '
+             'MSIRP[1]; PUSHB[0] 0; MDRP[0];', 6),
+            ('IF 片枝のみ SRP1=5',
              'PUSHB[0] 1; IF[]; PUSHB[0] 5; SRP1[]; EIF[]; '
              'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];', 0),
     ]:
-        expect_twilight(f"RP間接: {name}", asm, want)
+        r, _maxp = probe(asm)
+        check(f"compiler78: {name} は TH109",
+              r.codes == ['TH109'] and not r.font_bytes
+              and r.resource.get('twilight') == want_tw,
+              f"({r.codes}, resource={r.resource.get('twilight')})")
     # compiler77 で直接参照の動的点番号残FAILを閉じた:
     # 上界の証明できない Zone 0 直接参照は計上 0 で受理
     # されず TH109 になる (旧期待の変更はこの1件のみ。

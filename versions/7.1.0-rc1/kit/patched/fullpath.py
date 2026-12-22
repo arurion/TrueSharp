@@ -1388,16 +1388,15 @@ class Compiler:
         # and does not diagnose, as for the requirement above).
         self._asm_cvt_bad = []
         # (ctx, fn_name, pos, glyph_index) per asm block with a
-        # direct Zone 0 point whose interval cannot be proven
-        # inside [0, 65534] (compiler77): a negative constant,
-        # a lower end below / not proven at 0, or an unproven
-        # upper end.  No twilight allocation can cover such a
-        # point, so resource_stage diagnoses TH109 for the
-        # reachable ones (a dead function's asm is not emitted
-        # and does not diagnose, as for the requirement above).
-        # Indirect RP references are not recorded here: the RP
-        # component carries only an upper bound, so an unknown
-        # or lower-unproven RP stays the residual gap.
+        # Zone 0 point whose interval cannot be proven inside
+        # [0, 65534] (compiler77 direct references, compiler78
+        # indirect RP references): a negative constant, a lower
+        # end below / not proven at 0, or an unproven upper end
+        # (an unknown entry RP included).  No twilight
+        # allocation can cover such a point, so resource_stage
+        # diagnoses TH109 for the reachable ones (a dead
+        # function's asm is not emitted and does not diagnose,
+        # as for the requirement above).
         self._asm_zone0_bad = []
         self._plan = None
         self._plan_base_cache = {}
@@ -6532,56 +6531,81 @@ class Compiler:
     # re-issues SRP0/SRP1/SRP2 = 0, so the reset state
     # proves RP=(0,0,0) everywhere.  A Shift statement
     # leaves RP unchanged (spec 5.2).  An RP component is
-    # an int constant, ('le', bound) when only an upper
-    # bound is proven (compiler41: a bounded dynamic point
-    # number, e.g. MIN-clamped or an IF join of two
-    # constants, still determines a safe twilight
-    # allocation), or None when nothing is proven; the
-    # last is the dynamic-point-number residual and the
-    # indirect reference cannot be counted.
+    # an int constant, ('iv', lower, bound) when a proven
+    # interval end (either end may be None: compiler41
+    # counted a bounded dynamic point number, e.g.
+    # MIN-clamped or an IF join of two constants, at its
+    # upper bound, and compiler78 keeps the lower end too
+    # so a [0, bound] RP stays proven while a lower end
+    # below / not proven at 0 or an unproven upper end is
+    # not), or None when neither end is proven.
     _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG', (None, None, None))
     _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG', (0, 0, 0))
     _ASM_STATE_UNKNOWN = (None, (None, None, None), None,
                           (None, None, None))
 
     @staticmethod
-    def _rp_bound(v):
-        """Proven upper bound of an RP component, or None."""
+    def _rp_interval(v):
+        """Proven (lower, upper) ends of an RP component;
+        either end is None when unproven (compiler78)."""
         if isinstance(v, int):
-            return v
-        if isinstance(v, tuple) and len(v) == 2 \
-                and v[0] == 'le' and isinstance(v[1], int):
-            return v[1]
-        return None
+            return (v, v)
+        if isinstance(v, tuple) and len(v) == 3 \
+                and v[0] == 'iv':
+            return (v[1] if isinstance(v[1], int) else None,
+                    v[2] if isinstance(v[2], int) else None)
+        return (None, None)
+
+    @classmethod
+    def _rp_bound(cls, v):
+        """Proven upper bound of an RP component, or None."""
+        return cls._rp_interval(v)[1]
+
+    @classmethod
+    def _rp_lower(cls, v):
+        """Proven lower bound of an RP component, or None."""
+        return cls._rp_interval(v)[0]
 
     @classmethod
     def _rp_join(cls, a, b):
-        """Join of two RP components: the same constant
-        carries, otherwise the larger proven upper bound
-        carries as ('le', bound), otherwise unknown."""
+        """Join of two RP components (compiler78): the
+        interval hull -- the smaller proven lower end and
+        the larger proven upper end, each end proven only
+        when both sides prove it; a hull collapsed to one
+        point is that constant, and a hull with neither end
+        proven is unknown."""
         if a == b:
             return a
-        ba, bb = cls._rp_bound(a), cls._rp_bound(b)
-        if ba is None or bb is None:
-            return None
-        return ('le', max(ba, bb))
+        la, ba = cls._rp_interval(a)
+        lb, bb = cls._rp_interval(b)
+        lower = min(la, lb) if la is not None \
+            and lb is not None else None
+        bound = max(ba, bb) if ba is not None \
+            and bb is not None else None
+        return cls._rp_repr(None, bound, lower)
 
     @staticmethod
-    def _rp_repr(const, bound):
-        """RP component for a popped point operand."""
+    def _rp_repr(const, bound, lower=None):
+        """RP component for a popped point operand: its
+        constant, else its proven interval (either end may
+        be unproven), else unknown."""
         if isinstance(const, int):
             return const
-        if isinstance(bound, int):
-            return ('le', bound)
-        return None
+        lo = lower if isinstance(lower, int) else None
+        hi = bound if isinstance(bound, int) else None
+        if lo is not None and lo == hi:
+            return lo
+        if lo is None and hi is None:
+            return None
+        return ('iv', lo, hi)
 
     @classmethod
     def _asm_join_state(cls, a, b):
         """Componentwise join of two proven branch-exit states
         (compiler31, round component compiler32): a component
         carries only when both branches prove the same value;
-        otherwise it is unknown (the RP components keep the
-        larger proven upper bound, compiler41).  Sound for a
+        otherwise it is unknown (the RP components keep
+        their interval hull, compiler41/78).  Sound for a
         two-path merge (if/else, or if/skip); asm-block loop
         bodies use full equality instead (see
         _asm_block_entry)."""
@@ -6603,7 +6627,10 @@ class Compiler:
         compiler32 join of the caller value with the reset
         value (the restore may or may not have run), and
         'unknown' proves nothing.  An RP 'may' keeps the
-        larger proven upper bound (compiler41)."""
+        interval hull with the reset value (compiler41/78,
+        so joining a proven [0, bound] RP with the reset 0
+        stays proven and joining an unknown or negative RP
+        does not)."""
         if comp == 'id':
             return cur
         if comp == 'may':
@@ -6759,9 +6786,11 @@ class Compiler:
                         and self._rp_bound(alt_out) is not None \
                         and self._rp_bound(alt_out) \
                         >= flat_alt[i]:
-                    # compiler41: an RP may-join now keeps
-                    # ('le', max(caller, 0)) instead of
-                    # unknown, so the alternate entry exits
+                    # compiler41: an RP may-join keeps an
+                    # upper bound instead of unknown (the
+                    # compiler78 interval hull of the caller
+                    # value with the reset 0), so the
+                    # alternate entry exits
                     # with a bound at least the alternate
                     # value rather than None.
                     comp = 'may'
@@ -7951,7 +7980,8 @@ class Compiler:
                 if zstate.get('zone0_bad') and known \
                         and not under and net == 0:
                     # Only a block whose stack effect is proven
-                    # reaches the Zone 0 check (compiler77, as
+                    # reaches the Zone 0 check (compiler77/78,
+                    # as
                     # for cvt_bad below): an unknown-effect /
                     # leaking / underflowing block is already
                     # TH115 below, and the point interval inside
@@ -8793,10 +8823,10 @@ class Compiler:
         # Reference-point registers RP0/RP1/RP2 (compiler40,
         # spec 5.2 items 2-3): zstate['rp'] carries the proven
         # entry values in and the exit values out, like zp.
-        # A component is a constant, ('le', bound) with only
-        # an upper bound proven (compiler41), or None; the
-        # last is a dynamic point number for the indirect
-        # Zone 0 references and cannot be counted.
+        # A component is a constant, ('iv', lower, bound)
+        # with either proven interval end (compiler41 upper
+        # end, compiler78 lower end too), or None when
+        # neither end is proven (an unknown glyph entry RP).
         rp = zstate['rp'] if zstate is not None \
             and 'rp' in zstate else [None, None, None]
         if zstate is not None:
@@ -8805,8 +8835,7 @@ class Compiler:
         # rstate['mode'] carries it in/out like zstate['zp'].
         round_mode = rstate['mode'] if rstate is not None else None
 
-        def zone0_ref(zone, point, bound=None, lower=None,
-                      direct=True):
+        def zone0_ref(zone, point, bound=None, lower=None):
             # compiler30: an unknown zone register (dynamic SZP
             # value, or an entry state that could not be proven
             # across asm blocks / control flow) cannot exclude
@@ -8856,10 +8885,19 @@ class Compiler:
             # cvt_ref): the twilight allocation is this
             # program's own there too, and a constant point
             # over 65,534 already stops Modify as TH109.
-            # Indirect RP references (direct=False) only count:
-            # the RP component carries no lower end, so an
-            # unknown / lower-unproven RP remains the residual
-            # gap, unchanged.
+            # compiler78 closes the indirect RP form of the
+            # same gap: the RP component now carries its
+            # proven interval, so an RP reference through
+            # SHP/IP/ALIGNRP/MDRP/MIRP/MSIRP/SHC/SHZ whose
+            # RP is unknown (glyph entry, a one-branch SRP
+            # join), negative, unbounded, or lower-unproven
+            # records and stops exactly like a direct point,
+            # while a proven [0, bound] RP (MIN clamp, IF
+            # join of non-negative constants, prep/fn entry
+            # or reset 0) counts bound+1 as before.  A
+            # proven non-Zone-0 register still returns above
+            # without recording, so the same RP under ZP=1
+            # is not diagnosed.
             if zstate is None or zp[zone] not in (0, None):
                 return
             if isinstance(point, int):
@@ -8870,17 +8908,19 @@ class Compiler:
                 zstate['zone0'].append(bound + 1)
                 if isinstance(lower, int) and lower >= 0:
                     return
-            if direct and 'zone0_bad' in zstate:
+            if 'zone0_bad' in zstate:
                 zstate['zone0_bad'].append((point, lower, bound))
 
         def zone0_rp_ref(zone, rp_index):
             # Indirect reference through RP0/RP1/RP2 (spec 5.2
-            # item 3, compiler40): counted when the RP value
-            # or its upper bound is proven (compiler41); an
-            # unknown RP is the dynamic-point-number residual.
+            # item 3, compiler40): counted at the proven
+            # upper bound (compiler41) and, since compiler78,
+            # recorded as unproven when the RP interval is
+            # not proven inside [0, 65534], exactly like a
+            # direct point.
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
-                      self._rp_bound(v), direct=False)
+                      self._rp_bound(v), self._rp_lower(v))
         def cvt_ref(index, bound=None, lower=None):
             # CVT index reference (compiler46): RCVT/WCVTP/
             # WCVTF/MIAP/MIRP/DELTAC pop a CVT index, and the
@@ -9327,27 +9367,31 @@ class Compiler:
             # RP1=old RP0 and RP2=point, and RP0=point only
             # under MDRP/MIRP flag bit 4 or MSIRP[1]; an
             # unknown flag joins the two RP0 outcomes.  A
-            # bounded dynamic point keeps its upper bound in
-            # the RP component (compiler41); a point whose
-            # interval collapses to one value is the exact
-            # RP constant (compiler42).
+            # dynamic point keeps its proven interval in the
+            # RP component (compiler41 upper end, compiler78
+            # lower end too); a point whose interval
+            # collapses to one value is the exact RP
+            # constant (compiler42).
             if name in ('SRP0', 'SRP1', 'SRP2'):
                 rp[int(name[-1])] = self._rp_repr(
                     effval(vals[0], lvals[0], bvals[0])
                     if vals else None,
-                    bvals[0] if bvals else None)
+                    bvals[0] if bvals else None,
+                    lvals[0] if lvals else None)
             elif name in ('MDAP', 'MIAP'):
                 vi = 0 if name == 'MDAP' else 1
                 rp[0] = rp[1] = self._rp_repr(
                     effval(vals[vi], lvals[vi], bvals[vi])
                     if vi < len(vals) else None,
-                    bvals[vi] if vi < len(bvals) else None)
+                    bvals[vi] if vi < len(bvals) else None,
+                    lvals[vi] if vi < len(lvals) else None)
             elif name in ('MDRP', 'MIRP', 'MSIRP'):
                 vi = 0 if name == 'MDRP' else 1
                 pt = self._rp_repr(
                     effval(vals[vi], lvals[vi], bvals[vi])
                     if vi < len(vals) else None,
-                    bvals[vi] if vi < len(bvals) else None)
+                    bvals[vi] if vi < len(bvals) else None,
+                    lvals[vi] if vi < len(lvals) else None)
                 old_rp0 = rp[0]
                 rp[1] = old_rp0
                 rp[2] = pt
@@ -11757,8 +11801,9 @@ class Compiler:
                         if ctx != 'fn' or fn_name in reach] + [0])
         if twilight > 65535:
             self.diag('TH109', 0)
-        # Unproven direct Zone 0 points (compiler77): a
-        # negative constant, a lower end below / not proven
+        # Unproven Zone 0 points (compiler77 direct,
+        # compiler78 indirect RP): a negative constant, a
+        # lower end below / not proven
         # at 0, or an unproven upper end cannot be covered
         # by the twilight allocation above, so the reachable
         # ones stop as TH109 (the existing twilight

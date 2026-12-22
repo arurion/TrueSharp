@@ -1882,6 +1882,36 @@ Compiler round 77 extension outside candidate generation
   UNADJUDICATED.  Candidate generation itself is
   unchanged.
 
+Compiler round 78 extension outside candidate generation
+(reports/compiler78-k08.md):
+- The next four share-nothing different-section
+  proximity tiers after the compiler77 distance
+  414..422 tier, adjudicated in four parallel slices
+  and integrated here: pairs sharing no surface token,
+  backtick token or thEmit code, in different sections
+  at line distance 423..434 (main 349 / ambiguous
+  96), 435..446 (main 368 / ambiguous 133),
+  447..458 (main 453 / ambiguous 106) and 459..470
+  (main 490 / ambiguous 96), enumerated in Lean as
+  shareNothingDiff423434CandidatePairs /
+  ambShareNothingDiff423434CandidatePairs,
+  shareNothingDiff435446CandidatePairs /
+  ambShareNothingDiff435446CandidatePairs,
+  shareNothingDiff447458CandidatePairs /
+  ambShareNothingDiff447458CandidatePairs and
+  shareNothingDiff459470CandidatePairs /
+  ambShareNothingDiff459470CandidatePairs and
+  adjudicated (confirmed contradictions 0 in those
+  slices; total main 1660 / ambiguous 431, with one
+  ambiguous pair classified C in the 459..470 slice).
+  Membership uses no df threshold.
+  Share-nothing different-section pairs at line
+  distance >= 471 (main 27843 / ambiguous 7524), bare
+  marker-less duties, the marked ambiguous form as an
+  independent obligation and may/should pairings stay
+  UNADJUDICATED.  Candidate generation itself is
+  unchanged.
+
 This file does not prove absence of contradictions.  Subject
 and condition classification are surface-lexicon lower
 bounds, and no GA/freeze/completion claim is made.
@@ -4649,8 +4679,21 @@ def share_nothing_near_analysis(clauses, amb):
     plus the diff_section_beyond422 counts, main
     29503 / ambiguous 7955; a pair with a missing
     section index is in none of the four lists and
-    stays in the beyond422 count).  Only the
-    different-section distance >= 423 tier stays
+    stays in the beyond422 count).  The
+    different-section distance 423..434, 435..446,
+    447..458 and 459..470 tiers are enumerated at
+    compiler78 (main 349 / ambiguous 96, main 368 /
+    ambiguous 133, main 453 / ambiguous 106 and main
+    490 / ambiguous 96; main_diff_section_beyond422 /
+    amb_diff_section_beyond422 keep the compiler77
+    distance >= 423 total meaning, main 29503 /
+    ambiguous 7955, now split into the diff_423434,
+    diff_435446, diff_447458 and diff_459470 lists
+    plus the diff_section_beyond470 counts, main
+    27843 / ambiguous 7524; a pair with a missing
+    section index is in none of the four lists and
+    stays in the beyond470 count).  Only the
+    different-section distance >= 471 tier stays
     UNADJUDICATED."""
     def live(c):
         return not c["mention"] and not c["historical"]
@@ -4851,6 +4894,22 @@ def share_nothing_near_analysis(clauses, amb):
                 and y["sec_idx"] is not None \
                 and abs(x["line"] - y["line"]) <= 422:
             return "diff_414422"
+        if x["sec_idx"] is not None \
+                and y["sec_idx"] is not None \
+                and abs(x["line"] - y["line"]) <= 434:
+            return "diff_423434"
+        if x["sec_idx"] is not None \
+                and y["sec_idx"] is not None \
+                and abs(x["line"] - y["line"]) <= 446:
+            return "diff_435446"
+        if x["sec_idx"] is not None \
+                and y["sec_idx"] is not None \
+                and abs(x["line"] - y["line"]) <= 458:
+            return "diff_447458"
+        if x["sec_idx"] is not None \
+                and y["sec_idx"] is not None \
+                and abs(x["line"] - y["line"]) <= 470:
+            return "diff_459470"
         return "diff_section"
 
     main = {"same_line": [], "near": [], "mid": [],
@@ -4878,6 +4937,8 @@ def share_nothing_near_analysis(clauses, amb):
             "diff_369377": [], "diff_378386": [],
             "diff_387395": [], "diff_396404": [],
             "diff_405413": [], "diff_414422": [],
+            "diff_423434": [], "diff_435446": [],
+            "diff_447458": [], "diff_459470": [],
             "diff_section": 0}
     musts = [i for i, c in enumerate(clauses)
              if live(c) and c["modality"] == "must"]
@@ -4913,7 +4974,9 @@ def share_nothing_near_analysis(clauses, amb):
                      "diff_351359", "diff_360368",
                      "diff_369377", "diff_378386",
                      "diff_387395", "diff_396404",
-                     "diff_405413", "diff_414422"):
+                     "diff_405413", "diff_414422",
+                     "diff_423434", "diff_435446",
+                     "diff_447458", "diff_459470"):
                 main[t].append((a, b))
             else:
                 main[t] += 1
@@ -4942,7 +5005,9 @@ def share_nothing_near_analysis(clauses, amb):
                  "diff_360368": [], "diff_369377": [],
                  "diff_378386": [], "diff_387395": [],
                  "diff_396404": [], "diff_405413": [],
-                 "diff_414422": [], "diff_section": 0}
+                 "diff_414422": [], "diff_423434": [],
+                 "diff_435446": [], "diff_447458": [],
+                 "diff_459470": [], "diff_section": 0}
     for ai, x in enumerate(amb):
         if x["historical"]:
             continue
@@ -4977,7 +5042,9 @@ def share_nothing_near_analysis(clauses, amb):
                      "diff_351359", "diff_360368",
                      "diff_369377", "diff_378386",
                      "diff_387395", "diff_396404",
-                     "diff_405413", "diff_414422"):
+                     "diff_405413", "diff_414422",
+                     "diff_423434", "diff_435446",
+                     "diff_447458", "diff_459470"):
                 amb_tiers[t].append((ai, ci))
             else:
                 amb_tiers[t] += 1
@@ -5052,6 +5119,10 @@ def share_nothing_near_analysis(clauses, amb):
                 main_diff_396404=main["diff_396404"],
                 main_diff_405413=main["diff_405413"],
                 main_diff_414422=main["diff_414422"],
+                main_diff_423434=main["diff_423434"],
+                main_diff_435446=main["diff_435446"],
+                main_diff_447458=main["diff_447458"],
+                main_diff_459470=main["diff_459470"],
                 main_diff_section=len(main["diff_near20"])
                 + len(main["diff_2134"])
                 + len(main["diff_3544"])
@@ -5097,6 +5168,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond20=len(
                     main["diff_2134"])
@@ -5143,6 +5218,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond34=len(
                     main["diff_3544"])
@@ -5188,6 +5267,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond44=len(
                     main["diff_4554"])
@@ -5232,6 +5315,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond54=len(
                     main["diff_5563"])
@@ -5275,6 +5362,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond63=len(
                     main["diff_6471"])
@@ -5317,6 +5408,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond71=len(
                     main["diff_7279"])
@@ -5358,6 +5453,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond79=len(
                     main["diff_8086"])
@@ -5398,6 +5497,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond86=len(
                     main["diff_8795"])
@@ -5437,6 +5540,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond95=len(
                     main["diff_96104"])
@@ -5475,6 +5582,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond104=len(
                     main["diff_105112"])
@@ -5512,6 +5623,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond112=len(
                     main["diff_113121"])
@@ -5548,6 +5663,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond121=len(
                     main["diff_122130"])
@@ -5583,6 +5702,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond130=len(
                     main["diff_131139"])
@@ -5617,6 +5740,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond139=len(
                     main["diff_140151"])
@@ -5650,6 +5777,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond151=len(
                     main["diff_152161"])
@@ -5682,6 +5813,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond161=len(
                     main["diff_162169"])
@@ -5713,6 +5848,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond169=len(
                     main["diff_170176"])
@@ -5743,6 +5882,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond176=len(
                     main["diff_177183"])
@@ -5772,6 +5915,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond183=len(
                     main["diff_184191"])
@@ -5800,6 +5947,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond191=len(
                     main["diff_192201"])
@@ -5827,6 +5978,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond201=len(
                     main["diff_202210"])
@@ -5853,6 +6008,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond210=len(
                     main["diff_211219"])
@@ -5878,6 +6037,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond219=len(
                     main["diff_220230"])
@@ -5902,6 +6065,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond230=len(
                     main["diff_231239"])
@@ -5925,6 +6092,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond239=len(
                     main["diff_240248"])
@@ -5947,6 +6118,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond278=len(
                     main["diff_279287"])
@@ -5965,6 +6140,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond314=len(
                     main["diff_315323"])
@@ -5979,6 +6158,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond350=len(
                     main["diff_351359"])
@@ -5989,14 +6172,28 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
                 main_diff_section_beyond386=len(
                     main["diff_387395"])
                 + len(main["diff_396404"])
                 + len(main["diff_405413"])
                 + len(main["diff_414422"])
+                + len(main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
                 + main["diff_section"],
-                main_diff_section_beyond422=main[
+                main_diff_section_beyond422=len(
+                    main["diff_423434"])
+                + len(main["diff_435446"])
+                + len(main["diff_447458"])
+                + len(main["diff_459470"])
+                + main["diff_section"],
+                main_diff_section_beyond470=main[
                     "diff_section"],
                 amb_same_line=amb_tiers["same_line"],
                 amb_near=amb_tiers["near"],
@@ -6069,6 +6266,10 @@ def share_nothing_near_analysis(clauses, amb):
                 amb_diff_396404=amb_tiers["diff_396404"],
                 amb_diff_405413=amb_tiers["diff_405413"],
                 amb_diff_414422=amb_tiers["diff_414422"],
+                amb_diff_423434=amb_tiers["diff_423434"],
+                amb_diff_435446=amb_tiers["diff_435446"],
+                amb_diff_447458=amb_tiers["diff_447458"],
+                amb_diff_459470=amb_tiers["diff_459470"],
                 amb_diff_section=len(
                     amb_tiers["diff_near20"])
                 + len(amb_tiers["diff_2134"])
@@ -6115,6 +6316,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond20=len(
                     amb_tiers["diff_2134"])
@@ -6161,6 +6366,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond34=len(
                     amb_tiers["diff_3544"])
@@ -6206,6 +6415,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond44=len(
                     amb_tiers["diff_4554"])
@@ -6250,6 +6463,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond54=len(
                     amb_tiers["diff_5563"])
@@ -6293,6 +6510,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond63=len(
                     amb_tiers["diff_6471"])
@@ -6335,6 +6556,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond71=len(
                     amb_tiers["diff_7279"])
@@ -6376,6 +6601,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond79=len(
                     amb_tiers["diff_8086"])
@@ -6416,6 +6645,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond86=len(
                     amb_tiers["diff_8795"])
@@ -6455,6 +6688,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond95=len(
                     amb_tiers["diff_96104"])
@@ -6493,6 +6730,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond104=len(
                     amb_tiers["diff_105112"])
@@ -6530,6 +6771,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond112=len(
                     amb_tiers["diff_113121"])
@@ -6566,6 +6811,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond121=len(
                     amb_tiers["diff_122130"])
@@ -6601,6 +6850,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond130=len(
                     amb_tiers["diff_131139"])
@@ -6635,6 +6888,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond139=len(
                     amb_tiers["diff_140151"])
@@ -6668,6 +6925,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond151=len(
                     amb_tiers["diff_152161"])
@@ -6700,6 +6961,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond161=len(
                     amb_tiers["diff_162169"])
@@ -6731,6 +6996,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond169=len(
                     amb_tiers["diff_170176"])
@@ -6761,6 +7030,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond176=len(
                     amb_tiers["diff_177183"])
@@ -6790,6 +7063,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond183=len(
                     amb_tiers["diff_184191"])
@@ -6818,6 +7095,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond191=len(
                     amb_tiers["diff_192201"])
@@ -6845,6 +7126,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond201=len(
                     amb_tiers["diff_202210"])
@@ -6871,6 +7156,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond210=len(
                     amb_tiers["diff_211219"])
@@ -6896,6 +7185,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond219=len(
                     amb_tiers["diff_220230"])
@@ -6920,6 +7213,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond230=len(
                     amb_tiers["diff_231239"])
@@ -6943,6 +7240,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond239=len(
                     amb_tiers["diff_240248"])
@@ -6965,6 +7266,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond278=len(
                     amb_tiers["diff_279287"])
@@ -6983,6 +7288,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond314=len(
                     amb_tiers["diff_315323"])
@@ -6997,6 +7306,10 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond350=len(
                     amb_tiers["diff_351359"])
@@ -7007,14 +7320,28 @@ def share_nothing_near_analysis(clauses, amb):
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
                 amb_diff_section_beyond386=len(
                     amb_tiers["diff_387395"])
                 + len(amb_tiers["diff_396404"])
                 + len(amb_tiers["diff_405413"])
                 + len(amb_tiers["diff_414422"])
+                + len(amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
                 + amb_tiers["diff_section"],
-                amb_diff_section_beyond422=amb_tiers[
+                amb_diff_section_beyond422=len(
+                    amb_tiers["diff_423434"])
+                + len(amb_tiers["diff_435446"])
+                + len(amb_tiers["diff_447458"])
+                + len(amb_tiers["diff_459470"])
+                + amb_tiers["diff_section"],
+                amb_diff_section_beyond470=amb_tiers[
                     "diff_section"])
 
 
@@ -8324,6 +8651,49 @@ def generate(spec_text):
             len(share_nothing["amb_diff_414422"]),
             share_nothing["amb_diff_section_beyond422"],
             share_nothing["amb_diff_section_beyond386"])
+    # Compiler78: the share-nothing different-section
+    # distance 423..434 (main 349 / ambiguous 96),
+    # 435..446 (main 368 / ambiguous 133), 447..458
+    # (main 453 / ambiguous 106) and 459..470 (main
+    # 490 / ambiguous 96) tiers, enumerated in Lean
+    # as shareNothingDiff423434CandidatePairs /
+    # ambShareNothingDiff423434CandidatePairs,
+    # shareNothingDiff435446CandidatePairs /
+    # ambShareNothingDiff435446CandidatePairs,
+    # shareNothingDiff447458CandidatePairs /
+    # ambShareNothingDiff447458CandidatePairs and
+    # shareNothingDiff459470CandidatePairs /
+    # ambShareNothingDiff459470CandidatePairs.  The
+    # four lists plus the beyond470 counts must
+    # reproduce the compiler77 beyond422 residual
+    # exactly; fail loudly if a future channel/lexicon
+    # change breaks the equivalence.
+    assert len(share_nothing["main_diff_423434"]) \
+        + len(share_nothing["main_diff_435446"]) \
+        + len(share_nothing["main_diff_447458"]) \
+        + len(share_nothing["main_diff_459470"]) \
+        + share_nothing["main_diff_section_beyond470"] \
+        == share_nothing["main_diff_section_beyond422"], (
+            len(share_nothing["main_diff_414422"]),
+            len(share_nothing["main_diff_423434"]),
+            len(share_nothing["main_diff_435446"]),
+            len(share_nothing["main_diff_447458"]),
+            len(share_nothing["main_diff_459470"]),
+            share_nothing["main_diff_section_beyond470"],
+            share_nothing["main_diff_section_beyond422"])
+    assert len(share_nothing["amb_diff_423434"]) \
+        + len(share_nothing["amb_diff_435446"]) \
+        + len(share_nothing["amb_diff_447458"]) \
+        + len(share_nothing["amb_diff_459470"]) \
+        + share_nothing["amb_diff_section_beyond470"] \
+        == share_nothing["amb_diff_section_beyond422"], (
+            len(share_nothing["amb_diff_414422"]),
+            len(share_nothing["amb_diff_423434"]),
+            len(share_nothing["amb_diff_435446"]),
+            len(share_nothing["amb_diff_447458"]),
+            len(share_nothing["amb_diff_459470"]),
+            share_nothing["amb_diff_section_beyond470"],
+            share_nothing["amb_diff_section_beyond422"])
     # Compiler47: the different-section distance 21..34
     # tier (main 363 / ambiguous 86), enumerated in Lean
     # as shareNothingDiff2134CandidatePairs /
@@ -11664,6 +12034,58 @@ def generate(spec_text):
             [(a, b, [])
              for a, b in share_nothing["main_diff_414422"]],
             target=25))
+    share_nothing_diff_423434_block = subset_block(
+        "shareNothingDiff423434PairsFor", "SClause",
+        "liveMusts",
+        "shareNothingDiff423434CandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingDiff423434ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_diff_423434"]],
+            target=25))
+    share_nothing_diff_435446_block = subset_block(
+        "shareNothingDiff435446PairsFor", "SClause",
+        "liveMusts",
+        "shareNothingDiff435446CandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingDiff435446ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_diff_435446"]],
+            target=25))
+    share_nothing_diff_447458_block = subset_block(
+        "shareNothingDiff447458PairsFor", "SClause",
+        "liveMusts",
+        "shareNothingDiff447458CandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingDiff447458ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_diff_447458"]],
+            target=25))
+    share_nothing_diff_459470_block = subset_block(
+        "shareNothingDiff459470PairsFor", "SClause",
+        "liveMusts",
+        "shareNothingDiff459470CandidatePairs",
+        "(fun a =>\n"
+        "    (liveMustNots.filter (fun b =>\n"
+        "      shareNothingDiff459470ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            live_must_ids,
+            [(a, b, [])
+             for a, b in share_nothing["main_diff_459470"]],
+            target=25))
     amb_share_nothing_diff_378386_block = subset_block(
         "ambShareNothingDiff378386PairsFor", "AClause",
         "ambClausesS",
@@ -11733,6 +12155,62 @@ def generate(spec_text):
             list(range(len(amb))),
             [(a, b, [])
              for a, b in share_nothing["amb_diff_414422"]],
+            target=25))
+    amb_share_nothing_diff_423434_block = subset_block(
+        "ambShareNothingDiff423434PairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingDiff423434CandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingDiff423434ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_diff_423434"]],
+            target=25))
+    amb_share_nothing_diff_435446_block = subset_block(
+        "ambShareNothingDiff435446PairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingDiff435446CandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingDiff435446ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_diff_435446"]],
+            target=25))
+    amb_share_nothing_diff_447458_block = subset_block(
+        "ambShareNothingDiff447458PairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingDiff447458CandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingDiff447458ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_diff_447458"]],
+            target=25))
+    amb_share_nothing_diff_459470_block = subset_block(
+        "ambShareNothingDiff459470PairsFor", "AClause",
+        "ambClausesS",
+        "ambShareNothingDiff459470CandidatePairs",
+        "(fun a =>\n"
+        "    ((if a.ambKind == 0 then ambMainMusts\n"
+        "      else ambMainMustNots).filter (fun b =>\n"
+        "      ambShareNothingDiff459470ConflictPair a b)).map\n"
+        "      (fun b => (a.idx, b.idx)))",
+        subset_chunks(
+            list(range(len(amb))),
+            [(a, b, [])
+             for a, b in share_nothing["amb_diff_459470"]],
             target=25))
     subject_names_lean = "[" + ", ".join(
         lean_str(n) for n, _p in SUBJECTS) + "]"
@@ -12747,8 +13225,37 @@ def generate(spec_text):
    {len(share_nothing['amb_diff_414422'])}), adjudicated
    in compiler round 77 (reports/compiler77-k08.md;
    confirmed contradictions 0 in those slices;
+   membership uses no df threshold).  Compiler round 78
+   enumerates the next four share-nothing
+   different-section proximity tiers, different
+   sections at line distance 423..434, as
+   shareNothingDiff423434CandidatePairs
+   (main=
+   {len(share_nothing['main_diff_423434'])}) and
+   ambShareNothingDiff423434CandidatePairs (ambiguous=
+   {len(share_nothing['amb_diff_423434'])}), at line
+   distance 435..446, as
+   shareNothingDiff435446CandidatePairs
+   (main=
+   {len(share_nothing['main_diff_435446'])}) and
+   ambShareNothingDiff435446CandidatePairs (ambiguous=
+   {len(share_nothing['amb_diff_435446'])}), at line
+   distance 447..458, as
+   shareNothingDiff447458CandidatePairs
+   (main=
+   {len(share_nothing['main_diff_447458'])}) and
+   ambShareNothingDiff447458CandidatePairs (ambiguous=
+   {len(share_nothing['amb_diff_447458'])}), and at
+   line distance 459..470, as
+   shareNothingDiff459470CandidatePairs
+   (main=
+   {len(share_nothing['main_diff_459470'])}) and
+   ambShareNothingDiff459470CandidatePairs (ambiguous=
+   {len(share_nothing['amb_diff_459470'])}), adjudicated
+   in compiler round 78 (reports/compiler78-k08.md;
+   confirmed contradictions 0 in those slices;
    membership uses no df threshold).  Share-nothing
-   different-section pairs at line distance >= 423, plain
+   different-section pairs at line distance >= 471, plain
    marker-less する/とする duties and may/should
    pairings remain an
    UNADJUDICATED residual outside candidate
@@ -26104,6 +26611,1472 @@ theorem share_nothing_diff_414422_nonvacuous :
         synthShareNothingDuty synthShareNothingDuty
       = false := by
   decide
+/-- Compiler round 78 share-nothing different-section
+    distance 423..434 slice: as
+    shareNothingDiff423434ConflictPair but at line
+    distance 423..434, the next different-section
+    proximity tier after the distance
+    414..422 tier, splitting the distance
+    >= 423 remainder with the distance >= 435 tier.
+    The distance test uses truncated Nat subtraction
+    in both directions (a difference below 423 in the
+    direction that does not apply is 0).  Enumerated
+    separately, not merged into the code-less
+    channels; adjudicated in
+    reports/compiler78-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def shareNothingDiff423434ConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((423 <= a.line - b.line && a.line - b.line <= 434)
+        || (423 <= b.line - a.line
+            && b.line - a.line <= 434))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    diff-423434 list above (chunks split by live must
+    clause, chunk target 25; chunking changes only
+    the proof form). -/
+{share_nothing_diff_423434_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    share-nothing different-section distance 423..434
+    predicate: a different-section pair at line
+    distance 428 sharing nothing fires it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422 predicates; the
+    same section, distance 422, distance 435, the same
+    line, a shared surface / gatedLow / rare backtick
+    token or thEmit code, a mention side or the same
+    modality do not fire it. -/
+theorem share_nothing_diff_423434_nonvacuous :
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = true ∧
+    shareNothingNearConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDist36ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDist720ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDist2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDist3560ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDist61PlusConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiffNear20ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff3544ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff4554ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff5563ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff6471ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff7279ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8086ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8795ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff96104ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff105112ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff113121ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff122130ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff131139ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff140151ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff152161ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff162169ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff170176ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff177183ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff184191ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff192201ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff202210ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff211219ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff220230ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff231239ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff240248ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff249258ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff259268ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff269278ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff279287ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff288296ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff297305ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff306314ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff315323ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff324332ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff333341ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff342350ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff351359ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff360368ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff369377ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff378386ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff387395ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff396404ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff405413ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff414422ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 438 }}
+      = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 432, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 445, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 10, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        {{ synthShareNothingDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4),
+          surfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff423434ConflictPair
+        {{ synthShareNothingDuty with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff423434ConflictPair
+        {{ synthShareNothingDuty with
+          rareObjTokens := [0] }}
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4),
+          rareObjTokens := [0] }} = false ∧
+    shareNothingDiff423434ConflictPair
+        {{ synthShareNothingDuty with thEmit := [9] }}
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4), thEmit := [9] }}
+      = false ∧
+    shareNothingDiff423434ConflictPair
+        {{ synthShareNothingDuty with mention := true }}
+        {{ synthShareNothingProhib with
+          line := 438, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty synthShareNothingDuty
+      = false := by
+  decide
+/-- Compiler round 78 share-nothing different-section
+    distance 435..446 slice: as
+    shareNothingDiff423434ConflictPair but at line
+    distance 435..446, the next different-section
+    proximity tier after the distance
+    423..434 tier, splitting the distance
+    >= 435 remainder with the distance >= 447 tier.
+    The distance test uses truncated Nat subtraction
+    in both directions (a difference below 435 in the
+    direction that does not apply is 0).  Enumerated
+    separately, not merged into the code-less
+    channels; adjudicated in
+    reports/compiler78-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def shareNothingDiff435446ConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((435 <= a.line - b.line && a.line - b.line <= 446)
+        || (435 <= b.line - a.line
+            && b.line - a.line <= 446))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    diff-435446 list above (chunks split by live must
+    clause, chunk target 25; chunking changes only
+    the proof form). -/
+{share_nothing_diff_435446_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    share-nothing different-section distance 435..446
+    predicate: a different-section pair at line
+    distance 440 sharing nothing fires it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422,
+    different-section distance 423..434 predicates; the
+    same section, distance 434, distance 447, the same
+    line, a shared surface / gatedLow / rare backtick
+    token or thEmit code, a mention side or the same
+    modality do not fire it. -/
+theorem share_nothing_diff_435446_nonvacuous :
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = true ∧
+    shareNothingNearConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDist36ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDist720ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDist2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDist3560ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDist61PlusConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiffNear20ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff3544ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff4554ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff5563ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff6471ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff7279ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8086ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8795ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff96104ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff105112ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff113121ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff122130ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff131139ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff140151ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff152161ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff162169ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff170176ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff177183ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff184191ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff192201ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff202210ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff211219ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff220230ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff231239ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff240248ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff249258ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff259268ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff269278ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff279287ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff288296ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff297305ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff306314ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff315323ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff324332ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff333341ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff342350ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff351359ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff360368ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff369377ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff378386ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff387395ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff396404ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff405413ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff414422ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 450 }}
+      = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 444, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 457, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 10, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        {{ synthShareNothingDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4),
+          surfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff435446ConflictPair
+        {{ synthShareNothingDuty with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff435446ConflictPair
+        {{ synthShareNothingDuty with
+          rareObjTokens := [0] }}
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4),
+          rareObjTokens := [0] }} = false ∧
+    shareNothingDiff435446ConflictPair
+        {{ synthShareNothingDuty with thEmit := [9] }}
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4), thEmit := [9] }}
+      = false ∧
+    shareNothingDiff435446ConflictPair
+        {{ synthShareNothingDuty with mention := true }}
+        {{ synthShareNothingProhib with
+          line := 450, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty synthShareNothingDuty
+      = false := by
+  decide
+/-- Compiler round 78 share-nothing different-section
+    distance 447..458 slice: as
+    shareNothingDiff435446ConflictPair but at line
+    distance 447..458, the next different-section
+    proximity tier after the distance
+    435..446 tier, splitting the distance
+    >= 447 remainder with the distance >= 459 tier.
+    The distance test uses truncated Nat subtraction
+    in both directions (a difference below 447 in the
+    direction that does not apply is 0).  Enumerated
+    separately, not merged into the code-less
+    channels; adjudicated in
+    reports/compiler78-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def shareNothingDiff447458ConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((447 <= a.line - b.line && a.line - b.line <= 458)
+        || (447 <= b.line - a.line
+            && b.line - a.line <= 458))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    diff-447458 list above (chunks split by live must
+    clause, chunk target 25; chunking changes only
+    the proof form). -/
+{share_nothing_diff_447458_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    share-nothing different-section distance 447..458
+    predicate: a different-section pair at line
+    distance 452 sharing nothing fires it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422,
+    different-section distance 423..434,
+    different-section distance 435..446 predicates; the
+    same section, distance 446, distance 459, the same
+    line, a shared surface / gatedLow / rare backtick
+    token or thEmit code, a mention side or the same
+    modality do not fire it. -/
+theorem share_nothing_diff_447458_nonvacuous :
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = true ∧
+    shareNothingNearConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDist36ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDist720ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDist2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDist3560ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDist61PlusConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiffNear20ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff3544ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff4554ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff5563ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff6471ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff7279ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8086ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8795ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff96104ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff105112ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff113121ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff122130ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff131139ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff140151ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff152161ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff162169ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff170176ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff177183ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff184191ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff192201ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff202210ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff211219ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff220230ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff231239ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff240248ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff249258ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff259268ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff269278ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff279287ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff288296ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff297305ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff306314ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff315323ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff324332ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff333341ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff342350ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff351359ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff360368ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff369377ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff378386ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff387395ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff396404ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff405413ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff414422ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 462 }}
+      = false ∧
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 456, secIdx := (some 4) }} = false ∧
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 469, secIdx := (some 4) }} = false ∧
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 10, secIdx := (some 4) }} = false ∧
+    shareNothingDiff447458ConflictPair
+        {{ synthShareNothingDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4),
+          surfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff447458ConflictPair
+        {{ synthShareNothingDuty with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff447458ConflictPair
+        {{ synthShareNothingDuty with
+          rareObjTokens := [0] }}
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4),
+          rareObjTokens := [0] }} = false ∧
+    shareNothingDiff447458ConflictPair
+        {{ synthShareNothingDuty with thEmit := [9] }}
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4), thEmit := [9] }}
+      = false ∧
+    shareNothingDiff447458ConflictPair
+        {{ synthShareNothingDuty with mention := true }}
+        {{ synthShareNothingProhib with
+          line := 462, secIdx := (some 4) }} = false ∧
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty synthShareNothingDuty
+      = false := by
+  decide
+/-- Compiler round 78 share-nothing different-section
+    distance 459..470 slice: as
+    shareNothingDiff447458ConflictPair but at line
+    distance 459..470, the next different-section
+    proximity tier after the distance
+    447..458 tier, splitting the distance
+    >= 459 remainder with the distance >= 471 tier.
+    The distance test uses truncated Nat subtraction
+    in both directions (a difference below 459 in the
+    direction that does not apply is 0).  Enumerated
+    separately, not merged into the code-less
+    channels; adjudicated in
+    reports/compiler78-k08.md.  Membership uses no df
+    threshold.  A candidate is not a contradiction,
+    and absence of candidates would not prove absence
+    of contradiction. -/
+def shareNothingDiff459470ConflictPair (a b : SClause) :
+    Bool :=
+  !a.mention && !b.mention
+    && !a.historical && !b.historical
+    && a.modality == .must && b.modality == .mustNot
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((459 <= a.line - b.line && a.line - b.line <= 470)
+        || (459 <= b.line - a.line
+            && b.line - a.line <= 470))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    diff-459470 list above (chunks split by live must
+    clause, chunk target 25; chunking changes only
+    the proof form). -/
+{share_nothing_diff_459470_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    share-nothing different-section distance 459..470
+    predicate: a different-section pair at line
+    distance 464 sharing nothing fires it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422,
+    different-section distance 423..434,
+    different-section distance 435..446,
+    different-section distance 447..458 predicates; the
+    same section, distance 458, distance 471, the same
+    line, a shared surface / gatedLow / rare backtick
+    token or thEmit code, a mention side or the same
+    modality do not fire it. -/
+theorem share_nothing_diff_459470_nonvacuous :
+    shareNothingDiff459470ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = true ∧
+    shareNothingNearConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingSameLineConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDist36ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDist720ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDist2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDist3560ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDist61PlusConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiffNear20ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff2134ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff3544ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff4554ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff5563ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff6471ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff7279ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8086ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff8795ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff96104ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff105112ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff113121ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff122130ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff131139ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff140151ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff152161ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff162169ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff170176ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff177183ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff184191ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff192201ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff202210ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff211219ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff220230ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff231239ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff240248ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff249258ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff259268ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff269278ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff279287ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff288296ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff297305ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff306314ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff315323ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff324332ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff333341ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff342350ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff351359ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff360368ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff369377ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff378386ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff387395ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff396404ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff405413ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff414422ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff423434ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff435446ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff447458ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff459470ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with line := 474 }}
+      = false ∧
+    shareNothingDiff459470ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 468, secIdx := (some 4) }} = false ∧
+    shareNothingDiff459470ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 481, secIdx := (some 4) }} = false ∧
+    shareNothingDiff459470ConflictPair
+        synthShareNothingDuty
+        {{ synthShareNothingProhib with
+          line := 10, secIdx := (some 4) }} = false ∧
+    shareNothingDiff459470ConflictPair
+        {{ synthShareNothingDuty with
+          surfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4),
+          surfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff459470ConflictPair
+        {{ synthShareNothingDuty with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false ∧
+    shareNothingDiff459470ConflictPair
+        {{ synthShareNothingDuty with
+          rareObjTokens := [0] }}
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4),
+          rareObjTokens := [0] }} = false ∧
+    shareNothingDiff459470ConflictPair
+        {{ synthShareNothingDuty with thEmit := [9] }}
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4), thEmit := [9] }}
+      = false ∧
+    shareNothingDiff459470ConflictPair
+        {{ synthShareNothingDuty with mention := true }}
+        {{ synthShareNothingProhib with
+          line := 474, secIdx := (some 4) }} = false ∧
+    shareNothingDiff459470ConflictPair
+        synthShareNothingDuty synthShareNothingDuty
+      = false := by
+  decide
 /-- Round 11 overflow signal: at least two shared overflow
     tokens (clearing the lowest set bit leaves a bit). -/
 def overflowHasTwoBits (n : Nat) : Bool :=
@@ -39276,6 +41249,1384 @@ theorem amb_share_nothing_diff_414422_nonvacuous :
           line := 428, secIdx := (some 4),
           gatedLowSurfaceTokenMask := 1 }} = false := by
   decide
+/-- Compiler round 78 ambiguous share-nothing
+    different-section distance 423..434 slice: as
+    ambShareNothingDiff423434ConflictPair but at line
+    distance 423..434 (the distance test uses truncated
+    Nat subtraction in both directions, as in the
+    main predicate).  Enumerated separately;
+    adjudicated in reports/compiler78-k08.md.
+    Membership uses no df threshold.  A candidate is
+    not a contradiction, and absence of candidates
+    would not prove absence of contradiction. -/
+def ambShareNothingDiff423434ConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((423 <= a.line - b.line && a.line - b.line <= 434)
+        || (423 <= b.line - a.line
+            && b.line - a.line <= 434))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    ambiguous diff-423434 list above (chunks split by
+    ambiguous segment, chunk target 25; chunking
+    changes only the proof form). -/
+{amb_share_nothing_diff_423434_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    ambiguous share-nothing different-section distance
+    423..434 predicate: an ambPermit segment and a
+    mustNot clause in different sections at line
+    distance 428 sharing nothing fire it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422 predicates; the
+    same section, distance 422, distance 435, the same
+    line, a historical segment, a same-side (must)
+    clause or a shared gatedLow token do not fire it. -/
+theorem amb_share_nothing_diff_423434_nonvacuous :
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = true ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist36ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist720ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist3560ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist61PlusConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiffNear20ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff3544ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff4554ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff5563ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff6471ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff7279ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8086ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8795ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff96104ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff105112ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff113121ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff122130ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff131139ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff140151ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff152161ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff162169ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff170176ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff177183ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff184191ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff192201ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff202210ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff211219ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff220230ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff231239ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff240248ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff249258ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff259268ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff269278ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff279287ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff288296ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff297305ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff306314ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff315323ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff324332ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff333341ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff342350ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff351359ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff360368ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff369377ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff378386ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff387395ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff396404ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff405413ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff414422ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 438 }}
+      = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 432, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 445, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 10, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        {{ synthAmbShareNothing with historical := true }}
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4),
+          modality := .must }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        {{ synthAmbShareNothing with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingClause with
+          line := 438, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false := by
+  decide
+/-- Compiler round 78 ambiguous share-nothing
+    different-section distance 435..446 slice: as
+    ambShareNothingDiff423434ConflictPair but at line
+    distance 435..446 (the distance test uses truncated
+    Nat subtraction in both directions, as in the
+    main predicate).  Enumerated separately;
+    adjudicated in reports/compiler78-k08.md.
+    Membership uses no df threshold.  A candidate is
+    not a contradiction, and absence of candidates
+    would not prove absence of contradiction. -/
+def ambShareNothingDiff435446ConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((435 <= a.line - b.line && a.line - b.line <= 446)
+        || (435 <= b.line - a.line
+            && b.line - a.line <= 446))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    ambiguous diff-435446 list above (chunks split by
+    ambiguous segment, chunk target 25; chunking
+    changes only the proof form). -/
+{amb_share_nothing_diff_435446_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    ambiguous share-nothing different-section distance
+    435..446 predicate: an ambPermit segment and a
+    mustNot clause in different sections at line
+    distance 440 sharing nothing fire it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422,
+    different-section distance 423..434 predicates; the
+    same section, distance 434, distance 447, the same
+    line, a historical segment, a same-side (must)
+    clause or a shared gatedLow token do not fire it. -/
+theorem amb_share_nothing_diff_435446_nonvacuous :
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = true ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist36ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist720ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist3560ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist61PlusConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiffNear20ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff3544ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff4554ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff5563ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff6471ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff7279ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8086ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8795ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff96104ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff105112ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff113121ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff122130ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff131139ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff140151ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff152161ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff162169ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff170176ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff177183ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff184191ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff192201ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff202210ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff211219ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff220230ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff231239ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff240248ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff249258ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff259268ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff269278ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff279287ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff288296ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff297305ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff306314ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff315323ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff324332ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff333341ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff342350ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff351359ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff360368ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff369377ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff378386ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff387395ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff396404ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff405413ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff414422ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 450 }}
+      = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 444, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 457, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 10, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        {{ synthAmbShareNothing with historical := true }}
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4),
+          modality := .must }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        {{ synthAmbShareNothing with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingClause with
+          line := 450, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false := by
+  decide
+/-- Compiler round 78 ambiguous share-nothing
+    different-section distance 447..458 slice: as
+    ambShareNothingDiff435446ConflictPair but at line
+    distance 447..458 (the distance test uses truncated
+    Nat subtraction in both directions, as in the
+    main predicate).  Enumerated separately;
+    adjudicated in reports/compiler78-k08.md.
+    Membership uses no df threshold.  A candidate is
+    not a contradiction, and absence of candidates
+    would not prove absence of contradiction. -/
+def ambShareNothingDiff447458ConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((447 <= a.line - b.line && a.line - b.line <= 458)
+        || (447 <= b.line - a.line
+            && b.line - a.line <= 458))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    ambiguous diff-447458 list above (chunks split by
+    ambiguous segment, chunk target 25; chunking
+    changes only the proof form). -/
+{amb_share_nothing_diff_447458_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    ambiguous share-nothing different-section distance
+    447..458 predicate: an ambPermit segment and a
+    mustNot clause in different sections at line
+    distance 452 sharing nothing fire it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422,
+    different-section distance 423..434,
+    different-section distance 435..446 predicates; the
+    same section, distance 446, distance 459, the same
+    line, a historical segment, a same-side (must)
+    clause or a shared gatedLow token do not fire it. -/
+theorem amb_share_nothing_diff_447458_nonvacuous :
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = true ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist36ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist720ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist3560ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist61PlusConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiffNear20ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff3544ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff4554ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff5563ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff6471ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff7279ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8086ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8795ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff96104ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff105112ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff113121ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff122130ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff131139ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff140151ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff152161ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff162169ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff170176ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff177183ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff184191ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff192201ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff202210ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff211219ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff220230ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff231239ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff240248ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff249258ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff259268ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff269278ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff279287ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff288296ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff297305ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff306314ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff315323ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff324332ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff333341ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff342350ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff351359ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff360368ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff369377ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff378386ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff387395ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff396404ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff405413ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff414422ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 462 }}
+      = false ∧
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 456, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 469, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 10, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        {{ synthAmbShareNothing with historical := true }}
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4),
+          modality := .must }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        {{ synthAmbShareNothing with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingClause with
+          line := 462, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false := by
+  decide
+/-- Compiler round 78 ambiguous share-nothing
+    different-section distance 459..470 slice: as
+    ambShareNothingDiff447458ConflictPair but at line
+    distance 459..470 (the distance test uses truncated
+    Nat subtraction in both directions, as in the
+    main predicate).  Enumerated separately;
+    adjudicated in reports/compiler78-k08.md.
+    Membership uses no df threshold.  A candidate is
+    not a contradiction, and absence of candidates
+    would not prove absence of contradiction. -/
+def ambShareNothingDiff459470ConflictPair (a : AClause)
+    (b : SClause) : Bool :=
+  !a.historical && !b.mention && !b.historical
+    && ambOpposite a.ambKind b.modality
+    && a.secIdx.isSome && b.secIdx.isSome
+    && a.secIdx != b.secIdx
+    && ((459 <= a.line - b.line && a.line - b.line <= 470)
+        || (459 <= b.line - a.line
+            && b.line - a.line <= 470))
+    && (a.surfaceTokenMask &&& b.surfaceTokenMask) == 0
+    && (a.surfaceOverflowTokenMask
+        &&& b.surfaceOverflowTokenMask) == 0
+    && (a.gatedLowSurfaceTokenMask
+        &&& b.gatedLowSurfaceTokenMask) == 0
+    && !a.specificObjTokens.any
+        (fun t => t ∈ b.specificObjTokens)
+    && !a.genericObjTokens.any
+        (fun t => t ∈ b.genericObjTokens)
+    && !a.rareObjTokens.any (fun t => t ∈ b.rareObjTokens)
+    && !a.thEmit.any (fun th => th ∈ b.thEmit)
+
+/-- Compiler75 chunked pair-list proof, as for the
+    ambiguous diff-459470 list above (chunks split by
+    ambiguous segment, chunk target 25; chunking
+    changes only the proof form). -/
+{amb_share_nothing_diff_459470_block}
+
+/-- Non-vacuity and gate disjointness of the compiler78
+    ambiguous share-nothing different-section distance
+    459..470 predicate: an ambPermit segment and a
+    mustNot clause in different sections at line
+    distance 464 sharing nothing fire it and not the
+    near, same-line, distance 3..6, distance 7..20,
+    distance 21..34, distance 35..60, distance
+    >= 61, different-section distance 1..20,
+    different-section distance 1..20,
+    different-section distance 21..34,
+    different-section distance 35..44,
+    different-section distance 45..54,
+    different-section distance 55..63,
+    different-section distance 64..71,
+    different-section distance 72..79,
+    different-section distance 80..86,
+    different-section distance 87..95,
+    different-section distance 96..104,
+    different-section distance 105..112,
+    different-section distance 113..121,
+    different-section distance 122..130,
+    different-section distance 131..139,
+    different-section distance 140..151,
+    different-section distance 152..161,
+    different-section distance 162..169,
+    different-section distance 170..176,
+    different-section distance 177..183,
+    different-section distance 184..191,
+    different-section distance 192..201,
+    different-section distance 202..210,
+    different-section distance 211..219,
+    different-section distance 220..230,
+    different-section distance 231..239,
+    different-section distance 240..248,
+    different-section distance 249..258,
+    different-section distance 259..268,
+    different-section distance 269..278,
+    different-section distance 279..287,
+    different-section distance 288..296,
+    different-section distance 297..305,
+    different-section distance 306..314,
+    different-section distance 315..323,
+    different-section distance 324..332,
+    different-section distance 333..341,
+    different-section distance 342..350,
+    different-section distance 351..359,
+    different-section distance 360..368,
+    different-section distance 369..377,
+    different-section distance 378..386,
+    different-section distance 387..395,
+    different-section distance 396..404,
+    different-section distance 414..422,
+    different-section distance 423..434,
+    different-section distance 435..446,
+    different-section distance 447..458 predicates; the
+    same section, distance 458, distance 471, the same
+    line, a historical segment, a same-side (must)
+    clause or a shared gatedLow token do not fire it. -/
+theorem amb_share_nothing_diff_459470_nonvacuous :
+    ambShareNothingDiff459470ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = true ∧
+    ambShareNothingNearConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingSameLineConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist36ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist720ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist3560ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDist61PlusConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiffNear20ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff2134ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff3544ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff4554ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff5563ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff6471ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff7279ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8086ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff8795ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff96104ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff105112ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff113121ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff122130ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff131139ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff140151ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff152161ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff162169ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff170176ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff177183ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff184191ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff192201ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff202210ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff211219ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff220230ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff231239ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff240248ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff249258ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff259268ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff269278ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff279287ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff288296ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff297305ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff306314ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff315323ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff324332ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff333341ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff342350ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff351359ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff360368ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff369377ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff378386ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff387395ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff396404ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff405413ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff414422ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff423434ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff435446ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff447458ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff459470ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with line := 474 }}
+      = false ∧
+    ambShareNothingDiff459470ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 468, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff459470ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 481, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff459470ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 10, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff459470ConflictPair
+        {{ synthAmbShareNothing with historical := true }}
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4) }} = false ∧
+    ambShareNothingDiff459470ConflictPair
+        synthAmbShareNothing
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4),
+          modality := .must }} = false ∧
+    ambShareNothingDiff459470ConflictPair
+        {{ synthAmbShareNothing with
+          gatedLowSurfaceTokenMask := 1 }}
+        {{ synthShareNothingClause with
+          line := 474, secIdx := (some 4),
+          gatedLowSurfaceTokenMask := 1 }} = false := by
+  decide
 private def synthAmbGatedLowSurface : AClause :=
   ⟨0, none, 0, 1, false, false, 0, [], [], "",
    0, 0, 0, [], [], [], [], 0, 0, 1, 1⟩
@@ -40563,6 +43914,22 @@ end TrueSharp
                      share_nothing["main_diff_414422"]),
                  amb_share_nothing_diff_414422=len(
                      share_nothing["amb_diff_414422"]),
+                 share_nothing_diff_423434=len(
+                     share_nothing["main_diff_423434"]),
+                 amb_share_nothing_diff_423434=len(
+                     share_nothing["amb_diff_423434"]),
+                 share_nothing_diff_435446=len(
+                     share_nothing["main_diff_435446"]),
+                 amb_share_nothing_diff_435446=len(
+                     share_nothing["amb_diff_435446"]),
+                 share_nothing_diff_447458=len(
+                     share_nothing["main_diff_447458"]),
+                 amb_share_nothing_diff_447458=len(
+                     share_nothing["amb_diff_447458"]),
+                 share_nothing_diff_459470=len(
+                     share_nothing["main_diff_459470"]),
+                 amb_share_nothing_diff_459470=len(
+                     share_nothing["amb_diff_459470"]),
                  marked_counts=marked_counts)
     return src, stats
 
@@ -40786,7 +44153,19 @@ def main():
               f"{st['amb_share_nothing_diff_405413']} "
               f"shareNothingDiff414422="
               f"{st['share_nothing_diff_414422']}/"
-              f"{st['amb_share_nothing_diff_414422']} )")
+              f"{st['amb_share_nothing_diff_414422']} "
+              f"shareNothingDiff423434="
+              f"{st['share_nothing_diff_423434']}/"
+              f"{st['amb_share_nothing_diff_423434']} "
+              f"shareNothingDiff435446="
+              f"{st['share_nothing_diff_435446']}/"
+              f"{st['amb_share_nothing_diff_435446']} "
+              f"shareNothingDiff447458="
+              f"{st['share_nothing_diff_447458']}/"
+              f"{st['amb_share_nothing_diff_447458']} "
+              f"shareNothingDiff459470="
+              f"{st['share_nothing_diff_459470']}/"
+              f"{st['amb_share_nothing_diff_459470']} )")
         return 0
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(src)
@@ -41010,6 +44389,18 @@ def main():
           f"shareNothingDiff414422="
           f"{st['share_nothing_diff_414422']}/"
           f"{st['amb_share_nothing_diff_414422']} "
+          f"shareNothingDiff423434="
+          f"{st['share_nothing_diff_423434']}/"
+          f"{st['amb_share_nothing_diff_423434']} "
+          f"shareNothingDiff435446="
+          f"{st['share_nothing_diff_435446']}/"
+          f"{st['amb_share_nothing_diff_435446']} "
+          f"shareNothingDiff447458="
+          f"{st['share_nothing_diff_447458']}/"
+          f"{st['amb_share_nothing_diff_447458']} "
+          f"shareNothingDiff459470="
+          f"{st['share_nothing_diff_459470']}/"
+          f"{st['amb_share_nothing_diff_459470']} "
           f"overflowTokens={st['overflow_tokens']} "
           f"bandTokens={st['band_tokens']} "
           f"boundary={st['boundary']} "

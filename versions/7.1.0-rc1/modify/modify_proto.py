@@ -1687,6 +1687,163 @@ def _check_post_content(font: TTFont) -> None:
         check_name("post.mapping", value)
 
 
+def _check_glyph_order(font: TTFont) -> None:
+    """glyphOrder キャッシュ・post 一時属性の形の不正を
+    TH070 で止める (compiler78)。
+
+    compiler75 はキャッシュ済み glyphOrder の型と件数、
+    compiler76 は post 形式別内容 (追加名の空・標準名との
+    重なり等) を閉じたが、グリフ順そのものの空名・重複と
+    一時属性の形は残FAILだった。実測 (是正前): 直接
+    TTFont で font.glyphOrder を重複名 (['.notdef', 'H',
+    'H']) にすると全入口を素通りし、glyf 辞書のキー衝突で
+    一方の輪郭が消え (未実体化では後勝ちで前方の輪郭が、
+    実体化済みでは hmtx が名前引きで他方の値になり)、
+    保存・再読込で後方が 'H#1' へ黙って改名され cmap も
+    その名を指した (形式1.0・3.0・4.0 でも輪郭消失は
+    同形)。空名は 'glyphNNNNN' へ黙って改名され
+    (glyf 実体化済みでは compiler75 の欠落判定が先に
+    TH070)、font.glyphOrder=None と、キャッシュを消した
+    うえで post 一時属性も消費済みの形は未捕捉
+    TypeError/TTLibError (illegal use of getGlyphOrder())
+    となった。post 実体化済み・font 未キャッシュで
+    post.glyphOrder 一時属性を重複・空名・切断・None
+    (形式2.0)・削除にすると、重複・空名は上記と同じ壊れた
+    出力、切断・None は cmap 由来名への黙った再導出
+    (カスタム名は化ける)、削除は未捕捉 TTLibError と
+    なった。実体化済み post 形式2.0 で mapping に無い
+    256文字以上・latin-1 で書けないグリフ名は保存時に
+    未捕捉 ValueError/UnicodeEncodeError となった。
+
+    グリフ順は glyf・hmtx・cmap の名前引きの前提であり、
+    重複・空名を補完・改名すればグリフ・グリフ名が黙って
+    消えるか化けるため、構造として読めない入力として
+    TH070 とする (仕様5.7.1.4節、compiler62〜77 と同扱い。
+    新規診断コードなし)。判定は、キャッシュ済み
+    font.glyphOrder が None でなく空名・重複を含まない
+    グリフ名の列で件数が maxp.numGlyphs と一致すること
+    (型・件数は compiler75 と重なるが、一時属性側にも
+    同じ判定を当てるためここでも見る)、font 未キャッシュ
+    で post 実体化済みの場合は post.glyphOrder 一時属性が
+    存在し同じ形であること、実体化済み post 形式2.0 で
+    mapping に無い名が255文字以下の latin-1 文字列で
+    あることである。一方、次は既存受理として維持する:
+    生 post の重複した PostScript 名 (システムの
+    LiberationSerif 系に実在し、fontTools が '#連番' と
+    mapping で一意化して導出するため、導出後の
+    glyphOrder 自体は重複しない。ファイル経路は
+    一時属性が未実体化のため本検査では触れない)、
+    形式3.0 の post.glyphOrder=None (fontTools の正常な
+    一時状態で、cmap 由来名へ導出される)、font
+    キャッシュ済みでの post.glyphOrder 残存 (保存では
+    使われず出力不変)、tuple・list 派生形、空白・記号・
+    latin-1 非ASCII・255文字の名、mapping で付け替え
+    られた256文字以上・latin-1 外の内部名 (形式2.0 の
+    保存は mapping 先の名を書く)、形式1.0・3.0・4.0 の
+    長い・latin-1 外の内部名 (その形式では名を書かず
+    形式の意味どおりに捨てられる)、lazy 入力へ手で
+    置いたキャッシュの長い名 (post 未実体化では生 post
+    が保持され保存で落ちないため、mapping を知る術も
+    無く判定しない)。判定は open_input・make_plan・
+    apply_modify・plan_bases (generate_payload 経由)・
+    program_from_source の全入口で、glyphOrder を導出
+    する metrics 検査や glyf を読む段より前に行い、
+    make_plan 後に壊された形や make_plan を経ない直接
+    apply_modify でも部分変更前に止める。未実体化の
+    lazy 入力は post を実体化しない。正常入力の生成
+    バイトは不変である (システムの glyf フォント
+    1,844件は導出後の glyphOrder に重複・空名・
+    256文字以上・latin-1 外の名は無く、形式2.0 が
+    1,843件・3.0 が1件)。
+    """
+    tables = getattr(font, "tables", None)
+    post_table = tables.get("post") \
+        if isinstance(tables, dict) else None
+    if post_table is None and isinstance(font, dict):
+        post_table = font.get("post")    # stub 辞書形
+    missing = object()
+    order = getattr(font, "glyphOrder", missing)
+    label = "glyphOrder"
+    if order is missing:
+        if post_table is None:
+            return        # lazy の導出は生 post 検査の担当
+        order = getattr(post_table, "glyphOrder", missing)
+        label = "post.glyphOrder"
+        if order is missing:
+            raise ModifyError(
+                TH070,
+                "post.glyphOrder 一時属性がなく glyphOrder を"
+                "導出できず構造として読めない")
+        if order is None:
+            fmt = getattr(post_table, "formatType", missing)
+            if isinstance(fmt, float) and fmt == 3.0:
+                return    # 形式3.0 の正常な一時状態
+            if not isinstance(fmt, float) \
+                    or fmt not in (1.0, 2.0, 3.0, 4.0):
+                return    # formatType の形・値は compiler72 へ
+            raise ModifyError(
+                TH070,
+                f"post.glyphOrder=None が post 形式{fmt:.1f} と"
+                "一致せずグリフ名が黙って再導出され構造として"
+                "読めない")
+    elif order is None:
+        raise ModifyError(
+            TH070,
+            "glyphOrder=None でグリフ順が読めず構造として"
+            "読めない")
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        raise ModifyError(
+            TH070,
+            f"{label} がグリフ名の列でなく構造として読めない")
+    num_glyphs = _declared_num_glyphs(font)
+    if num_glyphs is not None and 1 <= num_glyphs <= 65535 \
+            and len(order) != num_glyphs:
+        raise ModifyError(
+            TH070,
+            f"{label} 件数 {len(order)} が "
+            f"maxp.numGlyphs={num_glyphs} と一致せず"
+            "構造として読めない")
+    seen = set()
+    for name in order:
+        if not name:
+            raise ModifyError(
+                TH070,
+                f"{label} に空のグリフ名があり保存時に黙って"
+                "改名され構造として読めない")
+        if name in seen:
+            raise ModifyError(
+                TH070,
+                f"{label} にグリフ名 {name!r} が重複し"
+                "グリフが黙って消えるため構造として読めない")
+        seen.add(name)
+    # 実体化済み post 形式2.0 の保存は mapping に無い名を
+    # Pascal 文字列として書くため、書けない名はここで止める
+    # (mapping 先の形は compiler76 の判定が担当する)。
+    if post_table is not None:
+        fmt = getattr(post_table, "formatType", None)
+        if isinstance(fmt, float) and fmt == 2.0:
+            mapping = getattr(post_table, "mapping", None)
+            mapped = mapping if isinstance(mapping, dict) else {}
+            for name in order:
+                if name in mapped:
+                    continue
+                if len(name) > 255:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} のグリフ名 {name!r} が"
+                        "255文字を超え post 形式2.0 へ書けず"
+                        "構造として読めない")
+                try:
+                    name.encode("latin-1")
+                except UnicodeEncodeError:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} のグリフ名 {name!r} が"
+                        "latin-1 で書けず post 形式2.0 へ"
+                        "書けず構造として読めない") from None
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -1856,6 +2013,10 @@ def open_input(path: str | Path,
     # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
     # TH070 とする (本経路は lazy のため生欄は型範囲内)。
     _check_post_header_fields(font)
+    # compiler78: glyphOrder の重複・空名・None と
+    # post.glyphOrder 一時属性の形も TH070 とする
+    # (グリフ順を導出する段より前に行う)。
+    _check_glyph_order(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
@@ -5606,6 +5767,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_header_fields(font)
+    # compiler78: glyphOrder の重複・空名・None と
+    # post.glyphOrder 一時属性の形も TH070 とする
+    # (グリフ順を導出する段より前に行う)。
+    _check_glyph_order(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -5734,6 +5899,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_header_fields(font)
+    # compiler78: glyphOrder の重複・空名・None と
+    # post.glyphOrder 一時属性の形も TH070 とする
+    # (グリフ順を導出する段より前に行う)。
+    _check_glyph_order(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
@@ -6073,6 +6242,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # でも post ヘッダ他欄8欄の形・範囲の不正を部分変更前に
     # TH070 とする。
     _check_post_header_fields(font)
+    # compiler78: glyphOrder の重複・空名・None と
+    # post.glyphOrder 一時属性の形も TH070 とする
+    # (グリフ順を導出する段より前に行う)。
+    _check_glyph_order(font)
     # compiler67/68: make_plan 後・make_plan を経ない直接呼び出し
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。

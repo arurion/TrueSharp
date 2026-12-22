@@ -61,6 +61,10 @@ compiler77 追記: 上記残FAILのうち直接参照の負・無界・
 下界未証明 (負上界・無界 MPPEM・MAX 片方無界・
 MIN(MPPEM,5)-1 の負側) は閉じ、TH109 となった (本
 ファイルの該当固定4件を更新。RP 間接参照は残FAIL)。
+compiler78 追記: RP 間接参照の未知・片枝合流も閉じ、
+TH109 となった (本ファイルの該当固定3件を更新:
+glyph 入口 RP1 未知、glyph 片枝のみ SRP1=5、Modify
+glyph 入口 RP1 未知)。
 """
 from __future__ import annotations
 
@@ -272,13 +276,19 @@ def main() -> int:
         'IF[]; PUSHB[0] 5; SRP1[]; EIF[]; PUSHB[0] 0; SZP0[]; '
         'PUSHB[0] 0; SHP[1]; } } } '
         f'glyph("A") {{ {ALIGN} }}', 6)
-    expect_twilight(
-        "残FAIL: glyph入口 RP1未知",
-        'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];', 0)
-    expect_twilight(
-        "残FAIL: glyph片枝のみSRP1=5",
-        'MPPEM[]; IF[]; PUSHB[0] 5; SRP1[]; EIF[]; '
-        'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];', 0)
+    # compiler78: 未知 RP 間接参照は TH109 (旧期待受理は
+    # 残FAIL固定)。
+    for name, asm in [
+            ('glyph入口 RP1未知',
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];'),
+            ('glyph片枝のみSRP1=5',
+             'MPPEM[]; IF[]; PUSHB[0] 5; SRP1[]; EIF[]; '
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];'),
+    ]:
+        r, _maxp = probe(asm)
+        check(f"compiler78: {name} は TH109",
+              r.codes == ['TH109'] and not r.font_bytes,
+              f"({r.codes}, resource={r.resource.get('twilight')})")
 
     # --- 非計上・残FAIL・上界の非証明範囲 ---
     for name, asm, want in [
@@ -355,13 +365,19 @@ def main() -> int:
         f'glyph("H") {{ {MALIGN} }}', mp.ModifyConfig())
     check("Modify: prep入口RP1=0で要求1",
           prog.max_twilight == 1, f"({prog.max_twilight})")
-    prog = srcmod.program_from_source(
-        font_in,
-        'glyph("H") { unsafe(AllowStackGlitch) { asm { '
-        'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1]; } } '
-        f'{MALIGN} }}', mp.ModifyConfig())
-    check("Modify残FAIL: glyph入口RP1未知で要求0",
-          prog.max_twilight == 0, f"({prog.max_twilight})")
+    # compiler78: Modify でも glyph 入口 RP1 未知は TH109
+    # (旧期待 要求0受理は残FAIL固定)。
+    code = None
+    try:
+        srcmod.program_from_source(
+            font_in,
+            'glyph("H") { unsafe(AllowStackGlitch) { asm { '
+            'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1]; } } '
+            f'{MALIGN} }}', mp.ModifyConfig())
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', None)
+    check("compiler78: Modify glyph入口RP1未知は TH109",
+          code == 'TH109', f"({code})")
     with tempfile.TemporaryDirectory() as td:
         out = str(Path(td) / 'out.ttf')
         srcmod.modify_source(
