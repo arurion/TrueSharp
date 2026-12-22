@@ -487,10 +487,13 @@ def main() -> int:
     check('stub instructionLength=32768 -> 受理 (uint16)',
           mp._check_num_glyphs(stub_font(
               big_instr, [0, len(big_instr)])) is None)
-    check('stub var複合 (輪郭数-2) -> 受理 (残FAIL境界)',
-          mp._check_num_glyphs(stub_font(
-              header(-2) + b'\x01' * 20,
-              [0, 30])) is None)
+    # compiler84: 輪郭数-2以下は対象外として TH070
+    # (本弾で閉じる対象の旧期待追随。期待緩和ではない)。
+    expect_th070('stub var複合 (輪郭数-2) -> TH070 (compiler84)',
+                 lambda: mp._check_num_glyphs(stub_font(
+                     header(-2) + b'\x01' * 20,
+                     [0, 30])),
+                 '輪郭数 -2', '-2以下')
     check('stub glyf無し中間ずれ -> 受理 (残FAIL境界)',
           mp._check_num_glyphs(stub_font(
               None, [0, 66, 66, 92])) is None)

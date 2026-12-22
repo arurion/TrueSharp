@@ -1312,6 +1312,35 @@ class Compiler:
                   if ctx == 'glyph'
                   else self._ASM_STATE_UNKNOWN)
             for ctx in ('glyph', 'prep', 'fn')}
+        # Proven entry stack depth per context (compiler84):
+        # DEPTH reads the physical stack, so its exact value
+        # is the tracked depth only where the entry depth is
+        # proven -- Standalone prep/glyph (VM initial empty
+        # stack, balanced generated phases) and a Modify
+        # replace prep/glyph (modify/source passes the
+        # 'depth' map).  A fn entry never proves it (the
+        # caller's expression operands sit below the frame:
+        # measured, a fn DEPTH used as an SHC contour was
+        # proven 0 while an expression call site left depth
+        # 2, so contour 2 was emitted for a one-contour
+        # glyph), and neither does a Modify keep-append
+        # prep/glyph, whose kept prefix may leave any
+        # residual under the GS_INIT (GS proof is not stack
+        # proof).  There DEPTH is the interval
+        # [tracked depth, unproven] instead of a constant
+        # (the raw-column lower bound of compiler43), so
+        # every downstream interval proof (contour TH108,
+        # point TH025, zone TH109, CVT TH105, RP, loop /
+        # delta count and CINDEX/MINDEX TH115, WS/RS slot
+        # classification) sees the unproven upper end; a
+        # CLEAR on every path through the block restores
+        # the exact depth for the rest of that block.
+        depth_map = entry_states.get('depth') or {}
+        self.depth_exact = {
+            ctx: bool(depth_map.get(
+                ctx, not asm_call_unknown
+                if ctx in ('glyph', 'prep') else False))
+            for ctx in ('glyph', 'prep', 'fn')}
         # Modify Profile: glyph names that exist in the input font
         # (post names and cmap characters) resolve kerning /
         # metrics / compose component references even without a
@@ -7123,7 +7152,8 @@ class Compiler:
         return (parts[0], parts[1], parts[2])
 
     def _asm_loop_exits(self, kind, header, inner, head,
-                        asm_fns, capture=None):
+                        asm_fns, capture=None,
+                        depth_exact=False):
         """Exits of a while/for loop whose head state (after
         any for-init, before cond) is `head` (compiler33).
         cond re-evaluates at every head arrival and once
@@ -7152,7 +7182,8 @@ class Compiler:
             cstate = self._asm_expr_transition(
                 cond, head, asm_fns) if cond else head
             body_exits = self._asm_seq_exits(
-                inner, cstate, asm_fns, capture)
+                inner, cstate, asm_fns, capture,
+                depth_exact=depth_exact)
             arrivals = self._asm_join_maybe(
                 body_exits['fall'], body_exits['continue'])
             if arrivals is not None and update:
@@ -7179,7 +7210,7 @@ class Compiler:
                 'return': body_exits['return']}
 
     def _asm_seq_exits(self, toks, state, asm_fns,
-                       capture=None):
+                       capture=None, depth_exact=False):
         """Exits of a complete token sequence (compiler32
         branchwise gap evaluation; compiler33 exit kinds,
         header modelling, short-circuit may-resets and
@@ -7338,7 +7369,8 @@ class Compiler:
                 (_net, _peak, known, _under, _fd, exit_loop,
                  exit_round) = self._asm_stack_effect(
                      toks[i + 2:end - 1], entry_loop=entry[0],
-                     entry_round=entry[2], zstate=zstate)
+                     entry_round=entry[2], zstate=zstate,
+                     depth_exact=depth_exact)
                 exits['fall'] = (exit_loop,
                                  tuple(zstate['zp']),
                                  exit_round,
@@ -7366,7 +7398,8 @@ class Compiler:
                 head = self._asm_expr_transition(
                     header, exits['fall'], asm_fns)
                 then_exits = self._asm_seq_exits(
-                    inner, head, asm_fns, capture)
+                    inner, head, asm_fns, capture,
+                    depth_exact=depth_exact)
                 if end < len(toks) \
                         and toks[end].text == 'else':
                     if end + 1 < len(toks) and \
@@ -7376,7 +7409,8 @@ class Compiler:
                             return unknown_all()
                         else_exits = self._asm_seq_exits(
                             toks[end + 2:eend - 1], head,
-                            asm_fns, capture)
+                            asm_fns, capture,
+                            depth_exact=depth_exact)
                         i = eend
                     elif end + 1 < len(toks) and \
                             toks[end + 1].text == 'if':
@@ -7386,7 +7420,8 @@ class Compiler:
                             return unknown_all()
                         else_exits = self._asm_seq_exits(
                             toks[end + 1:stmt_end], head,
-                            asm_fns, capture)
+                            asm_fns, capture,
+                            depth_exact=depth_exact)
                         i = stmt_end
                     else:
                         return unknown_all()
@@ -7407,24 +7442,29 @@ class Compiler:
                 parts[0], exits['fall'], asm_fns) \
                 if parts[0] else exits['fall']
             loop_exits = self._asm_loop_exits(
-                text, header, inner, head, asm_fns, capture)
+                text, header, inner, head, asm_fns, capture,
+                depth_exact=depth_exact)
             exits['fall'] = loop_exits['fall']
             merge_into(loop_exits)
             i = end
         return exits
 
-    def _asm_gap_seq(self, toks, state, asm_fns):
+    def _asm_gap_seq(self, toks, state, asm_fns,
+                     depth_exact=False):
         """Fallthrough state after a token sequence, or
         unknown when no fallthrough path exists (the next
         block is unreachable on every path, or only reached
         via a break/continue/return whose target state is
         not modelled here)."""
-        fall = self._asm_seq_exits(toks, state, asm_fns)['fall']
+        fall = self._asm_seq_exits(
+            toks, state, asm_fns,
+            depth_exact=depth_exact)['fall']
         return fall if fall is not None \
             else self._ASM_STATE_UNKNOWN
 
     def _asm_gap_transition(self, gap, state, asm_fns,
-                            skip=frozenset()):
+                            skip=frozenset(),
+                            depth_exact=False):
         """Loop/ZP/round state after the non-asm tokens
         between two asm blocks (compiler30; conditional
         transitions and the round component compiler32;
@@ -7435,9 +7475,11 @@ class Compiler:
         if skip:
             return self._asm_expr_transition(
                 gap, state, asm_fns, skip)
-        return self._asm_gap_seq(gap, state, asm_fns)
+        return self._asm_gap_seq(gap, state, asm_fns,
+                                 depth_exact=depth_exact)
 
-    def _asm_compose_segments(self, segments, state, asm_fns):
+    def _asm_compose_segments(self, segments, state, asm_fns,
+                              depth_exact=False):
         """Exits of composed ('seq', toks) / ('expr', toks)
         segments (compiler33): fallthrough threads through,
         break/continue/return accumulate per kind."""
@@ -7451,7 +7493,8 @@ class Compiler:
                     toks, exits['fall'], asm_fns)
                 continue
             other = self._asm_seq_exits(
-                toks, exits['fall'], asm_fns)
+                toks, exits['fall'], asm_fns,
+                depth_exact=depth_exact)
             exits['fall'] = other['fall']
             for k in ('break', 'continue', 'return'):
                 exits[k] = self._asm_join_maybe(
@@ -7580,6 +7623,7 @@ class Compiler:
           compiler33, break/continue/return exits and
           resetting while/for headers.
         """
+        depth_exact = self.depth_exact.get(rkey[0], False)
         rec = self._asm_state.get(rkey)
         first = rec is None
         if first:
@@ -7606,7 +7650,8 @@ class Compiler:
 
         def gap_fall(upto, st):
             return self._asm_seq_exits(
-                body[cursor:upto], st, asm_fns)['fall']
+                body[cursor:upto], st, asm_fns,
+                depth_exact=depth_exact)['fall']
 
         def header_entry(element, brace, st):
             """(entry_state, head_state) after entering the
@@ -7659,7 +7704,8 @@ class Compiler:
                     element, self._ASM_STATE_UNKNOWN)
                 else_fall = self._asm_seq_exits(
                     body[else_sp[0] + 1:else_sp[1] - 1],
-                    entry_state, asm_fns)['fall']
+                    entry_state, asm_fns,
+                    depth_exact=depth_exact)['fall']
                 state = self._asm_join_maybe(
                     then_fall, else_fall)
                 if state is None:
@@ -7691,7 +7737,8 @@ class Compiler:
                     return self._ASM_STATE_UNKNOWN
                 loop_exits = self._asm_loop_exits(
                     kind, body[element[1] + 1:brace],
-                    body[brace + 1:end - 1], head, asm_fns)
+                    body[brace + 1:end - 1], head, asm_fns,
+                    depth_exact=depth_exact)
                 state = loop_exits['fall']
                 if state is None:
                     state = self._ASM_STATE_UNKNOWN
@@ -7727,14 +7774,16 @@ class Compiler:
                 if if_sp is None:
                     return self._ASM_STATE_UNKNOWN
                 before = self._asm_gap_transition(
-                    body[cursor:if_element[1]], state, asm_fns)
+                    body[cursor:if_element[1]], state, asm_fns,
+                    depth_exact=depth_exact)
                 entry_state, _head = header_entry(
                     if_element, if_sp[0], before)
                 rec['entry'][if_element] = entry_state
                 rec['then_exit'][if_element] = \
                     self._asm_seq_exits(
                         body[if_sp[0] + 1:if_sp[1] - 1],
-                        entry_state, asm_fns)['fall']
+                        entry_state, asm_fns,
+                        depth_exact=depth_exact)['fall']
                 rec['entry'][element] = entry_state
                 state = entry_state
                 cursor = brace + 1
@@ -7752,7 +7801,8 @@ class Compiler:
                 cursor = brace + 1
                 continue
             before = self._asm_gap_transition(
-                body[cursor:element[1]], state, asm_fns)
+                body[cursor:element[1]], state, asm_fns,
+                depth_exact=depth_exact)
             entry_state, head = header_entry(
                 element, brace, before)
             rec['entry'][element] = entry_state
@@ -7786,7 +7836,8 @@ class Compiler:
             # full reset, and a conditional call joins with
             # the unknown entry and proves nothing.
             gap_state = self._asm_gap_transition(
-                body[cursor:span[0]], state, asm_fns)
+                body[cursor:span[0]], state, asm_fns,
+                depth_exact=depth_exact)
             if entry in (self._ASM_STATE_INIT,
                          self._ASM_STATE_RESET):
                 # Proven context entry (compiler38; prep/fn
@@ -7795,7 +7846,8 @@ class Compiler:
                         gap_state[3])
             return gap_state
         return self._asm_gap_transition(
-            body[cursor:span[0]], state, asm_fns)
+            body[cursor:span[0]], state, asm_fns,
+            depth_exact=depth_exact)
 
     def _asm_loop_segments(self, body, path, span):
         """(loop_element, header_toks, prefix_segments,
@@ -7873,7 +7925,8 @@ class Compiler:
                 prefix, suffix)
 
     def _asm_loop_next_entry(self, body, path, span, entry,
-                             exit_state, asm_fns, head0):
+                             exit_state, asm_fns, head0,
+                             depth_exact=False):
         """Proven entry state of an asm block on later
         iterations of its enclosing loop (compiler33), or
         `entry` itself when no later iteration can reach the
@@ -7900,7 +7953,8 @@ class Compiler:
             return self._ASM_STATE_UNKNOWN
         _init, cond, update = parts
         suffix_exits = self._asm_compose_segments(
-            suffix, exit_state, asm_fns)
+            suffix, exit_state, asm_fns,
+            depth_exact=depth_exact)
         arrivals = self._asm_join_maybe(
             suffix_exits['fall'], suffix_exits['continue'])
         # Prefix continue on the first iteration also reaches
@@ -7909,7 +7963,8 @@ class Compiler:
         first_prefix = self._asm_compose_segments(
             prefix,
             self._asm_expr_transition(cond, head0, asm_fns)
-            if cond else head0, asm_fns)
+            if cond else head0, asm_fns,
+            depth_exact=depth_exact)
         head = self._asm_join_maybe(
             arrivals, first_prefix['continue'])
         if head is None:
@@ -7924,7 +7979,8 @@ class Compiler:
                 reentry = self._asm_expr_transition(
                     cond, reentry, asm_fns)
             prefix_exits = self._asm_compose_segments(
-                prefix, reentry, asm_fns)
+                prefix, reentry, asm_fns,
+                depth_exact=depth_exact)
             next_entry = prefix_exits['fall']
             new_head = self._asm_join_maybe(
                 head, prefix_exits['continue'])
@@ -7936,7 +7992,8 @@ class Compiler:
         return next_entry if next_entry is not None else entry
 
     def _asm_nested_loop_entry(self, body, path, span,
-                               exit_state, asm_fns, head0):
+                               exit_state, asm_fns, head0,
+                               depth_exact=False):
         """Joined entry state of an asm block over every
         iteration of two or more enclosing loops
         (compiler35), or unknown when unmodelled.
@@ -7988,7 +8045,8 @@ class Compiler:
                    'entry': None, 'unmodelled': False}
         self._asm_loop_exits(
             element[0], body[element[1] + 1:brace],
-            body[brace + 1:end - 1], head0, asm_fns, capture)
+            body[brace + 1:end - 1], head0, asm_fns, capture,
+            depth_exact=depth_exact)
         if capture['unmodelled'] or capture['entry'] is None:
             return self._ASM_STATE_UNKNOWN
         return capture['entry']
@@ -8085,7 +8143,9 @@ class Compiler:
                             inner, accesses, unknown, zstate,
                             entry_depth=entry_depth,
                             entry_loop=loop_in,
-                            entry_round=round_in)
+                            entry_round=round_in,
+                            depth_exact=self.depth_exact.get(
+                                ctx, False))
                     exit_state = (exit_loop,
                                   tuple(zstate['zp']),
                                   exit_round,
@@ -8130,12 +8190,16 @@ class Compiler:
                                 self._asm_loop_next_entry(
                                     body, path, span,
                                     entry_state, exit_state,
-                                    asm_fns, head0)
+                                    asm_fns, head0,
+                                    depth_exact=self.depth_exact
+                                    .get(ctx, False))
                         else:
                             next_entry = \
                                 self._asm_nested_loop_entry(
                                     body, path, span,
-                                    exit_state, asm_fns, head0)
+                                    exit_state, asm_fns, head0,
+                                    depth_exact=self.depth_exact
+                                    .get(ctx, False))
                         joined = self._asm_join_state(
                             entry_state, next_entry)
                         if joined == entry_state:
@@ -8989,7 +9053,8 @@ class Compiler:
 
     def _asm_analyze(self, instrs, stack, loop_const, accesses=None,
                      unknown=None, zstate=None, rstate=None,
-                     bounds=None, lowers=None):
+                     bounds=None, lowers=None,
+                     depth_exact=False):
         """Abstract interpretation over [(name,args)].
 
         Stack elements are int constants or None (unknown);
@@ -9006,7 +9071,16 @@ class Compiler:
         keeps applying instead of a TH116 reclassification
         of a form the guard already makes safe).
         Returns (stack, loop_const, known, underflow, peak,
-        bounds, lowers).
+        bounds, lowers, depth_exact).  depth_exact says the
+        physical stack depth at entry is the tracked depth
+        (compiler84; see Compiler.__init__), so DEPTH is
+        that exact constant; otherwise DEPTH is only the
+        interval [tracked depth, unproven], the tracked
+        depth being a lower bound because the unproven
+        entry residue below it is non-negative.  A CLEAR
+        executed on every path restores exactness for the
+        rest of the block; an unknown-effect instruction
+        or an IF merge of unequal depths loses it.
         When accesses is a list, each WS[]/RS[] appends
         (kind, slot) with the statically known slot (int) or None
         for a dynamic/unknown slot, in analysis order;
@@ -9474,12 +9548,17 @@ class Compiler:
                     z2['point_refs'] = zstate['point_refs']
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
-                s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
-                    then, stack, loop_const, accesses, unknown, z1,
-                    r1, bounds, lowers)
-                s2, l2, k2, u2, p2, b2, lo2 = self._asm_analyze(
-                    els, stack, loop_const, accesses, unknown, z2,
-                    r2, bounds, lowers)
+                s1, l1, k1, u1, p1, b1, lo1, d1 = \
+                    self._asm_analyze(
+                        then, stack, loop_const, accesses,
+                        unknown, z1, r1, bounds, lowers,
+                        depth_exact=depth_exact)
+                s2, l2, k2, u2, p2, b2, lo2, d2 = \
+                    self._asm_analyze(
+                        els, stack, loop_const, accesses,
+                        unknown, z2, r2, bounds, lowers,
+                        depth_exact=depth_exact)
+                depth_exact = d1 and d2
                 round_mode = r1['mode'] \
                     if r1['mode'] == r2['mode'] else None
                 if zstate is not None:
@@ -9493,6 +9572,7 @@ class Compiler:
                 peak = max(peak, p1, p2)
                 if len(s1) != len(s2):
                     known = False; unk('if-merge-mismatch')
+                    depth_exact = False
                     stack = [None] * max(len(s1), len(s2))
                     bounds = [None] * len(stack)
                     lowers = [None] * len(stack)
@@ -9521,7 +9601,8 @@ class Compiler:
                 known = False; unk(name.lower() + '-unknown')
                 continue
             if name == 'CLEAR':
-                stack = []; bounds = []; lowers = []; continue
+                stack = []; bounds = []; lowers = []
+                depth_exact = True; continue
             if name == 'SLOOP':
                 v = effval(pop(1)[0], popped_lowers[0],
                         popped_bounds[0])
@@ -9554,6 +9635,7 @@ class Compiler:
                     zone0_rp_ref(0, 0)
                 if loop_const is None:
                     known = False; unk('loop-count')
+                    depth_exact = False
                 else:
                     vals = pop(loop_const
                                + (1 if name == 'SHPIX' else 0))
@@ -9597,6 +9679,7 @@ class Compiler:
                                       bpt, lpt)
                 else:
                     known = False; unk('delta-count')
+                    depth_exact = False
                 continue
             if name in ('CALL', 'LOOPCALL'):
                 pop(1)
@@ -9617,9 +9700,17 @@ class Compiler:
             if name in ('JMPR', 'JROT', 'JROF'):
                 pop(1 if name == 'JMPR' else 2)
                 known = False; unk('jump')
+                depth_exact = False
                 continue
             if name == 'DEPTH':
-                push(len(stack)); continue
+                if depth_exact:
+                    push(len(stack))
+                else:
+                    # compiler84: the caller / kept-prefix
+                    # residue below the tracked stack is
+                    # unproven, so only the lower bound is.
+                    push(None, None, len(stack))
+                continue
             if name == 'DUP':
                 v = pop(1)[0]
                 bv, lv = popped_bounds[0], popped_lowers[0]
@@ -9939,11 +10030,13 @@ class Compiler:
             peak = max(peak, len(stack))
         if rstate is not None:
             rstate['mode'] = round_mode
-        return stack, loop_const, known, under, peak, bounds, lowers
+        return (stack, loop_const, known, under, peak,
+                bounds, lowers, depth_exact)
 
     def _asm_stack_effect(self, toks, accesses=None, unknown=None,
                           zstate=None, entry_depth=0,
-                          entry_loop=1, entry_round=None):
+                          entry_loop=1, entry_round=None,
+                          depth_exact=False):
         """-> (net, peak, known, underflow, final_depth,
         exit_loop, exit_round), with net relative to
         entry_depth and
@@ -10000,9 +10093,10 @@ class Compiler:
                 instrs.append((name, args))
         rstate = {'mode': entry_round}
         stack, exit_loop, known, under, peak, _bounds, \
-            _lowers = self._asm_analyze(
+            _lowers, _dexact = self._asm_analyze(
                 instrs, [None] * entry_depth, entry_loop,
-                accesses, unknown, zstate, rstate)
+                accesses, unknown, zstate, rstate,
+                depth_exact=depth_exact)
         return (len(stack) - entry_depth, peak, known, under,
                 len(stack), exit_loop, rstate['mode'])
 

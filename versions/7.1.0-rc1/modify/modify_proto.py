@@ -1033,8 +1033,10 @@ def _check_loca_intervals(font: TTFont, values, source,
     グリフ間ゼロパディング (長さ不問)・長形式の奇数
     オフセットは既存受理として維持する。区間が偶然その
     まま有効な別グリフとして読める形は実在グリフと区別
-    できず、輪郭数-2以下 (var複合等) の消費長は証明
-    できないため、どちらも残FAILとする。生 glyf が読め
+    できず残FAILとする。輪郭数-2以下は compiler84 で
+    TH070 とする (下記 _check_num_glyphs 参照。-2 は
+    var複合で可変フォントの構造、-3以下は未定義であり、
+    どちらも本プロファイルの対象外である)。生 glyf が読め
     ない構築形では本判定を行わず残FAILとする (compiler81
     の末尾整合と同じ境界)。未実体化の lazy 入力は loca・
     glyf を実体化せず生バイト列だけを見る。正常入力の
@@ -1134,7 +1136,10 @@ def _check_loca_intervals(font: TTFont, values, source,
                 if pos > length:
                     fail("複合グリフの命令列が切断")
         else:
-            continue    # var複合等は消費長を証明できず残FAIL
+            # compiler84: 輪郭数-2以下 (-2 var複合・-3以下
+            # 未定義) は対象外構造として TH070 とする。
+            fail(f"輪郭数 {n_contours} が -2以下 "
+                 "(var複合・未定義) で対象外")
         if pos < length and any(raw[pos:]):
             fail(f"グリフデータの後に非ゼロバイト "
                  f"{length - pos}B が残り、隣接グリフの"
@@ -1249,8 +1254,8 @@ def _check_loca_values(font: TTFont, values, loc_format: int,
     内部と食い違う形) も同じ判定に含めた
     (_check_loca_intervals。各区間のグリフデータ消費長が
     区間内に収まり残りがゼロパディングのみであること)。
-    輪郭数-2以下 (var複合等) の消費長は証明できず
-    残FAILとする。
+    輪郭数-2以下は compiler84 で TH070 とする
+    (_check_num_glyphs 参照)。
 
     compiler83 で、生 glyf が読めない構築形の中間ずれ・
     末尾整合も同じ判定に含めた。実測 (是正前): 実態
@@ -1492,11 +1497,45 @@ def _check_num_glyphs(font: TTFont) -> None:
     含めた (宣言区間が実体化済み glyf グリフの compile
     長以上であること。実測は _check_loca_values の
     docstring 参照)。グリフ順・
-    compile 長が証明できない構築形、輪郭数-2以下
-    (var複合等) の消費長、区間が偶然有効な別グリフと
-    して読める形は証明できず残FAILとする。未実体化の
-    lazy 入力は loca・glyf を実体化せず生バイト列だけを
-    見る。正常入力の生成バイトは不変である。
+    compile 長が証明できない構築形、区間が偶然有効な
+    別グリフとして読める形は証明できず残FAILとする。
+    未実体化の lazy 入力は loca・glyf を実体化せず生
+    バイト列だけを見る。正常入力の生成バイトは不変で
+    ある。
+
+    compiler84 で、輪郭数-2以下のグリフも同じ判定に
+    含めた。候補の実体化済み post の numGlyphs 欄
+    不整合は、形式2.0 の大きい側・形式4.0 の長さ違いが
+    実体化で情報自体が失われ正常形と区別できず (小さい
+    側の形式2.0 は既存 TH070)、安全側でない受理として
+    閉じられないため、同じ残FAILの輪郭数-2以下を選んだ。
+    実測 (是正前): 生 glyf の H ヘッダ輪郭数を -2・-3・
+    -4・-32768 にしたファイルは open_input を素通りし
+    modify_file・直接 make_plan・program_from_source が
+    未捕捉 IndexError/struct.error となった。正規の
+    var複合 (輪郭数-2、軸数0の部品2件で区間ちょうど) も
+    modify_file は保持したが modify_source は未捕捉
+    NotImplementedError であった。直接 TTFont で展開済み
+    グリフの numberOfContours を -2・-3 にした形と
+    属性だけ書き換えた形は make_plan・plan_bases・
+    generate_payload を素通りし、保存時に未捕捉
+    AttributeError か輪郭数-3 のままの不正出力となった。
+    輪郭数-2 は var複合で可変フォントの構造であり
+    (fvar・バリエーションテーブルは対象外として既に
+    TH070)、-3以下は未定義であるため、消費長を証明
+    して保持するのではなく対象外構造として既存コード
+    TH070 (新規診断なし) で全入口 (open_input・
+    make_plan・apply_modify・plan_bases・
+    generate_payload・program_from_source) 共通に、
+    部分変更前に止める。判定は生 glyf 区間ヘッダ
+    (_check_loca_intervals) と、実体化済み glyf で
+    グリフ順が証明できる範囲のグリフ実体
+    (numberOfContours 属性・未展開 data 先頭のどちらか
+    が -2以下) である。空グリフ・輪郭数0・単純・複合
+    (-1)・グリフ順に無い余分な辞書項目・lazy 正常入力
+    は既存受理のまま、正常入力の生成バイトは不変で
+    ある。グリフ順が証明できない実体化済み形の輪郭数
+    は残FAILとする。
     """
     for tag in ("head", "maxp", "loca"):
         if tag not in font:
@@ -1662,26 +1701,71 @@ def _check_num_glyphs(font: TTFont) -> None:
                 f"maxp.numGlyphs={num_glyphs} と一致せず"
                 "構造として読めない")
     tables = getattr(font, "tables", {}) or {}
-    glyf_table = tables.get("glyf")
+    glyf_table = tables.get("glyf") \
+        if isinstance(tables, dict) else None
+    if glyf_table is None and isinstance(font, dict):
+        glyf_table = font.get("glyf")    # stub 辞書形
     if glyf_table is not None:
         glyphs = getattr(glyf_table, "glyphs", missing)
-        if not isinstance(glyphs, dict):
+        if glyphs is missing and isinstance(font, dict):
+            glyphs = None    # stub 生データ形は区間判定のみ
+        if glyphs is not None and not isinstance(glyphs, dict):
             raise ModifyError(
                 TH070,
                 "glyf.glyphs が辞書でなく構造として読めない")
-        if order is not None:
+        if order is not None and glyphs is not None \
+                and not isinstance(font, dict):
             absent = [name for name in order if name not in glyphs]
             if absent:
                 raise ModifyError(
                     TH070,
                     f"glyf にグリフ {absent[0]!r} がなく"
                     "構造として読めない")
-        elif len(glyphs) < num_glyphs:
+        elif glyphs is not None and not isinstance(font, dict) \
+                and len(glyphs) < num_glyphs:
             raise ModifyError(
                 TH070,
                 f"glyf.glyphs 件数 {len(glyphs)} が "
                 f"maxp.numGlyphs={num_glyphs} より少なく"
                 "構造として読めない")
+        # compiler84: 実体化済みグリフの輪郭数-2以下
+        # (var複合・未定義) も TH070 とする。生 glyf 区間
+        # ヘッダは _check_loca_intervals が判定済みだが、
+        # 実体化後に書き換えられた形・構築形はここで見る。
+        # グリフ順はキャッシュ・glyf/post の一時属性で
+        # 証明できる範囲だけ判定し、余分な辞書項目は
+        # 対象外とする (既存境界)。
+        glyph_order = order
+        if glyph_order is None:
+            glyph_order = getattr(glyf_table, "glyphOrder", None)
+        if glyph_order is None and isinstance(tables, dict):
+            post_table = tables.get("post")
+            glyph_order = getattr(post_table, "glyphOrder", None)
+        if glyphs is not None \
+                and isinstance(glyph_order, (list, tuple)) \
+                and len(glyph_order) == num_glyphs \
+                and all(isinstance(name, str)
+                        for name in glyph_order) \
+                and all(name in glyphs for name in glyph_order):
+            for gid, name in enumerate(glyph_order):
+                glyph = glyphs[name]
+                counts = []
+                data = getattr(glyph, "data", None)
+                if isinstance(data, (bytes, bytearray)) \
+                        and len(data) >= 2:
+                    counts.append(
+                        struct.unpack_from(">h", data, 0)[0])
+                value = getattr(glyph, "numberOfContours", None)
+                if isinstance(value, int) \
+                        and not isinstance(value, bool):
+                    counts.append(value)
+                bad = [count for count in counts if count <= -2]
+                if bad:
+                    raise ModifyError(
+                        TH070,
+                        f"gid={gid} のグリフ {name!r} の輪郭数 "
+                        f"{bad[0]} が -2以下 (var複合・未定義) "
+                        "で対象外であり構造として読めない")
 
 
 # maxp Version 1.0 の numGlyphs 以外の宣言欄 (いずれも uint16)。

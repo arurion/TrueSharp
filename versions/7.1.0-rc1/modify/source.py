@@ -653,7 +653,16 @@ def _entry_states(config, src: str) -> dict:
                 and _prep_payload_nonempty(src))))
     return {'glyph': glyph,
             'prep': prep_mode in ('replace', 'keep-append'),
-            'fn': True}
+            'fn': True,
+            # 入口スタック深度の証明 (compiler84)。GS 証明とは
+            # 別で、keep-append の保持部は GS_INIT の下に任意の
+            # 残余を残し得るため DEPTH の正確値は証明できない。
+            # replace の prep/グリフは VM 初期の空スタックから
+            # 始まる。fn は呼出側の式オペランドが下に残るため
+            # 常に証明できない。
+            'depth': {'glyph': glyph_mode == 'replace',
+                      'prep': prep_mode == 'replace',
+                      'fn': False}}
 
 
 def program_from_source(font, src: str, config=None) -> gen.Program:
