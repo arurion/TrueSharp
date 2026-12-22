@@ -594,11 +594,12 @@ def open_input(path: str | Path,
     upem = font["head"].unitsPerEm
     if not (16 <= upem <= 16384):
         raise ModifyError(TH070, f"unitsPerEm={upem} が範囲外 (16..16384)")
-    # compiler62: numberOfHMetrics/numberOfVMetrics が構造不正な
-    # 入力は、metrics を読む経路 (ソース metrics 指定・Payload
-    # metrics の実体化) が未捕捉例外で落ち、読まない経路は
-    # metrics の読めない出力を黙って生成していた。生長から
-    # 一意に定まる宣言はここで修復し、定まらない形は TH070。
+    # compiler62/63: numberOfHMetrics/numberOfVMetrics が構造
+    # 不正な入力は、metrics を読む経路 (ソース metrics 指定・
+    # Payload metrics の実体化) が未捕捉例外で落ち、読まない
+    # 経路は metrics の読めない出力を黙って生成していた。
+    # 生長から一意に定まる宣言はここで修復し、定まらない形と
+    # 長さ36Bでない hhea/vhea は TH070。
     _repair_metrics_count(font)
     # 輪郭数0グリフ埋め込み命令は fontTools 展開で消えるため、生
     # バイト列のうちに捕捉する。解釈できない埋め込みは TH070。
@@ -881,9 +882,33 @@ def _repair_metrics_count(font: TTFont) -> int:
     構造として読めない入力として TH070 で止める (仕様5.7.1節
     の loca 切断・glyf 切断と同扱い)。メトリクスが実体化済み
     の形は保存時の再コンパイルが宣言を再計算するため触れない。
-    片方だけのテーブル (vhea のみ等) と、宣言欄自体が読めない
-    切断 hhea/vhea は数えず残FAILとする。
+    片方だけのテーブル (vhea のみ等) は数えず残FAILとする。
+
+    compiler63: hhea/vhea 自体の長さが固定長36Bでない形
+    (切断・過長) も同じく止める。実測 (是正前): チェックサム
+    まで整合させた hhea 20B/35B/0B・vhea 20B/0B と、挿入で
+    作った hhea/vhea 40B はそのまま受理・生成され、出力の
+    当該テーブルは fontTools で読むと struct.error
+    (unpack requires a buffer of 36 bytes) となった。欠けた
+    欄 (ascender 等) や余分バイトの意味は生長から一意に
+    定まらないため修復せず、構造として読めない入力として
+    TH070 とする (新規診断コードなし)。実体化済みの
+    hhea/vhea は保存時に36Bへ再コンパイルされるため触れず、
+    生バイト列が読めない形 (reader 無し等) は証明できない
+    ため残FAILとする。システムフォント1,845件で hhea は
+    全件36B、vhea を持つ3件も全件36Bである。
     """
+    # 長さ検査はグリフ数や metrics テーブルの有無に依存しない
+    # (vmtx の無い切断 vhea も出力に残れば読めないため)。
+    for head_tag in ("hhea", "vhea"):
+        if head_tag not in font:
+            continue
+        _head, head_raw = _table_state(font, head_tag)
+        if head_raw is not None and len(head_raw) != 36:
+            raise ModifyError(
+                TH070,
+                f"{head_tag} テーブル長 {len(head_raw)}B が"
+                "固定長36Bでなく構造として読めない")
     repaired = 0
     try:
         num_glyphs = len(font.getGlyphOrder())
@@ -902,10 +927,11 @@ def _repair_metrics_count(font: TTFont) -> int:
             continue        # 実体化済みは保存時に再計算される
         if head is not None:
             declared = getattr(head, attr, None)
-        elif head_raw is not None and len(head_raw) >= 36:
+        elif head_raw is not None:
+            # 長さ36Bは上の検査で保証される。
             declared = struct.unpack_from(">H", head_raw, 34)[0]
         else:
-            continue        # 切断 hhea/vhea は残FAIL
+            continue        # 生バイト列が読めない形は残FAIL
         if not isinstance(declared, int):
             continue
         if 1 <= declared <= num_glyphs and len(metrics_raw) >= \
@@ -933,7 +959,8 @@ def _hmtx_metrics(font: TTFont, order: list):
     hhea.numberOfHMetrics から読む (末尾グリフは最後の advance を
     共有し lsb のみを持つ)。numberOfHMetrics が 0・グリフ数超過・
     生バイト列不足の形は compiler62 で宣言修復または TH070 と
-    なるため、ここに残るのは切断 hhea 等の証明不能形のみで、
+    なるため、ここに残るのは生バイト列が読めない形等の
+    証明不能形のみで、
     その場合は数えず残FAILとする。
     """
     hmtx, raw = _table_state(font, "hmtx")
@@ -997,8 +1024,9 @@ def _metrics_requirements(font: TTFont) -> tuple:
     (システムフォント1,844件中 usWinAscent が yMax 未満468件・
     usWinDescent が -yMin 未満560件) 対象外とする。切断した
     グリフヘッダ (1〜9バイト)・bbox 属性の無い展開済みグリフ・
-    証明できない hmtx (切断 hhea 等。numberOfHMetrics 不正自体は
-    compiler62 で修復または TH070) は数えず残FAILと
+    証明できない hmtx (生バイト列が読めない形等。
+    numberOfHMetrics 不正自体は compiler62 で修復または TH070、
+    hhea 長不正は compiler63 で TH070) は数えず残FAILと
     する。minRightSideBearing/xMaxExtent の実態が int16 範囲外の
     形は欄へ書けないため頭打ちとし超過分は残る。
     """
@@ -4619,8 +4647,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 落とさない (TH069)。変更を始める前に判定し、部分変更を
     # 残さない。keep の対象指定競合 (TH073) も同じ理由で先に判定する。
     _check_dsig_font(font)
-    # compiler62: open_input を経ない直接 TTFont でも、構造不正な
-    # numberOfHMetrics/numberOfVMetrics を修復または TH070 とし、
+    # compiler62/63: open_input を経ない直接 TTFont でも、構造
+    # 不正な numberOfHMetrics/numberOfVMetrics を修復または
+    # TH070 とし、長さ36Bでない hhea/vhea を TH070 として、
     # metrics の読めない出力を黙って生成しない (冪等)。
     _repair_metrics_count(font)
     _check_zero_contour_glyph_instr(font, modes["glyph_instr"], payload)

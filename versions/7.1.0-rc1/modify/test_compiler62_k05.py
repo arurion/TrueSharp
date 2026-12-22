@@ -299,14 +299,23 @@ def main() -> int:
     check('stub 実体化済みmetrics+宣言0 -> 触れない',
           mp._repair_metrics_count(font) == 0
           and head.numberOfHMetrics == 0)
-    # 片方だけのテーブル・切断 hhea は残FAILとして触れない。
+    # 片方だけのテーブルは残FAILとして触れない。
     font = StubFont(['g0'], {'vhea': head_raw(0)})
     check('stub vheaのみ -> 触れない (残FAIL)',
           mp._repair_metrics_count(font) == 0)
+    # compiler63 追随 (計上強化方向): 切断 hhea は「触れない」
+    # から TH070 へ変わった。出力 hhea が読めないまま受理
+    # されていた安全側でない既存受理の是正であり、緩和では
+    # ない (詳細は test_compiler63_k05)。
     font = StubFont(['g0', 'g1', 'g2'],
                     {'hhea': bytes(20), 'hmtx': bytes(10)})
-    check('stub 切断hhea -> 触れない (残FAIL)',
-          mp._repair_metrics_count(font) == 0)
+    try:
+        mp._repair_metrics_count(font)
+        check('stub 切断hhea -> TH070 (compiler63)', False,
+              '(受理された)')
+    except mp.ModifyError as e:
+        check('stub 切断hhea -> TH070 (compiler63)',
+              e.code == mp.TH070, f"({e.code})")
     # h/v 両方不正なら両方修復する。
     font = StubFont(['g0', 'g1', 'g2'],
                     {'hhea': head_raw(0), 'hmtx': bytes(10),
