@@ -243,9 +243,13 @@ def main() -> int:
             ('ZP同一ブロック計上',
              'asm { PUSHB[0] 0; SZP2[]; PUSHB[0] 5; '
              'SHP[1]; }', 6),
+            # compiler79: 無界 MPPEM の SZP2 はゾーン番号
+            # [0,1] を証明できず TH109 になるため、未知
+            # ゾーン計上の形は証明できる MIN(MPPEM,1) で
+            # 確認する (計上値は不変)。
             ('ZP動的値計上',
-             'asm { MPPEM[]; SZP2[]; PUSHB[0] 5; '
-             'SHP[1]; }', 6),
+             'asm { MPPEM[]; PUSHB[0] 1; MIN[]; SZP2[]; '
+             'PUSHB[0] 5; SHP[1]; }', 6),
             ('ZP1計上なし', 'asm { PUSHB[0] 5; SHP[1]; }', 0)]:
         r = fullpath.compile_source(
             f'glyph("A") {{ unsafe(AllowStackGlitch) '
@@ -254,6 +258,16 @@ def main() -> int:
               r.codes == []
               and r.resource.get('twilight') == want_twilight,
               f"({r.codes}, {r.resource.get('twilight')})")
+    # compiler79: 旧「ZP動的値計上」の MPPEM そのままの
+    # SZP2 は、計上 6 点のままゾーン番号未証明で TH109。
+    r = fullpath.compile_source(
+        'glyph("A") { unsafe(AllowStackGlitch) { asm { '
+        'MPPEM[]; SZP2[]; PUSHB[0] 5; SHP[1]; } } '
+        f'{ALIGN} }}')
+    check("twilight: compiler79 無界SZP2はTH109・計上維持",
+          r.codes == ['TH109']
+          and r.resource.get('twilight') == 6,
+          f"({r.codes}, {r.resource.get('twilight')})")
 
     # 制御構造・介在文の状態遷移。
     for name, src, want in [

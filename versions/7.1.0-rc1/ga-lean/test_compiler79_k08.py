@@ -1,0 +1,1385 @@
+"""K08 compiler79 integration: share-nothing
+different-section pairs at line distance 471..482
+(main 451 / ambiguous 96), 483..494 (main 330 /
+ambiguous 104), 495..506 (main 557 / ambiguous 97)
+and 507..518 (main 393 / ambiguous 97), the next
+four different-section proximity tiers after the
+compiler78 distance 459..470 tier, adjudicated in
+four parallel self-contained slices
+(test_compiler79_k08_471482.py,
+test_compiler79_k08_483494.py,
+test_compiler79_k08_495506.py,
+test_compiler79_k08_507518.py; reports
+compiler79-k08-471482.md, compiler79-k08-483494.md,
+compiler79-k08-495506.md,
+compiler79-k08-507518.md) and integrated here into
+the generator and the Lean enumeration.
+Membership uses no df threshold, so the slices are
+df-independent given clause extraction.  The Lean
+share-nothing predicate expressibility established
+at compiler40 is re-verified here over both whole
+pair universes (0 mismatches).  Enumerated as
+shareNothingDiff471482CandidatePairs /
+ambShareNothingDiff471482CandidatePairs,
+shareNothingDiff483494CandidatePairs /
+ambShareNothingDiff483494CandidatePairs,
+shareNothingDiff495506CandidatePairs /
+ambShareNothingDiff495506CandidatePairs and
+shareNothingDiff507518CandidatePairs /
+ambShareNothingDiff507518CandidatePairs (chunk
+target 25, as in compiler40..78).  The predicate
+distance bounds are pinned in the Lean enumeration
+check below for the compiler78 and compiler79
+tiers (each def carries its own band, matching its
+pair list and non-vacuity theorem).
+
+Baseline: adjudication at spec SHA-256
+7642380076ef7e4406c130271a9ea3fc78b5e756e99266f356b417f4f70889d1
+(the compiler78 integration end state), clauses
+527, ambiguous segments 70.  At integration the
+spec edit (changelog 79) had moved the spec hash
+to
+b46b5d3138bb1116cef074ec0eb0e5061c40877b89f254195eb1ee4d1bc2cd01
+(MUST lines 300 unchanged); clause/segment counts,
+modality counts and all four slices' pair sets and
+shapes were re-verified mechanically identical
+after the move (slice tests re-run with the spec
+hash pin moved to the measured value; the pin move
+is not an expectation loosening) before the
+generator fold-in.
+
+Adjudication (every pair in the four bands read in
+the parallel slices; main pairs grouped by mustNot
+clause, ambiguous pairs by segment, members split
+into thematic-bucket subclusters, every rationale
+naming all its members, mechanically checked with
+zero omissions; the adjudication data are read from
+the four slice tests by AST literal extraction and
+re-checked here against the generator tiers;
+C = complementary/coordinated sides of one
+mechanism, D = different action/object, following
+the compiler22/40..78 calibration; confirmed
+contradictions 0 in these slices): main
+C 5 / D 451+330+552+393 = 1726 (the five C pairs
+are in the 495..506 slice, MAIN_C
+{211: [373], 427: [513], 428: [513],
+514: [425, 426]}), ambiguous
+C 0 / D 96+104+97+97 = 394.  Condition
+classes are main [247,194,7,3] / [184,141,5,0] /
+[272,277,6,2] / [205,188,0,0] and ambiguous
+[47,45,2,2] / [56,44,1,3] / [47,49,0,1] /
+[58,39,0,0]; the condition-class-2/3 pairs are D
+as adjudicated in the slice reports.  No duty in
+these bands requires the action its mustNot
+partner forbids, and no ambiguous reading waives
+its partner clause.
+
+Scope limits, stated plainly: this does NOT prove
+absence of obligation contradiction.  Share-nothing
+different-section pairs at line distance >= 519
+(main 26112 / ambiguous 7130), bare marker-less
+duties, the marked ambiguous form as an independent
+obligation against opposite clauses elsewhere, and
+may/should pairings remain UNADJUDICATED.  No
+GA/freeze/completion declaration.  rc64 frozen
+version untouched.
+"""
+import ast
+import collections
+import hashlib
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import extract_normative71 as norm  # noqa: E402
+import extract_semantic71 as ex  # noqa: E402
+
+LEAN = os.path.join(
+    HERE, "truesharp-7.1.0-rc1-semantic71-draft.lean")
+
+fails, count = [], 0
+
+
+def check(name, ok, detail=""):
+    global count
+    count += 1
+    print(f"{'PASS' if ok else 'FAIL'} {name}"
+          + (f" -- {detail}" if detail else ""))
+    if not ok:
+        fails.append(name)
+
+
+spec_text = open(ex.SPEC, encoding="utf-8").read()
+_ch, secs, clauses = ex.extract(spec_text)
+analysis = ex.codeless_analysis(clauses)
+amb, amb_marked, _amb_mention = ex.extract_ambiguous(
+    spec_text)
+amb_an = ex.ambiguous_analysis(clauses, amb, analysis)
+gated_low = ex.gated_low_surface_analysis(
+    clauses, amb, analysis)
+outside = ex.outside_same_line_analysis(
+    clauses, amb, analysis, amb_an)
+near = ex.share_nothing_near_analysis(clauses, amb)
+lean = open(LEAN, encoding="utf-8").read()
+lean_head = lean[:60000]
+
+TIERS = [("471482", 471, 482, 451, 96),
+         ("483494", 483, 494, 330, 104),
+         ("495506", 495, 506, 557, 97),
+         ("507518", 507, 518, 393, 97)]
+PRIOR_DIFF = [("near20", 386, 74), ("2134", 363, 86),
+              ("3544", 350, 114), ("4554", 377, 108),
+              ("5563", 356, 114), ("6471", 378, 98),
+              ("7279", 349, 90), ("8086", 336, 113),
+              ("8795", 317, 139), ("96104", 362, 115),
+              ("105112", 364, 116), ("113121", 373, 94),
+              ("122130", 357, 103), ("131139", 369, 113),
+              ("140151", 376, 83), ("152161", 346, 118),
+              ("162169", 326, 124), ("170176", 370, 102),
+              ("177183", 417, 80), ("184191", 386, 104),
+              ("192201", 370, 113), ("202210", 415, 73),
+              ("211219", 369, 99), ("220230", 386, 84),
+              ("231239", 398, 98), ("240248", 382, 102),
+              ("249258", 380, 120), ("259268", 364, 109),
+              ("269278", 353, 101), ("279287", 350, 123),
+              ("288296", 415, 141), ("297305", 342, 95),
+              ("306314", 301, 90), ("315323", 357, 93),
+              ("324332", 371, 103), ("333341", 341, 98),
+              ("342350", 525, 144), ("351359", 510, 204),
+              ("360368", 435, 146), ("369377", 356, 104),
+              ("378386", 381, 104), ("387395", 309, 96),
+              ("396404", 271, 96), ("405413", 355, 89),
+              ("414422", 289, 73), ("423434", 349, 96),
+              ("435446", 368, 133), ("447458", 453, 106),
+              ("459470", 490, 96)]
+SAME_SECTION = [("same_line", 87, 23), ("near", 194, 53),
+                ("mid", 307, 87), ("far720", 318, 79),
+                ("far2134", 320, 86),
+                ("far3560", 334, 74),
+                ("far61plus", 253, 12)]
+
+
+def live(c):
+    return not c["mention"] and not c["historical"]
+
+
+# --- slice definition ------------------------------------------
+main_channel = {(a, b) for rows in (
+    analysis["pairs"], analysis["generic_pairs"],
+    analysis["surface_pairs"], analysis["overflow_pairs"])
+    for a, b, _t in rows}
+amb_channel = {(a, b) for rows in (
+    amb_an["strong"], amb_an["weak_generic_pairs"],
+    amb_an["rare_pairs"], amb_an["weak_surface_pairs"],
+    amb_an["overflow_pairs"]) for a, b, *_t in rows}
+mpairs = {name: near[f"main_diff_{name}"]
+          for name, _lo, _hi, _m, _a in TIERS}
+apairs = {name: near[f"amb_diff_{name}"]
+          for name, _lo, _hi, _m, _a in TIERS}
+other_main = [set(near[f"main_{n}"]) for n, _m, _a
+              in SAME_SECTION]
+other_main += [set(near[f"main_diff_{n}"])
+               for n, _m, _a in PRIOR_DIFF]
+other_amb = [set(near[f"amb_{n}"]) for n, _m, _a
+             in SAME_SECTION]
+other_amb += [set(near[f"amb_diff_{n}"])
+              for n, _m, _a in PRIOR_DIFF]
+check("diff-471482/483494/495506/507518 slices main "
+      "451/330/557/393, ambiguous 96/104/97/97 "
+      "(total main 1731 / ambiguous 394): live "
+      "opposite-modality pairs sharing no surface/"
+      "backtick token or thEmit code, different "
+      "sections (both present), line distance in "
+      "band, disjoint from every channel, from the "
+      "same-line and all same-section tiers, from "
+      "every prior diff tier (near20..459470) and "
+      "from each other; prior tier counts unchanged; "
+      "clauses 527 / amb 70, modalities must326/"
+      "mustNot182/may12/should6/shouldNot1, spec "
+      "SHA-256 b46b5d31... (changelog 79), MUST "
+      "lines 300",
+      hashlib.sha256(spec_text.encode()).hexdigest()
+      == "b46b5d3138bb1116cef074ec0eb0e5061c40877b89"
+         "f254195eb1ee4d1bc2cd01"
+      and sum(1 for line in spec_text.splitlines()
+              if "MUST" in line) == 300
+      and len(clauses) == 527 and len(amb) == 70
+      and collections.Counter(c["modality"]
+                              for c in clauses)
+      == {"must": 326, "mustNot": 182, "may": 12,
+          "should": 6, "shouldNot": 1}
+      and all(len(mpairs[name]) == m
+              and len(apairs[name]) == a
+              for name, _lo, _hi, m, a in TIERS)
+      and all(len(near[f"main_diff_{n}"]) == m
+              and len(near[f"amb_diff_{n}"]) == a
+              for n, m, a in PRIOR_DIFF)
+      and all(len(near[f"main_{n}"]) == m
+              and len(near[f"amb_{n}"]) == a
+              for n, m, a in SAME_SECTION)
+      and all(live(clauses[a]) and live(clauses[b])
+              and clauses[a]["modality"] == "must"
+              and clauses[b]["modality"] == "mustNot"
+              and ex.shares_no_token(clauses[a],
+                                     clauses[b])
+              and clauses[a]["sec_idx"] is not None
+              and clauses[b]["sec_idx"] is not None
+              and clauses[a]["sec_idx"]
+              != clauses[b]["sec_idx"]
+              and lo <= abs(clauses[a]["line"]
+                            - clauses[b]["line"]) <= hi
+              for name, lo, hi, _m, _a in TIERS
+              for a, b in mpairs[name])
+      and all(not amb[a]["historical"]
+              and clauses[b]["modality"]
+              == ex.AMB_OPPOSITE[amb[a]["amb_name"]]
+              and live(clauses[b])
+              and ex.shares_no_token(amb[a], clauses[b])
+              and amb[a]["sec_idx"] is not None
+              and clauses[b]["sec_idx"] is not None
+              and amb[a]["sec_idx"]
+              != clauses[b]["sec_idx"]
+              and lo <= abs(amb[a]["line"]
+                            - clauses[b]["line"]) <= hi
+              for name, lo, hi, _m, _a in TIERS
+              for a, b in apairs[name])
+      and all(not (set(mpairs[name]) & main_channel)
+              and not (set(apairs[name]) & amb_channel)
+              and all(not (set(mpairs[name]) & o)
+                      for o in other_main)
+              and all(not (set(apairs[name]) & o)
+                      for o in other_amb)
+              and all(not (set(mpairs[name])
+                           & set(mpairs[o]))
+                      and not (set(apairs[name])
+                               & set(apairs[o]))
+                      for o, _lo, _hi, _m, _a in TIERS
+                      if o != name)
+              for name, _lo, _hi, _m, _a in TIERS))
+
+# --- partition arithmetic ---------------------------------------
+BEYOND = [(20, 45700, 12667), (34, 45337, 12581),
+          (44, 44987, 12467), (54, 44610, 12359),
+          (63, 44254, 12245), (71, 43876, 12147),
+          (79, 43527, 12057), (86, 43191, 11944),
+          (95, 42874, 11805), (104, 42512, 11690),
+          (112, 42148, 11574), (121, 41775, 11480),
+          (130, 41418, 11377), (139, 41049, 11264),
+          (151, 40673, 11181), (161, 40327, 11063),
+          (169, 40001, 10939), (176, 39631, 10837),
+          (183, 39214, 10757), (191, 38828, 10653),
+          (201, 38458, 10540), (210, 38043, 10467),
+          (219, 37674, 10368), (230, 37288, 10284),
+          (239, 36890, 10186), (278, 35411, 9754),
+          (314, 34003, 9305), (350, 32409, 8867),
+          (386, 30727, 8309),
+          (422, 29503, 7955), (470, 27843, 7524),
+          (518, 26112, 7130)]
+check("partition arithmetic: main universe 58500 = "
+      "channel 2899 + thEmit 28 + gated-obj 841 + "
+      "gated-surface 6833 + same-line 87 + near 194 "
+      "+ dist36 307 + dist720 318 + dist2134 320 + "
+      "dist3560 334 + dist61plus 253 + diff tiers "
+      "near20..459470 (386+363+350+377+356+378+349+"
+      "336+317+362+364+373+357+369+376+346+326+370+"
+      "417+386+370+415+369+386+398+382+380+364+353+"
+      "350+415+342+301+357+371+341+525+510+435+356+"
+      "381+309+271+355+289+349+368+453+490) "
+      "+ diff-471482 451 + diff-483494 330 + "
+      "diff-495506 557 + diff-507518 393 + beyond518 "
+      "26112; ambiguous "
+      "universe 16080 = channel 1825 + gated-surface "
+      "1100 + same-line 23 + near 53 + dist36 87 + "
+      "dist720 79 + dist2134 86 + dist3560 74 + "
+      "dist61plus 12 + diff tiers near20..459470 "
+      "(74+86+114+108+114+98+90+113+139+115+116+94+"
+      "103+113+83+118+124+102+80+104+113+73+99+84+"
+      "98+102+120+109+101+123+141+95+90+93+103+98+"
+      "144+204+146+104+104+96+96+89+73+96+133+106+"
+      "96) "
+      "+ diff-471482 96 + "
+      "diff-483494 104 + diff-495506 97 + "
+      "diff-507518 97 + beyond518 7130; diff tier "
+      "list + beyond518 = compiler22 "
+      "nothing_diff_section 46086/12741; four tiers "
+      "+ beyond518 = compiler78 beyond470 "
+      "27843/7524; every existing beyond key keeps "
+      "its total meaning",
+      outside["main_partition"] == {
+          "th_emit": 28, "nothing_same_line": 87,
+          "nothing_diff_section": 46086,
+          "gated_shared_surface": 6833,
+          "nothing_same_section": 1726,
+          "channel": 2899, "gated_shared_obj": 841}
+      and outside["amb_partition"] == {
+          "nothing_diff_section": 12741, "channel": 1825,
+          "gated_shared_surface": 1100,
+          "nothing_same_section": 391,
+          "nothing_same_line": 23}
+      and near["main_diff_section"] == 46086
+      and near["amb_diff_section"] == 12741
+      and all(near[f"main_diff_section_beyond{d}"] == m
+              and near[f"amb_diff_section_beyond{d}"] == a
+              for d, m, a in BEYOND)
+      and sum(m for _n, m, _a in PRIOR_DIFF) + 451 + 330
+      + 557 + 393 + 26112 == 46086
+      and sum(a for _n, _m, a in PRIOR_DIFF) + 96 + 104
+      + 97 + 97 + 7130 == 12741
+      and 451 + 330 + 557 + 393 + 26112 == 27843
+      and 96 + 104 + 97 + 97 + 7130 == 7524
+      and outside["main_universe"] == 58500
+      and outside["amb_universe"] == 16080)
+
+
+def partition_category(x, y, in_channel):
+    if in_channel:
+        return "channel"
+    if set(x["th_emit"]) & set(y["th_emit"]):
+        return "th_emit"
+    if x["obj_tokens"] & y["obj_tokens"]:
+        return "gated_shared_obj"
+    if x["surface_tokens"] & y["surface_tokens"]:
+        return "gated_shared_surface"
+    if x["line"] == y["line"]:
+        return "nothing_same_line"
+    if x["sec_idx"] is not None \
+            and x["sec_idx"] == y["sec_idx"]:
+        return "nothing_same_section"
+    return "nothing_diff_section"
+
+
+BANDS = [("near20", 0, 20), ("2134", 21, 34),
+         ("3544", 35, 44), ("4554", 45, 54),
+         ("5563", 55, 63), ("6471", 64, 71),
+         ("7279", 72, 79), ("8086", 80, 86),
+         ("8795", 87, 95), ("96104", 96, 104),
+         ("105112", 105, 112), ("113121", 113, 121),
+         ("122130", 122, 130), ("131139", 131, 139),
+         ("140151", 140, 151), ("152161", 152, 161),
+         ("162169", 162, 169), ("170176", 170, 176),
+         ("177183", 177, 183), ("184191", 184, 191),
+         ("192201", 192, 201), ("202210", 202, 210),
+         ("211219", 211, 219), ("220230", 220, 230),
+         ("231239", 231, 239), ("240248", 240, 248),
+         ("249258", 249, 258), ("259268", 259, 268),
+         ("269278", 269, 278), ("279287", 279, 287),
+         ("288296", 288, 296), ("297305", 297, 305),
+         ("306314", 306, 314), ("315323", 315, 323),
+         ("324332", 324, 332), ("333341", 333, 341),
+         ("342350", 342, 350), ("351359", 351, 359),
+         ("360368", 360, 368), ("369377", 369, 377),
+         ("378386", 378, 386), ("387395", 387, 395),
+         ("396404", 396, 404), ("405413", 405, 413),
+         ("414422", 414, 422), ("423434", 423, 434),
+         ("435446", 435, 446), ("447458", 447, 458),
+         ("459470", 459, 470), ("471482", 471, 482),
+         ("483494", 483, 494), ("495506", 495, 506),
+         ("507518", 507, 518)]
+part = {n: [] for n, _lo, _hi in BANDS}
+part_amb = {n: [] for n, _lo, _hi in BANDS}
+part_resid, part_amb_resid = [], []
+sec_missing = 0
+for a, x in enumerate(clauses):
+    if not live(x) or x["modality"] != "must":
+        continue
+    for b, y in enumerate(clauses):
+        if not live(y) or y["modality"] != "mustNot":
+            continue
+        if partition_category(x, y, (a, b)
+                              in main_channel) \
+                != "nothing_diff_section":
+            continue
+        if x["sec_idx"] is None or y["sec_idx"] is None:
+            sec_missing += 1
+            part_resid.append((a, b))
+            continue
+        d = abs(x["line"] - y["line"])
+        for n, lo, hi in BANDS:
+            if lo <= d <= hi:
+                part[n].append((a, b))
+                break
+        else:
+            part_resid.append((a, b))
+for ai, x in enumerate(amb):
+    if x["historical"]:
+        continue
+    opp = ex.AMB_OPPOSITE[x["amb_name"]]
+    for ci, y in enumerate(clauses):
+        if y["modality"] != opp or not live(y):
+            continue
+        if partition_category(x, y, (ai, ci)
+                              in amb_channel) \
+                != "nothing_diff_section":
+            continue
+        if x["sec_idx"] is None or y["sec_idx"] is None:
+            sec_missing += 1
+            part_amb_resid.append((ai, ci))
+            continue
+        d = abs(x["line"] - y["line"])
+        for n, lo, hi in BANDS:
+            if lo <= d <= hi:
+                part_amb[n].append((ai, ci))
+                break
+        else:
+            part_amb_resid.append((ai, ci))
+check("slices = distance-band parts of the compiler22 "
+      "nothing_diff_section category pair-for-pair "
+      "in order for every diff tier near20..507518; "
+      "residual beyond518 main 26112 / ambiguous "
+      "7130; section-index-missing pairs 0",
+      all(part[n] == near[f"main_diff_{n}"]
+          and part_amb[n] == near[f"amb_diff_{n}"]
+          for n, _lo, _hi in BANDS)
+      and len(part_resid) == 26112
+      and len(part_amb_resid) == 7130
+      and sec_missing == 0)
+
+# --- slice shapes (measured, pinned) ----------------------------
+SHAPES = {'471482': {'must': 168, 'mustnot': 146, 'mdist': {471: 32, 472: 36, 473: 38, 474: 39, 475: 45, 476: 40, 477: 62, 478: 39, 479: 34, 480: 34, 481: 24, 482: 28}, 'mcond': [247, 194, 7, 3], 'mclass2': [(204, 337), (250, 141), (250, 413), (256, 147), (370, 497), (464, 330), (465, 330)], 'mclass3': [(204, 333), (370, 212), (370, 496)], 'mtop': (('3.6.1', '5.2'), 103), 'mnsec': 59, 'seg': 36, 'aclauses': 75, 'adist': {471: 6, 472: 7, 473: 8, 474: 6, 475: 10, 476: 7, 477: 8, 478: 4, 479: 13, 480: 6, 481: 7, 482: 14}, 'acond': [47, 45, 2, 2], 'aclass2': [(64, 331), (66, 331)], 'aclass3': [(18, 256), (20, 256)], 'atop': (('5.4', '5.7.6.4'), 19), 'ansec': 30, 'kinds': {'ambProhib': 58, 'ambPermit': 28, 'ambShould': 8, 'ambDuty': 2}, 'mods': {'must': 58, 'mustNot': 38}}, '483494': {'must': 150, 'mustnot': 130, 'mdist': {483: 33, 484: 19, 485: 26, 486: 31, 487: 18, 488: 17, 489: 33, 490: 30, 491: 28, 492: 29, 493: 37, 494: 29}, 'mcond': [184, 141, 5, 0], 'mclass2': [(250, 97), (250, 121), (250, 123), (250, 124), (250, 134)], 'mclass3': [], 'mtop': (('3.6.1', '5.2'), 59), 'mnsec': 58, 'seg': 39, 'aclauses': 69, 'adist': {483: 9, 484: 13, 485: 7, 486: 8, 487: 6, 488: 7, 489: 9, 490: 11, 491: 5, 492: 5, 493: 12, 494: 12}, 'acond': [56, 44, 1, 3], 'aclass2': [(55, 305)], 'aclass3': [(54, 305), (64, 323), (66, 323)], 'atop': (('5.4', '5.7.6.4'), 26), 'ansec': 37, 'kinds': {'ambProhib': 61, 'ambPermit': 28, 'ambShould': 15}, 'mods': {'must': 61, 'mustNot': 43}}, '495506': {'must': 163, 'mustnot': 144, 'mdist': {495: 48, 496: 34, 497: 35, 498: 37, 499: 37, 500: 30, 501: 49, 502: 68, 503: 68, 504: 64, 505: 41, 506: 46}, 'mcond': [272, 277, 6, 2], 'mclass2': [(256, 97), (256, 121), (256, 123), (256, 124), (256, 134), (370, 501)], 'mclass3': [(246, 417), (256, 141)], 'mtop': (('3.6.1', '5.2'), 254), 'mnsec': 59, 'seg': 39, 'aclauses': 82, 'adist': {495: 8, 496: 7, 497: 7, 498: 8, 499: 8, 500: 6, 501: 9, 502: 15, 503: 5, 504: 11, 505: 8, 506: 5}, 'acond': [47, 49, 0, 1], 'aclass2': [], 'aclass3': [(57, 305)], 'atop': (('5.2', '5.5.6'), 9), 'ansec': 32, 'kinds': {'ambProhib': 61, 'ambDuty': 5, 'ambPermit': 28, 'ambShould': 3}, 'mods': {'must': 61, 'mustNot': 36}}, '507518': {'must': 158, 'mustnot': 139, 'mdist': {507: 46, 508: 36, 509: 50, 510: 25, 511: 24, 512: 35, 513: 32, 514: 32, 515: 32, 516: 19, 517: 34, 518: 28}, 'mcond': [205, 188, 0, 0], 'mclass2': [], 'mclass3': [], 'mtop': (('3.6.1', '5.2'), 48), 'mnsec': 62, 'seg': 40, 'aclauses': 77, 'adist': {507: 4, 508: 9, 509: 6, 510: 10, 511: 4, 512: 10, 513: 1, 514: 10, 515: 6, 516: 13, 517: 15, 518: 9}, 'acond': [58, 39, 0, 0], 'aclass2': [], 'aclass3': [], 'atop': (('5.3', '5.7.6.4'), 17), 'ansec': 30, 'kinds': {'ambProhib': 42, 'ambDuty': 6, 'ambPermit': 35, 'ambShould': 14}, 'mods': {'must': 42, 'mustNot': 55}}}
+
+
+
+def shape_ok(name):
+    s = SHAPES[name]
+    mp, ap = mpairs[name], apairs[name]
+
+    def sec_pairs(pairs, left):
+        return collections.Counter(
+            tuple(sorted((secs[left[a]["sec_idx"]],
+                          secs[clauses[b]["sec_idx"]])))
+            for a, b in pairs)
+    return (
+        len({a for a, _b in mp}) == s["must"]
+        and len({b for _a, b in mp}) == s["mustnot"]
+        and collections.Counter(
+            abs(clauses[a]["line"] - clauses[b]["line"])
+            for a, b in mp) == s["mdist"]
+        and [sum(ex.cond_overlap_class(clauses[a],
+                                       clauses[b]) == k
+                 for a, b in mp)
+             for k in range(4)] == s["mcond"]
+        and [(a, b) for a, b in mp
+             if ex.cond_overlap_class(clauses[a],
+                                      clauses[b]) == 2]
+        == s["mclass2"]
+        and [(a, b) for a, b in mp
+             if ex.cond_overlap_class(clauses[a],
+                                      clauses[b]) == 3]
+        == s["mclass3"]
+        and sec_pairs(mp, clauses).most_common(1)
+        == [s["mtop"]]
+        and len(sec_pairs(mp, clauses)) == s["mnsec"]
+        and len({a for a, _b in ap}) == s["seg"]
+        and len({b for _a, b in ap}) == s["aclauses"]
+        and collections.Counter(
+            abs(amb[a]["line"] - clauses[b]["line"])
+            for a, b in ap) == s["adist"]
+        and [sum(ex.cond_overlap_class(amb[a],
+                                       clauses[b]) == k
+                 for a, b in ap)
+             for k in range(4)] == s["acond"]
+        and [(a, b) for a, b in ap
+             if ex.cond_overlap_class(amb[a],
+                                      clauses[b]) == 2]
+        == s["aclass2"]
+        and [(a, b) for a, b in ap
+             if ex.cond_overlap_class(amb[a],
+                                      clauses[b]) == 3]
+        == s["aclass3"]
+        and sec_pairs(ap, amb).most_common(1)
+        == [s["atop"]]
+        and len(sec_pairs(ap, amb)) == s["ansec"]
+        and collections.Counter(amb[a]["amb_name"]
+                                for a, _b in ap)
+        == s["kinds"]
+        and collections.Counter(clauses[b]["modality"]
+                                for _a, b in ap)
+        == s["mods"])
+
+
+for _name, _lo, _hi, _m, _a in TIERS:
+    _s = SHAPES[_name]
+    check(f"diff-{_name} slice shape: main "
+          f"{_s['must']} must / {_s['mustnot']} "
+          f"mustNot, cond classes {_s['mcond']}, "
+          f"distance counter pinned, top section "
+          f"pair {_s['mtop'][0][0]}/{_s['mtop'][0][1]}:"
+          f"{_s['mtop'][1]} over {_s['mnsec']} section "
+          f"pairs; ambiguous {_s['seg']} segments / "
+          f"{_s['aclauses']} clauses, distance counter "
+          f"pinned, cond classes {_s['acond']}, kinds "
+          f"{_s['kinds']}, clause modalities "
+          f"{_s['mods']}",
+          shape_ok(_name))
+
+# --- Lean mask predicate = shares_no_token ---------------------
+def lean_share_nothing(x, y):
+    obj = bool(
+        set(x["specific_obj_token_ids"])
+        & set(y["specific_obj_token_ids"])
+        or set(x["generic_obj_token_ids"])
+        & set(y["generic_obj_token_ids"])
+        or set(x["rare_obj_token_ids"])
+        & set(y["rare_obj_token_ids"]))
+    surf = bool(
+        (x["surface_token_mask"] & y["surface_token_mask"])
+        or (x["surface_overflow_token_mask"]
+            & y["surface_overflow_token_mask"])
+        or (x["gated_low_surface_token_mask"]
+            & y["gated_low_surface_token_mask"]))
+    th = bool(set(x["th_emit"]) & set(y["th_emit"]))
+    return not obj and not surf and not th
+
+
+mismatch_main = [
+    (a, b)
+    for a, x in enumerate(clauses)
+    if live(x) and x["modality"] == "must"
+    for b, y in enumerate(clauses)
+    if live(y) and y["modality"] == "mustNot"
+    and lean_share_nothing(x, y)
+    != ex.shares_no_token(x, y)]
+mismatch_amb = [
+    (ai, ci)
+    for ai, x in enumerate(amb) if not x["historical"]
+    for ci, y in enumerate(clauses)
+    if y["modality"] == ex.AMB_OPPOSITE[x["amb_name"]]
+    and live(y)
+    and lean_share_nothing(x, y)
+    != ex.shares_no_token(x, y)]
+check("Lean mask predicate equals shares_no_token "
+      "over both whole opposite-modality universes "
+      "(main 58500 / ambiguous 16080 pairs, 0 "
+      "mismatches)",
+      mismatch_main == [] and mismatch_amb == [])
+
+
+# --- Lean enumeration matches Python ---------------------------
+def lean_pairs(name):
+    m = re.search(name + r"_eq :\s*" + name + r" =\s*"
+                  r"(.*?)\s*:=\s*by", lean, re.S)
+    return [(int(a), int(b)) for a, b in
+            re.findall(r"\((\d+), (\d+)\)", m.group(1))]
+
+
+check("Lean pair lists (chunked proofs, target 25) "
+      "equal the Python tiers pair-for-pair in "
+      "order: shareNothingDiff471482 451, "
+      "ambShareNothingDiff471482 96, "
+      "shareNothingDiff483494 330, "
+      "ambShareNothingDiff483494 104, "
+      "shareNothingDiff495506 557, "
+      "ambShareNothingDiff495506 97, "
+      "shareNothingDiff507518 393, "
+      "ambShareNothingDiff507518 97; predicates "
+      "(distance bounds pinned for compiler78 and "
+      "compiler79 tiers) and non-vacuity theorems "
+      "present",
+      all(lean_pairs(f"shareNothingDiff{name}"
+                     "CandidatePairs") == mpairs[name]
+          and lean_pairs(f"ambShareNothingDiff{name}"
+                         "CandidatePairs") == apairs[name]
+          and f"def shareNothingDiff{name}ConflictPair"
+          in lean
+          and f"def ambShareNothingDiff{name}ConflictPair"
+          in lean
+          and f"theorem share_nothing_diff_{name}"
+              "_nonvacuous" in lean
+          and f"theorem amb_share_nothing_diff_{name}"
+              "_nonvacuous" in lean
+          for name, _lo, _hi, _m, _a in TIERS)
+      and all(
+          f"({lo} <= a.line - b.line && "
+          f"a.line - b.line <= {hi})" in lean
+          and f"({lo} <= b.line - a.line" in lean
+          for _name, lo, hi in (
+              ("423434", 423, 434), ("435446", 435, 446),
+              ("447458", 447, 458), ("459470", 459, 470),
+              ("471482", 471, 482), ("483494", 483, 494),
+              ("495506", 495, 506), ("507518", 507, 518))))
+
+# --- adjudication (data from the four slice tests) -------------
+def slice_data(name):
+    path = os.path.join(
+        HERE, f"test_compiler79_k08_{name}.py")
+    tree = ast.parse(open(path, encoding="utf-8").read())
+    out = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(
+                node.targets) == 1 and isinstance(
+                node.targets[0], ast.Name) and \
+                node.targets[0].id in (
+                    "DESC", "AMB_DESC", "BUCKETS",
+                    "AMB_BUCKETS", "MAIN_C", "AMB_C"):
+            out[node.targets[0].id] = ast.literal_eval(
+                node.value)
+    return out
+
+
+def group_members(pairs):
+    groups = {}
+    for a, b in pairs:
+        groups.setdefault(b, []).append(a)
+    return groups
+
+
+def adjudicate(pairs, c_exc, buckets, desc, group_desc,
+               group_keys):
+    """Return (ok, c_count, d_count, named).  Every
+    group rationale names all members; C exceptions
+    must be in-group without duplicates; bucket
+    subclusters must cover the remaining D members of
+    each group exactly once."""
+    groups = group_members(pairs)
+    if set(c_exc) - set(groups):
+        return False, 0, 0, 0
+    bucket_of = {}
+    for name, members in buckets.items():
+        for m in members:
+            if m in bucket_of:
+                return False, 0, 0, 0
+            bucket_of[m] = name
+    if set(bucket_of) != {a for a, _b in pairs}:
+        return False, 0, 0, 0
+    if any(g not in group_keys or any(m not in desc
+                                       for m in members)
+           for g, members in groups.items()):
+        return False, 0, 0, 0
+    c_count = d_count = named = 0
+    for g, members in groups.items():
+        rationale = (
+            f"{g} {group_desc(g)}; "
+            + ", ".join(f"{m} {desc[m]}"
+                        for m in members))
+        if any(f"{m} " not in rationale for m in members):
+            return False, 0, 0, 0
+        exc = c_exc.get(g, [])
+        if len(exc) != len(set(exc)) \
+                or not set(exc) <= set(members):
+            return False, 0, 0, 0
+        rest = [m for m in members if m not in exc]
+        sub = {}
+        for m in rest:
+            sub.setdefault(bucket_of[m], []).append(m)
+        if sorted(m for ms in sub.values()
+                  for m in ms) != sorted(rest):
+            return False, 0, 0, 0
+        c_count += len(exc)
+        d_count += len(rest)
+        named += len(members)
+    return True, c_count, d_count, named
+
+
+adj = {}
+for _name, _lo, _hi, _m, _a in TIERS:
+    _d = slice_data(_name)
+    _desc, _amb_desc = _d["DESC"], _d["AMB_DESC"]
+    _ok_m, _c_m, _d_m, _named_m = adjudicate(
+        mpairs[_name], _d["MAIN_C"], _d["BUCKETS"],
+        _desc, lambda g, dd=_desc: dd[g], set(_desc))
+    _ok_a, _c_a, _d_a, _named_a = adjudicate(
+        [(b, a) for a, b in apairs[_name]],
+        _d["AMB_C"], _d["AMB_BUCKETS"], _desc,
+        lambda g, dd=_amb_desc: dd[g], set(_amb_desc))
+    adj[_name] = (_d, _ok_m, _c_m, _d_m, _named_m,
+                  _ok_a, _c_a, _d_a, _named_a)
+    _exp_main_c = ({211: [373], 427: [513],
+                    428: [513], 514: [425, 426]}
+                   if _name == "495506" else {})
+    _exp_amb_c = {}
+    _exp_c = 5 if _name == "495506" else 0
+    _exp_amb_c_n = 0
+    check(f"diff-{_name} adjudication coverage: DESC "
+          f"keys = {len(_desc)} slice clauses, "
+          f"AMB_DESC keys = {len(_amb_desc)} segments, "
+          f"buckets partition {SHAPES[_name]['must']} "
+          f"must / {SHAPES[_name]['aclauses']} "
+          f"ambiguous-side clauses, every rationale "
+          f"names all members (named {_m}/{_a}, "
+          f"omissions 0), C exceptions in-group; main "
+          f"C {_exp_c} / D {_m - _exp_c}, ambiguous "
+          f"C {_exp_amb_c_n} / D {_a - _exp_amb_c_n}, "
+          f"confirmed contradictions 0 in this slice",
+          set(_desc) == ({x for p in mpairs[_name]
+                          for x in p}
+                         | {b for _x, b
+                            in apairs[_name]})
+          and set(_amb_desc) == {x for x, _b
+                                 in apairs[_name]}
+          and _d["MAIN_C"] == _exp_main_c
+          and _d["AMB_C"] == _exp_amb_c
+          and _ok_m and (_c_m, _d_m, _named_m)
+          == (_exp_c, _m - _exp_c, _m)
+          and _ok_a and (_c_a, _d_a, _named_a)
+          == (_exp_amb_c_n, _a - _exp_amb_c_n, _a))
+
+
+def negative_ok(name):
+    d = adj[name][0]
+    desc, amb_desc = d["DESC"], d["AMB_DESC"]
+    mp, ap = mpairs[name], apairs[name]
+    groups = group_members(mp)
+    g0 = next(iter(groups))
+    outsider = next(a for a, _b in mp
+                    if a not in groups[g0])
+    bad1 = {9999: [mp[0][0]]}
+    bad2 = {g0: [outsider]}
+    bad_buckets = {k: list(v)
+                   for k, v in d["BUCKETS"].items()}
+    first_bucket = next(iter(bad_buckets))
+    bad_buckets[first_bucket].remove(
+        bad_buckets[first_bucket][0])
+    agroups = group_members([(b, a) for a, b in ap])
+    ag0 = next(iter(agroups))
+    a_outsider = next(b for _a, b in ap
+                      if b not in agroups[ag0])
+    bad3 = {9999: [ap[0][1]]}
+    bad4 = {ag0: [a_outsider]}
+    return (
+        not adjudicate(mp, bad1, d["BUCKETS"], desc,
+                       lambda g: desc[g], set(desc))[0]
+        and not adjudicate(mp, bad2, d["BUCKETS"], desc,
+                           lambda g: desc[g],
+                           set(desc))[0]
+        and not adjudicate(mp, d["MAIN_C"], bad_buckets,
+                           desc, lambda g: desc[g],
+                           set(desc))[0]
+        and not adjudicate([(b, a) for a, b in ap],
+                           bad3, d["AMB_BUCKETS"], desc,
+                           lambda g: amb_desc[g],
+                           set(amb_desc))[0]
+        and not adjudicate([(b, a) for a, b in ap],
+                           bad4, d["AMB_BUCKETS"], desc,
+                           lambda g: amb_desc[g],
+                           set(amb_desc))[0])
+
+
+check("negative controls reject dropped group, "
+      "out-of-group C clause, bucket removal, "
+      "dropped ambiguous segment, out-of-group "
+      "ambiguous C clause (all four tiers)",
+      all(negative_ok(name)
+          for name, _lo, _hi, _m, _a in TIERS))
+
+# --- header disclosure -----------------------------------------
+check("semantic header: round 79 diff-471482 / "
+      "483494 / 495506 / 507518 tiers 451/96, "
+      "330/104, 557/97, 393/97 enumerated and "
+      "adjudicated, gated category fully "
+      "partitioned, residual UNADJUDICATED, absence "
+      "NOT established, no sorry/axiom/native_decide",
+      "round 79" in lean_head
+      and all(f"shareNothingDiff{name}CandidatePairs"
+              in lean_head
+              and f"ambShareNothingDiff{name}"
+                  "CandidatePairs" in lean_head
+              for name, _lo, _hi, _m, _a in TIERS)
+      and "451" in lean_head and "393" in lean_head
+      and "ambiguous=" in lean_head
+      and "fully partitioned" in lean_head
+      and "UNADJUDICATED residual outside candidate"
+      in lean_head
+      and "NOT established" in lean_head
+      and not re.search(r"^(sorry|axiom)\b", lean, re.M)
+      and "native_decide" not in lean)
+
+
+def _nonvacuous_preds(name):
+    m = re.search(r"theorem " + name + r" :(.*?):= by",
+                  lean, re.S)
+    return re.findall(
+        r"((?:amb)?[Ss]hareNothing\w+ConflictPair)",
+        m.group(1))
+
+
+NV_PRIOR = ["184191", "192201", "202210", "211219",
+            "220230", "231239", "240248", "249258",
+            "259268", "269278", "279287", "288296",
+            "297305", "306314", "315323", "324332",
+            "333341", "342350", "351359", "360368",
+            "369377", "378386", "387395", "396404",
+            "405413", "414422", "423434", "435446",
+            "447458", "459470"]
+nv_ok = True
+for _t in ("192201", "202210", "211219", "220230",
+           "231239", "240248", "249258", "259268",
+           "269278", "279287", "288296", "297305",
+           "306314", "315323", "324332", "333341",
+           "342350", "351359", "360368", "369377",
+           "378386", "387395", "396404", "405413",
+           "414422", "423434", "435446", "447458",
+           "459470"):
+    for _p in NV_PRIOR[:NV_PRIOR.index(_t)]:
+        nv_ok = nv_ok and _nonvacuous_preds(
+            f"share_nothing_diff_{_t}_nonvacuous").count(
+                f"shareNothingDiff{_p}ConflictPair") == 1
+        nv_ok = nv_ok and _nonvacuous_preds(
+            f"amb_share_nothing_diff_{_t}_nonvacuous"
+        ).count(f"ambShareNothingDiff{_p}ConflictPair") \
+            == 1
+    nv_ok = nv_ok and _nonvacuous_preds(
+        f"share_nothing_diff_{_t}_nonvacuous").count(
+            f"shareNothingDiff{_t}ConflictPair") == 11
+    nv_ok = nv_ok and _nonvacuous_preds(
+        f"amb_share_nothing_diff_{_t}_nonvacuous").count(
+            f"ambShareNothingDiff{_t}ConflictPair") == 8
+for _i, (_name, _lo, _hi, _m, _a) in enumerate(TIERS):
+    _priors = NV_PRIOR + [n for n, _l, _h, _mm, _aa
+                          in TIERS[:_i]]
+    for _p in _priors:
+        nv_ok = nv_ok and _nonvacuous_preds(
+            f"share_nothing_diff_{_name}_nonvacuous"
+        ).count(f"shareNothingDiff{_p}ConflictPair") == 1
+        nv_ok = nv_ok and _nonvacuous_preds(
+            f"amb_share_nothing_diff_{_name}_nonvacuous"
+        ).count(f"ambShareNothingDiff{_p}ConflictPair") \
+            == 1
+    nv_ok = nv_ok and _nonvacuous_preds(
+        f"share_nothing_diff_{_name}_nonvacuous").count(
+            f"shareNothingDiff{_name}ConflictPair") == 11
+    nv_ok = nv_ok and _nonvacuous_preds(
+        f"amb_share_nothing_diff_{_name}_nonvacuous"
+    ).count(f"ambShareNothingDiff{_name}ConflictPair") \
+        == 8
+check("non-vacuity disjointness lists name every "
+      "prior tier predicate exactly once as a "
+      "disjoint entry (192201..459470 theorems as "
+      "before; 471482 theorems name 184191..459470; "
+      "483494 also 471482; 495506 also 483494; "
+      "507518 also 495506; own-predicate counts "
+      "11/8 main/amb)",
+      nv_ok)
+
+# --- synthetic controls ----------------------------------------
+def synth(modality, line, sec=3, surf=(), obj=(),
+          th=(), mention=False, historical=False):
+    return {"modality": modality, "line": line,
+            "sec_idx": sec, "mention": mention,
+            "historical": historical,
+            "surface_tokens": set(surf),
+            "obj_tokens": set(obj), "th_emit": set(th)}
+
+
+cls = [synth("must", 10),                 # 0
+       synth("mustNot", 11),              # 1 near d1
+       synth("mustNot", 10),              # 2 same line
+       synth("mustNot", 30),              # 3 dist720 d20
+       synth("mustNot", 35, sec=4),       # 4 diff d25
+       synth("mustNot", 11, surf={"x"}),  # 5 shared
+       synth("must", 11, surf={"x"}),     # 6
+       synth("mustNot", 11, mention=True),  # 7
+       synth("may", 11),                  # 8
+       synth("mustNot", 50, sec=4),       # 9 diff d40
+       synth("mustNot", 60, sec=4),       # 10 diff d50
+       synth("mustNot", 70, sec=4),       # 11 diff d60
+       synth("mustNot", 78, sec=4),       # 12 diff d68
+       synth("mustNot", 85, sec=4),       # 13 diff d75
+       synth("mustNot", 93, sec=4),       # 14 diff d83
+       synth("mustNot", 101, sec=4),      # 15 diff d91
+       synth("mustNot", 110, sec=4),      # 16 diff d100
+       synth("mustNot", 118, sec=4),      # 17 diff d108
+       synth("mustNot", 127, sec=4),      # 18 diff d117
+       synth("mustNot", 136, sec=4),      # 19 diff d126
+       synth("mustNot", 145, sec=4),      # 20 diff d135
+       synth("mustNot", 155, sec=4),      # 21 diff d145
+       synth("mustNot", 166, sec=4),     # 22 diff d156
+       synth("mustNot", 175, sec=4),     # 23 diff d165
+       synth("mustNot", 183, sec=4),     # 24 diff d173
+       synth("mustNot", 190, sec=4),      # 25 diff d180
+       synth("mustNot", 197, sec=4),      # 26 diff d187
+       synth("mustNot", 206, sec=4),      # 27 diff d196
+       synth("mustNot", 216, sec=4),      # 28 diff d206
+       synth("mustNot", 225, sec=4),      # 29 diff d215
+       synth("mustNot", 235, sec=4),      # 30 diff d225
+       synth("mustNot", 245, sec=4),      # 31 diff d235
+       synth("mustNot", 254, sec=4),      # 32 diff d244
+       synth("mustNot", 263, sec=4),      # 33 diff d253
+       synth("mustNot", 273, sec=4),      # 34 diff d263
+       synth("mustNot", 283, sec=4),      # 35 diff d273
+       synth("mustNot", 293, sec=4),      # 36 diff d283
+       synth("mustNot", 302, sec=4),      # 37 diff d292
+       synth("mustNot", 311, sec=4),      # 38 diff d301
+       synth("mustNot", 320, sec=4),      # 39 diff d310
+       synth("mustNot", 329, sec=4),      # 40 diff d319
+       synth("mustNot", 338, sec=4),      # 41 diff d328
+       synth("mustNot", 347, sec=4),      # 42 diff d337
+       synth("mustNot", 356, sec=4),      # 43 diff d346
+       synth("mustNot", 365, sec=4),      # 44 diff d355
+       synth("mustNot", 374, sec=4),      # 45 diff d364
+       synth("mustNot", 383, sec=4),      # 46 diff d373
+       synth("mustNot", 392, sec=4),      # 47 diff d382
+       synth("mustNot", 401, sec=4),      # 48 diff d391
+       synth("mustNot", 410, sec=4),      # 49 diff d400
+       synth("mustNot", 419, sec=4),      # 50 diff d409
+       synth("mustNot", 428, sec=4),      # 51 diff d418
+       synth("mustNot", 437, sec=4),      # 52 diff d427
+       synth("mustNot", 449, sec=4),      # 53 diff d439
+       synth("mustNot", 461, sec=4),      # 54 diff d451
+       synth("mustNot", 473, sec=4),      # 55 diff d463
+       synth("mustNot", 485, sec=4),      # 56 diff d475
+       synth("mustNot", 497, sec=4),      # 57 diff d487
+       synth("mustNot", 509, sec=4),      # 58 diff d499
+       synth("mustNot", 521, sec=4)]      # 59 diff d511
+g = ex.share_nothing_near_analysis(cls, [])
+check("synthetic main: near/same-line/dist720/"
+      "diff-2134/diff-3544/diff-4554/diff-5563/"
+      "diff-6471/diff-7279/diff-8086/diff-8795/"
+      "diff-96104/diff-105112/diff-113121/"
+      "diff-122130/diff-131139/diff-140151/"
+      "diff-152161/diff-162169/diff-170176/"
+      "diff-177183/diff-184191/diff-192201/"
+      "diff-202210/diff-211219/diff-220230/"
+      "diff-231239/diff-240248/diff-249258/"
+      "diff-259268/diff-269278/diff-279287/"
+      "diff-288296/diff-297305/diff-306314/"
+      "diff-315323/diff-324332/diff-333341/"
+      "diff-342350/diff-351359/diff-360368/"
+      "diff-369377/diff-378386/diff-387395/"
+      "diff-396404/diff-405413/diff-414422/"
+      "diff-423434/diff-435446/diff-447458/"
+      "diff-459470/diff-471482/diff-483494/"
+      "diff-495506/diff-507518 tiers "
+      "fire, shared-token/mention/may pairs do not; "
+      "diff total = tier list + beyond518",
+      g["main_near"] == [(0, 1), (0, 5), (6, 2)]
+      and g["main_same_line"] == [(0, 2), (6, 1)]
+      and g["main_far720"] == [(0, 3), (6, 3)]
+      and g["main_diff_2134"] == [(0, 4), (6, 4)]
+      and g["main_diff_3544"] == [(0, 9), (6, 9)]
+      and g["main_diff_4554"] == [(0, 10), (6, 10)]
+      and g["main_diff_5563"] == [(0, 11), (6, 11)]
+      and g["main_diff_6471"] == [(0, 12), (6, 12)]
+      and g["main_diff_7279"] == [(0, 13), (6, 13)]
+      and g["main_diff_8086"] == [(0, 14), (6, 14)]
+      and g["main_diff_8795"] == [(0, 15), (6, 15)]
+      and g["main_diff_96104"] == [(0, 16), (6, 16)]
+      and g["main_diff_105112"] == [(0, 17), (6, 17)]
+      and g["main_diff_113121"] == [(0, 18), (6, 18)]
+      and g["main_diff_122130"] == [(0, 19), (6, 19)]
+      and g["main_diff_131139"] == [(0, 20), (6, 20)]
+      and g["main_diff_140151"] == [(0, 21), (6, 21)]
+      and g["main_diff_152161"] == [(0, 22), (6, 22)]
+      and g["main_diff_162169"] == [(0, 23), (6, 23)]
+      and g["main_diff_170176"] == [(0, 24), (6, 24)]
+      and g["main_diff_177183"] == [(0, 25), (6, 25)]
+      and g["main_diff_184191"] == [(0, 26), (6, 26)]
+      and g["main_diff_192201"] == [(0, 27), (6, 27)]
+      and g["main_diff_202210"] == [(0, 28), (6, 28)]
+      and g["main_diff_211219"] == [(0, 29), (6, 29)]
+      and g["main_diff_220230"] == [(0, 30), (6, 30)]
+      and g["main_diff_231239"] == [(0, 31), (6, 31)]
+      and g["main_diff_240248"] == [(0, 32), (6, 32)]
+      and g["main_diff_249258"] == [(0, 33), (6, 33)]
+      and g["main_diff_259268"] == [(0, 34), (6, 34)]
+      and g["main_diff_269278"] == [(0, 35), (6, 35)]
+      and g["main_diff_279287"] == [(0, 36), (6, 36)]
+      and g["main_diff_288296"] == [(0, 37), (6, 37)]
+      and g["main_diff_297305"] == [(0, 38), (6, 38)]
+      and g["main_diff_306314"] == [(0, 39), (6, 39)]
+      and g["main_diff_315323"] == [(0, 40), (6, 40)]
+      and g["main_diff_324332"] == [(0, 41), (6, 41)]
+      and g["main_diff_333341"] == [(0, 42), (6, 42)]
+      and g["main_diff_342350"] == [(0, 43), (6, 43)]
+      and g["main_diff_351359"] == [(0, 44), (6, 44)]
+      and g["main_diff_360368"] == [(0, 45), (6, 45)]
+      and g["main_diff_369377"] == [(0, 46), (6, 46)]
+      and g["main_diff_378386"] == [(0, 47), (6, 47)]
+      and g["main_diff_387395"] == [(0, 48), (6, 48)]
+      and g["main_diff_396404"] == [(0, 49), (6, 49)]
+      and g["main_diff_405413"] == [(0, 50), (6, 50)]
+      and g["main_diff_414422"] == [(0, 51), (6, 51)]
+      and g["main_diff_423434"] == [(0, 52), (6, 52)]
+      and g["main_diff_435446"] == [(0, 53), (6, 53)]
+      and g["main_diff_447458"] == [(0, 54), (6, 54)]
+      and g["main_diff_459470"] == [(0, 55), (6, 55)]
+      and g["main_diff_471482"] == [(0, 56), (6, 56)]
+      and g["main_diff_483494"] == [(0, 57), (6, 57)]
+      and g["main_diff_495506"] == [(0, 58), (6, 58)]
+      and g["main_diff_507518"] == [(0, 59), (6, 59)]
+      and g["main_diff_section"] == 104
+      and g["main_diff_section_beyond20"] == 104
+      and g["main_diff_section_beyond34"] == 102
+      and g["main_diff_section_beyond44"] == 100
+      and g["main_diff_section_beyond54"] == 98
+      and g["main_diff_section_beyond63"] == 96
+      and g["main_diff_section_beyond71"] == 94
+      and g["main_diff_section_beyond79"] == 92
+      and g["main_diff_section_beyond86"] == 90
+      and g["main_diff_section_beyond95"] == 88
+      and g["main_diff_section_beyond104"] == 86
+      and g["main_diff_section_beyond112"] == 84
+      and g["main_diff_section_beyond121"] == 82
+      and g["main_diff_section_beyond130"] == 80
+      and g["main_diff_section_beyond139"] == 78
+      and g["main_diff_section_beyond151"] == 76
+      and g["main_diff_section_beyond161"] == 74
+      and g["main_diff_section_beyond169"] == 72
+      and g["main_diff_section_beyond176"] == 70
+      and g["main_diff_section_beyond183"] == 68
+      and g["main_diff_section_beyond191"] == 66
+      and g["main_diff_section_beyond201"] == 64
+      and g["main_diff_section_beyond210"] == 62
+      and g["main_diff_section_beyond219"] == 60
+      and g["main_diff_section_beyond230"] == 58
+      and g["main_diff_section_beyond239"] == 56
+      and g["main_diff_section_beyond278"] == 48
+      and g["main_diff_section_beyond314"] == 40
+      and g["main_diff_section_beyond350"] == 32
+      and g["main_diff_section_beyond386"] == 24
+      and g["main_diff_section_beyond422"] == 16
+      and g["main_diff_section_beyond470"] == 8
+      and g["main_diff_section_beyond518"] == 0)
+cls2 = [synth("must", 10),                # 0
+        synth("mustNot", 30, sec=4),      # 1 diff d20
+        synth("mustNot", 31, sec=4),      # 2 diff d21
+        synth("mustNot", 44, sec=4),      # 3 diff d34
+        synth("mustNot", 45, sec=4),      # 4 diff d35
+        synth("mustNot", 54, sec=4),      # 5 diff d44
+        synth("mustNot", 55, sec=4),      # 6 diff d45
+        synth("mustNot", 64, sec=4),      # 7 diff d54
+        synth("mustNot", 65, sec=4),      # 8 diff d55
+        synth("mustNot", 12, sec=None),   # 9 no section
+        synth("mustNot", 10, sec=4),      # 10 same line
+        synth("mustNot", 73, sec=4),      # 11 diff d63
+        synth("mustNot", 74, sec=4),      # 12 diff d64
+        synth("mustNot", 81, sec=4),      # 13 diff d71
+        synth("mustNot", 82, sec=4),      # 14 diff d72
+        synth("mustNot", 89, sec=4),      # 15 diff d79
+        synth("mustNot", 90, sec=4),      # 16 diff d80
+        synth("mustNot", 96, sec=4),      # 17 diff d86
+        synth("mustNot", 97, sec=4),      # 18 diff d87
+        synth("mustNot", 105, sec=4),     # 19 diff d95
+        synth("mustNot", 106, sec=4),     # 20 diff d96
+        synth("mustNot", 114, sec=4),     # 21 diff d104
+        synth("mustNot", 115, sec=4),     # 22 diff d105
+        synth("mustNot", 122, sec=4),     # 23 diff d112
+        synth("mustNot", 123, sec=4),     # 24 diff d113
+        synth("mustNot", 131, sec=4),     # 25 diff d121
+        synth("mustNot", 132, sec=4),     # 26 diff d122
+        synth("mustNot", 140, sec=4),     # 27 diff d130
+        synth("mustNot", 141, sec=4),     # 28 diff d131
+        synth("mustNot", 149, sec=4),     # 29 diff d139
+        synth("mustNot", 150, sec=4),     # 30 diff d140
+        synth("mustNot", 161, sec=4),     # 31 diff d151
+        synth("mustNot", 162, sec=4),     # 32 diff d152
+        synth("mustNot", 171, sec=4),     # 33 diff d161
+        synth("mustNot", 172, sec=4),     # 34 diff d162
+        synth("mustNot", 179, sec=4),     # 35 diff d169
+        synth("mustNot", 180, sec=4),     # 36 diff d170
+        synth("mustNot", 186, sec=4),     # 37 diff d176
+        synth("mustNot", 187, sec=4),     # 38 diff d177
+        synth("mustNot", 193, sec=4),     # 39 diff d183
+        synth("mustNot", 194, sec=4),     # 40 diff d184
+        synth("mustNot", 201, sec=4),     # 41 diff d191
+        synth("mustNot", 202, sec=4),     # 42 diff d192
+        synth("mustNot", 211, sec=4),     # 43 diff d201
+        synth("mustNot", 212, sec=4),     # 44 diff d202
+        synth("mustNot", 220, sec=4),     # 45 diff d210
+        synth("mustNot", 221, sec=4),     # 46 diff d211
+        synth("mustNot", 229, sec=4),     # 47 diff d219
+        synth("mustNot", 230, sec=4),     # 48 diff d220
+        synth("mustNot", 240, sec=4),     # 49 diff d230
+        synth("mustNot", 241, sec=4),     # 50 diff d231
+        synth("mustNot", 249, sec=4),     # 51 diff d239
+        synth("mustNot", 250, sec=4),     # 52 diff d240
+        synth("mustNot", 258, sec=4),     # 53 diff d248
+        synth("mustNot", 259, sec=4),     # 54 diff d249
+        synth("mustNot", 268, sec=4),     # 55 diff d258
+        synth("mustNot", 269, sec=4),     # 56 diff d259
+        synth("mustNot", 278, sec=4),     # 57 diff d268
+        synth("mustNot", 279, sec=4),     # 58 diff d269
+        synth("mustNot", 288, sec=4),     # 59 diff d278
+        synth("mustNot", 289, sec=4),     # 60 diff d279
+        synth("mustNot", 297, sec=4),     # 61 diff d287
+        synth("mustNot", 298, sec=4),     # 62 diff d288
+        synth("mustNot", 306, sec=4),     # 63 diff d296
+        synth("mustNot", 307, sec=4),     # 64 diff d297
+        synth("mustNot", 315, sec=4),     # 65 diff d305
+        synth("mustNot", 316, sec=4),     # 66 diff d306
+        synth("mustNot", 324, sec=4),     # 67 diff d314
+        synth("mustNot", 325, sec=4),     # 68 diff d315
+        synth("mustNot", 333, sec=4),     # 69 diff d323
+        synth("mustNot", 334, sec=4),     # 70 diff d324
+        synth("mustNot", 342, sec=4),     # 71 diff d332
+        synth("mustNot", 343, sec=4),     # 72 diff d333
+        synth("mustNot", 351, sec=4),     # 73 diff d341
+        synth("mustNot", 352, sec=4),     # 74 diff d342
+        synth("mustNot", 360, sec=4),     # 75 diff d350
+        synth("mustNot", 361, sec=4),     # 76 diff d351
+        synth("mustNot", 369, sec=4),     # 77 diff d359
+        synth("mustNot", 370, sec=4),     # 78 diff d360
+        synth("mustNot", 378, sec=4),     # 79 diff d368
+        synth("mustNot", 379, sec=4),     # 80 diff d369
+        synth("mustNot", 387, sec=4),     # 81 diff d377
+        synth("mustNot", 388, sec=4),     # 82 diff d378
+        synth("mustNot", 396, sec=4),     # 83 diff d386
+        synth("mustNot", 397, sec=4),     # 84 diff d387
+        synth("mustNot", 405, sec=4),     # 85 diff d395
+        synth("mustNot", 406, sec=4),     # 86 diff d396
+        synth("mustNot", 414, sec=4),     # 87 diff d404
+        synth("mustNot", 415, sec=4),     # 88 diff d405
+        synth("mustNot", 423, sec=4),     # 89 diff d413
+        synth("mustNot", 424, sec=4),     # 90 diff d414
+        synth("mustNot", 432, sec=4),     # 91 diff d422
+        synth("mustNot", 433, sec=4),     # 92 diff d423
+        synth("mustNot", 444, sec=4),     # 93 diff d434
+        synth("mustNot", 445, sec=4),     # 94 diff d435
+        synth("mustNot", 456, sec=4),     # 95 diff d446
+        synth("mustNot", 457, sec=4),     # 96 diff d447
+        synth("mustNot", 468, sec=4),     # 97 diff d458
+        synth("mustNot", 469, sec=4),     # 98 diff d459
+        synth("mustNot", 480, sec=4),     # 99 diff d470
+        synth("mustNot", 481, sec=4),     # 100 diff d471
+        synth("mustNot", 492, sec=4),     # 101 diff d482
+        synth("mustNot", 493, sec=4),     # 102 diff d483
+        synth("mustNot", 504, sec=4),     # 103 diff d494
+        synth("mustNot", 505, sec=4),     # 104 diff d495
+        synth("mustNot", 516, sec=4),     # 105 diff d506
+        synth("mustNot", 517, sec=4),     # 106 diff d507
+        synth("mustNot", 528, sec=4),     # 107 diff d518
+        synth("mustNot", 529, sec=4)]     # 108 diff d519
+g2 = ex.share_nothing_near_analysis(cls2, [])
+check("synthetic main boundary: distances 471 and "
+      "482 in diff-471482, 483 and 494 in "
+      "diff-483494, 495 and 506 in diff-495506, "
+      "507 and 518 in diff-507518, 470 in "
+      "diff-459470, 422 in "
+      "diff-414422, 386 in "
+      "diff-378386, 350 in "
+      "diff-342350, 314 in "
+      "diff-306314, 278 in "
+      "diff-269278, 268 in diff-259268, 258 in "
+      "diff-249258, 248 in diff-240248, 239 in "
+      "diff-231239, 230 in diff-220230, 219 in "
+      "diff-211219, 210 in diff-202210, 201 in "
+      "diff-192201, 191 in diff-184191, 183 in "
+      "diff-177183, 176 in diff-170176, 169 in "
+      "diff-162169, 161 in diff-152161, 151 in "
+      "diff-140151, 139 in diff-131139, 130 in "
+      "diff-122130, 121 in diff-113121, 112 in "
+      "diff-105112, 104 in diff-96104, 95 in "
+      "diff-8795, 86 in diff-8086, 79 in "
+      "diff-7279, 71 in diff-6471, 63 in "
+      "diff-5563, 54 in diff-4554, 44 in "
+      "diff-3544, 34 in diff-2134, 20 in "
+      "diff-near20, distance 519 and "
+      "missing-section in beyond518 residual, "
+      "same-line separate",
+      g2["main_diff_near20"] == [(0, 1)]
+      and g2["main_diff_2134"] == [(0, 2), (0, 3)]
+      and g2["main_diff_3544"] == [(0, 4), (0, 5)]
+      and g2["main_diff_4554"] == [(0, 6), (0, 7)]
+      and g2["main_diff_5563"] == [(0, 8), (0, 11)]
+      and g2["main_diff_6471"] == [(0, 12), (0, 13)]
+      and g2["main_diff_7279"] == [(0, 14), (0, 15)]
+      and g2["main_diff_8086"] == [(0, 16), (0, 17)]
+      and g2["main_diff_8795"] == [(0, 18), (0, 19)]
+      and g2["main_diff_96104"] == [(0, 20), (0, 21)]
+      and g2["main_diff_105112"] == [(0, 22), (0, 23)]
+      and g2["main_diff_113121"] == [(0, 24), (0, 25)]
+      and g2["main_diff_122130"] == [(0, 26), (0, 27)]
+      and g2["main_diff_131139"] == [(0, 28), (0, 29)]
+      and g2["main_diff_140151"] == [(0, 30), (0, 31)]
+      and g2["main_diff_152161"] == [(0, 32), (0, 33)]
+      and g2["main_diff_162169"] == [(0, 34), (0, 35)]
+      and g2["main_diff_170176"] == [(0, 36), (0, 37)]
+      and g2["main_diff_177183"] == [(0, 38), (0, 39)]
+      and g2["main_diff_184191"] == [(0, 40), (0, 41)]
+      and g2["main_diff_192201"] == [(0, 42), (0, 43)]
+      and g2["main_diff_202210"] == [(0, 44), (0, 45)]
+      and g2["main_diff_211219"] == [(0, 46), (0, 47)]
+      and g2["main_diff_220230"] == [(0, 48), (0, 49)]
+      and g2["main_diff_231239"] == [(0, 50), (0, 51)]
+      and g2["main_diff_240248"] == [(0, 52), (0, 53)]
+      and g2["main_diff_249258"] == [(0, 54), (0, 55)]
+      and g2["main_diff_259268"] == [(0, 56), (0, 57)]
+      and g2["main_diff_269278"] == [(0, 58), (0, 59)]
+      and g2["main_diff_279287"] == [(0, 60), (0, 61)]
+      and g2["main_diff_288296"] == [(0, 62), (0, 63)]
+      and g2["main_diff_297305"] == [(0, 64), (0, 65)]
+      and g2["main_diff_306314"] == [(0, 66), (0, 67)]
+      and g2["main_diff_315323"] == [(0, 68), (0, 69)]
+      and g2["main_diff_324332"] == [(0, 70), (0, 71)]
+      and g2["main_diff_333341"] == [(0, 72), (0, 73)]
+      and g2["main_diff_342350"] == [(0, 74), (0, 75)]
+      and g2["main_diff_351359"] == [(0, 76), (0, 77)]
+      and g2["main_diff_360368"] == [(0, 78), (0, 79)]
+      and g2["main_diff_369377"] == [(0, 80), (0, 81)]
+      and g2["main_diff_378386"] == [(0, 82), (0, 83)]
+      and g2["main_diff_387395"] == [(0, 84), (0, 85)]
+      and g2["main_diff_396404"] == [(0, 86), (0, 87)]
+      and g2["main_diff_405413"] == [(0, 88), (0, 89)]
+      and g2["main_diff_414422"] == [(0, 90), (0, 91)]
+      and g2["main_diff_423434"] == [(0, 92), (0, 93)]
+      and g2["main_diff_435446"] == [(0, 94), (0, 95)]
+      and g2["main_diff_447458"] == [(0, 96), (0, 97)]
+      and g2["main_diff_459470"] == [(0, 98), (0, 99)]
+      and g2["main_diff_471482"] == [(0, 100), (0, 101)]
+      and g2["main_diff_483494"] == [(0, 102), (0, 103)]
+      and g2["main_diff_495506"] == [(0, 104), (0, 105)]
+      and g2["main_diff_507518"] == [(0, 106), (0, 107)]
+      and g2["main_diff_section"] == 107
+      and g2["main_diff_section_beyond20"] == 106
+      and g2["main_diff_section_beyond34"] == 104
+      and g2["main_diff_section_beyond44"] == 102
+      and g2["main_diff_section_beyond54"] == 100
+      and g2["main_diff_section_beyond63"] == 98
+      and g2["main_diff_section_beyond71"] == 96
+      and g2["main_diff_section_beyond79"] == 94
+      and g2["main_diff_section_beyond86"] == 92
+      and g2["main_diff_section_beyond95"] == 90
+      and g2["main_diff_section_beyond104"] == 88
+      and g2["main_diff_section_beyond112"] == 86
+      and g2["main_diff_section_beyond121"] == 84
+      and g2["main_diff_section_beyond130"] == 82
+      and g2["main_diff_section_beyond139"] == 80
+      and g2["main_diff_section_beyond151"] == 78
+      and g2["main_diff_section_beyond161"] == 76
+      and g2["main_diff_section_beyond169"] == 74
+      and g2["main_diff_section_beyond176"] == 72
+      and g2["main_diff_section_beyond183"] == 70
+      and g2["main_diff_section_beyond191"] == 68
+      and g2["main_diff_section_beyond201"] == 66
+      and g2["main_diff_section_beyond210"] == 64
+      and g2["main_diff_section_beyond219"] == 62
+      and g2["main_diff_section_beyond230"] == 60
+      and g2["main_diff_section_beyond239"] == 58
+      and g2["main_diff_section_beyond278"] == 50
+      and g2["main_diff_section_beyond314"] == 42
+      and g2["main_diff_section_beyond350"] == 34
+      and g2["main_diff_section_beyond386"] == 26
+      and g2["main_diff_section_beyond422"] == 18
+      and g2["main_diff_section_beyond470"] == 10
+      and g2["main_diff_section_beyond518"] == 2
+      and g2["main_same_line"] == [(0, 10)])
+amb_synth = [
+    {"amb_name": "ambPermit", "line": 10, "sec_idx": 3,
+     "historical": False, "surface_tokens": set(),
+     "obj_tokens": set(), "th_emit": set()},
+    {"amb_name": "ambPermit", "line": 10, "sec_idx": 3,
+     "historical": True, "surface_tokens": set(),
+     "obj_tokens": set(), "th_emit": set()},
+    {"amb_name": "ambProhib", "line": 10, "sec_idx": 3,
+     "historical": False, "surface_tokens": set(),
+     "obj_tokens": set(), "th_emit": set()}]
+ga = ex.share_nothing_near_analysis(cls, amb_synth)
+check("synthetic ambiguous: ambPermit diff-471482 / "
+      "483494 / 495506 / 507518 fire, historical "
+      "segment does not, ambProhib pairs with must "
+      "in near tier",
+      ga["amb_diff_507518"] == [(0, 59)]
+      and ga["amb_diff_495506"] == [(0, 58)]
+      and ga["amb_diff_483494"] == [(0, 57)]
+      and ga["amb_diff_471482"] == [(0, 56)]
+      and ga["amb_diff_459470"] == [(0, 55)]
+      and ga["amb_diff_447458"] == [(0, 54)]
+      and ga["amb_diff_435446"] == [(0, 53)]
+      and ga["amb_diff_423434"] == [(0, 52)]
+      and ga["amb_diff_414422"] == [(0, 51)]
+      and ga["amb_diff_405413"] == [(0, 50)]
+      and ga["amb_diff_396404"] == [(0, 49)]
+      and ga["amb_diff_387395"] == [(0, 48)]
+      and ga["amb_diff_378386"] == [(0, 47)]
+      and ga["amb_diff_369377"] == [(0, 46)]
+      and ga["amb_diff_360368"] == [(0, 45)]
+      and ga["amb_diff_351359"] == [(0, 44)]
+      and ga["amb_diff_342350"] == [(0, 43)]
+      and ga["amb_diff_333341"] == [(0, 42)]
+      and ga["amb_diff_324332"] == [(0, 41)]
+      and ga["amb_diff_315323"] == [(0, 40)]
+      and ga["amb_diff_306314"] == [(0, 39)]
+      and ga["amb_diff_297305"] == [(0, 38)]
+      and ga["amb_diff_288296"] == [(0, 37)]
+      and ga["amb_diff_279287"] == [(0, 36)]
+      and ga["amb_diff_269278"] == [(0, 35)]
+      and ga["amb_diff_259268"] == [(0, 34)]
+      and ga["amb_diff_249258"] == [(0, 33)]
+      and ga["amb_diff_240248"] == [(0, 32)]
+      and ga["amb_diff_231239"] == [(0, 31)]
+      and ga["amb_diff_220230"] == [(0, 30)]
+      and ga["amb_diff_211219"] == [(0, 29)]
+      and ga["amb_diff_202210"] == [(0, 28)]
+      and ga["amb_diff_192201"] == [(0, 27)]
+      and ga["amb_diff_184191"] == [(0, 26)]
+      and ga["amb_diff_177183"] == [(0, 25)]
+      and ga["amb_diff_170176"] == [(0, 24)]
+      and ga["amb_diff_162169"] == [(0, 23)]
+      and ga["amb_diff_152161"] == [(0, 22)]
+      and ga["amb_diff_140151"] == [(0, 21)]
+      and ga["amb_diff_131139"] == [(0, 20)]
+      and ga["amb_diff_122130"] == [(0, 19)]
+      and ga["amb_diff_113121"] == [(0, 18)]
+      and ga["amb_diff_105112"] == [(0, 17)]
+      and ga["amb_diff_96104"] == [(0, 16)]
+      and ga["amb_diff_8795"] == [(0, 15)]
+      and ga["amb_diff_8086"] == [(0, 14)]
+      and ga["amb_diff_7279"] == [(0, 13)]
+      and ga["amb_diff_6471"] == [(0, 12)]
+      and ga["amb_diff_5563"] == [(0, 11)]
+      and ga["amb_diff_4554"] == [(0, 10)]
+      and ga["amb_diff_3544"] == [(0, 9)]
+      and ga["amb_diff_2134"] == [(0, 4)]
+      and ga["amb_diff_section"] == 52
+      and ga["amb_diff_section_beyond20"] == 52
+      and ga["amb_diff_section_beyond34"] == 51
+      and ga["amb_diff_section_beyond44"] == 50
+      and ga["amb_diff_section_beyond54"] == 49
+      and ga["amb_diff_section_beyond63"] == 48
+      and ga["amb_diff_section_beyond71"] == 47
+      and ga["amb_diff_section_beyond79"] == 46
+      and ga["amb_diff_section_beyond86"] == 45
+      and ga["amb_diff_section_beyond95"] == 44
+      and ga["amb_diff_section_beyond104"] == 43
+      and ga["amb_diff_section_beyond112"] == 42
+      and ga["amb_diff_section_beyond121"] == 41
+      and ga["amb_diff_section_beyond130"] == 40
+      and ga["amb_diff_section_beyond139"] == 39
+      and ga["amb_diff_section_beyond151"] == 38
+      and ga["amb_diff_section_beyond161"] == 37
+      and ga["amb_diff_section_beyond169"] == 36
+      and ga["amb_diff_section_beyond176"] == 35
+      and ga["amb_diff_section_beyond183"] == 34
+      and ga["amb_diff_section_beyond191"] == 33
+      and ga["amb_diff_section_beyond201"] == 32
+      and ga["amb_diff_section_beyond210"] == 31
+      and ga["amb_diff_section_beyond219"] == 30
+      and ga["amb_diff_section_beyond230"] == 29
+      and ga["amb_diff_section_beyond239"] == 28
+      and ga["amb_diff_section_beyond278"] == 24
+      and ga["amb_diff_section_beyond314"] == 20
+      and ga["amb_diff_section_beyond350"] == 16
+      and ga["amb_diff_section_beyond386"] == 12
+      and ga["amb_diff_section_beyond422"] == 8
+      and ga["amb_diff_section_beyond470"] == 4
+      and ga["amb_diff_section_beyond518"] == 0
+      and ga["amb_near"] == [(0, 1), (0, 5), (2, 6)]
+      and ga["amb_same_line"] == [(0, 2), (2, 0)])
+
+# --- generator / sync freshness --------------------------------
+for script in ("extract_normative71.py",
+               "extract_semantic71.py",
+               "sync_generated_into_main.py"):
+    o = subprocess.run(
+        [sys.executable, os.path.join(HERE, script),
+         "--check"], capture_output=True, text=True)
+    check(f"{script} --check PASS",
+          o.returncode == 0,
+          (o.stdout.strip().splitlines() or
+           [o.stderr.strip()[:160]])[-1])
+
+print(f"RESULT compiler79 K08: share-nothing "
+      f"different-section distance-471..482 / "
+      f"483..494 / 495..506 / 507..518 tiers main "
+      f"451+330+557+393=1731 (C 5 / D 1726) / "
+      f"ambiguous 96+104+97+97=394 (C 0 / "
+      f"D 394) adjudicated, confirmed contradictions "
+      f"0 in these slices; residual different-section "
+      f"beyond518 main 26112 / ambiguous 7130 and "
+      f"other layers UNADJUDICATED; absence of "
+      f"obligation contradiction NOT proven; no "
+      f"GA/freeze/completion; {count} checks, "
+      f"{len(fails)} failures")
+sys.exit(1 if fails else 0)

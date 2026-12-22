@@ -136,11 +136,11 @@ check("spec/clause baseline: SHA-256 pinned, clauses 527 / "
       hashlib.sha256(spec_text.encode()).hexdigest()
       # compiler73 integration: changelog 73 moved the
       # spec hash 216fa597 -> 7d661aa7, then compiler74
-      # changelog 77 moved it -> 76423800; clauses 527 /
+      # changelog 77 moved it -> b46b5d31; clauses 527 /
       # amb 70 and this slice's pair set mechanically
       # identical.  Pin follows the measured value.
-      == "7642380076ef7e4406c130271a9ea3fc78b5e756e99266f356b417f4"
-         "f70889d1"
+      == "b46b5d3138bb1116cef074ec0eb0e5061c40877b89f254195eb1ee4d"
+         "1bc2cd01"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"] for c in clauses)
       == {"must": 326, "mustNot": 182, "may": 12,

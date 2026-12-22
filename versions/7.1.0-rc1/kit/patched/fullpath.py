@@ -1398,6 +1398,21 @@ class Compiler:
         # function's asm is not emitted and does not diagnose,
         # as for the requirement above).
         self._asm_zone0_bad = []
+        # (ctx, fn_name, pos, glyph_index) per asm block with a
+        # zone-number operand (SZP0/SZP1/SZP2/SZPS or the SHZ
+        # zone to shift) whose interval cannot be proven
+        # inside [0, 1] (compiler79): zones are only 0
+        # (twilight) and 1 (glyph), and any other SZP value
+        # is an error in the instruction set, so a constant
+        # 2 / -1, an unbounded MPPEM, or a lower-unproven
+        # MIN(MPS, 1) cannot be covered by counting the
+        # unknown zone as twilight for later references --
+        # the zone selection itself is invalid at runtime.
+        # resource_stage diagnoses TH109 for the reachable
+        # ones (the existing zone/twilight diagnostic, as
+        # for _asm_zone0_bad above; a dead function's asm
+        # is not emitted and does not diagnose).
+        self._asm_zone_bad = []
         self._plan = None
         self._plan_base_cache = {}
         self._ctx_spans = []      # (lo,hi,code) context-priority spans
@@ -7893,7 +7908,7 @@ class Compiler:
                     unknown = []
                     zstate = {'zp': list(zp_in), 'zone0': [],
                               'cvt': [], 'cvt_bad': [],
-                              'zone0_bad': [],
+                              'zone0_bad': [], 'zone_bad': [],
                               'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
@@ -7993,6 +8008,17 @@ class Compiler:
                     # ability (dead functions) is decided in
                     # resource_stage, as for _asm_zone0.
                     self._asm_zone0_bad.append(
+                        (ctx, fn_name, pos, gi))
+                if zstate.get('zone_bad') and known \
+                        and not under and net == 0:
+                    # Same gate as zone0_bad above
+                    # (compiler79): only a block whose stack
+                    # effect is proven reaches the zone-number
+                    # check; an unknown-effect / leaking /
+                    # underflowing block is already TH115
+                    # below.  Reachability (dead functions)
+                    # is decided in resource_stage.
+                    self._asm_zone_bad.append(
                         (ctx, fn_name, pos, gi))
                 if zstate.get('cvt_bad') and known and not under \
                         and net == 0:
@@ -8921,6 +8947,40 @@ class Compiler:
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
                       self._rp_bound(v), self._rp_lower(v))
+        def zone_ref(value, bound=None, lower=None):
+            # Zone-number operand (compiler79): SZP0/SZP1/
+            # SZP2/SZPS pop the zone to point at and SHZ pops
+            # the zone to shift; the only zones are 0
+            # (twilight) and 1 (glyph), and any other SZP
+            # value is an error in the instruction set.
+            # Formerly an unproven operand merely made the
+            # tracked ZP register unknown, so a constant 2
+            # or -1, an unbounded MPPEM, a lower-unproven
+            # MIN(MPS, 1), or a GC/RCVT result was accepted
+            # and emitted (counting later references as
+            # twilight does not cover the invalid zone
+            # selection itself), and SHZ with zone 2/-1/
+            # MPPEM was likewise accepted.  An operand
+            # whose interval is proven inside [0, 1] (a
+            # constant 0/1, MIN(MPPEM, 1), a clamp, a
+            # comparison result, an IF join of 0/1) passes
+            # exactly as before -- which zone it is stays
+            # unknown unless the value itself is proven,
+            # so later references keep counting as
+            # twilight.  Anything else is recorded in
+            # zstate['zone_bad'] (when the caller collects
+            # it: stab_asm_stage) and resource_stage stops
+            # the reachable ones as TH109, the existing
+            # zone/twilight diagnostic.  Modify source asm
+            # records the same way (as zone0_ref): the
+            # emitted zone selection is this program's own
+            # there too.
+            if zstate is None or 'zone_bad' not in zstate:
+                return
+            if isinstance(lower, int) and lower >= 0 \
+                    and isinstance(bound, int) and bound <= 1:
+                return
+            zstate['zone_bad'].append((value, lower, bound))
         def cvt_ref(index, bound=None, lower=None):
             # CVT index reference (compiler46): RCVT/WCVTP/
             # WCVTF/MIAP/MIRP/DELTAC pop a CVT index, and the
@@ -9082,6 +9142,11 @@ class Compiler:
                     # points (compiler77).
                     z1['zone0_bad'] = zstate['zone0_bad']
                     z2['zone0_bad'] = zstate['zone0_bad']
+                if zstate is not None and 'zone_bad' in zstate:
+                    # Same sharing for unproven zone-number
+                    # operands (compiler79).
+                    z1['zone_bad'] = zstate['zone_bad']
+                    z2['zone_bad'] = zstate['zone_bad']
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
                 s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
@@ -9289,6 +9354,14 @@ class Compiler:
             bvals = popped_bounds
             lvals = popped_lowers
             if name in ('SZP0', 'SZP1', 'SZP2', 'SZPS'):
+                # The popped zone number itself must be
+                # proven inside [0, 1] (compiler79); an
+                # unproven-but-valid interval (MIN(MPPEM, 1))
+                # still leaves the register unknown below.
+                if vals:
+                    zone_ref(effval(vals[0], lvals[0],
+                                    bvals[0]),
+                             bvals[0], lvals[0])
                 v = effval(vals[0], lvals[0], bvals[0]) \
                     if vals else None
                 v = v if v in (0, 1) else None
@@ -9362,6 +9435,14 @@ class Compiler:
                     zone0_rp_ref(0, 1)
                 if flag != 1:
                     zone0_rp_ref(1, 2)
+                if name == 'SHZ' and vals:
+                    # The popped zone to shift must likewise
+                    # be proven inside [0, 1] (compiler79);
+                    # SHC's popped contour number is not a
+                    # zone number and is not checked here.
+                    zone_ref(effval(vals[0], lvals[0],
+                                    bvals[0]),
+                             bvals[0], lvals[0])
             # RP updates (spec 5.2 item 2): SRP0/1/2 assign,
             # MDAP/MIAP set RP0=RP1=point, MDRP/MIRP/MSIRP set
             # RP1=old RP0 and RP2=point, and RP0=point only
@@ -11817,6 +11898,15 @@ class Compiler:
         zone0_bad = [(pos, gi) for ctx, fn_name, pos, gi
                      in self._asm_zone0_bad
                      if ctx != 'fn' or fn_name in reach]
+        # Unproven zone-number operands (compiler79) stop
+        # the same way: a SZP*/SHZ operand that cannot be
+        # proven inside [0, 1] selects a zone that does not
+        # exist, which no twilight allocation covers.  The
+        # first such block (Zone 0 point or zone number) in
+        # source order is reported, as TH109.
+        zone0_bad += [(pos, gi) for ctx, fn_name, pos, gi
+                      in self._asm_zone_bad
+                      if ctx != 'fn' or fn_name in reach]
         if zone0_bad and twilight <= 65535:
             pos, gi = min(zone0_bad)
             self.diag('TH109', pos, glyph=gi)

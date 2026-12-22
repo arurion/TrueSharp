@@ -1687,9 +1687,72 @@ def _check_post_content(font: TTFont) -> None:
         check_name("post.mapping", value)
 
 
+def _check_reverse_glyph_order(font: TTFont, order,
+                               label: str) -> None:
+    """逆引きキャッシュ _reverseGlyphOrderDict の陳腐化を
+    TH070 で止める (compiler79)。
+
+    fontTools は cmap 等の再コンパイルで名前 -> gid の
+    逆引きキャッシュをそのまま使う。glyphOrder を
+    setGlyphOrder を経ずに代入・その場書換えすると
+    キャッシュが古い対応のまま残り、実測では cmap を
+    実体化したうえで H/A を入れ替えた形が全入口を
+    素通りし、保存・再読込で U+0041/U+0048 の指す
+    グリフが黙って入れ替わった。改名形も、名前で引く
+    テーブルと gid で保持される対応のどちらが正か
+    定まらない。手で置いた値違い・欠落・余分・bool/
+    float/文字列値・辞書でない形も、黙った入れ替わり
+    か保存時の未捕捉 TypeError となった。キャッシュは
+    glyphOrder から一意に定まる派生値であり、正規の
+    構築 (getReverseGlyphMap) と setGlyphOrder (削除)
+    では常に完全一致か不在であるため、不一致は修復
+    せず構造として読めない入力として TH070 とする
+    (仕様5.7.1.4節、compiler62〜78 と同扱い。新規
+    診断コードなし)。グリフ順がまだ導出されておらず
+    証明できない形 (lazy 未キャッシュ、post 形式3.0
+    の一時属性 None) にキャッシュだけがある形も、
+    正規の構築では順のキャッシュが先に立つため生じ
+    得ず、実体化して確かめる代わりに TH070 とする
+    (lazy 入力を実体化しない)。キャッシュ不在と
+    完全一致は従来どおり受理し、生成バイトは不変。
+    """
+    missing = object()
+    reverse = getattr(font, "_reverseGlyphOrderDict", missing)
+    if reverse is missing:
+        return
+    if order is None:
+        raise ModifyError(
+            TH070,
+            "_reverseGlyphOrderDict があるが glyphOrder が"
+            "導出されておらず対応を証明できず構造として"
+            "読めない")
+    if not isinstance(reverse, dict):
+        raise ModifyError(
+            TH070,
+            f"_reverseGlyphOrderDict={reverse!r} が辞書で"
+            "なく構造として読めない")
+    if len(reverse) != len(order):
+        raise ModifyError(
+            TH070,
+            f"_reverseGlyphOrderDict 件数 {len(reverse)} が "
+            f"{label} 件数 {len(order)} と一致せず陳腐化して"
+            "おり構造として読めない")
+    for gid, name in enumerate(order):
+        value = reverse.get(name, missing)
+        if value is missing or not isinstance(value, int) \
+                or isinstance(value, bool) or value != gid:
+            shown = "なし" if value is missing else repr(value)
+            raise ModifyError(
+                TH070,
+                f"_reverseGlyphOrderDict[{name!r}]={shown} "
+                f"が {label} の gid={gid} と一致せず陳腐化"
+                "しており構造として読めない")
+
+
 def _check_glyph_order(font: TTFont) -> None:
-    """glyphOrder キャッシュ・post 一時属性の形の不正を
-    TH070 で止める (compiler78)。
+    """glyphOrder キャッシュ・post 一時属性の形と逆引き
+    キャッシュの陳腐化の不正を TH070 で止める
+    (compiler78/79)。
 
     compiler75 はキャッシュ済み glyphOrder の型と件数、
     compiler76 は post 形式別内容 (追加名の空・標準名との
@@ -1754,7 +1817,11 @@ def _check_glyph_order(font: TTFont) -> None:
     バイトは不変である (システムの glyf フォント
     1,844件は導出後の glyphOrder に重複・空名・
     256文字以上・latin-1 外の名は無く、形式2.0 が
-    1,843件・3.0 が1件)。
+    1,843件・3.0 が1件)。compiler79 で、逆引き
+    キャッシュ _reverseGlyphOrderDict が存在する場合は
+    上記のグリフ順と完全一致すること (順が未導出なら
+    証明不能として拒否) も同じ判定に含めた
+    (_check_reverse_glyph_order)。
     """
     tables = getattr(font, "tables", None)
     post_table = tables.get("post") \
@@ -1766,7 +1833,11 @@ def _check_glyph_order(font: TTFont) -> None:
     label = "glyphOrder"
     if order is missing:
         if post_table is None:
-            return        # lazy の導出は生 post 検査の担当
+            # lazy の導出は生 post 検査の担当。ただし逆引き
+            # キャッシュだけ手で置かれた形は証明できない
+            # ため TH070 (compiler79、実体化はしない)。
+            _check_reverse_glyph_order(font, None, label)
+            return
         order = getattr(post_table, "glyphOrder", missing)
         label = "post.glyphOrder"
         if order is missing:
@@ -1777,9 +1848,13 @@ def _check_glyph_order(font: TTFont) -> None:
         if order is None:
             fmt = getattr(post_table, "formatType", missing)
             if isinstance(fmt, float) and fmt == 3.0:
-                return    # 形式3.0 の正常な一時状態
+                # 形式3.0 の正常な一時状態。逆引きキャッシュ
+                # だけがある形は証明できないため TH070。
+                _check_reverse_glyph_order(font, None, label)
+                return
             if not isinstance(fmt, float) \
                     or fmt not in (1.0, 2.0, 3.0, 4.0):
+                _check_reverse_glyph_order(font, None, label)
                 return    # formatType の形・値は compiler72 へ
             raise ModifyError(
                 TH070,
@@ -1842,6 +1917,9 @@ def _check_glyph_order(font: TTFont) -> None:
                         f"{label} のグリフ名 {name!r} が"
                         "latin-1 で書けず post 形式2.0 へ"
                         "書けず構造として読めない") from None
+    # compiler79: 逆引きキャッシュの陳腐化も TH070 とする
+    # (順そのものの不正を先に報告するため末尾で見る)。
+    _check_reverse_glyph_order(font, order, label)
 
 
 def _check_materialized_metrics(font: TTFont,
