@@ -256,11 +256,19 @@ def main() -> int:
                      'vhea': head_raw(2), 'vmtx': bytes(10)})
     check('stub h/v両対あり -> 不変',
           mp._repair_metrics_count(font) == 0)
-    # 両方とも無い hhea/hmtx は必須テーブル全般の直接 API
-    # 検証の問題として残FAIL (ファイル経路は TH070)。
+    # compiler65 追随 (計上強化方向): 両方とも無い hhea/hmtx は
+    # 「触れない (残FAIL)」から TH070 へ変わった。直接 TTFont
+    # では必須テーブルを欠いた出力が黙って生成されていた
+    # 安全側でない既存受理の是正であり、緩和ではない
+    # (詳細は test_compiler65_k05)。
     font = StubFont(['g0'], {})
-    check('stub h対両方なし -> 触れない (残FAIL)',
-          mp._repair_metrics_count(font) == 0)
+    try:
+        mp._repair_metrics_count(font)
+        check('stub h対両方なし -> TH070 (compiler65)', False,
+              '(受理された)')
+    except mp.ModifyError as e:
+        check('stub h対両方なし -> TH070 (compiler65)',
+              e.code == mp.TH070, f"({e.code})")
     # 両方ありで生バイト列が読めない形は宣言・長さを証明
     # できないため残FAIL (compiler63 の保持)。
     font = StubFont(['g0'], {})
