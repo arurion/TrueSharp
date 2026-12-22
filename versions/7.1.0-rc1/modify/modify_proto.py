@@ -594,12 +594,13 @@ def open_input(path: str | Path,
     upem = font["head"].unitsPerEm
     if not (16 <= upem <= 16384):
         raise ModifyError(TH070, f"unitsPerEm={upem} が範囲外 (16..16384)")
-    # compiler62/63: numberOfHMetrics/numberOfVMetrics が構造
+    # compiler62/63/64: numberOfHMetrics/numberOfVMetrics が構造
     # 不正な入力は、metrics を読む経路 (ソース metrics 指定・
     # Payload metrics の実体化) が未捕捉例外で落ち、読まない
     # 経路は metrics の読めない出力を黙って生成していた。
     # 生長から一意に定まる宣言はここで修復し、定まらない形と
-    # 長さ36Bでない hhea/vhea は TH070。
+    # 長さ36Bでない hhea/vhea、片方だけのメトリクステーブル
+    # 対は TH070。
     _repair_metrics_count(font)
     # 輪郭数0グリフ埋め込み命令は fontTools 展開で消えるため、生
     # バイト列のうちに捕捉する。解釈できない埋め込みは TH070。
@@ -882,7 +883,6 @@ def _repair_metrics_count(font: TTFont) -> int:
     構造として読めない入力として TH070 で止める (仕様5.7.1節
     の loca 切断・glyf 切断と同扱い)。メトリクスが実体化済み
     の形は保存時の再コンパイルが宣言を再計算するため触れない。
-    片方だけのテーブル (vhea のみ等) は数えず残FAILとする。
 
     compiler63: hhea/vhea 自体の長さが固定長36Bでない形
     (切断・過長) も同じく止める。実測 (是正前): チェックサム
@@ -897,9 +897,42 @@ def _repair_metrics_count(font: TTFont) -> int:
     生バイト列が読めない形 (reader 無し等) は証明できない
     ため残FAILとする。システムフォント1,845件で hhea は
     全件36B、vhea を持つ3件も全件36Bである。
+
+    compiler64: 片方だけのメトリクステーブル対
+    (hhea/hmtx・vhea/vmtx のどちらか一方のみ) も同じく
+    止める。実測 (是正前): vmtx のみの入力は整列のみで
+    受理・生成され、出力 vmtx は fontTools で読むと
+    TTLibError (not enough 'vmtx' table data) となった
+    (numberOfVMetrics の宣言元 vhea が無いため解釈できない)。
+    vhea のみは垂直メトリクス欠落のまま受理され、宣言が
+    指す vmtx が出力に無かった。hhea/hmtx の片方欠落は
+    ファイル経路では必須テーブル検査 (TH070) で止まって
+    いたが、open_input を経ない直接 TTFont では apply_modify
+    を素通りしていた。欠けた側の内容 (宣言値・metrics) は
+    残った側から一意に定まらないため修復せず、構造として
+    読めない入力として TH070 とする (新規診断コードなし)。
+    対の有無は実体化・生バイト列の可読性によらず証明できる
+    ため、実体化済み・生バイト列が読めない形でも止める。
+    システムフォント1,845件で片方だけの対は0件
+    (hhea/hmtx は全件両方あり、vhea/vmtx は両方あり3件・
+    両方なし1,842件) であり、正常入力は不変である。
+    両方とも無い hhea/hmtx の直接 TTFont は、必須テーブル
+    全般の直接 API 検証の問題として残FAILとする
+    (ファイル経路は従来どおり必須テーブル検査で TH070)。
     """
-    # 長さ検査はグリフ数や metrics テーブルの有無に依存しない
-    # (vmtx の無い切断 vhea も出力に残れば読めないため)。
+    # 対の片方だけが存在する形は、宣言・metrics の解釈が
+    # 定まらないため TH070 (compiler64)。長さ・宣言の検査
+    # より先に判定する (いずれも TH070)。
+    for head_tag, metrics_tag in (("hhea", "hmtx"),
+                                  ("vhea", "vmtx")):
+        if (head_tag in font) != (metrics_tag in font):
+            present = head_tag if head_tag in font else metrics_tag
+            missing = metrics_tag if head_tag in font else head_tag
+            raise ModifyError(
+                TH070,
+                f"{present} テーブルはあるが対の {missing} "
+                "テーブルがなく構造として読めない")
+    # 長さ検査はグリフ数に依存しない (対の有無は上で判定済み)。
     for head_tag in ("hhea", "vhea"):
         if head_tag not in font:
             continue
@@ -4647,9 +4680,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 落とさない (TH069)。変更を始める前に判定し、部分変更を
     # 残さない。keep の対象指定競合 (TH073) も同じ理由で先に判定する。
     _check_dsig_font(font)
-    # compiler62/63: open_input を経ない直接 TTFont でも、構造
+    # compiler62/63/64: open_input を経ない直接 TTFont でも、構造
     # 不正な numberOfHMetrics/numberOfVMetrics を修復または
-    # TH070 とし、長さ36Bでない hhea/vhea を TH070 として、
+    # TH070 とし、長さ36Bでない hhea/vhea と片方だけの
+    # メトリクステーブル対を TH070 として、
     # metrics の読めない出力を黙って生成しない (冪等)。
     _repair_metrics_count(font)
     _check_zero_contour_glyph_instr(font, modes["glyph_instr"], payload)

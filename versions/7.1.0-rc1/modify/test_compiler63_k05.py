@@ -273,16 +273,25 @@ def main() -> int:
                     {'hhea': head_raw(2), 'hmtx': bytes(10)})
     check('stub hhea 36B・有効宣言 -> 不変',
           mp._repair_metrics_count(font) == 0)
+    # compiler64 追随 (計上強化方向): 実体化済み・生バイト列
+    # なしでも、片方だけの対 (hhea のみ) は対の有無が証明
+    # できるため TH070 へ変わった (詳細は
+    # test_compiler64_k05)。対が両方ある実体化済み・生バイト
+    # 列なし形は従来どおり触れない。
     head = SimpleNamespace(numberOfHMetrics=2)
-    font = StubFont(['g0'], {}, materialized={'hhea': head})
-    check('stub 実体化済みhhea -> 触れない',
+    metrics = SimpleNamespace(metrics={'g0': (1000, 0)})
+    font = StubFont(['g0'], {}, materialized={'hhea': head,
+                                              'hmtx': metrics})
+    check('stub 実体化済みhhea/hmtx -> 触れない',
           mp._repair_metrics_count(font) == 0
           and head.numberOfHMetrics == 2)
-    # 生バイト列が読めない形は証明できないため残FAIL。
+    # 生バイト列が読めない形は宣言・長さを証明できないため
+    # 残FAIL (対は両方ある形)。
     font = StubFont(['g0'], {})
-    dict.__setitem__(font, 'hhea', None)
-    font.tables['hhea'] = None
-    check('stub 生バイト列なしhhea -> 触れない (残FAIL)',
+    for tag in ('hhea', 'hmtx'):
+        dict.__setitem__(font, tag, None)
+        font.tables[tag] = None
+    check('stub 生バイト列なしhhea/hmtx -> 触れない (残FAIL)',
           mp._repair_metrics_count(font) == 0)
 
     # --- 正常入力は不変 (compiler62 修復も維持) ---

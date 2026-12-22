@@ -299,10 +299,19 @@ def main() -> int:
     check('stub 実体化済みmetrics+宣言0 -> 触れない',
           mp._repair_metrics_count(font) == 0
           and head.numberOfHMetrics == 0)
-    # 片方だけのテーブルは残FAILとして触れない。
+    # compiler64 追随 (計上強化方向): 片方だけのテーブル対は
+    # 「触れない」から TH070 へ変わった。vmtx のみは出力が
+    # 読めず、vhea のみは宣言の指す vmtx が欠けたまま受理
+    # されていた安全側でない既存受理の是正であり、緩和では
+    # ない (詳細は test_compiler64_k05)。
     font = StubFont(['g0'], {'vhea': head_raw(0)})
-    check('stub vheaのみ -> 触れない (残FAIL)',
-          mp._repair_metrics_count(font) == 0)
+    try:
+        mp._repair_metrics_count(font)
+        check('stub vheaのみ -> TH070 (compiler64)', False,
+              '(受理された)')
+    except mp.ModifyError as e:
+        check('stub vheaのみ -> TH070 (compiler64)',
+              e.code == mp.TH070, f"({e.code})")
     # compiler63 追随 (計上強化方向): 切断 hhea は「触れない」
     # から TH070 へ変わった。出力 hhea が読めないまま受理
     # されていた安全側でない既存受理の是正であり、緩和では
