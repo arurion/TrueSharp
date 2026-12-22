@@ -594,6 +594,58 @@ def _check_units_per_em(font: TTFont) -> int:
     return upem
 
 
+def _check_head_fixed_fields(font: TTFont) -> None:
+    """head 固定値欄 (magicNumber/glyphDataFormat) の不正を
+    TH070 で止める (compiler70)。
+
+    magicNumber は 0x5F0F3CF5、glyphDataFormat は 0 と
+    OpenType 仕様で固定された欄である。実測 (是正前):
+    magicNumber=0・0x5F0F3CF4、glyphDataFormat=1・-1・32767
+    の直接 TTFont も、チェックサム整合した同内容のファイル
+    も、open_input・make_plan・plan_bases・
+    generate_payload・program_from_source・apply_modify を
+    素通りし、不正値のまま保存・出力された (安全側でない
+    既存受理。検証器に拒否される出力になる)。True は
+    magicNumber=1・glyphDataFormat=1、False は
+    glyphDataFormat=0 として黙って出力された。float・
+    文字列・None・属性欠落は計画を素通りし保存時に未捕捉
+    例外となった。
+
+    magicNumber が固定値でない head は head テーブルとして
+    検証できず他欄の解釈も信頼できない。glyphDataFormat
+    が 0 でない形は未知のグリフデータ形式であり、glyf を
+    現行形式として解釈する前提が成り立たない。いずれも
+    宣言の修復 (compiler56〜59) とは異なり、固定値へ
+    書き換えて継続する根拠が無いため、構造として読めない
+    入力として TH070 とする (仕様5.7.1.4節、compiler62〜69
+    と同扱い。新規診断コードなし)。bool は整数として
+    数えない (compiler68・69 と同じ境界)。判定は
+    open_input・make_plan・apply_modify・plan_bases
+    (generate_payload 経由)・program_from_source の全入口で
+    行い、make_plan 後に壊された形や make_plan を経ない
+    直接 apply_modify でも部分変更前に止める。head の参照
+    は compiler69 の unitsPerEm 検査でも行われており、
+    新たな実体化は増えない。正常入力の生成バイトは
+    不変である。
+    """
+    if "head" not in font:
+        raise ModifyError(TH070, "必須テーブル head がない")
+    head = font["head"]
+    missing = object()
+    for field, expected in (("magicNumber", 0x5F0F3CF5),
+                            ("glyphDataFormat", 0)):
+        value = getattr(head, field, missing)
+        if value is missing:
+            raise ModifyError(
+                TH070, f"head.{field} がなく構造として読めない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or value != expected:
+            raise ModifyError(
+                TH070,
+                f"head.{field}={value!r} が不正 "
+                f"({expected:#x} でなければならない)")
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -754,6 +806,10 @@ def open_input(path: str | Path,
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
+    # compiler70: head 固定値欄 (magicNumber/glyphDataFormat)
+    # の不正も全入口共通の判定 (本経路でも従来は素通りし
+    # 不正値のまま出力されていた)。
+    _check_head_fixed_fields(font)
     # compiler62/63/64/65: numberOfHMetrics/numberOfVMetrics が
     # 構造不正な入力は、metrics を読む経路 (ソース metrics 指定・
     # Payload metrics の実体化) が未捕捉例外で落ち、読まない
@@ -4474,6 +4530,8 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
     upem = _check_units_per_em(font)
+    # compiler70: head 固定値欄の不正も TH070 とする。
+    _check_head_fixed_fields(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
     # Storage は保持される既存命令 (fpgm/prep/glyph のいずれか keep 系)
@@ -4581,6 +4639,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
     _check_units_per_em(font)
+    # compiler70: head 固定値欄の不正も入力受付と同じく
+    # TH070。不正値のまま出力され、非整数・属性欠落は
+    # 保存時に未捕捉例外となっていた。
+    _check_head_fixed_fields(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -4890,6 +4952,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。
     _check_units_per_em(font)
+    # compiler70: make_plan 後・make_plan を経ない直接呼び出し
+    # でも head 固定値欄の不正を部分変更前に TH070 とする。
+    _check_head_fixed_fields(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
     # TH070 とし、長さ36Bでない hhea/vhea、片方だけの

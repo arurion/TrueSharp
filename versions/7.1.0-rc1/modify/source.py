@@ -662,6 +662,8 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # (従来は範囲外が素通りし、非整数は未捕捉例外となった。
     # modify_source 経路は open_input で既に判定済み)。
     mp._check_units_per_em(font)
+    # compiler70: head 固定値欄の不正も同様に TH070 とする。
+    mp._check_head_fixed_fields(font)
     contours = _font_contours(font)
     # Absolute asm CALL/LOOPCALL targets are not standalone helper
     # IDs under Modify (existing FDEFs + BaseFDEF offset); treat their
