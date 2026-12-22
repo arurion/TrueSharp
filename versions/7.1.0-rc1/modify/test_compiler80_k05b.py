@@ -68,6 +68,9 @@ MALIGN = ('VerticalPair.Leftmost.AlignToGrid(); '
           'Baseline.AlignToGrid();')
 DEJAVU = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
 RP1 = 'PUSHB[0] 0; SRP1[]; '
+# compiler82: prep文脈では RP1 も twilight (ZP0=0) に置き、
+# 輪郭番号の TH108 を切り分ける。
+RP1_PREP = 'PUSHB[0] 0; SZP0[]; ' + RP1
 
 
 def check(name: str, cond: bool, detail: str = "") -> None:
@@ -137,12 +140,12 @@ def main() -> int:
     expect_th108('文脈: prep ZP2=1 輪郭0 -> TH108',
                  fullpath.compile_source(
                      'prep { unsafe(AllowStackGlitch) { asm { '
-                     + RP1 + 'PUSHB[0] 0; SHC[1]; } } } '
+                     + RP1_PREP + 'PUSHB[0] 0; SHC[1]; } } } '
                      f'glyph("A") {{ {ALIGN} }}'))
     expect_th108('文脈: prep ZP2=0 輪郭1 -> TH108',
                  fullpath.compile_source(
                      'prep { unsafe(AllowStackGlitch) { asm { '
-                     'PUSHB[0] 0; SZP2[]; ' + RP1 +
+                     'PUSHB[0] 0; SZP2[]; ' + RP1_PREP +
                      'PUSHB[0] 1; SHC[1]; } } } '
                      f'glyph("A") {{ {ALIGN} }}'))
     expect_th108('文脈: 到達可能関数 輪郭1 -> TH108',
@@ -155,13 +158,13 @@ def main() -> int:
     expect_th108('文脈: prep呼出関数 輪郭0 -> TH108',
                  fullpath.compile_source(
                      'fpgm { fn f() { unsafe(AllowStackGlitch) '
-                     '{ asm { ' + RP1 +
+                     '{ asm { ' + RP1_PREP +
                      'PUSHB[0] 0; SHC[1]; } } } } '
                      f'prep {{ f(); }} glyph("A") {{ {ALIGN} }}'))
     expect_th108('文脈: prep+グリフ両呼出関数 輪郭0 -> TH108',
                  fullpath.compile_source(
                      'fpgm { fn f() { unsafe(AllowStackGlitch) '
-                     '{ asm { ' + RP1 +
+                     '{ asm { ' + RP1_PREP +
                      'PUSHB[0] 0; SHC[1]; } } } } '
                      'prep { f(); } '
                      f'glyph("A") {{ compute {{ f(); }} '
@@ -169,7 +172,7 @@ def main() -> int:
     expect_th108('文脈: 推移到達 (prep経由) 輪郭0 -> TH108',
                  fullpath.compile_source(
                      'fpgm { fn f() { unsafe(AllowStackGlitch) '
-                     '{ asm { ' + RP1 +
+                     '{ asm { ' + RP1_PREP +
                      'PUSHB[0] 0; SHC[1]; } } } '
                      'fn h() { f(); } } '
                      f'prep {{ h(); }} glyph("A") {{ {ALIGN} }}'))
@@ -229,7 +232,7 @@ def main() -> int:
     expect_ok('正常: prep ZP2=0 輪郭0',
               fullpath.compile_source(
                   'prep { unsafe(AllowStackGlitch) { asm { '
-                  'PUSHB[0] 0; SZP2[]; ' + RP1 +
+                  'PUSHB[0] 0; SZP2[]; ' + RP1_PREP +
                   'PUSHB[0] 0; SHC[1]; } } } '
                   f'glyph("A") {{ {ALIGN} }}'))
     expect_ok('正常: グリフ呼出関数 輪郭0',
@@ -242,7 +245,7 @@ def main() -> int:
     expect_ok('正常: prep呼出関数 ZP2=0 輪郭0',
               fullpath.compile_source(
                   'fpgm { fn f() { unsafe(AllowStackGlitch) '
-                  '{ asm { PUSHB[0] 0; SZP2[]; ' + RP1 +
+                  '{ asm { PUSHB[0] 0; SZP2[]; ' + RP1_PREP +
                   'PUSHB[0] 0; SHC[1]; } } } } '
                   f'prep {{ f(); }} glyph("A") {{ {ALIGN} }}'))
     # 第1ブロックで設定した ZP2=0 が第2ブロックへ伝わる。
@@ -293,7 +296,7 @@ def main() -> int:
              + MALIGN + ' }', 'TH108'),
             ('prep ZP2=1 輪郭0',
              'prep { unsafe(AllowStackGlitch) { asm { '
-             + RP1 + 'PUSHB[0] 0; SHC[1]; } } } '
+             + RP1_PREP + 'PUSHB[0] 0; SHC[1]; } } } '
              'glyph("H") { ' + MALIGN + ' }', 'TH108'),
             ('グリフ呼出関数 輪郭1',
              'fpgm { fn f() { unsafe(AllowStackGlitch) '
@@ -306,7 +309,7 @@ def main() -> int:
              + MALIGN + ' }', None),
             ('prep ZP2=0 輪郭0 は受理',
              'prep { unsafe(AllowStackGlitch) { asm { '
-             'PUSHB[0] 0; SZP2[]; ' + RP1 +
+             'PUSHB[0] 0; SZP2[]; ' + RP1_PREP +
              'PUSHB[0] 0; SHC[1]; } } } '
              'glyph("H") { ' + MALIGN + ' }', None),
     ]:
@@ -351,10 +354,10 @@ def main() -> int:
              '9e25dfaa52ee7f52'),
             ('prep ZP2=0 輪郭0',
              'prep { unsafe(AllowStackGlitch) { asm { '
-             'PUSHB[0] 0; SZP2[]; ' + RP1 +
+             'PUSHB[0] 0; SZP2[]; ' + RP1_PREP +
              'PUSHB[0] 0; SHC[1]; } } } '
              f'glyph("A") {{ {ALIGN} }}',
-             '0c1f0b71be70aa4c'),
+             '513403c7bfce6099'),
             ('グリフ呼出関数 輪郭0',
              'fpgm { fn f() { unsafe(AllowStackGlitch) '
              '{ asm { ' + RP1 + 'PUSHB[0] 0; SHC[1]; } } } } '
@@ -362,10 +365,10 @@ def main() -> int:
              '3ed89c916ffcc73d'),
             ('prep呼出関数 ZP2=0 輪郭0',
              'fpgm { fn f() { unsafe(AllowStackGlitch) '
-             '{ asm { PUSHB[0] 0; SZP2[]; ' + RP1 +
+             '{ asm { PUSHB[0] 0; SZP2[]; ' + RP1_PREP +
              'PUSHB[0] 0; SHC[1]; } } } } '
              f'prep {{ f(); }} glyph("A") {{ {ALIGN} }}',
-             'd1f9574e08d6f07c'),
+             '35d20914b4c8825b'),
             ('Alignのみ', f'glyph("A") {{ {ALIGN} }}',
              '9d2643200f39f2b7'),
     ]:

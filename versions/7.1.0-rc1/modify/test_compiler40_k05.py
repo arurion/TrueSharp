@@ -260,9 +260,11 @@ def main() -> int:
             ('MSIRP[1] 初回RP0未知',
              'PUSHB[0] 0; SZP0[]; PUSHB[0] 5; PUSHB[0] 64; '
              'MSIRP[1]; PUSHB[0] 0; MDRP[0];', 6),
+            # compiler82: 入口分岐と合流しても設定分岐の
+            # 上界5は保持され、要求量6のまま TH109。
             ('IF 片枝のみ SRP1=5',
              'PUSHB[0] 1; IF[]; PUSHB[0] 5; SRP1[]; EIF[]; '
-             'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];', 0),
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];', 6),
     ]:
         r, _maxp = probe(asm)
         check(f"compiler78: {name} は TH109",

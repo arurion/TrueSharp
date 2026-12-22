@@ -955,6 +955,194 @@ def _glyf_range_nonzero(font: TTFont, source, start: int,
         return None
 
 
+# compiler82: loca 区間の中間ずれ判定は全グリフの生データ
+# 消費長を数えるため、CJK 全量では1回約0.4〜0.8秒かかる
+# (Sazanami 13,584グリフ実測)。判定結果は生 glyf バイト列と
+# loca 値列だけで決まるため、内容アドレス (長さ + SHA-256 +
+# 値列) を鍵に成功だけをキャッシュし、同一入力への繰返し
+# 検査 (open_input・make_plan・apply_modify 等) では再走査
+# しない。内容が変われば鍵が変わるため陳腐化はない。上限
+# 4件の FIFO で、大きな入力を保持しない (値は True のみ)。
+_LOCA_INTERVAL_CACHE: dict[tuple[int, str, tuple], bool] = {}
+# 単純グリフのフラグ -> 座標デルタ合計バイト数 (x + y)。
+_FLAG_COORD_LEN_TABLE = bytes(
+    (1 if i & 0x02 else 0 if i & 0x10 else 2)
+    + (1 if i & 0x04 else 0 if i & 0x20 else 2)
+    for i in range(256))
+
+
+def _glyf_raw_bytes(font: TTFont, source):
+    """生 glyf バイト列全体 (読めなければ None)。
+
+    lazy テーブルは実体化せず reader から読む。実体化済み
+    glyf でも reader が残っていれば宣言長分の生バイト列を
+    読む (_glyf_raw_source と同じ境界。実体化状態で結果が
+    変わる形を止めるため)。
+    """
+    length, data, entry = source
+    if data is not None:
+        return bytes(data)
+    reader = getattr(font, "reader", None)
+    if entry is None or reader is None:
+        return None
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(entry.offset)
+            raw = reader.file.read(length)
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return None
+    return raw if len(raw) == length else None
+
+
+def _check_loca_intervals(font: TTFont, values, source,
+                          label: str) -> None:
+    """loca 区間の中間ずれを TH070 で止める (compiler82)。
+
+    compiler81 は loca 値の形・単調性・両端整合を閉じたが、
+    区間の中間ずれ (単調性・両端は正しいがグリフ境界が
+    データ内部と食い違う形) は残FAILだった。実測 (是正前):
+    実態3グリフ (loca=[0,40,66,92]) で中間値を隣接値へ
+    寄せた [0,66,66,92]・[0,40,40,92] は modify_file を
+    素通りし中間グリフ H が空化して黙って出力され
+    (cmap は空グリフを指したまま)、中間値-4
+    ([0,36,66,92]・[0,40,62,92]) は未捕捉 struct.error、
+    +4 は輪郭数0走査の TH070 だけが止めていた。直接
+    TTFont の loca.locations 中間ずれも glyf 未実体化では
+    グリフ空化のまま出力され、glyf 実体化済みでは保存時
+    に黙って正規化されて実体化状態で結果が変わっていた。
+    候補のうち実体化済み post の numGlyphs 欄不整合は
+    大きい側が名前・輪郭を保ったまま正規化され小さい側は
+    既存 TH070、Unicode cmap を持たない形は modify_file
+    では正しく保持され modify_source の未捕捉例外のみで
+    あったため、グリフ自体が黙って消える本クラスを最も
+    安全側でないと判断した。
+
+    判定は、各 loca 区間が空・全ゼロパディングであるか、
+    区間先頭からグリフデータ (単純: ヘッダ・endPts・
+    instructionLength・命令列・フラグ列・座標列、輪郭数0:
+    ヘッダ・instructionLength・命令列、複合: ヘッダ・
+    コンポーネント列・任意の命令列) が厳密に読めて消費長
+    が区間内に収まり、残りがゼロパディングのみである
+    ことである。instructionLength は仕様どおり uint16 と
+    して数える (32,768以上も既存受理のまま)。空グリフ・
+    グリフ間ゼロパディング (長さ不問)・長形式の奇数
+    オフセットは既存受理として維持する。区間が偶然その
+    まま有効な別グリフとして読める形は実在グリフと区別
+    できず、輪郭数-2以下 (var複合等) の消費長は証明
+    できないため、どちらも残FAILとする。生 glyf が読め
+    ない構築形では本判定を行わず残FAILとする (compiler81
+    の末尾整合と同じ境界)。未実体化の lazy 入力は loca・
+    glyf を実体化せず生バイト列だけを見る。正常入力の
+    生成バイトは不変である (システムの glyf フォント
+    1,844件・1,830,636グリフは全件本判定を通り、余りは
+    ゼロ0〜3Bのみであった)。
+    """
+    glyf = _glyf_raw_bytes(font, source)
+    if glyf is None:
+        raise ModifyError(
+            TH070,
+            "glyf テーブルが読めず loca 区間整合を証明できず"
+            "構造として読めない")
+    key = (len(glyf), hashlib.sha256(glyf).hexdigest(),
+           tuple(values))
+    if key in _LOCA_INTERVAL_CACHE:
+        return
+    unpack_from = struct.unpack_from
+    for gid in range(len(values) - 1):
+        start, end = values[gid], values[gid + 1]
+        length = end - start
+        if length == 0:
+            continue
+        raw = glyf[start:end]
+
+        def fail(reason):
+            raise ModifyError(
+                TH070,
+                f"gid={gid} の {label} 区間 [{start}, {end}) が "
+                f"glyf データと一致せず構造として読めない "
+                f"({reason})")
+
+        if length < 10:
+            if any(raw):
+                fail(f"ヘッダ長未満の非ゼロデータ {length}B")
+            continue
+        n_contours = unpack_from(">h", raw, 0)[0]
+        if n_contours > 0:
+            pos = 10 + 2 * n_contours
+            if pos + 2 > length:
+                fail("endPts・instructionLength が切断")
+            n_points = unpack_from(">H", raw, pos - 2)[0] + 1
+            pos += 2 + unpack_from(">H", raw, pos)[0]
+            if pos > length:
+                fail("命令列が切断")
+            flags = bytearray()
+            while len(flags) < n_points:
+                if pos >= length:
+                    fail("フラグ列が切断")
+                flag = raw[pos]
+                pos += 1
+                if flag & 0x08:    # flagRepeat
+                    if pos >= length:
+                        fail("フラグ列が切断")
+                    flags += bytes((flag,)) * (raw[pos] + 1)
+                    pos += 1
+                else:
+                    flags.append(flag)
+            if len(flags) != n_points:
+                fail(f"フラグが点数 {n_points} を超過")
+            pos += sum(flags.translate(_FLAG_COORD_LEN_TABLE))
+            if pos > length:
+                fail("座標列が切断")
+        elif n_contours == 0:
+            if length < 12:
+                if any(raw):
+                    fail("輪郭数0グリフに instructionLength がない")
+                continue
+            pos = 12 + unpack_from(">H", raw, 10)[0]
+            if pos > length:
+                fail("輪郭数0グリフの命令列が切断")
+        elif n_contours == -1:
+            pos = 10
+            have_instructions = False
+            while True:
+                if pos + 4 > length:
+                    fail("コンポーネント列が切断")
+                flags = unpack_from(">H", raw, pos)[0]
+                pos += 4
+                pos += 4 if flags & 0x0001 else 2
+                if flags & 0x0008:        # WE_HAVE_A_SCALE
+                    pos += 2
+                elif flags & 0x0040:      # WE_HAVE_AN_X_AND_Y_SCALE
+                    pos += 4
+                elif flags & 0x0080:      # WE_HAVE_A_TWO_BY_TWO
+                    pos += 8
+                if pos > length:
+                    fail("コンポーネント列が切断")
+                have_instructions = have_instructions or bool(
+                    flags & 0x0100)       # WE_HAVE_INSTRUCTIONS
+                if not flags & 0x0020:    # MORE_COMPONENTS
+                    break
+            if have_instructions:
+                if pos + 2 > length:
+                    fail("複合グリフの命令列が切断")
+                pos += 2 + unpack_from(">H", raw, pos)[0]
+                if pos > length:
+                    fail("複合グリフの命令列が切断")
+        else:
+            continue    # var複合等は消費長を証明できず残FAIL
+        if pos < length and any(raw[pos:]):
+            fail(f"グリフデータの後に非ゼロバイト "
+                 f"{length - pos}B が残り、隣接グリフの"
+                 "データが区間へ混入している")
+    if len(_LOCA_INTERVAL_CACHE) >= 4:
+        _LOCA_INTERVAL_CACHE.pop(
+            next(iter(_LOCA_INTERVAL_CACHE)))
+    _LOCA_INTERVAL_CACHE[key] = True
+
+
 def _check_loca_values(font: TTFont, values, loc_format: int,
                        label: str) -> None:
     """loca の値自体の構造不正を TH070 で止める (compiler81)。
@@ -970,9 +1158,13 @@ def _check_loca_values(font: TTFont, values, loc_format: int,
     空グリフ (隣接値が等しい形)・グリフ間のパディング
     (区間がグリフデータより長い形)・長形式の奇数
     オフセット (システムフォントに実在) は既存受理として
-    維持する。区間の中間ずれ (単調性・両端は正しいが
-    グリフ境界がデータ内部と食い違う形) はグリフデータ
-    自体の構造判定であり対象外として残FAILに残す。
+    維持する。compiler82 で、区間の中間ずれ (単調性・
+    両端は正しいがグリフ境界がデータ内部と食い違う形) も
+    同じ判定に含めた (_check_loca_intervals。各区間の
+    グリフデータ消費長が区間内に収まり残りがゼロ
+    パディングのみであること)。生 glyf が読めない構築形
+    での中間ずれ・末尾整合と、輪郭数-2以下 (var複合等)
+    の消費長は証明できず残FAILとする。
     """
     for i, value in enumerate(values):
         if isinstance(value, bool) or not isinstance(value, int):
@@ -1045,6 +1237,9 @@ def _check_loca_values(font: TTFont, values, loc_format: int,
                 f"データ {glyf_len - values[-1]}B がどの"
                 "グリフにも属さず黙って捨てられるため"
                 "末尾整合が取れず構造として読めない")
+    # compiler82: 区間の中間ずれ (境界がグリフデータ内部と
+    # 食い違う形) も全入口共通に止める。
+    _check_loca_intervals(font, values, source, label)
 
 
 def _check_num_glyphs(font: TTFont) -> None:
@@ -1144,13 +1339,19 @@ def _check_num_glyphs(font: TTFont) -> None:
     先頭0・単調・末尾が glyf 長と一致し、長形式806件中
     17件に奇数オフセットが実在した。Sazanami Gothic は
     末尾が glyf 長より4B短く残りはゼロ4Bの実在形で、
-    末尾完全一致を要求すると誤拒否になる)。区間の中間
-    ずれ (単調性・両端は正しいがグリフ境界がデータ内部と
-    食い違う形)
-    と、生 glyf 長が読めない構築形での末尾整合は証明
-    できず残FAILとする。未実体化の lazy 入力は loca・
-    glyf を実体化せず生バイト列と reader 宣言長だけを
-    見る。正常入力の生成バイトは不変である。
+    末尾完全一致を要求すると誤拒否になる)。compiler82
+    で区間の中間ずれ (単調性・両端は正しいがグリフ境界が
+    データ内部と食い違う形) も同じ判定に含めた
+    (_check_loca_intervals。各区間のグリフデータ消費長が
+    区間内に収まり残りがゼロパディングのみであること。
+    実測 (是正前) は同関数の docstring 参照。システムの
+    glyf フォント1,844件・1,830,636グリフは全件本判定を
+    通り余りはゼロ0〜3Bのみ)。生 glyf が読めない構築形
+    での中間ずれ・末尾整合、輪郭数-2以下 (var複合等) の
+    消費長、区間が偶然有効な別グリフとして読める形は
+    証明できず残FAILとする。未実体化の lazy 入力は
+    loca・glyf を実体化せず生バイト列だけを見る。正常
+    入力の生成バイトは不変である。
     """
     for tag in ("head", "maxp", "loca"):
         if tag not in font:

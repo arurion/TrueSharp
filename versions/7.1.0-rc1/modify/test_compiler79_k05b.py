@@ -151,7 +151,10 @@ def main() -> int:
     expect_th109('文脈: prep SHZゾーン2 -> TH109',
                  fullpath.compile_source(
                      'prep { unsafe(AllowStackGlitch) { asm { '
-                     'PUSHB[0] 0; SRP1[]; PUSHB[0] 2; SHZ[1]; '
+                     # compiler82: RP1 は twilight (ZP0=0) に
+                     # 置き、ゾーン番号2の TH109 を切り分ける。
+                     'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SRP1[]; '
+                     'PUSHB[0] 2; SHZ[1]; '
                      '} } } '
                      f'glyph("A") {{ {ALIGN} }}'))
     expect_th109('文脈: 到達可能関数 SZP0=2 -> TH109',

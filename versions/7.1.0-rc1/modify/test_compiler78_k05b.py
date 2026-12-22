@@ -169,9 +169,6 @@ def main() -> int:
             ('未知ゾーン 入口 RP1未知 SHP[1]',
              'MPPEM[]; PUSHB[0] 1; MIN[]; SZP0[]; '
              'PUSHB[0] 0; SHP[1];'),
-            ('未知ゾーン 負 RP1 SHP[1]',
-             'PUSHB[0] 1; NEG[]; SRP1[]; MPPEM[]; '
-             'PUSHB[0] 1; MIN[]; SZP0[]; PUSHB[0] 0; SHP[1];'),
             ('GC 由来 SRP1 後 SHP[1]',
              'PUSHB[0] 5; GC[0]; SRP1[]; ' + REF),
             ('RCVT 由来 SRP1 後 SHP[1]',
@@ -198,6 +195,14 @@ def main() -> int:
     ]:
         expect_th109(f'証明不能: {name} -> TH109',
                      glyph_asm(asm))
+    # compiler82: ゾーン未知・負RPは同一ブロックで
+    # TH025 が TH109 に優先する。
+    r = glyph_asm('PUSHB[0] 1; NEG[]; SRP1[]; MPPEM[]; '
+                  'PUSHB[0] 1; MIN[]; SZP0[]; '
+                  'PUSHB[0] 0; SHP[1];')
+    check('証明不能: 未知ゾーン 負 RP1 SHP[1] -> TH025',
+          r.codes == ['TH025'] and not r.font_bytes,
+          f"({r.codes})")
 
     # --- 文脈: prep / 到達可能関数 / 言語制御 / 複数ブロック ---
     expect_th109('文脈: prep 負 SRP 後 SHP -> TH109',
@@ -368,14 +373,17 @@ def main() -> int:
                               'PUSHB[0] 1; MIN[]; SZP0[]; '
                               'PUSHB[0] 0; SHP[1];'),
                     6)
-    expect_twilight('正常: ZP=1 負 RP SHP は非計上',
-                    glyph_asm('PUSHB[0] 1; NEG[]; SRP1[]; '
-                              'PUSHB[0] 0; SHP[1];'),
-                    0)
-    expect_twilight('正常: ZP=1 無界 RP SHP は非計上',
-                    glyph_asm('MPPEM[]; SRP1[]; PUSHB[0] 0; '
-                              'SHP[1];'),
-                    0)
+    # compiler82: ZP=1 の負・無界RPはゾーン1点番号と
+    # して TH025 (旧期待は非計上で受理の残FAIL固定)。
+    for name, asm in [
+            ('ZP=1 負 RP SHP',
+             'PUSHB[0] 1; NEG[]; SRP1[]; PUSHB[0] 0; SHP[1];'),
+            ('ZP=1 無界 RP SHP',
+             'MPPEM[]; SRP1[]; PUSHB[0] 0; SHP[1];')]:
+        r = glyph_asm(asm)
+        check(f'証明不能: {name} -> TH025',
+              r.codes == ['TH025'] and not r.font_bytes,
+              f"({r.codes})")
     expect_twilight('境界: SRP1=[0,65534] は65535点で受理',
                     glyph_asm(f'MPPEM[]; {C65534} MIN[]; '
                               'SRP1[]; ' + REF),
@@ -483,11 +491,13 @@ def main() -> int:
              'prep { unsafe(AllowStackGlitch) { asm { '
              f'{REF_PREP} }} }} }} glyph("A") {{ {ALIGN} }}',
              '134317684b0393da'),
-            ('ZP=1負RP SHP',
+            # compiler82: ZP=1負RPは TH025 になったため、
+            # 有効範囲内の SRP1=7 形へ置換 (意図保持)。
+            ('ZP=1 SRP1=7 SHP',
              'glyph("A") { unsafe(AllowStackGlitch) { asm { '
-             'PUSHB[0] 1; NEG[]; SRP1[]; PUSHB[0] 0; '
+             'PUSHB[0] 7; SRP1[]; PUSHB[0] 0; '
              f'SHP[1]; }} }} {ALIGN} }}',
-             '44037690b2343577'),
+             'f99873ca6acf8904'),
             ('MDRP点5 RP2 SHP[0]',
              'glyph("A") { unsafe(AllowStackGlitch) { asm { '
              'PUSHB[0] 5; MDRP[0]; PUSHB[0] 0; SZP1[]; '

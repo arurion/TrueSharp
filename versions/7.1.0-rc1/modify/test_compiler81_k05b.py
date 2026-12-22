@@ -245,10 +245,11 @@ def main() -> int:
     expect_ok('正常: DELTAP 点7 (ZP0=1)',
               glyph_asm('PUSHB[0] 0; PUSHB[0] 7; '
                         'PUSHB[0] 1; DELTAP1[];'))
-    # RP間接参照のゾーン1点は本弾の対象外 (残FAIL境界)。
-    expect_ok('境界: RP間接 SRP2=8 SHP[0] は従来どおり',
-              glyph_asm('PUSHB[0] 8; SRP2[]; '
-                        'PUSHB[0] 0; SHP[0];'))
+    # RP間接参照のゾーン1点は本弾の対象外だったが、
+    # compiler82 で設定済みRPは TH025 になった。
+    expect_th025('境界: RP間接 SRP2=8 SHP[0] は compiler82 で TH025',
+                 glyph_asm('PUSHB[0] 8; SRP2[]; '
+                           'PUSHB[0] 0; SHP[0];'))
     expect_ok('境界: RP間接 入口RP2未知 SHP[0] は従来どおり',
               glyph_asm('PUSHB[0] 0; SHP[0];'))
 

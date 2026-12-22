@@ -84,9 +84,10 @@ SHP1 = wrap("PUSHB[0] 0; SHP[1];")
 # loop=2 となり SHP 1点がリークする。
 ODD = wrap("PUSHB[0] 100; ODD[]; PUSHB[0] 1; ADD[]; "
            "SLOOP[]; PUSHB[0] 0; SHP[1];")
-# compiler81: prep にはゾーン1の点がないため、prep 内の
-# ODD は SHP の点を twilight (ZP2=0) に置く。
-ODD_PREP = wrap("PUSHB[0] 0; SZP2[]; PUSHB[0] 100; ODD[]; "
+# compiler81/82: prep にはゾーン1の点がないため、prep 内の
+# ODD は SHP の点 (ZP2=0) と RP1 (ZP0=0) を twilight に置く。
+ODD_PREP = wrap("PUSHB[0] 0; SZP2[]; PUSHB[0] 0; SZP0[]; "
+                "PUSHB[0] 100; ODD[]; "
                 "PUSHB[0] 1; ADD[]; SLOOP[]; PUSHB[0] 0; "
                 "SHP[1];")
 EVEN = wrap("PUSHB[0] 100; EVEN[]; SLOOP[]; "
@@ -278,7 +279,7 @@ def main() -> int:
              '05ce03fc56a0bc1f'),
             ('prep単独ODD',
              f'prep {{ {ODD_PREP} }} glyph("A") {{ {ALIGN} }}',
-             '4cb1d897232965a9'),
+             '17c3a792aba6047c'),
             ('fn単独ODD',
              f'fpgm {{ fn h() -> int {{ {ODD} return 1; }} }} '
              f'glyph("A") {{ compute {{ var z: int = h(); }} '

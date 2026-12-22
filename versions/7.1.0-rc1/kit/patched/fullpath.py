@@ -1434,9 +1434,10 @@ class Compiler:
         # emitted and does not diagnose).
         self._asm_contour_refs = []
         # (ctx, fn_name, pos, glyph_index, refs) per asm block
-        # containing a direct point reference whose zone
-        # register is proven 1 (glyph zone) or unknown, refs
-        # being (lower, bound, zp) per point (compiler81):
+        # containing a point reference (direct, compiler81,
+        # or indirect through RP0/RP1/RP2, compiler82) whose
+        # zone register is proven 1 (glyph zone) or unknown,
+        # refs being (lower, bound, zp) per point:
         # the valid range is context-dependent --
         # [0, outline points + 4 phantom points) in the glyph
         # zone, no glyph-zone point at all in prep, and an
@@ -1447,10 +1448,13 @@ class Compiler:
         # reach the block, as for _asm_contour_refs above.
         # Formerly only the Zone 0 side was checked
         # (compiler77/78), so a constant 100 / -1, an
-        # unbounded MPPEM, or a lower-unproven MIN(MPS, 7)
-        # was accepted and emitted as a glyph-zone point of
-        # a four-point glyph.  resource_stage diagnoses the
-        # unproven ones as TH025, the existing index-out-of-
+        # unbounded MPPEM, or a lower-unproven
+        # MIN(MPS, 7) was accepted and emitted as a glyph-zone
+        # point of a four-point glyph, and an RP the
+        # program set to 8 / 100 / -1 / MPPEM was likewise
+        # accepted through SHP/IP/ALIGNRP/
+        # MDRP/MIRP/MSIRP/SHC/SHZ.  resource_stage diagnoses
+        # the unproven ones as TH025, the existing index-out-of-
         # bounds diagnostic (a dead function's asm is not
         # emitted and does not diagnose).
         self._asm_point_refs = []
@@ -6594,7 +6598,24 @@ class Compiler:
     # upper bound, and compiler78 keeps the lower end too
     # so a [0, bound] RP stays proven while a lower end
     # below / not proven at 0 or an unproven upper end is
-    # not), or None when neither end is proven.
+    # not), ('iv', None, None) when the program set it to
+    # a value with neither end proven (compiler82),
+    # ('iv', lower, bound, True) when a set value joined
+    # with the entry value on another path (a one-branch
+    # SRP, a may-restore join), or None for the entry
+    # value, which the program has not set: a glyph entry
+    # RP is normally a valid point of that glyph (the
+    # generated phases set it through MDAP/MDRP/MIRP, or
+    # it is still the initial 0), so compiler82 does not
+    # diagnose the entry branch under a glyph-zone
+    # register -- a preceding prep SRP or kept Modify code
+    # setting it out of range stays a residual, as does
+    # the entry-state modelling that would prove it.  The
+    # set branch of a joined component is still checked
+    # against the glyph points, and under a twilight
+    # register the entry branch is still unproven
+    # (compiler78: a glyph point index is not a twilight
+    # allocation), so its lower end does not count there.
     _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG', (None, None, None))
     _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG', (0, 0, 0))
     _ASM_STATE_UNKNOWN = (None, (None, None, None), None,
@@ -6606,7 +6627,7 @@ class Compiler:
         either end is None when unproven (compiler78)."""
         if isinstance(v, int):
             return (v, v)
-        if isinstance(v, tuple) and len(v) == 3 \
+        if isinstance(v, tuple) and len(v) in (3, 4) \
                 and v[0] == 'iv':
             return (v[1] if isinstance(v[1], int) else None,
                     v[2] if isinstance(v[2], int) else None)
@@ -6629,30 +6650,46 @@ class Compiler:
         the larger proven upper end, each end proven only
         when both sides prove it; a hull collapsed to one
         point is that constant, and a hull with neither end
-        proven is unknown."""
+        proven is the set-but-unproven marker ('iv', None,
+        None).  compiler82: joining the entry value (None)
+        with a set value keeps the set value's interval
+        with an entry-branch marker ('iv', lower, bound,
+        True) instead of losing both ends, so the set
+        branch is still checked against the glyph points
+        while the entry branch is not diagnosed there;
+        joining the entry value with itself stays the
+        entry value, and a hull either side of which
+        carries the marker keeps it."""
         if a == b:
             return a
+        if a is None or b is None:
+            x = b if a is None else a
+            lo, hi = cls._rp_interval(x)
+            return ('iv', lo, hi, True)
         la, ba = cls._rp_interval(a)
         lb, bb = cls._rp_interval(b)
         lower = min(la, lb) if la is not None \
             and lb is not None else None
         bound = max(ba, bb) if ba is not None \
             and bb is not None else None
+        if (isinstance(a, tuple) and len(a) == 4) \
+                or (isinstance(b, tuple) and len(b) == 4):
+            return ('iv', lower, bound, True)
         return cls._rp_repr(None, bound, lower)
 
     @staticmethod
     def _rp_repr(const, bound, lower=None):
         """RP component for a popped point operand: its
         constant, else its proven interval (either end may
-        be unproven), else unknown."""
+        be unproven); a value with neither end proven is
+        the set-but-unproven marker ('iv', None, None),
+        distinct from the entry value None (compiler82)."""
         if isinstance(const, int):
             return const
         lo = lower if isinstance(lower, int) else None
         hi = bound if isinstance(bound, int) else None
         if lo is not None and lo == hi:
             return lo
-        if lo is None and hi is None:
-            return None
         return ('iv', lo, hi)
 
     @classmethod
@@ -8080,7 +8117,7 @@ class Compiler:
                 if zstate.get('point_refs') and known \
                         and not under and net == 0:
                     # Same gate as contour_refs above
-                    # (compiler81): only a block whose stack
+                    # (compiler81/82): only a block whose stack
                     # effect is proven reaches the glyph-zone
                     # point check; an unknown-effect /
                     # leaking / underflowing block is already
@@ -8933,7 +8970,8 @@ class Compiler:
         round_mode = rstate['mode'] if rstate is not None else None
 
         def zone0_ref(zone, point, bound=None, lower=None,
-                      direct=True):
+                      entry_rp=False,
+                      zone0_lower_unproven=False):
             # compiler30: an unknown zone register (dynamic SZP
             # value, or an entry state that could not be proven
             # across asm blocks / control flow) cannot exclude
@@ -8994,7 +9032,10 @@ class Compiler:
             # join of non-negative constants, prep/fn entry
             # or reset 0) counts bound+1 as before.
             # compiler81 closes the glyph-zone side of the
-            # same gap: a reference whose zone register is
+            # same gap for direct references, and compiler82
+            # closes its indirect RP form (as the Zone 0
+            # direct form, compiler77, preceded its RP form,
+            # compiler78): a reference whose zone register is
             # proven 1, or unknown (so it may be 1), is also
             # recorded with its proven interval and zone in
             # zstate['point_refs'] (when the caller collects
@@ -9008,14 +9049,25 @@ class Compiler:
             # unbounded MPPEM, or a lower-unproven
             # MIN(MPS, 7) under the default ZP=1 was
             # accepted and emitted for a four-point glyph,
-            # and prep accepted a glyph-zone point 0 with
-            # no glyph loaded.  Direct references (popped
-            # points, loop points and DELTAP points) record
-            # here; an indirect RP reference under a
-            # glyph-zone register is not recorded yet and
-            # stays a residual, as the Zone 0 direct form
-            # (compiler77) preceded its RP form
-            # (compiler78).  A proven Zone 0
+            # prep accepted a glyph-zone point 0 with
+            # no glyph loaded, and an RP set to 8 / 100 / -1
+            # / an unbounded or lower-unproven value was
+            # accepted through SHP/IP/ALIGNRP/MDRP/MIRP/
+            # MSIRP/SHC/SHZ under a glyph-zone register.
+            # Direct references (popped points, loop points
+            # and DELTAP points) and indirect RP references
+            # (zone0_rp_ref below, carrying the RP
+            # component's proven interval) both record here,
+            # except an entry RP the program has not set
+            # (entry_rp): a glyph entry RP is normally a
+            # valid point of that glyph, set by the
+            # generated phases or still the initial 0, and
+            # the interval framework cannot prove which, so
+            # it stays a residual under a glyph-zone
+            # register (a preceding prep SRP or kept Modify
+            # code setting it out of range is not caught;
+            # under a twilight register it is still
+            # unproven, compiler78).  A proven Zone 0
             # register records nothing here (the twilight
             # accounting below owns it), and Modify source
             # asm records the same way (as contour_ref):
@@ -9024,7 +9076,7 @@ class Compiler:
             # point count.
             if zstate is None:
                 return
-            if direct and zp[zone] in (1, None) \
+            if not entry_rp and zp[zone] in (1, None) \
                     and 'point_refs' in zstate:
                 lo = point if isinstance(point, int) \
                     else lower
@@ -9040,7 +9092,8 @@ class Compiler:
                     return
             elif isinstance(bound, int) and bound >= 0:
                 zstate['zone0'].append(bound + 1)
-                if isinstance(lower, int) and lower >= 0:
+                if isinstance(lower, int) and lower >= 0 \
+                        and not zone0_lower_unproven:
                     return
             if 'zone0_bad' in zstate:
                 zstate['zone0_bad'].append((point, lower, bound))
@@ -9051,13 +9104,18 @@ class Compiler:
             # upper bound (compiler41) and, since compiler78,
             # recorded as unproven when the RP interval is
             # not proven inside [0, 65534], exactly like a
-            # direct point.  Under a glyph-zone register
-            # the RP point range is not checked yet
-            # (compiler81 covers direct references only).
+            # direct point.  Since compiler82 the same
+            # interval is also recorded for the glyph-zone
+            # check in zone0_ref, so an RP that cannot be
+            # proven inside the reaching context's glyph
+            # points stops as TH025, like a direct point
+            # (compiler81).
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
                       self._rp_bound(v), self._rp_lower(v),
-                      direct=False)
+                      entry_rp=v is None,
+                      zone0_lower_unproven=
+                      isinstance(v, tuple) and len(v) == 4)
         def zone_ref(value, bound=None, lower=None):
             # Zone-number operand (compiler79): SZP0/SZP1/
             # SZP2/SZPS pop the zone to point at and SHZ pops
@@ -12161,7 +12219,8 @@ class Compiler:
             if contour_bad:
                 pos, gi = min(contour_bad)
                 self.diag('TH108', pos, glyph=gi)
-        # Glyph-zone point numbers (compiler81): a point
+        # Glyph-zone point numbers (compiler81 direct,
+        # compiler82 indirect RP): a point
         # reference whose zone register is proven 1, or
         # unknown, must be proven inside the glyph zone of
         # every execution context that can reach the block.
