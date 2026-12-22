@@ -244,10 +244,13 @@ def main() -> int:
 
     # --- 証明できない形は数えない (残FAIL) ---
     for nhm in (0, 99):
+        # compiler62 追随 (計上強化方向): numberOfHMetrics 不正は
+        # hmtx 生長から一意に定まる宣言へ修復されるようになった
+        # ため、hhea 4欄も実態へ修復される (旧期待は hhea 保持)。
         head, hhea = modify_decl((0, 0, 0, 0), (1, 500, 500, 1),
                                  nhm=nhm)
-        check(f'証明不能 numberOfHMetrics={nhm} -> hhea保持・head修復',
-              head == (0, 0, 924, 1400) and hhea == (1, 500, 500, 1),
+        check(f'numberOfHMetrics={nhm} -> 宣言修復・hhea/head修復',
+              head == (0, 0, 924, 1400) and hhea == HHEA_ACTUAL,
               f"(head={head}, hhea={hhea})")
     # int16 超過実態は頭打ちで落ちない (超過分は残FAIL)。
     _head, hhea = modify_decl(HEAD_ACTUAL, HHEA_ACTUAL,
