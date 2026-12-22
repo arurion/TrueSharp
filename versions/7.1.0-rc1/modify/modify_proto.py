@@ -712,6 +712,84 @@ def _check_table_versions(font: TTFont) -> None:
             "(0x00010000 でなければならない)")
 
 
+def _check_post_format(font: TTFont) -> None:
+    """post 形式欄 (formatType) の不正を TH070 で止める
+    (compiler72)。
+
+    post.formatType はグリフ名の格納形式を決める Fixed 欄で、
+    本プロファイルが読める形は 1.0・2.0・3.0 (OpenType) と
+    4.0 (Apple 形式。fontTools が展開・再コンパイルでき、
+    従来も受理・出力されていた) である。実測 (是正前):
+    formatType=0.0・2.5・5.0・文字列・None・属性欠落の直接
+    TTFont は make_plan・plan_bases・generate_payload・
+    program_from_source・apply_modify を素通りし、保存時に
+    未捕捉 TTLibError/TypeError/KeyError となった。int 2 は
+    2.0 として、True は 1.0 として黙って出力され、後者は
+    グリフ名が標準名列へ化けた。チェックサム整合した
+    formatType=0.0・5.0・2.5・2.000015… のファイルも
+    open_input を素通りし、modify_file・modify_source が
+    未捕捉 TTLibError (illegal use of getGlyphOrder()) と
+    なった。生 post が固定ヘッダ長32B未満のファイルも同様に
+    素通りして未捕捉例外となった。2.5 は Apple の旧形式だが
+    fontTools が展開も再コンパイルもできず現行経路では
+    未捕捉例外になる形であり、変換して継続する根拠が無い。
+
+    形式が読めない post はグリフ順・グリフ名の解釈を信頼
+    できず、固定形式へ書き換えればグリフ名が化けるため、
+    宣言の修復 (compiler56〜59) とは異なり構造として読め
+    ない入力として TH070 とする (仕様5.7.1.4節、
+    compiler62〜71 と同扱い。新規診断コードなし)。Fixed の
+    ため float のみを受理し int・bool は数えない
+    (compiler68〜71 と同じ境界)。判定は open_input・
+    make_plan・apply_modify・plan_bases (generate_payload
+    経由)・program_from_source の全入口で行い、make_plan
+    後に壊された形や make_plan を経ない直接 apply_modify
+    でも部分変更前に止める。未実体化の lazy 入力は生
+    バイト列だけを見て post・hmtx を実体化しない
+    (_table_state)。正常入力の生成バイトは不変である
+    (システムの glyf フォント1,844件は formatType 2.0 が
+    1,843件・3.0 が1件で、生 post 長は最小32B)。
+    """
+    if "post" not in font:
+        raise ModifyError(TH070, "必須テーブル post がない")
+    table, raw = _table_state(font, "post")
+    if raw is not None:
+        if len(raw) < 32:
+            raise ModifyError(
+                TH070,
+                f"post テーブル長 {len(raw)}B が固定ヘッダ長"
+                "32B未満で構造として読めない")
+        fixed = struct.unpack(">I", raw[:4])[0]
+        if fixed not in (0x00010000, 0x00020000, 0x00030000,
+                         0x00040000):
+            raise ModifyError(
+                TH070,
+                f"post.formatType={fixed / 65536!r} が不正 "
+                "(1.0・2.0・3.0・4.0 のいずれかでなければ"
+                "ならない)")
+        return
+    if table is None:
+        try:
+            table = font["post"]
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"post テーブルが読めず構造として読めない: {e}"
+            ) from e
+    missing = object()
+    value = getattr(table, "formatType", missing)
+    if value is missing:
+        raise ModifyError(
+            TH070, "post.formatType がなく構造として読めない")
+    if not isinstance(value, float) \
+            or value not in (1.0, 2.0, 3.0, 4.0):
+        raise ModifyError(
+            TH070,
+            f"post.formatType={value!r} が不正 "
+            "(1.0・2.0・3.0・4.0 のいずれかの float で"
+            "なければならない)")
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -880,6 +958,10 @@ def open_input(path: str | Path,
     # 全入口共通の判定 (本経路でも従来は素通りし不正値の
     # まま出力、または未捕捉例外となっていた)。
     _check_table_versions(font)
+    # compiler72: post 形式欄 (formatType) の不正も全入口共通の
+    # 判定 (本経路でも従来は素通りし未捕捉例外となっていた。
+    # 生バイト列だけを見て post を実体化しない)。
+    _check_post_format(font)
     # compiler62/63/64/65: numberOfHMetrics/numberOfVMetrics が
     # 構造不正な入力は、metrics を読む経路 (ソース metrics 指定・
     # Payload metrics の実体化) が未捕捉例外で落ち、読まない
@@ -4604,6 +4686,8 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     _check_head_fixed_fields(font)
     # compiler71: head/maxp 版数欄の不正も TH070 とする。
     _check_table_versions(font)
+    # compiler72: post 形式欄の不正も TH070 とする。
+    _check_post_format(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
     # Storage は保持される既存命令 (fpgm/prep/glyph のいずれか keep 系)
@@ -4719,6 +4803,9 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # TH070。不正値のまま出力され、非数値・属性欠落や
     # maxp 0.5 は未捕捉例外となっていた。
     _check_table_versions(font)
+    # compiler72: post 形式欄の不正も入力受付と同じく TH070。
+    # 計画・適用を素通りし保存時に未捕捉例外となっていた。
+    _check_post_format(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -5034,6 +5121,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler71: make_plan 後・make_plan を経ない直接呼び出し
     # でも head/maxp 版数欄の不正を部分変更前に TH070 とする。
     _check_table_versions(font)
+    # compiler72: make_plan 後・make_plan を経ない直接呼び出し
+    # でも post 形式欄の不正を部分変更前に TH070 とする。
+    _check_post_format(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
     # TH070 とし、長さ36Bでない hhea/vhea、片方だけの
