@@ -554,38 +554,49 @@ def _check_required_tables(font: TTFont) -> None:
 
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
-    """実体化済み metrics 辞書のグリフ欠落を TH070 で止める
-    (compiler67)。
+    """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
+    (compiler67/68)。
 
     compiler62〜66 で宣言・長さ・テーブル対・必須テーブル
-    全般の構造不正を是正したが、実体化済み hmtx/vmtx の
-    metrics 辞書からグリフが欠けた形は残FAILだった。実測
-    (是正前): 直接 TTFont で hmtx.metrics から .notdef/H/A の
-    いずれかを削除すると make_plan・apply_modify (整列のみ)
-    を素通りし、保存時に未捕捉 KeyError となった。Payload
-    metrics 明示時は apply_modify 内で未捕捉 KeyError、
-    vmtx.metrics の欠落も保存時に未捕捉 KeyError、
-    metrics が辞書でない形 (None 等) は保存時に未捕捉
-    TypeError となった。欠けた advance/lsb は他のテーブル
-    から一意に定まらず修復できないため、構造として読めない
-    入力として TH070 とする (仕様5.7.1節の loca 切断・
-    glyf 切断、compiler62〜66 と同扱い。新規診断コード
-    なし)。ファイル経路では fontTools が全グリフ分を
-    実体化するためこの形は生じない。
+    全般の構造不正を是正し、compiler67 で実体化済み
+    hmtx/vmtx の metrics 辞書からグリフが欠けた形と
+    metrics が辞書でない形を是正したが、値の形・範囲の
+    不正は残FAILだった。実測 (compiler68是正前): 直接
+    TTFont で hmtx.metrics の値を None・整数・文字列・
+    要素数1/3の対・文字列/None要素の対にすると
+    make_plan・apply_modify (整列のみ) を素通りし保存時に
+    未捕捉 TypeError/ValueError、advance が負・65536以上
+    または lsb が int16 範囲外では保存時に未捕捉
+    struct.error/OverflowError、float 要素 (1000.5 等) は
+    保存時に黙って丸められて値が変わり、bool 要素は
+    0/1 として黙って出力された。vmtx.metrics も同形
+    だった。advance は uint16、lsb/tsb は int16 の欄で
+    あり、形・範囲の不正な値は欄へ書けず他のテーブル
+    からも一意に定まらず修復できないため、構造として
+    読めない入力として TH070 とする (仕様5.7.1節の
+    loca 切断・glyf 切断、compiler62〜67 と同扱い。
+    新規診断コードなし)。ファイル経路では fontTools が
+    欄の型どおりに実体化するためこの形は生じない。
 
     判定は実体化済みテーブルだけを見る (lazy テーブルは
     実体化せず、生バイト列の宣言・長さは
     _repair_metrics_count の担当)。グリフ順が読めない形は
     証明できないため数えず残FAILとする。グリフ順に無い
-    余分な辞書項目は保存時に無視されるため対象外とし、
-    値の形・範囲の不正も残FAILとする。Payload metrics が
-    欠けた gid を明示指定する形は、その値で一意に定まり
-    従来どおり受理・生成されていたため、filled_gids に
-    含まれる hmtx の欠落だけは止めない (vmtx を補う
-    Payload 欄は無い)。判定は open_input・make_plan・
-    apply_modify 冒頭の全入口で行い、make_plan 後に削除
-    された形や make_plan を経ない直接 apply_modify でも
-    部分変更前に止める。
+    余分な辞書項目は保存時に無視されるため対象外とする。
+    値は (advance, lsb/tsb) の整数対とし、list 形は
+    Payload metrics の既存検証 (generate._is_seq) と同じく
+    従来どおり受理する (出力バイトも不変)。bool は整数
+    として数えない (既存検証の _is_int と同じ)。Payload
+    metrics が欠けた gid を明示指定する形は、その値で
+    一意に定まり従来どおり受理・生成されていたため、
+    filled_gids に含まれる hmtx の欠落だけは止めない
+    (vmtx を補う Payload 欄は無い)。不正な値を持つ gid
+    自体を Payload metrics が明示指定して上書きする形も、
+    上書き後の値で一意に定まり従来どおり受理・生成
+    されていたため止めない。判定は open_input・
+    make_plan・apply_modify 冒頭の全入口で行い、
+    make_plan 後に壊された形や make_plan を経ない直接
+    apply_modify でも部分変更前に止める。
     """
     tables = getattr(font, "tables", {}) or {}
     present = [(tag, tables.get(tag)) for tag in ("hmtx", "vmtx")
@@ -605,12 +616,33 @@ def _check_materialized_metrics(font: TTFont,
                 TH070,
                 f"{tag}.metrics が辞書でなく構造として読めない")
         for name in order:
-            if name not in metrics and not (
-                    tag == "hmtx" and name in filled):
+            if name not in metrics:
+                if not (tag == "hmtx" and name in filled):
+                    raise ModifyError(
+                        TH070,
+                        f"{tag}.metrics にグリフ {name!r} がなく"
+                        "構造として読めない")
+                continue
+            if tag == "hmtx" and name in filled:
+                continue    # Payload metrics が上書きする分
+            value = metrics[name]
+            if not isinstance(value, (list, tuple)) \
+                    or len(value) != 2 \
+                    or not all(isinstance(x, int)
+                               and not isinstance(x, bool)
+                               for x in value):
                 raise ModifyError(
                     TH070,
-                    f"{tag}.metrics にグリフ {name!r} がなく"
+                    f"{tag}.metrics[{name!r}]={value!r} が "
+                    "(advance, lsb) 整数対でなく"
                     "構造として読めない")
+            if not (0 <= value[0] <= 65535
+                    and -32768 <= value[1] <= 32767):
+                raise ModifyError(
+                    TH070,
+                    f"{tag}.metrics[{name!r}]={value!r} が"
+                    "範囲外 (advance 0..65535、"
+                    "lsb -32768..32767) で構造として読めない")
 
 
 def open_input(path: str | Path,
@@ -674,8 +706,8 @@ def open_input(path: str | Path,
                         "非対応")
             break
     _check_required_tables(font)
-    # compiler67: 実体化済み metrics 辞書のグリフ欠落も TH070
-    # (本経路は lazy のため通常は無操作)。
+    # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
+    # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
     upem = font["head"].unitsPerEm
     if not (16 <= upem <= 16384):
@@ -4495,8 +4527,9 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 欠いた出力を黙って生成し、head/maxp/glyf/loca 欠落は
     # 本関数内で未捕捉 KeyError となっていた。
     _check_required_tables(font)
-    # compiler67: 実体化済み metrics 辞書のグリフ欠落も TH070
-    # (Payload metrics が欠けた gid を補う形は従来どおり受理)。
+    # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
+    # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
+    # 補う形・不正値を上書きする形は従来どおり受理)。
     _check_materialized_metrics(font, payload.metrics)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
@@ -4799,9 +4832,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler66: make_plan 後・make_plan を経ない直接呼び出し
     # でも必須テーブル欠落を部分変更前に TH070 とする。
     _check_required_tables(font)
-    # compiler67: make_plan 後・make_plan を経ない直接呼び出し
-    # でも実体化済み metrics 辞書のグリフ欠落を部分変更前に
-    # TH070 とする (Payload metrics の補完分は従来どおり受理)。
+    # compiler67/68: make_plan 後・make_plan を経ない直接呼び出し
+    # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
+    # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。
     _check_materialized_metrics(font, payload.metrics)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
