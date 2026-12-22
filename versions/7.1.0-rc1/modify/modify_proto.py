@@ -552,6 +552,48 @@ def _check_required_tables(font: TTFont) -> None:
             raise ModifyError(TH070, f"必須テーブル {tag} がない")
 
 
+def _check_units_per_em(font: TTFont) -> int:
+    """head.unitsPerEm の形・範囲の不正を TH070 で止める
+    (compiler69)。
+
+    ファイル経路 (open_input) は従来から unitsPerEm が
+    16..16384 の範囲外なら TH070 としていたが、open_input を
+    経ない直接 TTFont では検証が無かった。実測 (是正前):
+    0・1・15・16385・65535 は make_plan・plan_bases・
+    generate_payload・program_from_source・apply_modify を
+    素通りし、範囲外のまま保存・出力された (安全側でない
+    既存受理。仕様5.7.1.1節・5.7.6節の「範囲外は黙って
+    2048 として処理せず TH070」違反)。True/False は 1/0
+    として黙って出力された。65536 以上・負・float・文字列・
+    None は計画を素通りし保存時またはソース変換時に未捕捉
+    例外となり、属性欠落は make_plan 内で未捕捉
+    AttributeError となった。unitsPerEm は他のテーブルから
+    一意に定まらず修復できないため、構造として読めない
+    入力として TH070 とする (仕様5.7.1節の loca 切断・
+    glyf 切断、compiler62〜68 と同扱い。新規診断コード
+    なし)。bool は整数として数えない (compiler68 の
+    metrics 値と同じ境界)。判定は open_input・make_plan・
+    apply_modify・plan_bases (generate_payload 経由)・
+    program_from_source の全入口で行い、make_plan 後に
+    壊された形や make_plan を経ない直接 apply_modify でも
+    部分変更前に止める。head の参照は従来の make_plan・
+    plan_bases・open_input でも行われており、新たな
+    実体化は増えない。正常入力の生成バイトは不変である。
+    """
+    if "head" not in font:
+        raise ModifyError(TH070, "必須テーブル head がない")
+    missing = object()
+    upem = getattr(font["head"], "unitsPerEm", missing)
+    if upem is missing:
+        raise ModifyError(
+            TH070, "head.unitsPerEm がなく構造として読めない")
+    if isinstance(upem, bool) or not isinstance(upem, int) \
+            or not (16 <= upem <= 16384):
+        raise ModifyError(
+            TH070, f"unitsPerEm={upem!r} が範囲外 (16..16384)")
+    return upem
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -709,9 +751,9 @@ def open_input(path: str | Path,
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
-    upem = font["head"].unitsPerEm
-    if not (16 <= upem <= 16384):
-        raise ModifyError(TH070, f"unitsPerEm={upem} が範囲外 (16..16384)")
+    # compiler69: unitsPerEm の形・範囲も全入口共通の判定
+    # (本経路は従来から範囲外を TH070 としていた)。
+    _check_units_per_em(font)
     # compiler62/63/64/65: numberOfHMetrics/numberOfVMetrics が
     # 構造不正な入力は、metrics を読む経路 (ソース metrics 指定・
     # Payload metrics の実体化) が未捕捉例外で落ち、読まない
@@ -4428,6 +4470,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
         allowed = ("keep", "replace") if c == "gasp" else ("keep", "replace", "keep-append")
         if m not in allowed:
             raise ModifyError(TH073, f"{c} のモード {m!r} は不正")
+    # compiler69: generate_payload 経由の直接 TTFont でも
+    # head.unitsPerEm の形・範囲の不正を TH070 とする
+    # (従来は Plan.upem へそのまま入り生成を素通りした)。
+    upem = _check_units_per_em(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
     # Storage は保持される既存命令 (fpgm/prep/glyph のいずれか keep 系)
@@ -4461,7 +4507,7 @@ def plan_bases(font: TTFont, config: ModifyConfig,
                 "STORAGE_HOST_TIME として共存できない "
                 "(stab_host_time='relocate' の明示が必要)")
 
-    return Plan(upem=font["head"].unitsPerEm, base_fdef=base_fdef,
+    return Plan(upem=upem, base_fdef=base_fdef,
                 base_cvt=base_cvt, base_storage=base_storage,
                 stab_slot=stab_slot, modes=modes)
 
@@ -4531,6 +4577,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
     _check_materialized_metrics(font, payload.metrics)
+    # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
+    # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
+    # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
+    _check_units_per_em(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -4836,6 +4886,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。
     _check_materialized_metrics(font, payload.metrics)
+    # compiler69: make_plan 後・make_plan を経ない直接呼び出し
+    # でも head.unitsPerEm の形・範囲の不正を部分変更前に
+    # TH070 とする。
+    _check_units_per_em(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
     # TH070 とし、長さ36Bでない hhea/vhea、片方だけの

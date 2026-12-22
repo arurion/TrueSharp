@@ -657,6 +657,11 @@ def _entry_states(config, src: str) -> dict:
 
 
 def program_from_source(font, src: str, config=None) -> gen.Program:
+    # compiler69: 直接 TTFont の head.unitsPerEm 形・範囲の
+    # 不正は、セレクタ帯域・解像度変換へ入る前に TH070 とする
+    # (従来は範囲外が素通りし、非整数は未捕捉例外となった。
+    # modify_source 経路は open_input で既に判定済み)。
+    mp._check_units_per_em(font)
     contours = _font_contours(font)
     # Absolute asm CALL/LOOPCALL targets are not standalone helper
     # IDs under Modify (existing FDEFs + BaseFDEF offset); treat their
