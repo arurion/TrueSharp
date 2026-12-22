@@ -241,7 +241,7 @@ mpairs = main_pairs(269, 278)
 apairs = amb_pairs(269, 278)
 
 check("slice recomputed self-containedly: spec hash "
-      "5ca65e11... pinned (compiler77 integration: "
+      "c5cac6d6... pinned (compiler77 integration: "
       "changelog 80 moved b46b5d31 -> 7254daf8, pair "
       "set mechanically identical), clauses 527 / "
       "amb 70, "
@@ -252,8 +252,8 @@ check("slice recomputed self-containedly: spec hash "
       "opposite-modality, shares_no_token, different "
       "sections both present, distance 269..278",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "5ca65e11c8c8a83276de3119ebaee348b5e483ee03eae9b1"
-         "4e8dcfc0627fdac3"
+      == "c5cac6d629c5ba64107dd7bfca85798f2fed18379a0b1cc4"
+         "fe0e08f14ad69ff6"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

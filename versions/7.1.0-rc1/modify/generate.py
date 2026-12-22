@@ -285,6 +285,193 @@ def extract_contours(font, gid: int) -> list[list[tuple[int, int]]]:
     return extract_outline(font, gid)[0]
 
 
+def _check_outline_maxp_overflow(font) -> None:
+    """輪郭・点数系 maxp 6欄の実態が uint16 に収まらない入力を
+    TH063 で止める (compiler85)。
+
+    maxPoints / maxContours / maxCompositePoints /
+    maxCompositeContours / maxComponentElements /
+    maxComponentDepth はいずれも uint16 欄であり、実態が
+    65,535 を超える形 (例: 30,000点の単純グリフ3個を合成した
+    展開後90,000点の複合グリフ、65,536点の単純グリフ) は
+    出力 maxp へ実態を書けない。従来は適用段の実態修復
+    (compiler56) が 65,535 で頭打ちにして受理・出力していた
+    ため、宣言が実態を覆わないフォントが黙って出ていた。
+    仕様5.2節はこの超過を TH063 BinaryFieldOverflow と定める
+    ため、既存コード TH063 (新規診断なし) で生成前に止める。
+
+    実態の数え方は適用段の実態修復と同一定義 (生 glyf の
+    ヘッダ・endPts・コンポーネント列だけから数え座標は展開
+    しない。展開済みは endPts/coordinates・components。複合は
+    平坦化合計、深さは単純・空を0として複合で1を足す) で、
+    合計は 65,536 で飽和させる。空グリフは0点0輪郭である。
+    循環・欠落コンポーネント・切断形・var 複合 (輪郭数-2以下)
+    の平坦化は証明できないためそのグリフ分を数えない
+    (直接のコンポーネント個数だけは数える。残FAIL)。
+    実態が 65,535 以下の正常入力では何もせず、生成バイトは
+    不変である。直接 Payload 経路 (apply_modify) は
+    modify_proto 側の範囲で本検査を通らない (残FAIL)。
+    """
+    if "glyf" not in font:
+        return
+    order = font.getGlyphOrder()
+    glyphs = font["glyf"].glyphs
+    cap = 65536
+    base_cache: dict[str, tuple] = {}
+
+    def base(name):
+        if name in base_cache:
+            return base_cache[name]
+        glyph = glyphs.get(name)
+        info = ("unknown", 0, 0, None)
+        if glyph is not None:
+            raw = glyph.__dict__.get("data")
+            if raw is not None:
+                if not raw:
+                    info = ("empty", 0, 0, None)
+                elif len(raw) >= 10:
+                    n_contours = struct.unpack_from(">h", raw, 0)[0]
+                    if n_contours > 0:
+                        if 10 + 2 * n_contours <= len(raw):
+                            end_pts = struct.unpack_from(
+                                f">{n_contours}H", raw, 10)
+                            info = ("simple", end_pts[-1] + 1,
+                                    n_contours, None)
+                    elif n_contours == 0:
+                        info = ("empty", 0, 0, None)
+                    elif n_contours == -1:
+                        comps = []
+                        pos = 10
+                        ok = True
+                        while True:
+                            if pos + 4 > len(raw):
+                                ok = False
+                                break
+                            flags, gid = struct.unpack_from(
+                                ">HH", raw, pos)
+                            pos += 4
+                            if gid >= len(order):
+                                ok = False
+                                break
+                            comps.append(order[gid])
+                            pos += 4 if flags & 0x0001 else 2
+                            if flags & 0x0008:    # WE_HAVE_A_SCALE
+                                pos += 2
+                            elif flags & 0x0040:  # X_AND_Y_SCALE
+                                pos += 4
+                            elif flags & 0x0080:  # TWO_BY_TWO
+                                pos += 8
+                            if pos > len(raw):
+                                ok = False
+                                break
+                            if not flags & 0x0020:  # MORE_COMPONENTS
+                                break
+                        if ok:
+                            info = ("composite", 0, 0, tuple(comps))
+            else:
+                n_contours = getattr(glyph, "numberOfContours", 0)
+                if isinstance(n_contours, int) \
+                        and not isinstance(n_contours, bool):
+                    if n_contours > 0:
+                        end_pts = getattr(
+                            glyph, "endPtsOfContours", None)
+                        coords = getattr(glyph, "coordinates", None)
+                        points = max(
+                            end_pts[-1] + 1 if end_pts else 0,
+                            len(coords) if coords is not None else 0)
+                        if points or end_pts or coords is not None:
+                            info = ("simple", points, n_contours, None)
+                    elif n_contours == 0:
+                        info = ("empty", 0, 0, None)
+                    elif n_contours == -1:
+                        comps = getattr(glyph, "components", None)
+                        if comps is not None and all(
+                                hasattr(c, "glyphName")
+                                for c in comps):
+                            info = ("composite", 0, 0,
+                                    tuple(c.glyphName
+                                          for c in comps))
+        base_cache[name] = info
+        return info
+
+    flat: dict[str, tuple | None] = {}
+
+    def flatten(root):
+        if root in flat:
+            return flat[root]
+        kind, points, contours, comps = base(root)
+        if kind != "composite":
+            flat[root] = (points, contours, 0) \
+                if kind in ("simple", "empty") else None
+            return flat[root]
+        stack = [[root, comps, 0, 0, 0, 0]]
+        path = {root}
+        while stack:
+            frame = stack[-1]
+            name, fcomps, idx = frame[0], frame[1], frame[2]
+            if idx >= len(fcomps):
+                result = (frame[3], frame[4],
+                          min(cap, frame[5] + 1))
+                flat[name] = result
+                stack.pop()
+                path.discard(name)
+                if stack:
+                    parent = stack[-1]
+                    parent[3] = min(cap, parent[3] + result[0])
+                    parent[4] = min(cap, parent[4] + result[1])
+                    parent[5] = max(parent[5], result[2])
+                continue
+            frame[2] = idx + 1
+            comp = fcomps[idx]
+            if comp in flat:
+                sub = flat[comp]
+            elif comp in path:
+                sub = None
+            else:
+                ckind, cpoints, ccontours, ccomps = base(comp)
+                if ckind in ("simple", "empty"):
+                    sub = (cpoints, ccontours, 0)
+                    flat[comp] = sub
+                elif ckind == "composite":
+                    stack.append([comp, ccomps, 0, 0, 0, 0])
+                    path.add(comp)
+                    continue
+                else:
+                    sub = None
+                    flat[comp] = None
+            if sub is None:
+                for f in stack:
+                    flat[f[0]] = None
+                return None
+            frame[3] = min(cap, frame[3] + sub[0])
+            frame[4] = min(cap, frame[4] + sub[1])
+            frame[5] = max(frame[5], sub[2])
+        return flat[root]
+
+    fields = ("maxPoints", "maxContours", "maxCompositePoints",
+              "maxCompositeContours", "maxComponentElements",
+              "maxComponentDepth")
+    for name in order:
+        kind, points, contours, comps = base(name)
+        if kind == "simple":
+            values = (points, contours, 0, 0, 0, 0)
+        elif kind == "composite":
+            result = flatten(name)
+            values = (0, 0,
+                      result[0] if result else 0,
+                      result[1] if result else 0,
+                      len(comps),
+                      result[2] if result else 0)
+        else:
+            continue
+        for field_name, value in zip(fields, values):
+            if value > 65535:
+                raise GenerateError(
+                    "TH063",
+                    f"グリフ {name!r} の実態 {field_name} が "
+                    "uint16 上限 65535 を超える")
+
+
 def cap_height_ref(font):
     """CapHeight reference y0 (spec 6.1, K04): expanded ymax of the
     'H' (U+0048) glyph when it has contours (composite expanded),
@@ -9780,6 +9967,10 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # post.glyphOrder 一時属性の形も getGlyphOrder より
     # 前に TH070 とする。
     mp._check_glyph_order(font)
+    # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
+    # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
+    # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。
+    _check_outline_maxp_overflow(font)
     _validate_program(program, len(font.getGlyphOrder()))
     # 型注釈は検証専用。以後は注釈を除去した複写で計画・生成し、
     # 下流と生成バイト列を従来形式と同一に保つ (呼出側は不変)。

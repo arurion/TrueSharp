@@ -699,6 +699,11 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     mp._check_table_versions(font)
     # compiler72: post 形式欄の不正も同様に TH070 とする。
     mp._check_post_format(font)
+    # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
+    # 点数・輪郭数を含む) が uint16 を超える入力は TH063 と
+    # する (generate_payload と同一判定。ソース変換単体でも
+    # 頭打ち出力へ進ませない)。
+    gen._check_outline_maxp_overflow(font)
     contours = _font_contours(font)
     # Absolute asm CALL/LOOPCALL targets are not standalone helper
     # IDs under Modify (existing FDEFs + BaseFDEF offset); treat their

@@ -11545,7 +11545,158 @@ class Compiler:
         return plan, th116
 
 
+    def _maxp_outline_overflow(self):
+        """TH063 when an outline maxp field cannot hold the actual
+        count (spec 5.2, compiler85).
+
+        maxPoints / maxContours (simple glyphs, auto .notdef
+        included), maxCompositePoints / maxCompositeContours
+        (flattened composite totals), maxComponentElements and
+        maxComponentDepth are uint16 fields; a count over 65,535
+        (spec example: three 30,000-point glyphs composed into
+        90,000 flattened points) is TH063 BinaryFieldOverflow,
+        computed by saturating memoized DAG summation so diamond
+        composites do not expand exponentially.  Formerly such a
+        program was accepted and the synthesized maxp simply did
+        not cover the declared outline (composite fields stayed
+        0).  An empty glyph counts 0 points / 0 contours.  A
+        component whose outline this stage cannot prove (missing
+        outline item, a Modify input glyph that maps to no direct
+        contours, an undeclared name) makes only that flattened
+        total unproven and is not guessed here; the Modify
+        generation route checks the input font's actual counts
+        itself (generate._check_outline_maxp_overflow).  Counts at
+        or below 65,535 keep the existing bytes."""
+        cap = 65536
+        declared = {}
+        for gi, (name, body, _text, pos) in enumerate(self.glyphs):
+            declared.setdefault(name, (gi, body, pos))
+
+        def components(body):
+            comps, i = [], 0
+            while i < len(body):
+                if body[i].text == 'compose' and i + 1 < len(body) \
+                        and body[i + 1].text == '(':
+                    depth, j = 0, i + 1
+                    while j < len(body):
+                        x = body[j]
+                        depth += (x.text == '(') - (x.text == ')')
+                        if depth == 0:
+                            break
+                        if depth == 1 and x.kind == 'string':
+                            comps.append(x.text.strip('"'))
+                        j += 1
+                    i = j
+                i += 1
+            return comps
+
+        def base(name):
+            # (kind, points, contours, components); kind is
+            # simple / empty / composite / unknown.
+            if name == '.notdef' and name not in declared:
+                return ('simple', 8, 2, None)
+            if name in declared:
+                gi, body, _pos = declared[name]
+                comps = components(body)
+                if comps:
+                    return ('composite', 0, 0, tuple(comps))
+                if self._outline_missing(gi, name):
+                    return ('unknown', 0, 0, None)
+                contours = self._contours_for(gi, name)
+                if contours:
+                    return ('simple',
+                            min(cap, sum(len(c) for c in contours)),
+                            min(cap, len(contours)), None)
+                if self.known_glyph_names:
+                    # Modify: an input composite and an empty
+                    # glyph both map to no direct contours here.
+                    return ('unknown', 0, 0, None)
+                return ('empty', 0, 0, None)
+            if isinstance(self.contours, dict) \
+                    and name in self.contours:
+                contours = self.contours[name]
+                if contours:
+                    return ('simple',
+                            min(cap, sum(len(c) for c in contours)),
+                            min(cap, len(contours)), None)
+                if self.known_glyph_names:
+                    return ('unknown', 0, 0, None)
+                return ('empty', 0, 0, None)
+            return ('unknown', 0, 0, None)
+
+        flat = {}
+
+        def flatten(root):
+            if root in flat:
+                return flat[root]
+            kind, points, contours, comps = base(root)
+            if kind != 'composite':
+                flat[root] = (points, contours, 0) \
+                    if kind in ('simple', 'empty') else None
+                return flat[root]
+            stack = [[root, comps, 0, 0, 0, 0]]
+            path = {root}
+            while stack:
+                frame = stack[-1]
+                name, fcomps, idx = frame[0], frame[1], frame[2]
+                if idx >= len(fcomps):
+                    result = (frame[3], frame[4],
+                              min(cap, frame[5] + 1))
+                    flat[name] = result
+                    stack.pop()
+                    path.discard(name)
+                    if stack:
+                        parent = stack[-1]
+                        parent[3] = min(cap, parent[3] + result[0])
+                        parent[4] = min(cap, parent[4] + result[1])
+                        parent[5] = max(parent[5], result[2])
+                    continue
+                frame[2] = idx + 1
+                comp = fcomps[idx]
+                if comp in flat:
+                    sub = flat[comp]
+                elif comp in path:
+                    sub = None  # cycle: TH026 already owns it
+                else:
+                    ckind, cpoints, ccontours, ccomps = base(comp)
+                    if ckind in ('simple', 'empty'):
+                        sub = (cpoints, ccontours, 0)
+                        flat[comp] = sub
+                    elif ckind == 'composite':
+                        stack.append([comp, ccomps, 0, 0, 0, 0])
+                        path.add(comp)
+                        continue
+                    else:
+                        sub = None
+                        flat[comp] = None
+                if sub is None:
+                    for f in stack:
+                        flat[f[0]] = None
+                    return None
+                frame[3] = min(cap, frame[3] + sub[0])
+                frame[4] = min(cap, frame[4] + sub[1])
+                frame[5] = max(frame[5], sub[2])
+            return flat[root]
+
+        for gi, (name, body, _text, pos) in enumerate(self.glyphs):
+            comps = components(body)
+            over = len(comps) > 65535
+            if not self._outline_missing(gi, name):
+                contours = self._contours_for(gi, name)
+                if contours and (sum(len(c) for c in contours)
+                                 > 65535 or len(contours) > 65535):
+                    over = True
+            if comps:
+                result = flatten(name)
+                if result is not None and any(
+                        v > 65535 for v in result):
+                    over = True
+            if over:
+                self.diag('TH063', pos, glyph=gi)
+                return
+
     def resource_stage(self, toks):
+        self._maxp_outline_overflow()
         reach, memo = set(), {}
         def fn_depth(n, stack=()):
             reach.add(n)

@@ -3051,6 +3051,14 @@ def _check_cmap_references(font: TTFont, order) -> None:
     として維持する。正常入力の生成バイトは不変である
     (システムの glyf フォント1,844件は生 cmap の全参照
     gid・セグメント/グループ構造が本判定を通る)。
+    Unicode cmap を持たない形 (空 cmap・Mac/symbol 等の
+    非Unicodeサブテーブルのみ) も本判定では止めない。
+    cmap バイト保持と gid/name 指定は正当であり
+    (compiler85系統A実測)、unicode 指定だけが
+    resolve_glyph で TH071 となる。ソース・生成経路の
+    getBestCmap() None 反復・参照の未捕捉例外は
+    modify/source.py・modify/generate.py 側の残FAILで
+    ある。
     """
     tables = getattr(font, "tables", None)
     if isinstance(tables, dict) and tables.get("cmap") is not None:
@@ -3487,6 +3495,22 @@ def open_input(path: str | Path,
 # --- グリフ対応付け (B03) ---------------------------------------------------
 
 def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
+    """gid・name・unicode の併記一致を確かめて gid を返す (B03)。
+
+    Unicode cmap を持たない形 (空 cmap・Mac/symbol 等の
+    非Unicodeサブテーブルのみ) は、cmap バイト保持と
+    gid/name 指定の Modify では正当な入力であり
+    (仕様5.7.1.1 は cmap テーブルの存在のみを要求し、
+    5.7.5.1 は cmap をバイト列保持とする)、全入口を
+    TH070 で止めるとその保持まで壊れる (compiler85
+    系統A実測)。一方 unicode 指定は未収録符号位置と
+    同じく TH071 とする (仕様5.7.3-4)。是正前は
+    getBestCmap() が None を返し未捕捉 AttributeError
+    となっていた。ソース経路 (modify/source.py の
+    cmap 反復) と生成経路 (modify/generate.py の
+    cap_height_ref) の同形の未捕捉例外は、本系統の
+    編集範囲外のため残FAILとして報告する。
+    """
     order = font.getGlyphOrder()
     found: dict[str, int] = {}
     if gid is not None:
@@ -3502,6 +3526,11 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
         found["name"] = hits[0]
     if unicode_cp is not None:
         cmap = font.getBestCmap()
+        if cmap is None:
+            raise ModifyError(
+                TH071,
+                f"Unicode cmap を持たず U+{unicode_cp:04X} が "
+                "cmap にない")
         gname = cmap.get(unicode_cp)
         if gname is None:
             raise ModifyError(TH071, f"U+{unicode_cp:04X} が cmap にない")
