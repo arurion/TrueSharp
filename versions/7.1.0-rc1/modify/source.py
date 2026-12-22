@@ -664,6 +664,8 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     mp._check_units_per_em(font)
     # compiler70: head 固定値欄の不正も同様に TH070 とする。
     mp._check_head_fixed_fields(font)
+    # compiler71: head/maxp 版数欄の不正も同様に TH070 とする。
+    mp._check_table_versions(font)
     contours = _font_contours(font)
     # Absolute asm CALL/LOOPCALL targets are not standalone helper
     # IDs under Modify (existing FDEFs + BaseFDEF offset); treat their

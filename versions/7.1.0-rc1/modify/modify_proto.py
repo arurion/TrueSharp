@@ -646,6 +646,72 @@ def _check_head_fixed_fields(font: TTFont) -> None:
                 f"({expected:#x} でなければならない)")
 
 
+def _check_table_versions(font: TTFont) -> None:
+    """head/maxp 版数欄 (tableVersion) の不正を TH070 で止める
+    (compiler71)。
+
+    本プロファイルが扱う glyf 輪郭フォントでは head 版数は
+    Fixed 1.0、maxp 版数は 0x00010000 (Version 1.0) と
+    OpenType 仕様で定まる (maxp 0.5 は CFF 輪郭用で、
+    numGlyphs のみの短い形である。システムの glyf フォント
+    1,844件でも全件この値だった)。実測 (是正前):
+    head.tableVersion=0.0・0.5・2.0 の直接 TTFont も
+    チェックサム整合した同内容のファイルも全入口を素通りし
+    不正値のまま出力され、int 1・True は 1.0 として黙って
+    出力され、文字列・None・属性欠落は計画を素通りし保存時
+    に未捕捉例外となった。maxp.tableVersion=0x00005000 は
+    直接 TTFont では全入口を素通りし短い maxp のまま出力
+    され、ファイル経路では版数に応じた欄 (maxStorage 等)
+    が無く modify_file・modify_source が未捕捉
+    AttributeError となった。0・0x00020000・float・bool・
+    文字列・None・属性欠落の直接 TTFont は素通りし保存時に
+    黙って 0x00010000 へ書き換えられていた。
+
+    版数はテーブルの欄構成と解釈を決める欄であり、固定値
+    でない形は未知の版として他欄の解釈を信頼できない。
+    maxp 0.5 は CFF 用の欄構成で glyf 輪郭の前提と両立
+    しない。いずれも宣言の修復 (compiler56〜59) とは異なり
+    固定値へ書き換えて継続する根拠が無いため、構造として
+    読めない入力として TH070 とする (仕様5.7.1.4節、
+    compiler62〜70 と同扱い。新規診断コードなし)。head は
+    Fixed のため float 1.0 のみを受理し int・bool は整数
+    として数えない (compiler68〜70 と同じ境界)。判定は
+    open_input・make_plan・apply_modify・plan_bases
+    (generate_payload 経由)・program_from_source の全入口で
+    行い、make_plan 後に壊された形や make_plan を経ない
+    直接 apply_modify でも部分変更前に止める。head の参照
+    は compiler69・70 の検査でも、maxp の参照は従来の
+    plan_bases・apply_modify でも行われており、新たな
+    実体化は増えない (lazy 入力でも hmtx は実体化しない)。
+    正常入力の生成バイトは不変である。
+    """
+    if "head" not in font:
+        raise ModifyError(TH070, "必須テーブル head がない")
+    if "maxp" not in font:
+        raise ModifyError(TH070, "必須テーブル maxp がない")
+    missing = object()
+    head_version = getattr(font["head"], "tableVersion", missing)
+    if head_version is missing:
+        raise ModifyError(
+            TH070, "head.tableVersion がなく構造として読めない")
+    if not isinstance(head_version, float) or head_version != 1.0:
+        raise ModifyError(
+            TH070,
+            f"head.tableVersion={head_version!r} が不正 "
+            "(Fixed 1.0 でなければならない)")
+    maxp_version = getattr(font["maxp"], "tableVersion", missing)
+    if maxp_version is missing:
+        raise ModifyError(
+            TH070, "maxp.tableVersion がなく構造として読めない")
+    if isinstance(maxp_version, bool) \
+            or not isinstance(maxp_version, int) \
+            or maxp_version != 0x00010000:
+        raise ModifyError(
+            TH070,
+            f"maxp.tableVersion={maxp_version!r} が不正 "
+            "(0x00010000 でなければならない)")
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -810,6 +876,10 @@ def open_input(path: str | Path,
     # の不正も全入口共通の判定 (本経路でも従来は素通りし
     # 不正値のまま出力されていた)。
     _check_head_fixed_fields(font)
+    # compiler71: head/maxp 版数欄 (tableVersion) の不正も
+    # 全入口共通の判定 (本経路でも従来は素通りし不正値の
+    # まま出力、または未捕捉例外となっていた)。
+    _check_table_versions(font)
     # compiler62/63/64/65: numberOfHMetrics/numberOfVMetrics が
     # 構造不正な入力は、metrics を読む経路 (ソース metrics 指定・
     # Payload metrics の実体化) が未捕捉例外で落ち、読まない
@@ -4532,6 +4602,8 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     upem = _check_units_per_em(font)
     # compiler70: head 固定値欄の不正も TH070 とする。
     _check_head_fixed_fields(font)
+    # compiler71: head/maxp 版数欄の不正も TH070 とする。
+    _check_table_versions(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
     # Storage は保持される既存命令 (fpgm/prep/glyph のいずれか keep 系)
@@ -4643,6 +4715,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # TH070。不正値のまま出力され、非整数・属性欠落は
     # 保存時に未捕捉例外となっていた。
     _check_head_fixed_fields(font)
+    # compiler71: head/maxp 版数欄の不正も入力受付と同じく
+    # TH070。不正値のまま出力され、非数値・属性欠落や
+    # maxp 0.5 は未捕捉例外となっていた。
+    _check_table_versions(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -4955,6 +5031,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler70: make_plan 後・make_plan を経ない直接呼び出し
     # でも head 固定値欄の不正を部分変更前に TH070 とする。
     _check_head_fixed_fields(font)
+    # compiler71: make_plan 後・make_plan を経ない直接呼び出し
+    # でも head/maxp 版数欄の不正を部分変更前に TH070 とする。
+    _check_table_versions(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
     # TH070 とし、長さ36Bでない hhea/vhea、片方だけの
