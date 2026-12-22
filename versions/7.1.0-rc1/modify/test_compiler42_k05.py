@@ -53,6 +53,11 @@ ROUND/NROUND 由来個数 (同)、非 exact MUL/DIV の
 入れ子ブロック入口証明、型証明不能 WS[]、保持
 上限超過。tz_* と注釈なし素通りは現裁定どおり
 FAIL 維持。失敗は FAIL 明示・非0終了。
+
+compiler77 追記: 上記残FAILのうち区間下界が負・未証明
+または上界未証明の Zone 0 直接参照は閉じ、TH109 と
+なった (本ファイルの該当固定5件を更新。上界計上値は
+要求量として維持し、RP 間接参照は残FAILのまま)。
 """
 from __future__ import annotations
 
@@ -129,10 +134,6 @@ def main() -> int:
             # compiler43 追随: MPPEM>=0 のため
             # MIN(MPPEM,7) MAX -3 は [-3,7] でなく [0,7]、
             # MIN(MPPEM,0) は単点 0。期待は厳密化方向。
-            ('clamp[0,5]-[0,7] GC 点<=5',
-             'PUSHB[0] 0; SZP2[]; ' + CLAMP5
-             + 'MPPEM[]; PUSHB[0] 7; MIN[]; PUSHB[0] 3; NEG[]; '
-             'MAX[]; SUB[]; GC[0]; POP[];', 6),
             ('NEG MIN(MPPEM,0)=0 GC 点=0',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 0; MIN[]; '
              'PUSHB[0] 5; NEG[]; MAX[]; NEG[]; GC[0]; POP[];',
@@ -148,16 +149,8 @@ def main() -> int:
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
              'PUSHB[0] 0; MAX[]; PUSHB[0] 32; DIV[]; GC[0]; '
              'POP[];', 641),
-            # compiler43 追随: MPPEM>=0 のため被演算子は
-            # [-320,320] でなく [0,320]、結果上界は 0。
-            ('MUL [0,320]*-32 GC 点<=0',
-             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
-             'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
-             'MUL[]; GC[0]; POP[];', 1),
-            ('DIV [0,320]/-32 GC 点<=0',
-             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
-             'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
-             'DIV[]; GC[0]; POP[];', 1),
+            # compiler43 追随の MUL/DIV [0,320]*-32 形は
+            # 下界負のため compiler77 で TH109 へ移した。
             ('IF合流 clamp[0,5]/[0,7] ABS GC 点<=7',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; IF[]; ' + CLAMP5
              + 'ELSE[]; MPPEM[]; PUSHB[0] 7; MIN[]; '
@@ -277,15 +270,36 @@ def main() -> int:
         "compiler43: MIN(MPPEM,5) ABSは計上",
         'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
         'ABS[]; GC[0]; POP[];', 6)
-    expect_twilight(
-        "compiler43: MIN(MPPEM,5)-1は計上",
-        'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
-        'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5)
-    expect_twilight(
-        "残FAIL: DIV除数区間が0を含む",
-        'PUSHB[0] 0; SZP2[]; PUSHW[0] 320; MPPEM[]; '
-        'PUSHB[0] 5; MIN[]; PUSHB[0] 5; NEG[]; MAX[]; '
-        'DIV[]; GC[0]; POP[];', 0)
+    # compiler77 で下界負・未証明の直接参照残FAILを閉じた:
+    # 下の5形は上界計上値 (要求量) を維持したまま TH109 に
+    # なる (旧期待の変更はこの5件のみ。詳細は
+    # test_compiler77_k05b.py)。
+    for name, asm, want in [
+            ('clamp[0,5]-[0,7] GC (下界負)',
+             'PUSHB[0] 0; SZP2[]; ' + CLAMP5
+             + 'MPPEM[]; PUSHB[0] 7; MIN[]; PUSHB[0] 3; NEG[]; '
+             'MAX[]; SUB[]; GC[0]; POP[];', 6),
+            ('MUL [0,320]*-32 GC (下界負)',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
+             'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
+             'MUL[]; GC[0]; POP[];', 1),
+            ('DIV [0,320]/-32 GC (下界負)',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
+             'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
+             'DIV[]; GC[0]; POP[];', 1),
+            ('MIN(MPPEM,5)-1 GC (下界-1)',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
+             'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5),
+            ('DIV除数区間が0を含む GC (上界未証明)',
+             'PUSHB[0] 0; SZP2[]; PUSHW[0] 320; MPPEM[]; '
+             'PUSHB[0] 5; MIN[]; PUSHB[0] 5; NEG[]; MAX[]; '
+             'DIV[]; GC[0]; POP[];', 0),
+    ]:
+        r, _maxp = probe(asm)
+        check(f"compiler77: {name} は TH109",
+              r.codes == ['TH109'] and not r.font_bytes
+              and r.resource.get('twilight') == want,
+              f"({r.codes}, resource={r.resource.get('twilight')})")
     expect_codes(
         "残FAIL: ODD同点単点32 RTGはTH115",
         'RTG[]; MPPEM[]; PUSHB[0] 32; MIN[]; PUSHB[0] 32; '

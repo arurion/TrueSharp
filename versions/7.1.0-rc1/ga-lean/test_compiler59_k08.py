@@ -212,7 +212,7 @@ near = ex.share_nothing_near_analysis(clauses, amb)
 # output in memory so this test passes both before
 # and after that regeneration.
 lean, gen_stats = ex.generate(spec_text)
-lean_head = lean[:40000]
+lean_head = lean[:60000]
 mpairs = near["main_diff_131139"]
 apairs = near["amb_diff_131139"]
 

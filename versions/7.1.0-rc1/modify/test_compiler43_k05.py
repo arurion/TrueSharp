@@ -51,6 +51,10 @@ raw、入口未証明経路、単点クランプの無い SROUND
 MUL/DIV の正確値、CEILING 溢れ域の値、型証明不能
 WS[]、保持上限超過。tz_* と注釈なし素通りは現裁定
 どおり FAIL 維持。失敗は FAIL 明示・非0終了。
+
+compiler77 追記: 上記残FAILのうち下界なし・上界なしの
+Zone 0 直接参照と下界負の区間点は閉じ、TH109 となった
+(本ファイルの該当固定7件を更新。RP 間接参照は残FAIL)。
 """
 from __future__ import annotations
 
@@ -116,9 +120,6 @@ def main() -> int:
             ('MIN(MPPEM,5) ABS GC 点<=5',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'ABS[]; GC[0]; POP[];', 6),
-            ('MIN(MPPEM,5)-1 GC 点<=4',
-             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
-             'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5),
             ('NEG MIN(MPPEM,5)+5 GC 点<=5',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'NEG[]; PUSHB[0] 5; ADD[]; GC[0]; POP[];', 6),
@@ -179,22 +180,30 @@ def main() -> int:
         'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 320; MIN[]; '
         'CEILING[]; GC[0]; POP[];', 321)
 
-    # --- 残FAIL: 下界の明記が無い測定読み等 ---
-    expect_twilight(
-        "残FAIL: MIN(MPS,5) ABSは下界なし",
-        'PUSHB[0] 0; SZP2[]; MPS[]; PUSHB[0] 5; MIN[]; '
-        'ABS[]; GC[0]; POP[];', 0)
-    expect_twilight(
-        "残FAIL: MIN(GETINFO,5) ABSは下界なし",
-        'PUSHB[0] 0; SZP2[]; PUSHB[0] 1; GETINFO[]; '
-        'PUSHB[0] 5; MIN[]; ABS[]; GC[0]; POP[];', 0)
-    expect_twilight(
-        "残FAIL: MIN(GC由来,5) ABSは下界なし",
-        'PUSHB[0] 0; GC[0]; PUSHB[0] 5; MIN[]; ABS[]; '
-        'PUSHB[0] 0; SZP2[]; GC[0]; POP[];', 0)
-    expect_twilight(
-        "残FAIL: MPPEMそのものは上界なし",
-        'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];', 0)
+    # --- compiler77: 下界の明記が無い測定読み等は TH109 ---
+    # 旧期待 (計上 0 で受理) の変更はこの節と下の3件の
+    # 計7件のみ。詳細は test_compiler77_k05b.py。
+    for name, asm, want in [
+            ('MIN(MPS,5) ABSは下界なし',
+             'PUSHB[0] 0; SZP2[]; MPS[]; PUSHB[0] 5; MIN[]; '
+             'ABS[]; GC[0]; POP[];', 0),
+            ('MIN(GETINFO,5) ABSは下界なし',
+             'PUSHB[0] 0; SZP2[]; PUSHB[0] 1; GETINFO[]; '
+             'PUSHB[0] 5; MIN[]; ABS[]; GC[0]; POP[];', 0),
+            ('MIN(GC由来,5) ABSは下界なし',
+             'PUSHB[0] 0; GC[0]; PUSHB[0] 5; MIN[]; ABS[]; '
+             'PUSHB[0] 0; SZP2[]; GC[0]; POP[];', 0),
+            ('MPPEMそのものは上界なし',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];', 0),
+            ('MIN(MPPEM,5)-1 GC (下界-1)',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
+             'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5),
+    ]:
+        r, _maxp = probe(asm)
+        check(f"compiler77: {name} は TH109",
+              r.codes == ['TH109'] and not r.font_bytes
+              and r.resource.get('twilight') == want,
+              f"({r.codes}, resource={r.resource.get('twilight')})")
     expect_codes(
         "残FAIL: MPS>=0個数はTH115",
         'MPS[]; PUSHB[0] 0; GTEQ[]; SLOOP[]; PUSHB[0] 0; '
@@ -209,11 +218,16 @@ def main() -> int:
         'PUSHB[1] 0, 0; SHP[1];', ['TH115'])
     # MPS の真の両側クランプでは compiler42 の区間結果が
     # そのまま出る (MPPEM 追随で失われた形の保存)。
-    expect_twilight(
-        "MPS両側クランプ[-320,320]*-32 GC 点<=160",
+    # compiler77: 下界負のため上界計上 161 点のまま TH109。
+    r, _maxp = probe(
         'PUSHB[0] 0; SZP2[]; MPS[]; PUSHW[0] 320; MIN[]; '
         'PUSHW[0] 320; NEG[]; MAX[]; PUSHB[0] 32; NEG[]; '
-        'MUL[]; GC[0]; POP[];', 161)
+        'MUL[]; GC[0]; POP[];')
+    check("compiler77: MPS両側クランプ[-320,320]*-32 GC "
+          "は TH109",
+          r.codes == ['TH109'] and not r.font_bytes
+          and r.resource.get('twilight') == 161,
+          f"({r.codes}, resource={r.resource.get('twilight')})")
 
     # --- 区間規則の境界・CEILING 溢れ ---
     iv = fullpath.Compiler._asm_interval
@@ -325,14 +339,19 @@ def main() -> int:
         mp.ModifyConfig())
     check("Modify: MIN(MPPEM,100) ABSで要求101",
           prog.max_twilight == 101, f"({prog.max_twilight})")
-    prog = srcmod.program_from_source(
-        font_in,
-        'glyph("H") { unsafe(AllowStackGlitch) { asm { '
-        'PUSHB[0] 0; SZP2[]; MPS[]; PUSHB[0] 100; MIN[]; '
-        'ABS[]; GC[0]; POP[]; } } ' + MALIGN + ' }',
-        mp.ModifyConfig())
-    check("Modify: MIN(MPS,100) ABSは残FAILで要求0",
-          prog.max_twilight == 0, f"({prog.max_twilight})")
+    # compiler77: Modify でも下界未証明の直接参照は TH109。
+    try:
+        srcmod.program_from_source(
+            font_in,
+            'glyph("H") { unsafe(AllowStackGlitch) { asm { '
+            'PUSHB[0] 0; SZP2[]; MPS[]; PUSHB[0] 100; MIN[]; '
+            'ABS[]; GC[0]; POP[]; } } ' + MALIGN + ' }',
+            mp.ModifyConfig())
+        code = None
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', None)
+    check("compiler77: Modify MIN(MPS,100) ABSは TH109",
+          code == 'TH109', f"({code})")
     prog = srcmod.program_from_source(
         font_in,
         'glyph("H") { unsafe(AllowStackGlitch) { asm { '

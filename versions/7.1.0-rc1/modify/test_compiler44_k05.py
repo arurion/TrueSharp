@@ -49,6 +49,10 @@ ROUND/NROUND 由来個数、非 exact MUL/DIV の
 正確値、CEILING 溢れ域の値、型証明不能 WS[]、
 保持上限超過。tz_* と注釈なし素通りは現裁定
 どおり FAIL 維持。失敗は FAIL 明示・非0終了。
+
+compiler77 追記: 上記残FAILのうち区間証明できない
+Zone 0 直接参照は閉じ、TH109 となった (本ファイルの
+残FAIL固定9件を更新。RP 間接参照は残FAILのまま)。
 """
 from __future__ import annotations
 
@@ -229,7 +233,11 @@ def main() -> int:
              Z + 'PUSHB[0] 5; MPS[]; SUB[]; PUSHB[0] 0; '
              'MAX[]; GC[0]; POP[];'),
     ]:
-        expect_twilight(f"残FAIL: {name}", asm, 0)
+        # compiler77: 区間証明できない直接参照は計上 0 で
+        # 受理されず TH109 (旧期待の変更はこの節8件と
+        # Modify 1件の計9件のみ)。
+        expect_codes(f"compiler77: {name} は TH109", asm,
+                     ['TH109'])
 
     # --- 区間規則の境界 ---
     iv = fullpath.Compiler._asm_interval
@@ -364,14 +372,19 @@ def main() -> int:
         + MALIGN + ' }', mp.ModifyConfig())
     check("Modify: MAX(100-MPPEM,0)で要求101",
           prog.max_twilight == 101, f"({prog.max_twilight})")
-    prog = srcmod.program_from_source(
-        font_in,
-        'glyph("H") { unsafe(AllowStackGlitch) { asm { '
-        'PUSHB[0] 0; SZP2[]; PUSHW[0] 100; MPS[]; '
-        'SUB[]; PUSHB[0] 0; MAX[]; GC[0]; POP[]; } } '
-        + MALIGN + ' }', mp.ModifyConfig())
-    check("Modify: MAX(100-MPS,0)は残FAILで要求0",
-          prog.max_twilight == 0, f"({prog.max_twilight})")
+    # compiler77: Modify でも上界未証明の直接参照は TH109。
+    try:
+        srcmod.program_from_source(
+            font_in,
+            'glyph("H") { unsafe(AllowStackGlitch) { asm { '
+            'PUSHB[0] 0; SZP2[]; PUSHW[0] 100; MPS[]; '
+            'SUB[]; PUSHB[0] 0; MAX[]; GC[0]; POP[]; } } '
+            + MALIGN + ' }', mp.ModifyConfig())
+        code = None
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', None)
+    check("compiler77: Modify MAX(100-MPS,0)は TH109",
+          code == 'TH109', f"({code})")
     with tempfile.TemporaryDirectory() as td:
         out = str(Path(td) / 'out.ttf')
         srcmod.modify_source(

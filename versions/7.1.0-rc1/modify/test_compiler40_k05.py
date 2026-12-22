@@ -56,6 +56,10 @@ tz_* と注釈なし素通りは現裁定どおり FAIL 維持。
 maxZones は twilight=0 でも 2 のまま (仕様式の 1 に対する
 安全側過剰で、分類不変バイトを変えないため残す)。
 失敗は FAIL 明示・非0終了。
+
+compiler77 追記: 上記残FAILのうち直接参照の動的点番号
+(MPPEM 由来 GC) は閉じ、TH109 となった (本ファイルの
+残FAIL固定1件を更新。RP 間接参照は残FAILのまま)。
 """
 from __future__ import annotations
 
@@ -243,11 +247,17 @@ def main() -> int:
             ('残FAIL: IF 片枝のみ SRP1=5',
              'PUSHB[0] 1; IF[]; PUSHB[0] 5; SRP1[]; EIF[]; '
              'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];', 0),
-            # 残FAIL: 動的点番号は計上できない。
-            ('残FAIL: 動的点番号 GC',
-             'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];', 0),
     ]:
         expect_twilight(f"RP間接: {name}", asm, want)
+    # compiler77 で直接参照の動的点番号残FAILを閉じた:
+    # 上界の証明できない Zone 0 直接参照は計上 0 で受理
+    # されず TH109 になる (旧期待の変更はこの1件のみ。
+    # 詳細は test_compiler77_k05b.py)。
+    r, _maxp = probe(
+        'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];')
+    check("compiler77: 動的点番号 GC は TH109",
+          r.codes == ['TH109'] and not r.font_bytes,
+          f"({r.codes}, resource={r.resource.get('twilight')})")
 
     # ブロック跨ぎ RP 持ち越し (compiler40 で状態へ追加)。
     r = fullpath.compile_source(

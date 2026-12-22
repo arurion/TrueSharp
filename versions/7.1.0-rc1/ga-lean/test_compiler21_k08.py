@@ -66,7 +66,7 @@ amb, _amb_marked, _amb_mention = ex.extract_ambiguous(
 amb_an = ex.ambiguous_analysis(clauses, amb, analysis)
 sdf = analysis["sdf"]
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:40000]  # widened compiler57 (header grew)
+lean_head = lean[:60000]  # widened compiler57 (header grew)
 
 
 def pairs_of(rows):

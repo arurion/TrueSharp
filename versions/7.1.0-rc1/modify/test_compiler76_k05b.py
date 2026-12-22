@@ -42,7 +42,9 @@ TH109 へ更新し、理由を明記した)。それ以外の旧
 
 残FAIL: Zone 0 点の負・無界・上界の証明できない
 動的点番号 (MPPEM そのもの、MPS/GETINFO/GC/MD/
-RS/RCVT 由来等)、証明できない RP 間接参照、
+RS/RCVT 由来等) [compiler77 追記: 直接参照分は閉じ
+TH109 となった。本ファイルの残FAIL固定2件を更新]、
+証明できない RP 間接参照、
 保持命令列 (modify_proto 側) の twilight 要求
 65,535 頭打ち、直接 Payload の Zone 0 参照
 (呼出側申告の範囲)、入口スタック・呼出・ジャンプ
@@ -279,13 +281,15 @@ def main() -> int:
                     6)
     expect_twilight('正常: ZP=1 区間[0,65535] GC は非計上',
                     glyph_asm(f'{DYN65535} GC[0]; POP[];'), 0)
-    # 負・無界は本弾の対象外で残FAIL維持 (計上 0)。
-    expect_twilight('残FAIL維持: 負定数点 GC は計上0',
-                    glyph_asm('PUSHB[0] 0; SZP2[]; PUSHB[0] 1; '
-                              'NEG[]; GC[0]; POP[];'), 0)
-    expect_twilight('残FAIL維持: 無界 MPPEM GC は計上0',
-                    glyph_asm('PUSHB[0] 0; SZP2[]; MPPEM[]; '
-                              'GC[0]; POP[];'), 0)
+    # 負・無界は本弾の対象外だったが、compiler77 で
+    # 直接参照分を閉じ TH109 とした (旧期待の変更は
+    # この2件のみ。詳細は test_compiler77_k05b.py)。
+    expect_th109('compiler77: 負定数点 GC は TH109',
+                 glyph_asm('PUSHB[0] 0; SZP2[]; PUSHB[0] 1; '
+                           'NEG[]; GC[0]; POP[];'))
+    expect_th109('compiler77: 無界 MPPEM GC は TH109',
+                 glyph_asm('PUSHB[0] 0; SZP2[]; MPPEM[]; '
+                           'GC[0]; POP[];'))
 
     # --- 優先順位: 定数点の既存規律どおり ---
     # TH109 は同一ブロックの TH115 (入口不足・絶対CALL・

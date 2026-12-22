@@ -57,6 +57,10 @@ ROUND/NROUND 由来個数、非 exact MUL/DIV、証明不能
 compiler76 追記: 上記残FAILのうち「上界が 65,534 を
 超える形の頭打ち分」は閉じ、TH109 となった (本
 ファイルの頭打ち固定1件を更新)。
+compiler77 追記: 上記残FAILのうち直接参照の負・無界・
+下界未証明 (負上界・無界 MPPEM・MAX 片方無界・
+MIN(MPPEM,5)-1 の負側) は閉じ、TH109 となった (本
+ファイルの該当固定4件を更新。RP 間接参照は残FAIL)。
 """
 from __future__ import annotations
 
@@ -280,25 +284,37 @@ def main() -> int:
     for name, asm, want in [
             ('ZP=1有界 GCは非計上',
              'MPPEM[]; PUSHB[0] 5; MIN[]; GC[0]; POP[];', 0),
-            ('負上界 MIN(x,-1) は非計上',
-             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 1; NEG[]; '
-             'MIN[]; GC[0]; POP[];', 0),
-            ('残FAIL: 無界MPPEM GC',
-             'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];', 0),
             # compiler43 追随: MPPEM>=0 のため両形とも
             # 計上される (旧期待 0 は安全側でない既存受理。
             # 下界なし残FAILは MPS 版で compiler43 が固定)。
             ('compiler43: MIN(MPPEM,5) ABSは計上',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'ABS[]; GC[0]; POP[];', 6),
-            ('compiler43: MIN(MPPEM,5)-1は計上',
+    ]:
+        expect_twilight(f"非計上/残FAIL: {name}", asm, want)
+    # compiler77 で直接参照の負・無界・下界未証明残FAILを
+    # 閉じた: 区間が [0, 65,534] 内と証明できない Zone 0
+    # 直接参照は TH109 になる (旧期待の変更はこの4件のみ。
+    # MIN(MPPEM,5)-1 は上界計上 5 点のまま下界 -1 で
+    # TH109。詳細は test_compiler77_k05b.py)。
+    for name, asm, want in [
+            ('負上界 MIN(x,-1) GC',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 1; NEG[]; '
+             'MIN[]; GC[0]; POP[];', 0),
+            ('無界MPPEM GC',
+             'PUSHB[0] 0; SZP2[]; MPPEM[]; GC[0]; POP[];', 0),
+            ('MIN(MPPEM,5)-1 GC (下界-1)',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'PUSHB[0] 1; NEG[]; ADD[]; GC[0]; POP[];', 5),
-            ('残FAIL: MAX片方無界',
+            ('MAX片方無界 GC',
              'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHB[0] 5; MIN[]; '
              'MPPEM[]; MAX[]; GC[0]; POP[];', 0),
     ]:
-        expect_twilight(f"非計上/残FAIL: {name}", asm, want)
+        r, _maxp = probe(asm)
+        check(f"compiler77: {name} は TH109",
+              r.codes == ['TH109'] and not r.font_bytes
+              and r.resource.get('twilight') == want,
+              f"({r.codes}, resource={r.resource.get('twilight')})")
 
     # compiler76 で頭打ち残FAILを閉じた: 上界 65,534 超の
     # 有界動的 Zone 0 点は 65,535 点で頭打ち受理されず

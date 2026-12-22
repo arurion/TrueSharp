@@ -1314,6 +1314,120 @@ def _check_post_format(font: TTFont) -> None:
             "なければならない)")
 
 
+# post ヘッダ他欄 (compiler72 検査済みの formatType 以外) の
+# 整数欄とその受理範囲。underlinePosition・
+# underlineThickness は FWORD (int16)、isFixedPitch と
+# min/maxMemType42・min/maxMemType1 は uint32 である。
+_POST_HEADER_INT_FIELDS = (
+    ("underlinePosition", -32768, 32767),
+    ("underlineThickness", -32768, 32767),
+    ("isFixedPitch", 0, 0xFFFFFFFF),
+    ("minMemType42", 0, 0xFFFFFFFF),
+    ("maxMemType42", 0, 0xFFFFFFFF),
+    ("minMemType1", 0, 0xFFFFFFFF),
+    ("maxMemType1", 0, 0xFFFFFFFF),
+)
+
+
+def _check_post_header_fields(font: TTFont) -> None:
+    """post ヘッダ他欄8欄の形・範囲の不正を TH070 で止める
+    (compiler77)。
+
+    対象は compiler72 で検査済みの formatType 以外の固定
+    ヘッダ32Bの全欄 (italicAngle・underlinePosition・
+    underlineThickness・isFixedPitch・minMemType42・
+    maxMemType42・minMemType1・maxMemType1) である。
+    italicAngle は Fixed 16.16、underlinePosition・
+    underlineThickness は FWORD (int16)、残り5欄は
+    uint32 である。実測 (是正前): 直接 TTFont で各欄を
+    型範囲外・True・float (italicAngle は int)・文字列・
+    None・属性欠落にすると、open_input を経ない
+    make_plan・plan_bases・generate_payload・
+    program_from_source を素通りし、apply_modify の後
+    保存時に未捕捉 TypeError/ValueError/OverflowError/
+    KeyError/struct.error となった (形式1.0・3.0・4.0
+    でもヘッダは常時再コンパイルされるため同形)。
+    True/False は整数欄で 1/0、italicAngle では
+    1.0/0.0 として、italicAngle の int は float として、
+    Fixed で表せない float (0.1 等) は量子化で値が
+    変わって、それぞれ黙って正規化されていた。
+
+    型として書けない形・属性欠落は、欄の宣言として
+    読めず構造として読めない入力として TH070 とする
+    (仕様5.7.1.4節、compiler62〜76 と同扱い。新規診断
+    コードなし)。bool は整数として数えず、italicAngle
+    は Fixed のため float のみを受理し、Fixed 16.16 で
+    正確に表せる値 (1/65536 の倍数) 以外は量子化で値が
+    変わるため止める (compiler68〜74 と同じ境界)。一方、
+    型範囲内の宣言値そのものは従来どおり受理する:
+    isFixedPitch の 2 以上の値 (仕様上は非0が等幅)、
+    min/maxMem の 0 (情報なし) や min が max を超える
+    形、underlineThickness の 0・負値、italicAngle の
+    正値・極端な角度等の設計値は判定せず、往復で正確に
+    保持される既存受理を維持する。生バイト列の欄は型
+    範囲内として読める形のみのため、生 post が固定
+    ヘッダ長32B以上であれば判定しない (32B未満は
+    compiler72・76 と同じく TH070)。判定は open_input・
+    make_plan・apply_modify・plan_bases
+    (generate_payload 経由)・program_from_source の
+    全入口で、glyphOrder を導出する metrics 検査や
+    glyf を読む段より前に行い、make_plan 後に壊された
+    形や make_plan を経ない直接 apply_modify でも
+    部分変更前に止める。未実体化の lazy 入力は生
+    ヘッダ先頭だけを見て post・hmtx を実体化しない
+    (_table_state_prefix)。正常入力の生成バイトは
+    不変である (システムの glyf フォント1,844件は
+    italicAngle -16.333…〜0.0・underlinePosition
+    -393〜-2・underlineThickness 20〜215・
+    isFixedPitch 0 が1,799件/1 が45件・min/maxMem
+    4欄は全件0で、いずれも型範囲内)。
+    """
+    if "post" not in font:
+        raise ModifyError(TH070, "必須テーブル post がない")
+    table, raw_len, _prefix = _table_state_prefix(font, "post", 32)
+    if raw_len is not None:
+        if raw_len < 32:
+            raise ModifyError(
+                TH070,
+                f"post テーブル長 {raw_len}B が固定ヘッダ長"
+                "32B未満で構造として読めない")
+        return            # 生欄は型範囲内として読める形のみ
+    if table is None:
+        try:
+            table = font["post"]
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"post テーブルが読めず構造として読めない: {e}"
+            ) from e
+    missing = object()
+    angle = getattr(table, "italicAngle", missing)
+    if angle is missing:
+        raise ModifyError(
+            TH070, "post.italicAngle がなく構造として読めない")
+    if not isinstance(angle, float) \
+            or not math.isfinite(angle) \
+            or not (-32768.0 <= angle
+                    <= 32767.0 + 65535 / 65536) \
+            or angle * 65536 != int(angle * 65536):
+        raise ModifyError(
+            TH070,
+            f"post.italicAngle={angle!r} が不正 "
+            "(Fixed 16.16 で正確に表せる float でなければ"
+            "ならない)")
+    for field, lo, hi in _POST_HEADER_INT_FIELDS:
+        value = getattr(table, field, missing)
+        if value is missing:
+            raise ModifyError(
+                TH070, f"post.{field} がなく構造として読めない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (lo <= value <= hi):
+            raise ModifyError(
+                TH070,
+                f"post.{field}={value!r} が不正 "
+                f"({lo}..{hi} の整数でなければならない)")
+
+
 # post 形式2.0 の標準名 (索引0..257)。追加名 (索引258以上) が
 # 標準名と重なると fontTools の再コンパイルで標準索引へ黙って
 # 正規化されるため、compiler76 の判定で使う。
@@ -1739,6 +1853,9 @@ def open_input(path: str | Path,
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
+    # TH070 とする (本経路は lazy のため生欄は型範囲内)。
+    _check_post_header_fields(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
@@ -5486,6 +5603,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
+    # TH070 とする (グリフ順を導出する段より先に行う)。
+    _check_post_header_fields(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -5611,6 +5731,9 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
+    # TH070 とする (グリフ順を導出する段より先に行う)。
+    _check_post_header_fields(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
@@ -5946,6 +6069,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler77: make_plan 後・make_plan を経ない直接呼び出し
+    # でも post ヘッダ他欄8欄の形・範囲の不正を部分変更前に
+    # TH070 とする。
+    _check_post_header_fields(font)
     # compiler67/68: make_plan 後・make_plan を経ない直接呼び出し
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。

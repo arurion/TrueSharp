@@ -112,7 +112,7 @@ amb_channel = {(a, b) for rows in (
 gated_obj = ex.gated_obj_analysis(clauses, amb,
                                   amb_channel)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:40000]  # widened compiler57 (header grew)
+lean_head = lean[:60000]  # widened compiler57 (header grew)
 pairs = gated_obj["main_pairs"]
 mpairs = [(a, b) for a, b, _t in pairs]
 

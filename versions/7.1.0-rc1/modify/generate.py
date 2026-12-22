@@ -9773,6 +9773,9 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # 同じく先に判定する)。
     mp._check_post_format(font)
     mp._check_post_content(font)
+    # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
+    # getGlyphOrder より前に TH070 とする。
+    mp._check_post_header_fields(font)
     _validate_program(program, len(font.getGlyphOrder()))
     # 型注釈は検証専用。以後は注釈を除去した複写で計画・生成し、
     # 下流と生成バイト列を従来形式と同一に保つ (呼出側は不変)。

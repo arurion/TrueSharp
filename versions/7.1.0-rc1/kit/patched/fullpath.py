@@ -1387,6 +1387,18 @@ class Compiler:
         # reachable ones (a dead function's asm is not emitted
         # and does not diagnose, as for the requirement above).
         self._asm_cvt_bad = []
+        # (ctx, fn_name, pos, glyph_index) per asm block with a
+        # direct Zone 0 point whose interval cannot be proven
+        # inside [0, 65534] (compiler77): a negative constant,
+        # a lower end below / not proven at 0, or an unproven
+        # upper end.  No twilight allocation can cover such a
+        # point, so resource_stage diagnoses TH109 for the
+        # reachable ones (a dead function's asm is not emitted
+        # and does not diagnose, as for the requirement above).
+        # Indirect RP references are not recorded here: the RP
+        # component carries only an upper bound, so an unknown
+        # or lower-unproven RP stays the residual gap.
+        self._asm_zone0_bad = []
         self._plan = None
         self._plan_base_cache = {}
         self._ctx_spans = []      # (lo,hi,code) context-priority spans
@@ -7852,6 +7864,7 @@ class Compiler:
                     unknown = []
                     zstate = {'zp': list(zp_in), 'zone0': [],
                               'cvt': [], 'cvt_bad': [],
+                              'zone0_bad': [],
                               'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
@@ -7935,6 +7948,22 @@ class Compiler:
                 if zstate.get('cvt'):
                     self._asm_cvt.append(
                         (ctx, fn_name, max(zstate['cvt'])))
+                if zstate.get('zone0_bad') and known \
+                        and not under and net == 0:
+                    # Only a block whose stack effect is proven
+                    # reaches the Zone 0 check (compiler77, as
+                    # for cvt_bad below): an unknown-effect /
+                    # leaking / underflowing block is already
+                    # TH115 below, and the point interval inside
+                    # it (entry-stack forms included) must not
+                    # replace that diagnostic.  A proven bound
+                    # over 65,534 is already counted above and
+                    # reaches TH109 through the requirement,
+                    # keeping the compiler76 priority.  Reach-
+                    # ability (dead functions) is decided in
+                    # resource_stage, as for _asm_zone0.
+                    self._asm_zone0_bad.append(
+                        (ctx, fn_name, pos, gi))
                 if zstate.get('cvt_bad') and known and not under \
                         and net == 0:
                     # Only a block whose stack effect is proven
@@ -8776,7 +8805,8 @@ class Compiler:
         # rstate['mode'] carries it in/out like zstate['zp'].
         round_mode = rstate['mode'] if rstate is not None else None
 
-        def zone0_ref(zone, point, bound=None):
+        def zone0_ref(zone, point, bound=None, lower=None,
+                      direct=True):
             # compiler30: an unknown zone register (dynamic SZP
             # value, or an entry state that could not be proven
             # across asm blocks / control flow) cannot exclude
@@ -8806,16 +8836,42 @@ class Compiler:
             # it in the resource phase).  This is the
             # compiler75 CVT-cap boundary on the Zone 0 side:
             # only a reference proven inside the allocatable
-            # range passes.  An unbounded or negative dynamic
-            # point number still cannot be counted (residual
-            # gap, unchanged).
+            # range passes.  compiler77 closes the remaining
+            # direct-reference gap (the compiler74 CVT boundary
+            # on the Zone 0 side): a negative constant, a lower
+            # end below / not proven at 0 (MIN(MPS, 5) was
+            # counted at 6 points while a negative runtime
+            # value still accessed an unallocated point), or an
+            # unproven upper end (MPPEM itself was accepted
+            # with zero twilight points) cannot be covered by
+            # any allocation, so a direct reference is recorded
+            # in zstate['zone0_bad'] (when the caller collects
+            # it: stab_asm_stage) and resource_stage stops the
+            # reachable ones as TH109, the existing twilight
+            # allocation diagnostic.  A proven upper bound is
+            # still counted at bound+1 even when the lower end
+            # is unproven, so a bound over 65,534 keeps the
+            # compiler76 TH109 through the requirement itself.
+            # Modify source asm records the same way (unlike
+            # cvt_ref): the twilight allocation is this
+            # program's own there too, and a constant point
+            # over 65,534 already stops Modify as TH109.
+            # Indirect RP references (direct=False) only count:
+            # the RP component carries no lower end, so an
+            # unknown / lower-unproven RP remains the residual
+            # gap, unchanged.
             if zstate is None or zp[zone] not in (0, None):
                 return
             if isinstance(point, int):
                 if point >= 0:
                     zstate['zone0'].append(point + 1)
+                    return
             elif isinstance(bound, int) and bound >= 0:
                 zstate['zone0'].append(bound + 1)
+                if isinstance(lower, int) and lower >= 0:
+                    return
+            if direct and 'zone0_bad' in zstate:
+                zstate['zone0_bad'].append((point, lower, bound))
 
         def zone0_rp_ref(zone, rp_index):
             # Indirect reference through RP0/RP1/RP2 (spec 5.2
@@ -8824,7 +8880,7 @@ class Compiler:
             # unknown RP is the dynamic-point-number residual.
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
-                      self._rp_bound(v))
+                      self._rp_bound(v), direct=False)
         def cvt_ref(index, bound=None, lower=None):
             # CVT index reference (compiler46): RCVT/WCVTP/
             # WCVTF/MIAP/MIRP/DELTAC pop a CVT index, and the
@@ -8981,6 +9037,11 @@ class Compiler:
                     # either branch is reachable.
                     z1['cvt_bad'] = zstate['cvt_bad']
                     z2['cvt_bad'] = zstate['cvt_bad']
+                if zstate is not None and 'zone0_bad' in zstate:
+                    # Same sharing for unproven direct Zone 0
+                    # points (compiler77).
+                    z1['zone0_bad'] = zstate['zone0_bad']
+                    z2['zone0_bad'] = zstate['zone0_bad']
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
                 s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
@@ -9073,7 +9134,8 @@ class Compiler:
                     lpts = lvals[1:] if name == 'SHPIX' else lvals
                     zone = {'ALIGNRP': 1, 'FLIPPT': 0}.get(name, 2)
                     for pt, bpt, lpt in zip(pts, bpts, lpts):
-                        zone0_ref(zone, effval(pt, lpt, bpt), bpt)
+                        zone0_ref(zone, effval(pt, lpt, bpt),
+                                  bpt, lpt)
                 loop_const = 1
                 continue
             if name.startswith(('DELTAP', 'DELTAC')):
@@ -9102,7 +9164,7 @@ class Compiler:
                                 popped_bounds[0::2],
                                 popped_lowers[0::2]):
                             zone0_ref(0, effval(pt, lpt, bpt),
-                                      bpt)
+                                      bpt, lpt)
                 else:
                     known = False; unk('delta-count')
                 continue
@@ -9233,7 +9295,7 @@ class Compiler:
                     zone0_ref(zone,
                               effval(vals[vi], lvals[vi],
                                      bvals[vi]),
-                              bvals[vi])
+                              bvals[vi], lvals[vi])
             # CVT index references (compiler46): vals index of
             # the popped CVT index.  RCVT pops the index;
             # WCVTP/WCVTF stack [index, value] so the index
@@ -11695,6 +11757,24 @@ class Compiler:
                         if ctx != 'fn' or fn_name in reach] + [0])
         if twilight > 65535:
             self.diag('TH109', 0)
+        # Unproven direct Zone 0 points (compiler77): a
+        # negative constant, a lower end below / not proven
+        # at 0, or an unproven upper end cannot be covered
+        # by the twilight allocation above, so the reachable
+        # ones stop as TH109 (the existing twilight
+        # allocation diagnostic, in this resource phase:
+        # TH116 still outranks it, and an unknown-effect
+        # block was already TH115 in stab_asm_stage and is
+        # not recorded here).  A dead function's asm is not
+        # emitted and does not diagnose, as for the
+        # requirement.  The first such block in source order
+        # is reported.
+        zone0_bad = [(pos, gi) for ctx, fn_name, pos, gi
+                     in self._asm_zone0_bad
+                     if ctx != 'fn' or fn_name in reach]
+        if zone0_bad and twilight <= 65535:
+            pos, gi = min(zone0_bad)
+            self.diag('TH109', pos, glyph=gi)
         # CVT entries required by asm CVT references
         # (compiler46): prep/glyph asm and reachable functions
         # count, a dead function's asm does not (as twilight).

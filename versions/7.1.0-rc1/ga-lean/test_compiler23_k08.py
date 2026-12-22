@@ -174,7 +174,7 @@ outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 gated = ex.gated_surface_analysis(clauses, amb, analysis)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:40000]  # widened compiler57 (header grew)
+lean_head = lean[:60000]  # widened compiler57 (header grew)
 sdf = analysis["sdf"]
 mpairs = [(a, b) for a, b, _t in gated["main_pairs"]]
 apairs = [(a, b) for a, b, _t in gated["amb_pairs"]]

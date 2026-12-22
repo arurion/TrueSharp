@@ -205,7 +205,7 @@ outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 near = ex.share_nothing_near_analysis(clauses, amb)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:40000]
+lean_head = lean[:60000]
 mpairs = near["main_diff_152161"]
 apairs = near["amb_diff_152161"]
 

@@ -33,9 +33,9 @@ Baseline: adjudication at spec SHA-256
 2cf4f32d9468835e6217b25131f5d53a137194f81c552d622cf8bf7e88a97098
 (the compiler74 integration end state), clauses
 527, ambiguous segments 70.  At integration the
-spec edit (changelog 76) had moved the spec hash
+spec edit (changelog 77) had moved the spec hash
 to
-ec666943e4271436336a174c6df36d199d507ba41409ef0c99520d5a1c46c71f
+ce286c76af8bf1ae160e19b2c9a15e4a0d4f5e6d86bfb22b86d9eccec20e1c01
 (MUST lines 300 unchanged); clause/segment counts,
 modality counts and all four slices' pair sets and
 shapes were re-verified mechanically identical
@@ -118,7 +118,7 @@ outside = ex.outside_same_line_analysis(
     clauses, amb, analysis, amb_an)
 near = ex.share_nothing_near_analysis(clauses, amb)
 lean = open(LEAN, encoding="utf-8").read()
-lean_head = lean[:40000]
+lean_head = lean[:60000]
 
 TIERS = [("315323", 315, 323, 357, 93),
          ("324332", 324, 332, 371, 103),
@@ -185,11 +185,11 @@ check("diff-315323/324332/333341/342350 slices main "
       "from each other; prior tier counts unchanged; "
       "clauses 527 / amb 70, modalities must326/"
       "mustNot182/may12/should6/shouldNot1, spec "
-      "SHA-256 ec666943... (changelog 76), MUST "
+      "SHA-256 ce286c76... (changelog 77), MUST "
       "lines 300",
       hashlib.sha256(spec_text.encode()).hexdigest()
-      == "ec666943e4271436336a174c6df36d199d507ba41409e"
-         "f0c99520d5a1c46c71f"
+      == "ce286c76af8bf1ae160e19b2c9a15e4a0d4f5e6d86bfb"
+         "22b86d9eccec20e1c01"
       and sum(1 for line in spec_text.splitlines()
               if "MUST" in line) == 300
       and len(clauses) == 527 and len(amb) == 70
