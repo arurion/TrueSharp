@@ -46,9 +46,11 @@ Baseline: adjudication at spec SHA-256
 (the compiler72 integration end state), clauses
 527, ambiguous segments 70.  At integration the
 parallel system A spec edit (changelog 73) had
-moved the spec hash to
-7d661aa7cf0442f6fcc5d9f90d8744c5cfeee35fd3a3ad7c0a55eb6e53d3144d
-(MUST lines 300 unchanged); clause/segment counts,
+moved the spec hash to 7d661aa7..., and the
+compiler74 changelog 74 edit then moved it to
+2cf4f32d9468835e6217b25131f5d53a137194f81c552d622cf8bf7e88a97098
+(MUST lines 300 unchanged; pin follows the
+measured value); clause/segment counts,
 modality counts and all four slices' pair sets and
 shapes were re-verified mechanically identical
 after the move before the generator fold-in.  If a
@@ -196,11 +198,11 @@ check("diff-240248/249258/259268/269278 slices main "
       "from each other; prior tier counts unchanged; "
       "clauses 527 / amb 70, modalities must326/"
       "mustNot182/may12/should6/shouldNot1, spec "
-      "SHA-256 7d661aa7... (changelog 73), MUST "
+      "SHA-256 2cf4f32d... (changelog 74), MUST "
       "lines 300",
       hashlib.sha256(spec_text.encode()).hexdigest()
-      == "7d661aa7cf0442f6fcc5d9f90d8744c5cfeee35fd3a3"
-         "ad7c0a55eb6e53d3144d"
+      == "2cf4f32d9468835e6217b25131f5d53a137194f81c55"
+         "2d622cf8bf7e88a97098"
       and sum(1 for line in spec_text.splitlines()
               if "MUST" in line) == 300
       and len(clauses) == 527 and len(amb) == 70

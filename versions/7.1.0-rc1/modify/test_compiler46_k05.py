@@ -21,6 +21,8 @@ CVT 添字参照を集め、定数 (区間単点を含む) 添字は
 超えるため TH105 (tokens 超過と同じ資源診断)。
 負の定数添字と上界の証明できない動的添字は
 計上できず残FAIL (Zone 0 の負・無界と同扱い)。
+[compiler74 追記: この残FAILは閉じ、証明できない
+添字は TH105 となった。test_compiler74_k05b.py]
 Modify ソース経路は絶対 CVT 参照を従来どおり
 TH073 で止め (既存 BaseCVT は本プログラムの
 割当ではないため計上しない)、直接 Program API
@@ -186,14 +188,18 @@ def main() -> int:
     r = glyph_asm('MPPEM[]; PUSHB[0] 5; MIN[]; PUSHB[0] 5; '
                   'MAX[]; RCVT[]; POP[];')
     expect_cvt_len('区間単点添字5', r, 6)
+    # compiler74 で残FAILを閉じた: 負・無界添字は
+    # 区間証明できないため TH105 (詳細は
+    # test_compiler74_k05b.py)。本テストの旧期待
+    # (計上なしで受理) の変更はこの2件のみ。
     r = glyph_asm('MPPEM[]; RCVT[]; POP[];')
-    check('無界動的添字は計上なし (残FAIL)',
-          r.codes == [] and cvt_of(r) is None
+    check('無界動的添字はTH105 (compiler74)',
+          r.codes == ['TH105'] and not r.font_bytes
           and r.resource.get('asm_cvt') == 0,
           f"({r.codes}, asm_cvt={r.resource.get('asm_cvt')})")
     r = glyph_asm('PUSHB[0] 1; NEG[]; RCVT[]; POP[];')
-    check('負の定数添字は計上なし (残FAIL)',
-          r.codes == [] and cvt_of(r) is None
+    check('負の定数添字はTH105 (compiler74)',
+          r.codes == ['TH105'] and not r.font_bytes
           and r.resource.get('asm_cvt') == 0,
           f"({r.codes}, asm_cvt={r.resource.get('asm_cvt')})")
     # 有界だが上限超過: 65,535 で頭打ち、診断なし

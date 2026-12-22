@@ -657,6 +657,10 @@ def _entry_states(config, src: str) -> dict:
 
 
 def program_from_source(font, src: str, config=None) -> gen.Program:
+    # compiler74: 直接 TTFont の head 他欄の形・範囲の不正も
+    # 同様に TH070 とする (head を実体化する unitsPerEm
+    # 検査より先に行う)。
+    mp._check_head_other_fields(font)
     # compiler69: 直接 TTFont の head.unitsPerEm 形・範囲の
     # 不正は、セレクタ帯域・解像度変換へ入る前に TH070 とする
     # (従来は範囲外が素通りし、非整数は未捕捉例外となった。

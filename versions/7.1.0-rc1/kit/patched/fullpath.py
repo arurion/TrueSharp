@@ -1378,6 +1378,15 @@ class Compiler:
         # emitted, so e.g. RCVT[100] with no tokens was
         # accepted into a font with no cvt table at all.
         self._asm_cvt = []
+        # (ctx, fn_name, pos, glyph_index) per asm block with a
+        # CVT index whose interval cannot be proven inside
+        # [0, allocatable entries) (compiler74): a negative
+        # constant, a lower end below / not proven at 0, or an
+        # unproven upper end.  Padding cannot cover such an
+        # index, so resource_stage diagnoses TH105 for the
+        # reachable ones (a dead function's asm is not emitted
+        # and does not diagnose, as for the requirement above).
+        self._asm_cvt_bad = []
         self._plan = None
         self._plan_base_cache = {}
         self._ctx_spans = []      # (lo,hi,code) context-priority spans
@@ -7842,7 +7851,8 @@ class Compiler:
                     accesses = []
                     unknown = []
                     zstate = {'zp': list(zp_in), 'zone0': [],
-                              'cvt': [], 'rp': list(rp_in)}
+                              'cvt': [], 'cvt_bad': [],
+                              'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
                         self._asm_stack_effect(
@@ -7925,6 +7935,19 @@ class Compiler:
                 if zstate.get('cvt'):
                     self._asm_cvt.append(
                         (ctx, fn_name, max(zstate['cvt'])))
+                if zstate.get('cvt_bad') and known and not under \
+                        and net == 0:
+                    # Only a block whose stack effect is proven
+                    # reaches the CVT check (compiler74): an
+                    # unknown-effect / leaking / underflowing
+                    # block is already TH115 below, and the
+                    # index interval inside it (entry-stack or
+                    # undecodable forms included) must not
+                    # replace that diagnostic.  Reachability
+                    # (dead functions) is decided in
+                    # resource_stage, as for _asm_cvt.
+                    self._asm_cvt_bad.append(
+                        (ctx, fn_name, pos, gi))
                 for kind, slot in accesses:
                     record = (ctx, fn_name, pos, gi, slot,
                                self._asm_access_seq)
@@ -8792,7 +8815,7 @@ class Compiler:
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
                       self._rp_bound(v))
-        def cvt_ref(index, bound=None):
+        def cvt_ref(index, bound=None, lower=None):
             # CVT index reference (compiler46): RCVT/WCVTP/
             # WCVTF/MIAP/MIRP/DELTAC pop a CVT index, and the
             # emitted cvt table must cover it, exactly as a
@@ -8803,24 +8826,46 @@ class Compiler:
             # table and the VM read/wrote out of range.  A
             # constant (or interval-singleton) index counts
             # index+1 entries (over 65,535 is TH105 in
-            # resource_stage); a bounded dynamic index counts
-            # its bound, capped at the 65,535 allocation
-            # maximum instead of diagnosing, as for twilight
-            # (a dynamic excess stays undefined behaviour).
-            # A negative or unbounded index cannot be counted
-            # and stays the residual.  Modify validation
-            # (asm_call_unknown) does not count: there the
-            # absolute CVT reference is stopped as TH073 by
-            # the profile phase, and the existing font's
+            # resource_stage); a dynamic index whose interval
+            # is proven inside [0, bound] counts its bound,
+            # capped at the 65,535 allocation maximum instead
+            # of diagnosing, as for twilight (a dynamic excess
+            # over the cap stays undefined behaviour, the
+            # compiler46 residual).
+            # compiler74: the lower end matters too.  The
+            # former rule counted any proven upper bound, so
+            # MIN(MPS, 5) / 5 - MPPEM were padded to 6 entries
+            # while a negative runtime value still read/wrote
+            # out of range, and a negative constant or an
+            # unbounded index (MPPEM itself) was accepted with
+            # no cvt table at all.  An index that cannot be
+            # proven non-negative with a finite upper bound
+            # cannot be covered by padding; it is recorded in
+            # zstate['cvt_bad'] (when the caller collects it:
+            # stab_asm_stage) and resource_stage stops the
+            # reachable ones as TH105, the existing CVT
+            # allocation diagnostic.  This is the compiler73
+            # interval-proof boundary on the Standalone side:
+            # only a proven reference passes, with the padding
+            # allocation in place of a fixed output count.
+            # Modify validation (asm_call_unknown) does not
+            # count or record: there the absolute CVT
+            # reference is stopped as TH073 by the profile /
+            # generation phase, and the existing font's
             # BaseCVT is not this program's allocation.
             if zstate is None or self.asm_call_unknown:
                 return
             if isinstance(index, int):
                 if index >= 0:
                     zstate.setdefault('cvt', []).append(index + 1)
-            elif isinstance(bound, int) and bound >= 0:
+                    return
+            elif isinstance(lower, int) and lower >= 0 \
+                    and isinstance(bound, int) and bound >= 0:
                 zstate.setdefault('cvt', []).append(
                     min(bound + 1, 65535))
+                return
+            if 'cvt_bad' in zstate:
+                zstate['cvt_bad'].append((index, lower, bound))
         def pop(n=1):
             nonlocal under, popped_bounds, popped_lowers
             vals = []; popped_bounds = []; popped_lowers = []
@@ -8908,6 +8953,13 @@ class Compiler:
                       'zone0': zstate['zone0'],
                       'cvt': zstate['cvt']} \
                     if zstate is not None else None
+                if zstate is not None and 'cvt_bad' in zstate:
+                    # Both branches share the unproven-index
+                    # collection (compiler74), as they share
+                    # the requirement list: a bad index in
+                    # either branch is reachable.
+                    z1['cvt_bad'] = zstate['cvt_bad']
+                    z2['cvt_bad'] = zstate['cvt_bad']
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
                 s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
@@ -9017,7 +9069,7 @@ class Compiler:
                                 vals[0::2],
                                 popped_bounds[0::2],
                                 popped_lowers[0::2]):
-                            cvt_ref(effval(ci, lci, bci), bci)
+                            cvt_ref(effval(ci, lci, bci), bci, lci)
                     if name.startswith('DELTAP'):
                         # Pairs are pushed (arg_i, pt_i), so
                         # the pop order is pt, arg, pt, arg...
@@ -9174,7 +9226,7 @@ class Compiler:
                 if vi < len(vals):
                     cvt_ref(effval(vals[vi], lvals[vi],
                                    bvals[vi]),
-                            bvals[vi])
+                            bvals[vi], lvals[vi])
             # Indirect RP references (spec 5.2 item 3):
             # MDRP/MIRP/MSIRP read RP0 in ZP0; SHC/SHZ read
             # RP1 in ZP0 under flag 1 and RP2 in ZP1 under
@@ -11630,6 +11682,23 @@ class Compiler:
                        if ctx != 'fn' or fn_name in reach] + [0])
         if asm_cvt > 65535:
             self.diag('TH105', 0)
+        # Unproven CVT indices (compiler74): a negative
+        # constant, a lower end below / not proven at 0, or
+        # an unproven upper end cannot be covered by the
+        # padding above, so the reachable ones stop as
+        # TH105 (the existing CVT allocation diagnostic, in
+        # this resource phase: TH116 still outranks it, and
+        # an unknown-effect block was already TH115 in
+        # stab_asm_stage and is not recorded here).  A dead
+        # function's asm is not emitted and does not
+        # diagnose, as for the requirement.  The first such
+        # block in source order is reported.
+        cvt_bad = [(pos, gi) for ctx, fn_name, pos, gi
+                   in self._asm_cvt_bad
+                   if ctx != 'fn' or fn_name in reach]
+        if cvt_bad and asm_cvt <= 65535:
+            pos, gi = min(cvt_bad)
+            self.diag('TH105', pos, glyph=gi)
         plan = self._plan or {}
         # Output function count (spec 5.7.7.2): reachable user
         # functions plus referenced shared helpers, tz stages

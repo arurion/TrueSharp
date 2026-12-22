@@ -712,6 +712,153 @@ def _check_table_versions(font: TTFont) -> None:
             "(0x00010000 でなければならない)")
 
 
+# head の他欄 (compiler69〜71 検査済みの unitsPerEm・
+# magicNumber・glyphDataFormat・tableVersion 以外) の整数欄と
+# その受理範囲。fontDirectionHint は OpenType 仕様の列挙値
+# -2..2、indexToLocFormat は 0 (短形式) / 1 (長形式) のみ。
+# created/modified は LONGDATETIME だが fontTools が展開時に
+# 上位4バイトを捨てるため、直接 TTFont では uint32 範囲まで
+# しか往復できず、それを超える形は黙って切り捨てられる。
+_HEAD_INT_FIELDS = (
+    ("checkSumAdjustment", 0, 0xFFFFFFFF),
+    ("flags", 0, 65535),
+    ("created", 0, 0xFFFFFFFF),
+    ("modified", 0, 0xFFFFFFFF),
+    ("xMin", -32768, 32767),
+    ("yMin", -32768, 32767),
+    ("xMax", -32768, 32767),
+    ("yMax", -32768, 32767),
+    ("macStyle", 0, 65535),
+    ("lowestRecPPEM", 0, 65535),
+    ("fontDirectionHint", -2, 2),
+    ("indexToLocFormat", 0, 1),
+)
+
+
+def _check_head_other_fields(font: TTFont) -> None:
+    """head 他欄の形・範囲の不正を TH070 で止める (compiler74)。
+
+    対象は compiler69〜71 で検査済みの unitsPerEm・
+    magicNumber・glyphDataFormat・tableVersion 以外の全欄
+    (fontRevision・checkSumAdjustment・flags・created・
+    modified・xMin・yMin・xMax・yMax・macStyle・
+    lowestRecPPEM・fontDirectionHint・indexToLocFormat) と
+    生 head 長である。実測 (是正前): 直接 TTFont で各欄を
+    型範囲外・True・float・文字列・None・属性欠落にすると
+    make_plan・plan_bases・generate_payload・
+    program_from_source を素通りし、apply_modify の bbox
+    修復段 (部分変更の後) や保存時に未捕捉
+    TypeError/AttributeError/KeyError/struct.error となった。
+    indexToLocFormat の 0/1 以外 (True・float・文字列含む)
+    は計画段で未捕捉 TTLibError、None・False は 0 として
+    黙って出力された。True は他欄でも 1 として、bbox 欄の
+    範囲外・float・True の一部は compiler57 の実態修復に
+    紛れて、checkSumAdjustment・modified
+    (recalcTimestamp 時) は再計算・上書きで、created の
+    uint32 超過は fontTools の上位バイト切り捨てで、
+    fontRevision の int・True・Fixed で表せない float
+    (1.1 等) は 1.0 化・量子化で、それぞれ黙って
+    正規化されていた。チェックサム整合した生 head 長が
+    固定長54Bでないファイル (切断・55B・60B 等) も
+    open_input を素通りし未捕捉 struct.error/
+    AssertionError となった。fontDirectionHint の列挙値
+    -2..2 外 (5・-3 等) はファイル経路でも不正値のまま
+    出力されていた。
+
+    型として書けない形・属性欠落・列挙値外・固定長でない
+    生 head は構造として読めない入力として TH070 とする
+    (仕様5.7.1.4節、compiler62〜73 と同扱い。新規診断
+    コードなし)。上書き・実態修復で結果が定まる欄
+    (checkSumAdjustment・modified・bbox 欄) でも形の
+    取り違えは compiler68〜73 と同じ境界で止める
+    (計画・ソース変換の入口では再計算されず素通りする
+    ため)。bool は整数として数えず、fontRevision は
+    Fixed のため float のみを受理し、Fixed 16.16 で
+    正確に表せる値 (1/65536 の倍数) 以外は量子化で値が
+    変わるため止める。一方、型範囲内の宣言値そのものは
+    従来どおり受理する: bbox が実態を包含しない宣言は
+    compiler57 の実態修復、flags・macStyle の予約ビット、
+    lowestRecPPEM=0、fontRevision の負値等の設計値は
+    判定しない。生 head の末尾にゼロ2バイトが付いた56B形
+    は fontTools が明示的に許容し従来も受理・54Bへ
+    正規化されていたため維持し、created/modified の
+    生値が 0 や uint32 超過の形も fontTools の展開時
+    正規化 (unix 時刻扱い・上位バイト無視) を従来どおり
+    受理する (直接 TTFont の uint32 超過だけを止める)。
+    判定は open_input・make_plan・apply_modify・
+    plan_bases (generate_payload 経由)・
+    program_from_source の全入口で、head を実体化する
+    unitsPerEm 等の検査や glyf を読む段より前に行い、
+    make_plan 後に壊された形や make_plan を経ない直接
+    apply_modify でも部分変更前に止める。未実体化の
+    lazy 入力は生バイト列だけを見て head・hmtx を
+    実体化しない (_table_state)。正常入力の生成バイトは
+    不変である (システムの glyf フォント1,844件は全件
+    head 長54B・fontDirectionHint=2・indexToLocFormat は
+    0 が1,038件/1 が806件・他欄は型範囲内。created=0 が
+    7件あるが展開時正規化で受理される)。
+    """
+    if "head" not in font:
+        raise ModifyError(TH070, "必須テーブル head がない")
+    table, raw = _table_state(font, "head")
+    if raw is not None:
+        if len(raw) == 56 and raw[54:] == b"\0\0":
+            pass        # fontTools が許容する末尾ゼロ2バイト形
+        elif len(raw) != 54:
+            raise ModifyError(
+                TH070,
+                f"head テーブル長 {len(raw)}B が固定長54Bでなく"
+                "構造として読めない")
+        # 生欄は型範囲内として読める形のみ。列挙値だけを見る。
+        direction_hint, loc_format = struct.unpack(
+            ">hh", raw[48:52])
+        if not (-2 <= direction_hint <= 2):
+            raise ModifyError(
+                TH070,
+                f"head.fontDirectionHint={direction_hint} が不正 "
+                "(-2..2 でなければならない)")
+        if loc_format not in (0, 1):
+            raise ModifyError(
+                TH070,
+                f"head.indexToLocFormat={loc_format} が不正 "
+                "(0・1 のいずれかでなければならない)")
+        return
+    if table is None:
+        try:
+            table = font["head"]
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"head テーブルが読めず構造として読めない: {e}"
+            ) from e
+    missing = object()
+    revision = getattr(table, "fontRevision", missing)
+    if revision is missing:
+        raise ModifyError(
+            TH070, "head.fontRevision がなく構造として読めない")
+    if not isinstance(revision, float) \
+            or not math.isfinite(revision) \
+            or not (-32768.0 <= revision
+                    <= 32767.0 + 65535 / 65536) \
+            or revision * 65536 != int(revision * 65536):
+        raise ModifyError(
+            TH070,
+            f"head.fontRevision={revision!r} が不正 "
+            "(Fixed 16.16 で正確に表せる float でなければ"
+            "ならない)")
+    for field, lo, hi in _HEAD_INT_FIELDS:
+        value = getattr(table, field, missing)
+        if value is missing:
+            raise ModifyError(
+                TH070, f"head.{field} がなく構造として読めない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (lo <= value <= hi):
+            raise ModifyError(
+                TH070,
+                f"head.{field}={value!r} が不正 "
+                f"({lo}..{hi} の整数でなければならない)")
+
+
 # maxp Version 1.0 の numGlyphs 以外の宣言欄 (いずれも uint16)。
 # numGlyphs とグリフ実態の不整合は残FAILとして本検査では扱わない。
 _MAXP_UINT16_FIELDS = (
@@ -1044,6 +1191,10 @@ def open_input(path: str | Path,
                         "非対応")
             break
     _check_required_tables(font)
+    # compiler74: head 他欄の形・範囲と生 head 長の不正も
+    # 全入口共通の判定 (head を実体化する後段の検査より先に
+    # 行う。本経路でも従来は未捕捉例外・不正値出力だった)。
+    _check_head_other_fields(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
@@ -4782,6 +4933,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
         allowed = ("keep", "replace") if c == "gasp" else ("keep", "replace", "keep-append")
         if m not in allowed:
             raise ModifyError(TH073, f"{c} のモード {m!r} は不正")
+    # compiler74: head 他欄の形・範囲の不正も TH070 とする
+    # (head を実体化する unitsPerEm 検査より先に行う)。
+    _check_head_other_fields(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -4894,6 +5048,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 欠いた出力を黙って生成し、head/maxp/glyf/loca 欠落は
     # 本関数内で未捕捉 KeyError となっていた。
     _check_required_tables(font)
+    # compiler74: head 他欄の形・範囲の不正も入力受付と
+    # 同じく TH070。計画を素通りし、適用の bbox 修復段や
+    # 保存時に未捕捉例外・黙った正規化となっていた
+    # (head を実体化する後段の検査より先に行う)。
+    _check_head_other_fields(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
@@ -5218,6 +5377,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler66: make_plan 後・make_plan を経ない直接呼び出し
     # でも必須テーブル欠落を部分変更前に TH070 とする。
     _check_required_tables(font)
+    # compiler74: make_plan 後・make_plan を経ない直接呼び出し
+    # でも head 他欄の形・範囲の不正を部分変更前に TH070 と
+    # する (head を実体化する後段の検査より先に行う)。
+    _check_head_other_fields(font)
     # compiler67/68: make_plan 後・make_plan を経ない直接呼び出し
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。
