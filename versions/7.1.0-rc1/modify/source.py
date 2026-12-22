@@ -664,6 +664,8 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     mp._check_units_per_em(font)
     # compiler70: head 固定値欄の不正も同様に TH070 とする。
     mp._check_head_fixed_fields(font)
+    # compiler73: maxp 各欄の形・範囲の不正も同様に TH070 とする。
+    mp._check_maxp_fields(font)
     # compiler71: head/maxp 版数欄の不正も同様に TH070 とする。
     mp._check_table_versions(font)
     # compiler72: post 形式欄の不正も同様に TH070 とする。

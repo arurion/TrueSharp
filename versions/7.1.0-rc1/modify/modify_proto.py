@@ -712,6 +712,106 @@ def _check_table_versions(font: TTFont) -> None:
             "(0x00010000 でなければならない)")
 
 
+# maxp Version 1.0 の numGlyphs 以外の宣言欄 (いずれも uint16)。
+# numGlyphs とグリフ実態の不整合は残FAILとして本検査では扱わない。
+_MAXP_UINT16_FIELDS = (
+    "maxPoints", "maxContours", "maxCompositePoints",
+    "maxCompositeContours", "maxZones", "maxTwilightPoints",
+    "maxStorage", "maxFunctionDefs", "maxInstructionDefs",
+    "maxStackElements", "maxSizeOfInstructions",
+    "maxComponentElements", "maxComponentDepth",
+)
+
+
+def _check_maxp_fields(font: TTFont) -> None:
+    """maxp 各欄 (numGlyphs 以外) の形・範囲の不正を TH070 で
+    止める (compiler73)。
+
+    maxp Version 1.0 は固定長32Bで、numGlyphs 以外の13欄
+    (maxPoints・maxContours・maxCompositePoints・
+    maxCompositeContours・maxZones・maxTwilightPoints・
+    maxStorage・maxFunctionDefs・maxInstructionDefs・
+    maxStackElements・maxSizeOfInstructions・
+    maxComponentElements・maxComponentDepth) はいずれも
+    uint16 の宣言欄である。実測 (是正前): 直接 TTFont で
+    各欄を負・65536以上・True・float・文字列・None・属性
+    欠落にすると、make_plan・plan_bases・generate_payload・
+    program_from_source の多くを素通りし、apply_modify の
+    maxp 再計算段 (部分変更の後) や保存時に未捕捉
+    TypeError/AttributeError/struct.error となった。負・
+    True・float の一部は max(既存値, 実態) の実態修復に
+    紛れて黙って正規化され、maxZones の負・65536以上は
+    1..2 へ、maxSizeOfInstructions の全不正形と replace 時
+    の maxFunctionDefs・maxStorage の一部は上書きで黙って
+    消えた。maxStorage の文字列・None・属性欠落は
+    plan_bases・program_from_source でも未捕捉例外となった。
+    チェックサム整合した生 maxp が32Bでないファイル
+    (0B・6B・20B・31B の切断、33B・40B の過長) も
+    open_input を素通りし、版数検査の実体化で未捕捉
+    struct.error/AssertionError となった。
+
+    uint16 として書けない形・属性欠落・固定長でない生
+    maxp は、欄の宣言として読めず構造として読めない入力
+    として TH070 とする (仕様5.7.1.4節、compiler62〜72 と
+    同扱い。新規診断コードなし)。上書き・実態修復で結果
+    が定まる欄でも、形の取り違えは compiler68〜72 と同じ
+    境界で止める (計画・ソース変換の入口では再計算されず
+    素通りするため)。bool は整数として数えない。一方、
+    uint16 範囲内の宣言値そのものは従来どおり受理する:
+    実態より小さい宣言 (0 を含む) は compiler48〜56 等の
+    実態修復・再計算で引き上げ、maxZones の 0・3〜65535
+    は compiler48 の 1..2 正規化、大きい宣言は保持する
+    (既存修復を壊さない)。判定は open_input・make_plan・
+    apply_modify・plan_bases (generate_payload 経由)・
+    program_from_source の全入口で、版数検査が maxp を
+    実体化する前に行い、make_plan 後に壊された形や
+    make_plan を経ない直接 apply_modify でも部分変更前に
+    止める。未実体化の lazy 入力は生バイト列だけを見て
+    maxp・hmtx を実体化しない (_table_state)。版数 0.5 の
+    短い形 (生6B・実体化済みで欄が無い形) は欄構成自体が
+    異なるため本検査では触れず、版数検査 (compiler71) の
+    TH070 に委ねる。正常入力の生成バイトは不変である
+    (システムの glyf フォント
+    1,844件は全件 maxp 長32B・版数 0x00010000 で、13欄は
+    uint16 範囲内、maxZones は 1 が146件・2 が1,698件)。
+    """
+    if "maxp" not in font:
+        raise ModifyError(TH070, "必須テーブル maxp がない")
+    table, raw = _table_state(font, "maxp")
+    if raw is not None:
+        if len(raw) == 6 and struct.unpack(">I", raw[:4])[0] \
+                == 0x00005000:
+            return        # maxp 0.5 形は版数検査 (compiler71) へ
+        if len(raw) != 32:
+            raise ModifyError(
+                TH070,
+                f"maxp テーブル長 {len(raw)}B が固定長32Bでなく"
+                "構造として読めない")
+        return            # 生欄は uint16 として読める形のみ
+    if table is None:
+        try:
+            table = font["maxp"]
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"maxp テーブルが読めず構造として読めない: {e}"
+            ) from e
+    if getattr(table, "tableVersion", None) == 0x00005000:
+        return            # maxp 0.5 形は版数検査 (compiler71) へ
+    missing = object()
+    for field in _MAXP_UINT16_FIELDS:
+        value = getattr(table, field, missing)
+        if value is missing:
+            raise ModifyError(
+                TH070, f"maxp.{field} がなく構造として読めない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (0 <= value <= 65535):
+            raise ModifyError(
+                TH070,
+                f"maxp.{field}={value!r} が不正 "
+                "(0..65535 の整数でなければならない)")
+
+
 def _check_post_format(font: TTFont) -> None:
     """post 形式欄 (formatType) の不正を TH070 で止める
     (compiler72)。
@@ -954,6 +1054,10 @@ def open_input(path: str | Path,
     # の不正も全入口共通の判定 (本経路でも従来は素通りし
     # 不正値のまま出力されていた)。
     _check_head_fixed_fields(font)
+    # compiler73: maxp 各欄の形・範囲と生 maxp 長の不正も
+    # 全入口共通の判定 (版数検査の実体化より先に行う。
+    # 本経路でも従来は未捕捉例外となっていた)。
+    _check_maxp_fields(font)
     # compiler71: head/maxp 版数欄 (tableVersion) の不正も
     # 全入口共通の判定 (本経路でも従来は素通りし不正値の
     # まま出力、または未捕捉例外となっていた)。
@@ -4684,6 +4788,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     upem = _check_units_per_em(font)
     # compiler70: head 固定値欄の不正も TH070 とする。
     _check_head_fixed_fields(font)
+    # compiler73: maxp 各欄の形・範囲の不正も TH070 とする
+    # (版数検査の実体化より先に行う)。
+    _check_maxp_fields(font)
     # compiler71: head/maxp 版数欄の不正も TH070 とする。
     _check_table_versions(font)
     # compiler72: post 形式欄の不正も TH070 とする。
@@ -4799,6 +4906,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # TH070。不正値のまま出力され、非整数・属性欠落は
     # 保存時に未捕捉例外となっていた。
     _check_head_fixed_fields(font)
+    # compiler73: maxp 各欄の形・範囲の不正も入力受付と
+    # 同じく TH070。計画を素通りし、適用の再計算段や
+    # 保存時に未捕捉例外・黙った正規化となっていた。
+    _check_maxp_fields(font)
     # compiler71: head/maxp 版数欄の不正も入力受付と同じく
     # TH070。不正値のまま出力され、非数値・属性欠落や
     # maxp 0.5 は未捕捉例外となっていた。
@@ -5118,6 +5229,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler70: make_plan 後・make_plan を経ない直接呼び出し
     # でも head 固定値欄の不正を部分変更前に TH070 とする。
     _check_head_fixed_fields(font)
+    # compiler73: make_plan 後・make_plan を経ない直接呼び出し
+    # でも maxp 各欄の形・範囲の不正を部分変更前に TH070 とする。
+    _check_maxp_fields(font)
     # compiler71: make_plan 後・make_plan を経ない直接呼び出し
     # でも head/maxp 版数欄の不正を部分変更前に TH070 とする。
     _check_table_versions(font)

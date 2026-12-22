@@ -1863,8 +1863,20 @@ def raw_bypass_reason(code: bytes):
     return None
 
 
-def analyze_raw_access(code: bytes) -> list:
+def _analyze_raw_access(code: bytes, cvt_refs=None) -> list:
     """生バイト列中の WS[]/RS[] アクセス列 [(種別, スロット)] を返す。
+
+    cvt_refs にリストを渡すと、同じ走査で CVT 添字参照
+    (命令名, 証明区間 (lo, hi)) もそこへ集める (compiler73。
+    lo/hi の None はその端が証明できないことを表す)。対象は
+    RCVT (添字は第1ポップ)、WCVTP/WCVTF (スタック
+    [添字, 値] で添字は第2ポップ)、MIAP/MIRP (スタック
+    [点, cvt] で添字は第1ポップ)、DELTAC1..3 (ペア
+    (arg, cvt) の cvt 側。個数が単点確定しない場合は
+    証明不能として1件記録する)。呼出・ジャンプ・
+    FDEF/IDEF・切断 push・未知 opcode は、CVT 参照を
+    含み得る/復号できないため証明不能として記録する
+    (生成経路では raw_bypass_reason が先に TH073 で止める)。
 
     定数確定スロットは int、動的・不明 (MPPEM/RS 由来、未知呼出、
     FDEF 本体、復号不能) は None。未知呼出・FDEF 本体は未知 WS[] と
@@ -1921,20 +1933,26 @@ def analyze_raw_access(code: bytes) -> list:
         ivals = []
         depth_unknown = True
 
+    def record_cvt(name, iv):
+        if cvt_refs is not None:
+            cvt_refs.append((name, iv))
+
     while i < len(code):
         opc = code[i]
         i += 1
         if 0xB0 <= opc <= 0xB7:                    # PUSHB[n]
             n = opc - 0xAF
             if i + n > len(code):
-                writes.extend([('WS', None), ('RS', None)]); break
+                writes.extend([('WS', None), ('RS', None)])
+                record_cvt('不明命令', unknown_iv); break
             stack.extend(code[i:i + n])
             ivals.extend((v, v) for v in code[i:i + n])
             i += n
         elif 0xB8 <= opc <= 0xBF:                  # PUSHW[n]
             n = opc - 0xB7
             if i + 2 * n > len(code):
-                writes.extend([('WS', None), ('RS', None)]); break
+                writes.extend([('WS', None), ('RS', None)])
+                record_cvt('不明命令', unknown_iv); break
             for k in range(n):
                 v = int.from_bytes(
                     code[i + 2 * k:i + 2 * k + 2], 'big',
@@ -1944,11 +1962,13 @@ def analyze_raw_access(code: bytes) -> list:
             i += 2 * n
         elif opc in (0x40, 0x41):                  # NPUSHB / NPUSHW
             if i >= len(code):
-                writes.extend([('WS', None), ('RS', None)]); break
+                writes.extend([('WS', None), ('RS', None)])
+                record_cvt('不明命令', unknown_iv); break
             n = code[i]; i += 1
             w = 1 if opc == 0x40 else 2
             if i + w * n > len(code):
-                writes.extend([('WS', None), ('RS', None)]); break
+                writes.extend([('WS', None), ('RS', None)])
+                record_cvt('不明命令', unknown_iv); break
             for k in range(n):
                 v = code[i + k] if w == 1 else int.from_bytes(
                     code[i + 2 * k:i + 2 * k + 2], 'big',
@@ -1958,6 +1978,7 @@ def analyze_raw_access(code: bytes) -> list:
             i += w * n
         elif opc in (0x2C, 0x89):                  # FDEF / IDEF: 本体不明
             writes.extend([('WS', None), ('RS', None)])
+            record_cvt('FDEF/IDEF', unknown_iv)
             pop(1)
             depth = 1
             while i < len(code) and depth:
@@ -2011,11 +2032,13 @@ def analyze_raw_access(code: bytes) -> list:
                 ivals = [unknown_iv] * len(stack)
         elif opc in (0x2A, 0x2B):                  # LOOPCALL / CALL
             writes.extend([('WS', None), ('RS', None)])
+            record_cvt('CALL', unknown_iv)
             pop(2 if opc == 0x2A else 1)
             stack = [None]
             ivals = [unknown_iv]
             depth_unknown = True
         elif opc in (0x1C, 0x78, 0x79):            # JMPR / JROT / JROF
+            record_cvt('ジャンプ', unknown_iv)
             pop(1 if opc == 0x1C else 2)
             stack = [None] * len(stack)
             ivals = [unknown_iv] * len(stack)
@@ -2083,8 +2106,17 @@ def analyze_raw_access(code: bytes) -> list:
             vals, ivs = pop_iv(1)                  # DELTAP/C
             v = effval(vals[0], ivs[0])
             if isinstance(v, int) and v >= 0:
-                pop(2 * v)
+                _pair_vals, pair_ivs = pop_iv(2 * v)
+                if opc in (0x73, 0x74, 0x75):
+                    # DELTAC ペアは (arg, cvt) の順に push され、
+                    # ポップ順は cvt, arg, cvt, arg ... である。
+                    for iv in pair_ivs[0::2]:
+                        record_cvt('DELTAC', iv)
             else:
+                if opc in (0x73, 0x74, 0x75):
+                    # 個数が単点確定しない DELTAC は、どの
+                    # スタック要素が cvt 添字か証明できない。
+                    record_cvt('DELTAC', unknown_iv)
                 lose_tracking()
         elif opc == 0x42:                          # WS: [..., slot, value]
             _value, slot = pop(2)
@@ -2097,11 +2129,21 @@ def analyze_raw_access(code: bytes) -> list:
         else:
             eff = _RAW_EFFECT.get(opc)
             if eff is None:
+                record_cvt('不明命令', unknown_iv)
                 stack = [None] * len(stack)
                 ivals = [unknown_iv] * len(stack)
                 continue
             pops, pushes = eff
             vals, ivs = pop_iv(pops)
+            if opc == 0x45:                        # RCVT
+                record_cvt('RCVT', ivs[0])
+            elif opc in (0x44, 0x70):              # WCVTP/WCVTF
+                record_cvt('WCVTP' if opc == 0x44 else 'WCVTF',
+                           ivs[1])
+            elif opc in (0x3E, 0x3F):              # MIAP
+                record_cvt('MIAP', ivs[0])
+            elif opc >= 0xE0:                      # MIRP
+                record_cvt('MIRP', ivs[0])
             # compiler31: MUL/DIV は数学的 exact かつ中間積
             # 32bit内の場合のみ畳み込む (_ml_fold_fixed)。
             # ODD/EVEN は列内 setter で証明できた平坦モード
@@ -2127,6 +2169,21 @@ def analyze_raw_access(code: bytes) -> list:
             stack.extend([result] * pushes)
             ivals.extend([result_iv] * pushes)
     return writes
+
+
+def analyze_raw_access(code: bytes) -> list:
+    """生バイト列中の WS[]/RS[] アクセス列 (_analyze_raw_access)。"""
+    return _analyze_raw_access(code)
+
+
+def analyze_raw_cvt(code: bytes) -> list:
+    """生バイト列中の CVT 添字参照列 [(命令名, 証明区間)] を返す。
+
+    区間 (lo, hi) の端が None の場合はその端が証明できない
+    (負・範囲外になり得る) ことを表す (compiler73)。"""
+    refs: list = []
+    _analyze_raw_access(code, refs)
+    return refs
 
 
 def analyze_raw_ws(code: bytes) -> list:
@@ -2177,3 +2234,36 @@ def collect_raw_ws(prep_stmts, glyph_stmts_list, functions) -> list:
             for acc in collect_raw_access(
                 prep_stmts, glyph_stmts_list, functions)
             if acc['kind'] == 'WS']
+
+
+def collect_raw_cvt(prep_stmts, glyph_stmts_list, functions) -> list:
+    """AST 中の ('raw', bytes) から raw CVT 添字参照列を返す。
+
+    各要素は dict(context='prep'|'glyph'|'fn', glyph_index,
+    fn_name, name, interval)。走査順は collect_raw_access と
+    同じく prep -> グリフ (index 順) -> 関数 (宣言順) である
+    (compiler73)。"""
+    out = []
+
+    def walk(node, ctx, glyph_index, fn_name):
+        if isinstance(node, tuple):
+            if len(node) >= 2 and node[0] == 'raw' \
+                    and isinstance(node[1], (bytes, bytearray)):
+                for name, iv in analyze_raw_cvt(bytes(node[1])):
+                    out.append({'context': ctx,
+                                'glyph_index': glyph_index,
+                                'fn_name': fn_name,
+                                'name': name, 'interval': iv})
+                return
+            for x in node[1:]:
+                walk(x, ctx, glyph_index, fn_name)
+        elif isinstance(node, list):
+            for x in node:
+                walk(x, ctx, glyph_index, fn_name)
+
+    walk(prep_stmts or [], 'prep', None, None)
+    for gi, stmts in enumerate(glyph_stmts_list or []):
+        walk(stmts or [], 'glyph', gi, None)
+    for name, f in (functions or {}).items():
+        walk(f.get('body') or [], 'fn', None, name)
+    return out

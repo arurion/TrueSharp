@@ -45,6 +45,11 @@ shadow 保存・復元: 大域集合 G (prep スカラー + 大域 tape 全要�
 WS[]/RS[] 定数スロットは計画段で分類し、予約0・stab ホスト・
 shadow・他フレーム・scratch・文脈非所有・既存スロット・範囲外は
 TH116 とする。未知 WS[] は G 全体をバックアップする。
+raw の絶対 CVT 添字 (RCVT/WCVTP/WCVTF/MIAP/MIRP/DELTAC)
+は区間解析で出力 CVT 範囲内と証明できるものだけを通し、
+負・範囲外・上界証明不能な動的添字は TH073 とする
+(compiler73。相対索引 rcvt/constrain/prep_call は従来どおり
+_validate_program が検査する)。
 未対応 (FAIL として明記): 直接 Program API はソース型検査を通らない
 (reports/k05-4.md。ただし Program 全体の型・値域・整合は
 _validate_program で検証し TH073 等で止める。スカラーの単位型は
@@ -9657,6 +9662,86 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
         peak, used_slots, chunk_peaks
 
 
+def _check_raw_cvt_refs(font, config, program, modes, bases):
+    """raw 命令列の絶対 CVT 添字が出力 CVT 範囲内と証明できるか。
+
+    compiler73: 相対 CVT 索引 (rcvt 式・constrain・prep_call)
+    は従来どおり _validate_program が範囲検査するが、raw
+    (直接 Program API の ('raw', bytes) と、Modify ソース
+    経路 asm のうち再配置不能として止まらない
+    MIAP/MIRP/DELTAC) の絶対 CVT 添字は未検査だった。
+    負の定数添字・出力 CVT 件数以上の定数添字・上界/下界の
+    証明できない動的添字が診断なく受理され、cvt テーブルが
+    無い/足りないフォントへ範囲外 CVT 参照命令列が出力
+    されていた (安全側でない既存受理)。
+
+    ここでは storage_plan の区間解析で添字区間が
+    [0, 出力CVT件数) に収まると証明できる参照だけを通し、
+    証明できない参照は既存コード TH073 で止める (新規診断
+    コードなし。パディングで計上する形は、直接 API raw が
+    出力指定そのものである従来裁定と cvt=keep の競合を
+    壊すため採らない)。出力 CVT 件数はモードで決まる:
+    keep-append は BaseCVT (既存件数と保持実使用要求量の
+    大きい方) + 生成エントリ数、replace は生成エントリ数、
+    keep は既存件数と保持実使用要求量 (適用段のパディング
+    と同じ対象グリフ除外) の大きい方である。正常入力
+    (範囲内と証明できる参照のみ) の生成バイトは不変である。
+    """
+    refs = _splan.collect_raw_cvt(
+        program.prep_stmts,
+        [gp.scalar_stmts for gp in program.glyphs],
+        program.functions)
+    if not refs:
+        return
+    mode = modes["cvt"]
+    if mode == "keep-append":
+        total = bases.base_cvt + len(program.cvt)
+    elif mode == "replace":
+        total = len(program.cvt)
+    else:                                   # keep
+        # 未実体化 lazy 入力では cvt を実体化せず生長から数える。
+        _cvt_table, _cvt_raw = mp._table_state(font, "cvt ")
+        if _cvt_table is not None:
+            total = len(getattr(_cvt_table, "values", None) or [])
+        elif _cvt_raw is not None:
+            total = len(_cvt_raw) // 2
+        else:
+            total = 0
+        targets = set()
+        for gp in program.glyphs:
+            try:
+                targets.add(_resolve_gp(font, gp))
+            except Exception:               # 解決不能は後段の診断に任せる
+                targets = None
+                break
+        if targets is not None:
+            full_modes = {c: config.component_mode(c) for c in
+                          ("fpgm", "prep", "cvt", "glyph_instr",
+                           "gasp")}
+            retained = mp._retained_resource_requirements(
+                font, full_modes, targets=targets)[1]
+            total = max(total, retained)
+    for ref in refs:
+        lo, hi = ref['interval']
+        if lo is not None and hi is not None \
+                and 0 <= lo and hi < total:
+            continue
+        if ref['context'] == 'prep':
+            where = "prep_stmts"
+        elif ref['context'] == 'glyph':
+            where = f"glyphs[{ref['glyph_index']}] scalar_stmts"
+        else:
+            where = f"関数 {ref['fn_name']!r}"
+        lo_s = "-inf" if lo is None else str(lo)
+        hi_s = "+inf" if hi is None else str(hi)
+        raise GenerateError(
+            mp.TH073,
+            f"{where} raw {ref['name']}[] の CVT 添字区間 "
+            f"[{lo_s}, {hi_s}] が出力 CVT {total} 件の範囲内 "
+            f"[0, {total}) と証明できない "
+            "(負・範囲外・上界証明不能な動的 CVT 添字は使えない)")
+
+
 def generate_payload(font, config: mp.ModifyConfig,
                      program: Program) -> Generated:
     """ベース確定 -> Storage 単一割当計画 -> TH101/TH113 境界判定 ->
@@ -9744,6 +9829,9 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
                       f"{splan.total_storage} が 65535 を超える "
                       f"(BaseStorage={splan.base_storage}, "
                       f"新規={splan.new_storage})")
+    # compiler73: raw 絶対 CVT 添字の範囲証明 (計画段の
+    # TH116/迂回 TH073 と TH101/TH113 の後、生成の前)。
+    _check_raw_cvt_refs(font, config, program, modes, bases)
     (payload, gids, warnings, helpers, peak, used_slots,
      chunk_peaks) = _generate(
         font, program, bases.base_fdef, bases.base_cvt,
