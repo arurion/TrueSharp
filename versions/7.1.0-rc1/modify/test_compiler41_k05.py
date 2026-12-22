@@ -53,6 +53,10 @@ ROUND/NROUND 由来個数、非 exact MUL/DIV、証明不能
 推移呼出 may 合流、到達不能入れ子ブロック入口証明、
 型証明不能 WS[]、保持上限超過。tz_* と注釈なし素通り
 は現裁定どおり FAIL 維持。失敗は FAIL 明示・非0終了。
+
+compiler76 追記: 上記残FAILのうち「上界が 65,534 を
+超える形の頭打ち分」は閉じ、TH109 となった (本
+ファイルの頭打ち固定1件を更新)。
 """
 from __future__ import annotations
 
@@ -296,13 +300,17 @@ def main() -> int:
     ]:
         expect_twilight(f"非計上/残FAIL: {name}", asm, want)
 
-    # 上界 70,000 は 65,535 で頭打ちし TH109 にしない
-    # (動的超過は 7.2節9項の未定義動作範囲)。
-    expect_twilight(
-        "上界頭打ち: MIN(x,70000) GC",
+    # compiler76 で頭打ち残FAILを閉じた: 上界 65,534 超の
+    # 有界動的 Zone 0 点は 65,535 点で頭打ち受理されず
+    # TH109 になる (旧期待の変更はこの1件のみ。詳細は
+    # test_compiler76_k05b.py)。
+    r, _maxp = probe(
         'PUSHB[0] 0; SZP2[]; MPPEM[]; PUSHW[0] 32767; '
         'PUSHW[0] 32767; ADD[]; PUSHW[0] 4466; ADD[]; '
-        'MIN[]; GC[0]; POP[];', 65535)
+        'MIN[]; GC[0]; POP[];')
+    check("compiler76: 上界70000 GC は TH109",
+          r.codes == ['TH109'] and not r.font_bytes,
+          f"({r.codes}, resource={r.resource.get('twilight')})")
 
     # 上界は回数・スロットを証明しない。
     r, _maxp = probe(

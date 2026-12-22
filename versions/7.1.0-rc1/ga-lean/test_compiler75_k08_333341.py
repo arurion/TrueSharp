@@ -224,15 +224,15 @@ mpairs = main_pairs(333, 341)
 apairs = amb_pairs(333, 341)
 
 check("slice recomputed self-containedly: spec hash "
-      "a80bd40c... pinned, clauses 527 / amb 70, "
+      "ec666943... pinned, clauses 527 / amb 70, "
       "modalities must326/mustNot182/may12/should6/"
       "shouldNot1, main 341 / ambiguous 98 (439 "
       "total), every pair live opposite-modality, "
       "shares_no_token, different sections both "
       "present, distance 333..341",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "a80bd40c5c628d9d9263ed11021460941167a64dd0e1ffdc"
-         "d649a1fe7ea75ac1"
+      == "ec666943e4271436336a174c6df36d199d507ba41409ef0c"
+         "99520d5a1c46c71f"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

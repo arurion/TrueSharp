@@ -665,6 +665,10 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # 不整合も同様に TH070 とする (グリフ順を導出する段より
     # 先に行う)。
     mp._check_num_glyphs(font)
+    # compiler76: post 形式別内容の切断・構造不正も
+    # 同様に TH070 とする (グリフ順を導出する段より
+    # 先に行う)。
+    mp._check_post_content(font)
     # compiler69: 直接 TTFont の head.unitsPerEm 形・範囲の
     # 不正は、セレクタ帯域・解像度変換へ入る前に TH070 とする
     # (従来は範囲外が素通りし、非整数は未捕捉例外となった。

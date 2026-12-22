@@ -8789,23 +8789,33 @@ class Compiler:
             # that bound, so every non-negative value it can
             # take is allocated; the former analysis accepted
             # e.g. MIN(MPPEM, 5) as a Zone 0 point with zero
-            # twilight points.  A bound-only requirement is
-            # capped at the 65,535 allocation maximum instead
-            # of diagnosing TH109: spec 3.2.2/5.2 reserves
-            # TH109 for the statically determined constant
-            # requirement and puts a dynamic excess in 7.2
-            # item 9 undefined behaviour, so rejecting the
-            # bounded form would be a new false rejection;
-            # allocating the maximum is the safe direction
-            # that remains.  An unbounded dynamic point number
-            # still cannot be counted (residual gap).
+            # twilight points.  compiler76: a bound-only
+            # requirement is no longer capped at the 65,535
+            # allocation maximum (the compiler41 residual:
+            # MIN(MPPEM, 65535) was allocated 65,535 points,
+            # indices 0..65,534, and a runtime value of
+            # 65,535 still accessed an unallocated Zone 0
+            # point, while the constant 65,535 was TH109).
+            # The uncapped bound+1 requirement flows into
+            # resource_stage exactly like a constant point's,
+            # so a proven bound over 65,534 stops the
+            # reachable prep/glyph/function forms as TH109,
+            # the existing twilight allocation diagnostic
+            # (a dead function's asm does not count, as for
+            # the constant requirement; TH116 still outranks
+            # it in the resource phase).  This is the
+            # compiler75 CVT-cap boundary on the Zone 0 side:
+            # only a reference proven inside the allocatable
+            # range passes.  An unbounded or negative dynamic
+            # point number still cannot be counted (residual
+            # gap, unchanged).
             if zstate is None or zp[zone] not in (0, None):
                 return
             if isinstance(point, int):
                 if point >= 0:
                     zstate['zone0'].append(point + 1)
             elif isinstance(bound, int) and bound >= 0:
-                zstate['zone0'].append(min(bound + 1, 65535))
+                zstate['zone0'].append(bound + 1)
 
         def zone0_rp_ref(zone, rp_index):
             # Indirect reference through RP0/RP1/RP2 (spec 5.2
@@ -8838,9 +8848,9 @@ class Compiler:
             # constant 65,535 was TH105).  It joins the
             # unproven forms below as a recorded cvt_bad
             # reference and resource_stage stops the
-            # reachable ones as TH105.  The Zone 0 twilight
-            # cap in zone0_ref is a separate residual and
-            # is not changed here.
+            # reachable ones as TH105.  (compiler76 removes
+            # the analogous Zone 0 twilight cap in
+            # zone0_ref, as TH109.)
             # compiler74: the lower end matters too.  The
             # former rule counted any proven upper bound, so
             # MIN(MPS, 5) / 5 - MPPEM were padded to 6 entries
@@ -11673,9 +11683,14 @@ class Compiler:
             # earlier asm TH115 in the same resource phase
             # still wins by source order).
             self.diag('TH102', peak_pos)
-        # Twilight points (spec 3.2.2): statically determined
-        # Zone 0 references in prep/glyph asm and in reachable
-        # functions; a dead function's asm does not count.
+        # Twilight points (spec 3.2.2): Zone 0 references in
+        # prep/glyph asm and in reachable functions, counted
+        # at a constant point or a proven upper bound
+        # (compiler41); a dead function's asm does not
+        # count.  compiler76: the bound-only requirement is
+        # no longer capped at 65,535 in zone0_ref, so a
+        # proven bound over 65,534 reaches this TH109 like
+        # a constant point over 65,534.
         twilight = max([n for ctx, fn_name, n in self._asm_zone0
                         if ctx != 'fn' or fn_name in reach] + [0])
         if twilight > 65535:

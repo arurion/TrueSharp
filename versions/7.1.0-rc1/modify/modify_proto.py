@@ -29,6 +29,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 
@@ -1313,6 +1314,265 @@ def _check_post_format(font: TTFont) -> None:
             "なければならない)")
 
 
+# post 形式2.0 の標準名 (索引0..257)。追加名 (索引258以上) が
+# 標準名と重なると fontTools の再コンパイルで標準索引へ黙って
+# 正規化されるため、compiler76 の判定で使う。
+_POST_STANDARD_NAMES = frozenset(standardGlyphOrder)
+
+
+def _declared_num_glyphs(font: TTFont):
+    """maxp.numGlyphs の宣言値 (読めなければ None)。
+
+    lazy テーブルは実体化せず生バイト列の欄だけを見る。
+    形・実態との整合自体は _check_num_glyphs (compiler75) の
+    担当で、ここでは post 形式1.0 の上限判定にだけ使う。
+    """
+    try:
+        if "maxp" not in font:
+            return None
+    except Exception:
+        return None
+    table, raw = _table_state(font, "maxp")
+    if raw is not None:
+        if len(raw) < 6:
+            return None
+        return struct.unpack(">H", raw[4:6])[0]
+    if table is None:
+        if isinstance(font, TTFont):
+            return None    # lazy を実体化しない
+        table = font["maxp"]   # stub 辞書形
+    if table is None:
+        return None
+    value = getattr(table, "numGlyphs", None)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _check_post_content(font: TTFont) -> None:
+    """post 形式別内容の切断・構造不正を TH070 で止める
+    (compiler76)。
+
+    compiler72 は formatType の形・値と生 post 32B未満、
+    compiler75 は形式2.0 の numGlyphs 欄と形式4.0 の長さを
+    閉じたが、形式別内容そのものは残FAILだった。実測
+    (是正前): 形式2.0 の名前索引列が切断されたファイル
+    (長さ34〜39B、3グリフ) は open_input を素通りし
+    modify_file が未捕捉 TTLibError/AttributeError となり、
+    追加名の切断 (索引258・259 に対し追加名が不足・途中で
+    切れる形) と名前索引の範囲外 (258・999・65535 で追加名
+    なし) はグリフ名が黙って glyphNNNNN 化して出力された。
+    追加名が空の形・長さ欄が実データを超える形も同様に
+    glyphNNNNN 化し、索引が指さない追加名・内容末尾の余分
+    バイトは保存時に黙って破棄され、追加名が標準名と重なる
+    形は標準索引へ黙って正規化された。形式1.0・3.0 の
+    固定長32Bを超える余分バイトも黙って破棄され、形式1.0
+    で numGlyphs が標準名258件を超える形はグリフ順全体が
+    cmap 由来の名へ黙って化けた。直接 TTFont の形式2.0 で
+    extraNames が文字列・None・属性欠落・非文字列要素・
+    256文字以上・latin-1 で書けない名、mapping が属性欠落・
+    非文字列値・長すぎる値・latin-1 で書けない値は保存時に
+    未捕捉 TypeError/AttributeError/ValueError/
+    UnicodeEncodeError となり、extraNames の標準名・
+    mapping の空文字列値は黙った正規化・glyphNNNNN 化、
+    mapping の非辞書・非文字列キー・空キーは黙って無視
+    された。
+
+    形式別内容が切断・範囲外の post はグリフ名の解釈を
+    信頼できず、補完すればグリフ名が黙って化けるため、
+    構造として読めない入力として TH070 とする (仕様
+    5.7.1.4節、compiler62〜75 と同扱い。新規診断コード
+    なし)。判定する整合は、生形式2.0 の名前索引列が
+    numGlyphs 件分あること、索引258以上が指す追加名
+    (最大索引から定まる件数) が Pascal 文字列として
+    厳密に読め空でなく標準名と重ならず、内容末尾に余分
+    バイトが無いこと、生形式1.0・3.0 が固定長32Bである
+    こと、形式1.0 の numGlyphs が258以下であること、
+    実体化済み形式2.0 の extraNames が空でない
+    255文字以下の latin-1 文字列の列で標準名と重ならず、
+    mapping が空でない文字列キーから空でない255文字以下
+    の latin-1 文字列への辞書であることである。形式4.0 の
+    長さは compiler75、formatType の形・値は compiler72 が
+    判定済みのため重ねない (形式が読めない形はそちらへ
+    委ねる)。一方、重複したグリフ名・追加名 (システムの
+    LiberationSerif 系4件に実在し、fontTools が # 連番で
+    区別して保持する)、索引の重複、実体化済み extraNames
+    の未使用名 (保存時に保持される)、空白・記号・
+    latin-1 の非ASCII文字を含む追加名 (往復で保持される)、
+    mapping による PostScript 名の付け替え自体は既存受理
+    として維持する。形式1.0・3.0・4.0 の実体化済み
+    extraNames/mapping は再コンパイルで使われないため
+    判定しない。判定は open_input・make_plan・
+    apply_modify・plan_bases (generate_payload 経由)・
+    program_from_source の全入口で、glyphOrder を導出する
+    metrics 検査や glyf を読む段より前に行い、make_plan
+    後に壊された形や make_plan を経ない直接 apply_modify
+    でも部分変更前に止める。未実体化の lazy 入力は生
+    バイト列だけを見て post・hmtx を実体化しない
+    (_table_state)。正常入力の生成バイトは不変である
+    (システムの glyf フォント1,844件は形式2.0 が1,843件で
+    全件名前索引列・追加名が厳密に読め末尾余分・空名・
+    標準名との重なりは無く、形式3.0 の1件は長さ32B)。
+    """
+    if "post" not in font:
+        raise ModifyError(TH070, "必須テーブル post がない")
+    table, raw = _table_state(font, "post")
+    if raw is not None:
+        if len(raw) < 32:
+            raise ModifyError(
+                TH070,
+                f"post テーブル長 {len(raw)}B が固定ヘッダ長"
+                "32B未満で構造として読めない")
+        fixed = struct.unpack(">I", raw[:4])[0]
+        if fixed in (0x00010000, 0x00030000):
+            if len(raw) != 32:
+                raise ModifyError(
+                    TH070,
+                    f"post テーブル長 {len(raw)}B が形式"
+                    f"{fixed / 65536:.1f} の固定長32Bでなく"
+                    "末尾余分バイトが保存時に黙って破棄され"
+                    "構造として読めない")
+            if fixed == 0x00010000:
+                num_glyphs = _declared_num_glyphs(font)
+                if num_glyphs is not None and num_glyphs > 258:
+                    raise ModifyError(
+                        TH070,
+                        f"post 形式1.0 は標準名258件までしか"
+                        f"表せず maxp.numGlyphs={num_glyphs} と"
+                        "一致せず構造として読めない")
+            return
+        if fixed != 0x00020000:
+            # 形式4.0 の長さは compiler75、読めない形式は
+            # compiler72 の formatType 検査へ委ねる。
+            return
+        if len(raw) < 34:
+            raise ModifyError(
+                TH070,
+                f"post テーブル長 {len(raw)}B で形式2.0 の"
+                "numGlyphs 欄が切断され構造として読めない")
+        post_num = struct.unpack(">H", raw[32:34])[0]
+        index_end = 34 + 2 * post_num
+        if len(raw) < index_end:
+            raise ModifyError(
+                TH070,
+                f"post テーブル長 {len(raw)}B が形式2.0 の"
+                f"名前索引列 {post_num} 件分 ({index_end}B) に"
+                "不足し切断され構造として読めない")
+        indices = struct.unpack(
+            f">{post_num}H", raw[34:index_end]) if post_num else ()
+        max_index = max(indices) if indices else 0
+        need = max(0, max_index - 257)
+        pos = index_end
+        for _ in range(need):
+            if pos >= len(raw):
+                raise ModifyError(
+                    TH070,
+                    f"post 形式2.0 の追加名が切断され構造として"
+                    f"読めない (名前索引最大 {max_index} に対し"
+                    f"追加名 {need} 件が必要)")
+            name_len = raw[pos]
+            pos += 1
+            if pos + name_len > len(raw):
+                raise ModifyError(
+                    TH070,
+                    f"post 形式2.0 の追加名が切断され構造として"
+                    f"読めない (名前索引最大 {max_index} に対し"
+                    f"追加名 {need} 件が必要)")
+            name = raw[pos:pos + name_len].decode("latin-1")
+            pos += name_len
+            if not name:
+                raise ModifyError(
+                    TH070,
+                    "post 形式2.0 の追加名が空でグリフ名が"
+                    "黙って化けるため構造として読めない")
+            if name in _POST_STANDARD_NAMES:
+                raise ModifyError(
+                    TH070,
+                    f"post 形式2.0 の追加名 {name!r} が標準名と"
+                    "重なり保存時に黙って正規化され構造として"
+                    "読めない")
+        if pos != len(raw):
+            raise ModifyError(
+                TH070,
+                f"post テーブルに形式2.0 の内容の末尾余分"
+                f"バイト {len(raw) - pos}B があり保存時に"
+                "黙って破棄され構造として読めない")
+        return
+    if table is None:
+        try:
+            table = font["post"]
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"post テーブルが読めず構造として読めない: {e}"
+            ) from e
+    missing = object()
+    fmt = getattr(table, "formatType", missing)
+    if not isinstance(fmt, float) or fmt not in (1.0, 2.0, 3.0, 4.0):
+        return            # formatType の形・値は compiler72 へ
+    if fmt == 1.0:
+        num_glyphs = _declared_num_glyphs(font)
+        if num_glyphs is not None and num_glyphs > 258:
+            raise ModifyError(
+                TH070,
+                f"post 形式1.0 は標準名258件までしか表せず "
+                f"maxp.numGlyphs={num_glyphs} と一致せず"
+                "構造として読めない")
+        return
+    if fmt != 2.0:
+        return
+
+    def check_name(field, name):
+        if not isinstance(name, str) or not name \
+                or len(name) > 255:
+            raise ModifyError(
+                TH070,
+                f"{field} のグリフ名 {name!r} が不正 "
+                "(空でない255文字以下の文字列でなければ"
+                "ならない)")
+        try:
+            name.encode("latin-1")
+        except UnicodeEncodeError:
+            raise ModifyError(
+                TH070,
+                f"{field} のグリフ名 {name!r} が latin-1 で"
+                "書けず構造として読めない") from None
+
+    extra_names = getattr(table, "extraNames", missing)
+    if extra_names is missing:
+        raise ModifyError(
+            TH070, "post.extraNames がなく構造として読めない")
+    if not isinstance(extra_names, (list, tuple)):
+        raise ModifyError(
+            TH070,
+            f"post.extraNames={extra_names!r} がグリフ名の列で"
+            "なく構造として読めない")
+    for name in extra_names:
+        check_name("post.extraNames", name)
+        if name in _POST_STANDARD_NAMES:
+            raise ModifyError(
+                TH070,
+                f"post.extraNames のグリフ名 {name!r} が標準名と"
+                "重なり保存時に黙って正規化され構造として"
+                "読めない")
+    mapping = getattr(table, "mapping", missing)
+    if mapping is missing:
+        raise ModifyError(
+            TH070, "post.mapping がなく構造として読めない")
+    if not isinstance(mapping, dict):
+        raise ModifyError(
+            TH070,
+            f"post.mapping={mapping!r} が辞書でなく構造として"
+            "読めない")
+    for key, value in mapping.items():
+        if not isinstance(key, str) or not key:
+            raise ModifyError(
+                TH070,
+                f"post.mapping のキー {key!r} が不正 "
+                "(空でない文字列でなければならない)")
+        check_name("post.mapping", value)
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -1476,6 +1736,9 @@ def open_input(path: str | Path,
     # 導出する後段より先に行う。本経路でも従来はグリフ消失・
     # 黙った改名・未捕捉例外だった)。
     _check_num_glyphs(font)
+    # compiler76: post 形式別内容の切断・構造不正も
+    # TH070 とする (グリフ順を導出する段より先に行う)。
+    _check_post_content(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
@@ -5220,6 +5483,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler75: numGlyphs とグリフ実態の不整合も TH070 とする
     # (グリフ順を導出する段より先に行う)。
     _check_num_glyphs(font)
+    # compiler76: post 形式別内容の切断・構造不正も
+    # TH070 とする (グリフ順を導出する段より先に行う)。
+    _check_post_content(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -5342,6 +5608,9 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # なっていた (グリフ順を導出する metrics 検査より先に
     # 行う)。
     _check_num_glyphs(font)
+    # compiler76: post 形式別内容の切断・構造不正も
+    # TH070 とする (グリフ順を導出する段より先に行う)。
+    _check_post_content(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
@@ -5674,6 +5943,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # でも numGlyphs とグリフ実態の不整合を部分変更前に
     # TH070 とする。
     _check_num_glyphs(font)
+    # compiler76: post 形式別内容の切断・構造不正も
+    # TH070 とする (グリフ順を導出する段より先に行う)。
+    _check_post_content(font)
     # compiler67/68: make_plan 後・make_plan を経ない直接呼び出し
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。
