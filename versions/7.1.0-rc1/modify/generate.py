@@ -9764,6 +9764,10 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
         raise GenerateError(
             mp.TH073, f"font {font!r} は TTFont でなければならない")
     _validate_config(config)
+    # compiler75 (統合): numGlyphs の形不正・実態不整合は
+    # getGlyphOrder より前に TH070 とする (従来は形不正だけ
+    # 未捕捉例外が残っていた)。
+    mp._check_num_glyphs(font)
     _validate_program(program, len(font.getGlyphOrder()))
     # 型注釈は検証専用。以後は注釈を除去した複写で計画・生成し、
     # 下流と生成バイト列を従来形式と同一に保つ (呼出側は不変)。

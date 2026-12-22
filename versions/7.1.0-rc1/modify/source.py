@@ -661,6 +661,10 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # 同様に TH070 とする (head を実体化する unitsPerEm
     # 検査より先に行う)。
     mp._check_head_other_fields(font)
+    # compiler75: 直接 TTFont の numGlyphs とグリフ実態の
+    # 不整合も同様に TH070 とする (グリフ順を導出する段より
+    # 先に行う)。
+    mp._check_num_glyphs(font)
     # compiler69: 直接 TTFont の head.unitsPerEm 形・範囲の
     # 不正は、セレクタ帯域・解像度変換へ入る前に TH070 とする
     # (従来は範囲外が素通りし、非整数は未捕捉例外となった。

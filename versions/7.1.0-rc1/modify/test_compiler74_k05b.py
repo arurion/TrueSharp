@@ -38,7 +38,9 @@ compiler46 は定数・有界動的添字の要求量まで cvt
 
 残FAIL: 上界が 65,534 を超える有界動的添字の
 頭打ち分 (65,535 件までしか確保できず、実行時
-超過は未定義動作のまま。compiler46 の裁定を維持)、
+超過は未定義動作のまま。compiler46 の裁定を維持)
+[compiler75 追記: この頭打ち受理は閉じ、TH105 と
+なった。test_compiler75_k05b.py]、
 ABS(MPS) のように実行時はほぼ非負でも区間証明
 できない形・到達しない枝の添字などの安全側過剰
 拒否、Zone 0 点の負・無界、入口スタック・呼出・
@@ -254,13 +256,15 @@ def main() -> int:
     check('正常: tokens 超過分のみ0でパディング',
           r.codes == [] and cvt_of(r) == [100, 0],
           f"({r.codes}, {cvt_of(r)})")
-    # 上界が 65,534 を超える有界動的添字は従来どおり
-    # 65,535 件で頭打ち・無診断 (残FAILとして維持)。
-    expect_cvt_len('残FAIL維持: 有界動的添字の頭打ち65535',
-                   glyph_asm('MPPEM[]; PUSHW[0] 32767; '
-                             'PUSHW[0] 32767; ADD[]; PUSHB[0] 10; '
-                             'ADD[]; MIN[]; RCVT[]; POP[];'),
-                   65535)
+    # compiler75 で頭打ち残FAILを閉じた: 上界 65,534 超の
+    # 有界動的添字は TH105 (65,535 件までしか確保できず
+    # 実行時超過が範囲外参照になるため。詳細は
+    # test_compiler75_k05b.py)。旧期待 (頭打ち受理) の
+    # 変更はこの1件のみ。
+    expect_th105('上界超過の有界動的添字はTH105 (compiler75)',
+                 glyph_asm('MPPEM[]; PUSHW[0] 32767; '
+                           'PUSHW[0] 32767; ADD[]; PUSHB[0] 10; '
+                           'ADD[]; MIN[]; RCVT[]; POP[];'))
     expect_cvt_len('境界: 定数添字65534は65535件で受理',
                    glyph_asm('PUSHW[0] 32767; PUSHW[0] 32767; '
                              'ADD[]; RCVT[]; POP[];'), 65535)

@@ -859,8 +859,284 @@ def _check_head_other_fields(font: TTFont) -> None:
                 f"({lo}..{hi} の整数でなければならない)")
 
 
+def _table_state_prefix(font: TTFont, tag: str, prefix_len: int):
+    """(実体化済みテーブル|None, 生長|None, 生先頭バイト列)。
+
+    _table_state と同じく lazy テーブルを展開しないが、生
+    バイト列は先頭 prefix_len バイトだけを読む (loca・post
+    のようなグリフ数に比例するテーブルを丸ごと複写しない
+    ため)。実体化済みの場合は生長を None とする。
+    """
+    tables = getattr(font, "tables", {}) or {}
+    if tables.get(tag) is not None:
+        return tables[tag], None, b""
+    reader = getattr(font, "reader", None)
+    entry = getattr(reader, "tables", {}).get(tag) \
+        if reader is not None else None
+    if entry is None:
+        return None, None, b""
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(entry.offset)
+            prefix = reader.file.read(min(prefix_len, entry.length))
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return None, None, b""
+    if len(prefix) != min(prefix_len, entry.length):
+        return None, None, b""
+    return None, entry.length, prefix
+
+
+def _check_num_glyphs(font: TTFont) -> None:
+    """maxp.numGlyphs とグリフ実態の不整合を TH070 で止める
+    (compiler75)。
+
+    候補3クラス (post 形式別内容の切断・numGlyphs とグリフ
+    実態の不整合・indexToLocFormat と loca 実態の不整合) を
+    実測して選んだ。post 切断は未捕捉例外とグリフ名の黙った
+    glyphNNNNN 化、indexToLocFormat 反転は大半が既存 TH070
+    か未捕捉例外で止まっていたのに対し、numGlyphs の不整合
+    はグリフ自体の黙った消失と壊れた出力に至っていたため
+    最も安全側でないと判断した。実測 (是正前): 実態3グリフ
+    の合成フォントで生 maxp.numGlyphs=2 のファイルは
+    modify_file を素通りし、グリフ A が出力から消え cmap の
+    U+0041 は存在しない glyph00002 を指したまま生成された
+    (numGlyphs=1 でも numberOfHMetrics を合わせれば同様に
+    H・A が消えた)。numGlyphs=0 のファイルは open_input を
+    素通りし modify_file・modify_source が未捕捉 TTLibError、
+    直接 TTFont の 0・実態超過 (4・99)・float・文字列・
+    None・属性欠落は全入口で未捕捉 ValueError/KeyError/
+    TypeError/AttributeError、-1 は壊れた出力 (読取時に
+    ValueError) となった。直接 TTFont で numGlyphs=1・2・
+    True は計画入口を素通りし、結果は glyphOrder が
+    キャッシュ済みかどうかで変わった (未キャッシュでは
+    グリフ順が切り捨てられてグリフが消え、キャッシュ済み
+    では保存時に実態へ黙って修復された)。setGlyphOrder で
+    グリフ順を切り捨てた形・font.glyphOrder を直接切り
+    捨てた形も同様にグリフ消失・未捕捉例外となった。
+    post 形式2.0 の numGlyphs 欄が maxp と食い違う形
+    (0・1・2・4・99) は未捕捉例外かグリフ名の黙った
+    glyphNNNNN 化となり、形式4.0 の長さが 32+2*numGlyphs
+    でない形 (切断・奇数長・過長) も未捕捉例外か黙った
+    改名・余分バイトの黙った破棄となった。loca 長が
+    indexToLocFormat の定める 1件の大きさ×(numGlyphs+1)
+    でない形 (過長) は未捕捉 TTLibError、実体化済み
+    loca.locations の切断・属性欠落は未捕捉 KeyError/
+    AttributeError、過長は黙って正規化された。glyf 実体化
+    済みでグリフが辞書から欠けた形も未捕捉 KeyError で
+    あった。
+
+    グリフ数は他の全テーブルの解釈の前提であり、宣言と
+    実態のどちらへ寄せてもグリフ・グリフ名が黙って消える
+    か化けるため、修復せず構造として読めない入力として
+    TH070 とする (仕様5.7.1.4節、compiler62〜74 と同扱い。
+    新規診断コードなし)。判定する整合は、numGlyphs の形
+    (1..65535 の整数。.notdef を欠く 0 は不正。bool は
+    数えない)、loca 長・loca.locations 件数が
+    indexToLocFormat と numGlyphs から定まる件数と一致
+    すること、生 post 形式2.0 の numGlyphs 欄と形式4.0 の
+    長さが numGlyphs と一致すること (形式2.0 で欄自体が
+    切断された形を含む)、キャッシュ済み glyphOrder の
+    件数と実体化済み glyf 辞書の欠落が無いことである。
+    保存時に再計算されて結果が定まる形 (glyphOrder
+    キャッシュ済みでの numGlyphs ずれ、glyf 展開後の
+    loca.locations ずれ) でも、キャッシュ状態で結果が
+    変わる形は compiler68〜74 と同じ境界で止める。一方、
+    グリフ順に無い余分な glyf 辞書項目は保存時に無視
+    されるため対象外とし (metrics の余分項目と同扱い)、
+    post 形式1.0・3.0 の余分バイト、loca の値自体
+    (単調性・glyf 範囲。ファイル経路は生走査が既に
+    TH070 とする)、post 形式2.0 の名前索引列・追加名の
+    切断は対象外として残FAILに残す。実体化済み post は
+    numGlyphs 欄を保持しないため、その形での欄不整合は
+    証明できず残FAILとする (生バイト列が読める形では
+    判定する)。判定は open_input・make_plan・
+    apply_modify・plan_bases (generate_payload 経由)・
+    program_from_source の全入口で、glyphOrder を導出する
+    metrics 検査や glyf を読む段より前に行い、make_plan
+    後に壊された形や make_plan を経ない直接 apply_modify
+    でも部分変更前に止める。未実体化の lazy 入力は生
+    テーブルの長さと先頭だけを見て head・maxp・loca・
+    post・hmtx を実体化しない。正常入力の生成バイトは
+    不変である (システムの glyf フォント1,844件は全件
+    loca 長が宣言形式×(numGlyphs+1) と一致し末尾が glyf
+    長と一致、post 形式2.0 の1,843件は numGlyphs 欄が
+    maxp と一致、形式3.0 の1件は長さ32B)。
+    """
+    for tag in ("head", "maxp", "loca"):
+        if tag not in font:
+            raise ModifyError(TH070, f"必須テーブル {tag} がない")
+    missing = object()
+
+    def materialize(tag):
+        try:
+            return font[tag]
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"{tag} テーブルが読めず構造として読めない: {e}"
+            ) from e
+
+    # numGlyphs の形と値。
+    maxp_table, maxp_len, maxp_raw = _table_state_prefix(
+        font, "maxp", 6)
+    if maxp_len is not None:
+        if maxp_len < 6:
+            raise ModifyError(
+                TH070,
+                f"maxp テーブル長 {maxp_len}B が短すぎて"
+                "numGlyphs が読めず構造として読めない")
+        num_glyphs = struct.unpack(">H", maxp_raw[4:6])[0]
+    else:
+        if maxp_table is None:
+            maxp_table = materialize("maxp")
+        value = getattr(maxp_table, "numGlyphs", missing)
+        if value is missing:
+            raise ModifyError(
+                TH070, "maxp.numGlyphs がなく構造として読めない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (1 <= value <= 65535):
+            raise ModifyError(
+                TH070,
+                f"maxp.numGlyphs={value!r} が不正 "
+                "(1..65535 の整数でなければならない)")
+        num_glyphs = value
+    if num_glyphs == 0:
+        raise ModifyError(
+            TH070,
+            "maxp.numGlyphs=0 が不正 (.notdef を含む1以上で"
+            "なければならない)")
+
+    # indexToLocFormat (形・範囲は compiler74 の検査が先に
+    # 判定するが、単体でも読めない形はここで止める)。
+    head_table, head_len, head_raw = _table_state_prefix(
+        font, "head", 52)
+    if head_len is not None:
+        if head_len < 52:
+            raise ModifyError(
+                TH070,
+                f"head テーブル長 {head_len}B が短すぎて"
+                "indexToLocFormat が読めず構造として読めない")
+        loc_format = struct.unpack(">h", head_raw[50:52])[0]
+    else:
+        if head_table is None:
+            head_table = materialize("head")
+        loc_format = getattr(head_table, "indexToLocFormat",
+                             missing)
+    if isinstance(loc_format, bool) \
+            or not isinstance(loc_format, int) \
+            or loc_format not in (0, 1):
+        raise ModifyError(
+            TH070,
+            f"head.indexToLocFormat={loc_format!r} が不正 "
+            "(0・1 のいずれかでなければならない)")
+    entry_size = 2 if loc_format == 0 else 4
+
+    # loca の件数実態。
+    loca_table, loca_len, _loca_raw = _table_state_prefix(
+        font, "loca", 0)
+    if loca_len is not None:
+        expected = entry_size * (num_glyphs + 1)
+        if loca_len != expected:
+            raise ModifyError(
+                TH070,
+                f"loca テーブル長 {loca_len}B が "
+                f"maxp.numGlyphs={num_glyphs}・"
+                f"head.indexToLocFormat={loc_format} から定まる"
+                f"{expected}B と一致せず構造として読めない")
+    else:
+        if loca_table is None:
+            loca_table = materialize("loca")
+        locations = getattr(loca_table, "locations", missing)
+        if locations is missing \
+                or not isinstance(locations, (list, tuple, array)):
+            raise ModifyError(
+                TH070,
+                "loca.locations が列でなく構造として読めない")
+        if len(locations) != num_glyphs + 1:
+            raise ModifyError(
+                TH070,
+                f"loca.locations 件数 {len(locations)} が "
+                f"maxp.numGlyphs={num_glyphs} から定まる"
+                f"{num_glyphs + 1} 件と一致せず"
+                "構造として読めない")
+
+    # 生 post のグリフ数宣言 (形式2.0 の欄・形式4.0 の長さ)。
+    # 実体化済み post は欄を保持しないため判定しない。
+    if "post" in font:
+        _post_table, post_len, post_raw = _table_state_prefix(
+            font, "post", 34)
+        if post_len is not None and post_len >= 32:
+            post_format = struct.unpack(">I", post_raw[:4])[0]
+            if post_format == 0x00020000:
+                if post_len < 34:
+                    raise ModifyError(
+                        TH070,
+                        f"post テーブル長 {post_len}B で形式2.0 の"
+                        "numGlyphs 欄が切断され構造として読めない")
+                post_num = struct.unpack(
+                    ">H", post_raw[32:34])[0]
+                if post_num != num_glyphs:
+                    raise ModifyError(
+                        TH070,
+                        f"post.numGlyphs={post_num} が "
+                        f"maxp.numGlyphs={num_glyphs} と一致せず"
+                        "構造として読めない")
+            elif post_format == 0x00040000:
+                expected = 32 + 2 * num_glyphs
+                if post_len != expected:
+                    raise ModifyError(
+                        TH070,
+                        f"post テーブル長 {post_len}B が形式4.0・"
+                        f"maxp.numGlyphs={num_glyphs} から定まる"
+                        f"{expected}B と一致せず"
+                        "構造として読めない")
+
+    # キャッシュ済みグリフ順と実体化済み glyf 辞書の実態。
+    # 未キャッシュのグリフ順は numGlyphs から導出されるため
+    # ここでは導出しない (導出自体が post 切断等で落ち得る)。
+    order = getattr(font, "glyphOrder", None)
+    if order is not None:
+        if not isinstance(order, (list, tuple)) \
+                or any(not isinstance(name, str) for name in order):
+            raise ModifyError(
+                TH070,
+                "glyphOrder がグリフ名の列でなく"
+                "構造として読めない")
+        if len(order) != num_glyphs:
+            raise ModifyError(
+                TH070,
+                f"glyphOrder 件数 {len(order)} が "
+                f"maxp.numGlyphs={num_glyphs} と一致せず"
+                "構造として読めない")
+    tables = getattr(font, "tables", {}) or {}
+    glyf_table = tables.get("glyf")
+    if glyf_table is not None:
+        glyphs = getattr(glyf_table, "glyphs", missing)
+        if not isinstance(glyphs, dict):
+            raise ModifyError(
+                TH070,
+                "glyf.glyphs が辞書でなく構造として読めない")
+        if order is not None:
+            absent = [name for name in order if name not in glyphs]
+            if absent:
+                raise ModifyError(
+                    TH070,
+                    f"glyf にグリフ {absent[0]!r} がなく"
+                    "構造として読めない")
+        elif len(glyphs) < num_glyphs:
+            raise ModifyError(
+                TH070,
+                f"glyf.glyphs 件数 {len(glyphs)} が "
+                f"maxp.numGlyphs={num_glyphs} より少なく"
+                "構造として読めない")
+
+
 # maxp Version 1.0 の numGlyphs 以外の宣言欄 (いずれも uint16)。
-# numGlyphs とグリフ実態の不整合は残FAILとして本検査では扱わない。
+# numGlyphs 自体とグリフ実態の整合は compiler75 の
+# _check_num_glyphs が判定する。
 _MAXP_UINT16_FIELDS = (
     "maxPoints", "maxContours", "maxCompositePoints",
     "maxCompositeContours", "maxZones", "maxTwilightPoints",
@@ -1195,6 +1471,11 @@ def open_input(path: str | Path,
     # 全入口共通の判定 (head を実体化する後段の検査より先に
     # 行う。本経路でも従来は未捕捉例外・不正値出力だった)。
     _check_head_other_fields(font)
+    # compiler75: numGlyphs とグリフ実態 (loca 件数・生 post の
+    # グリフ数宣言) の不整合も全入口共通の判定 (グリフ順を
+    # 導出する後段より先に行う。本経路でも従来はグリフ消失・
+    # 黙った改名・未捕捉例外だった)。
+    _check_num_glyphs(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
@@ -4936,6 +5217,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler74: head 他欄の形・範囲の不正も TH070 とする
     # (head を実体化する unitsPerEm 検査より先に行う)。
     _check_head_other_fields(font)
+    # compiler75: numGlyphs とグリフ実態の不整合も TH070 とする
+    # (グリフ順を導出する段より先に行う)。
+    _check_num_glyphs(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -5053,6 +5337,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 保存時に未捕捉例外・黙った正規化となっていた
     # (head を実体化する後段の検査より先に行う)。
     _check_head_other_fields(font)
+    # compiler75: numGlyphs とグリフ実態の不整合も入力受付と
+    # 同じく TH070。グリフ消失・黙った改名・未捕捉例外と
+    # なっていた (グリフ順を導出する metrics 検査より先に
+    # 行う)。
+    _check_num_glyphs(font)
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
@@ -5381,6 +5670,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # でも head 他欄の形・範囲の不正を部分変更前に TH070 と
     # する (head を実体化する後段の検査より先に行う)。
     _check_head_other_fields(font)
+    # compiler75: make_plan 後・make_plan を経ない直接呼び出し
+    # でも numGlyphs とグリフ実態の不整合を部分変更前に
+    # TH070 とする。
+    _check_num_glyphs(font)
     # compiler67/68: make_plan 後・make_plan を経ない直接呼び出し
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。

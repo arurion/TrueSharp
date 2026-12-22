@@ -8827,11 +8827,20 @@ class Compiler:
             # constant (or interval-singleton) index counts
             # index+1 entries (over 65,535 is TH105 in
             # resource_stage); a dynamic index whose interval
-            # is proven inside [0, bound] counts its bound,
-            # capped at the 65,535 allocation maximum instead
-            # of diagnosing, as for twilight (a dynamic excess
-            # over the cap stays undefined behaviour, the
-            # compiler46 residual).
+            # is proven inside [0, bound] counts bound+1
+            # entries.  compiler75: a proven bound over
+            # 65,534 needs over 65,535 entries, which no cvt
+            # table can hold, so it is no longer capped at
+            # the 65,535 allocation maximum (the compiler46
+            # residual: MIN(MPPEM, 65535) was padded to
+            # 65,535 entries and a runtime value of 65,535
+            # still read/wrote out of range, while the
+            # constant 65,535 was TH105).  It joins the
+            # unproven forms below as a recorded cvt_bad
+            # reference and resource_stage stops the
+            # reachable ones as TH105.  The Zone 0 twilight
+            # cap in zone0_ref is a separate residual and
+            # is not changed here.
             # compiler74: the lower end matters too.  The
             # former rule counted any proven upper bound, so
             # MIN(MPS, 5) / 5 - MPPEM were padded to 6 entries
@@ -8839,9 +8848,11 @@ class Compiler:
             # out of range, and a negative constant or an
             # unbounded index (MPPEM itself) was accepted with
             # no cvt table at all.  An index that cannot be
-            # proven non-negative with a finite upper bound
-            # cannot be covered by padding; it is recorded in
-            # zstate['cvt_bad'] (when the caller collects it:
+            # proven inside [0, 65534] (compiler75 adds the
+            # allocation maximum to the compiler74 finite
+            # upper bound) cannot be covered by padding;
+            # it is recorded in zstate['cvt_bad'] (when the
+            # caller collects it:
             # stab_asm_stage) and resource_stage stops the
             # reachable ones as TH105, the existing CVT
             # allocation diagnostic.  This is the compiler73
@@ -8860,9 +8871,9 @@ class Compiler:
                     zstate.setdefault('cvt', []).append(index + 1)
                     return
             elif isinstance(lower, int) and lower >= 0 \
-                    and isinstance(bound, int) and bound >= 0:
-                zstate.setdefault('cvt', []).append(
-                    min(bound + 1, 65535))
+                    and isinstance(bound, int) \
+                    and 0 <= bound <= 65534:
+                zstate.setdefault('cvt', []).append(bound + 1)
                 return
             if 'cvt_bad' in zstate:
                 zstate['cvt_bad'].append((index, lower, bound))
@@ -11676,16 +11687,19 @@ class Compiler:
         # zero entries up to this requirement (generate), so
         # a constant index over 65,534 needs over 65,535
         # entries and is TH105, like a token overflow; a
-        # bounded dynamic index was already capped at 65,535
-        # in cvt_ref and never diagnoses here.
+        # bounded dynamic index over 65,534 is recorded by
+        # cvt_ref as cvt_bad instead of being capped at
+        # 65,535 (compiler75) and diagnoses just below.
         asm_cvt = max([n for ctx, fn_name, n in self._asm_cvt
                        if ctx != 'fn' or fn_name in reach] + [0])
         if asm_cvt > 65535:
             self.diag('TH105', 0)
-        # Unproven CVT indices (compiler74): a negative
-        # constant, a lower end below / not proven at 0, or
-        # an unproven upper end cannot be covered by the
-        # padding above, so the reachable ones stop as
+        # Unproven / uncoverable CVT indices (compiler74,
+        # compiler75): a negative constant, a lower end
+        # below / not proven at 0, an unproven upper end,
+        # or a proven upper end over 65,534 cannot be
+        # covered by the padding above, so the reachable
+        # ones stop as
         # TH105 (the existing CVT allocation diagnostic, in
         # this resource phase: TH116 still outranks it, and
         # an unknown-effect block was already TH115 in

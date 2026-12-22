@@ -275,13 +275,21 @@ def main() -> int:
             saved = TTFont(out, recalcBBoxes=False)
             check(f'正常形式 post.formatType={value!r} -> 保持',
                   saved['post'].formatType == value)
-    for fixed in (0x00010000, 0x00030000, 0x00040000):
+    # compiler75 追随: 形式4.0 は長さが 32+2*numGlyphs
+    # (3グリフで38B) でなければ numGlyphs との不整合として
+    # TH070 になるため、正常形式のフィクスチャは各形式の
+    # 厳密長で作る (形式値の受理という意図は不変で、長さ
+    # 不整合の受理を期待していた分だけ計上を強める)。
+    for fixed, exact_len in ((0x00010000, 32),
+                             (0x00030000, 32),
+                             (0x00040000, 38)):
         with tempfile.TemporaryDirectory() as td:
             base = str(Path(td) / 'base.ttf')
             build_base(base)
             path = str(Path(td) / 'in.ttf')
             Path(path).write_bytes(
-                patch_post(Path(base).read_bytes(), fixed=fixed))
+                patch_post(Path(base).read_bytes(), fixed=fixed,
+                           new_len=exact_len))
             out = str(Path(td) / 'o.ttf')
             mp.modify_file(path, out, mp.ModifyConfig(),
                            mp.Payload())
