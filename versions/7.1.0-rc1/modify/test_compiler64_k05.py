@@ -220,8 +220,12 @@ def main() -> int:
             font = TTFont(base, lazy=True, recalcBBoxes=False)
             cfg = mp.ModifyConfig()
             payload = mp.Payload()
-            plan = mp.make_plan(font, cfg, payload)
             try:
+                # compiler66 追随 (計上強化方向): hhea/hmtx
+                # 片方欠落は必須テーブル検査で make_plan 冒頭に
+                # TH070 となる (vhea/vmtx 片方欠落は従来どおり
+                # apply 冒頭。詳細は test_compiler66_k05)。
+                plan = mp.make_plan(font, cfg, payload)
                 mp.apply_modify(font, cfg, payload, plan)
                 check(f'直接TTFont {tag}欠落 -> TH070', False,
                       '(受理された)')

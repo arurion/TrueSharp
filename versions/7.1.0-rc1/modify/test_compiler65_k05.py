@@ -177,8 +177,12 @@ def stub_th070(label, font):
 def direct_th070(label, font, payload=None):
     cfg = mp.ModifyConfig()
     payload = payload if payload is not None else mp.Payload()
-    plan = mp.make_plan(font, cfg, payload)
     try:
+        # compiler66 追随 (計上強化方向): 必須テーブル全般の
+        # 検査が make_plan 冒頭へ入り、h対両方なしも apply
+        # 冒頭より前に TH070 となる (詳細は
+        # test_compiler66_k05)。
+        plan = mp.make_plan(font, cfg, payload)
         mp.apply_modify(font, cfg, payload, plan)
         check(label, False, '(受理された)')
     except mp.ModifyError as e:

@@ -528,6 +528,30 @@ def _check_dsig_font(font: TTFont) -> None:
     _check_dsig_raw(font["DSIG"].compile(font))
 
 
+def _check_required_tables(font: TTFont) -> None:
+    """必須テーブル全般の欠落を TH070 で止める (compiler66)。
+
+    ファイル経路 (open_input) は従来から必須テーブル検査で
+    TH070 としていたが、open_input を経ない直接 TTFont では
+    hhea/hmtx (compiler64/65) 以外は検証が無かった。実測
+    (是正前): cmap/post 欠落は make_plan・apply_modify を
+    素通りし、必須テーブルを欠いた出力が黙って生成された
+    (安全側でない既存受理)。head/maxp/glyf/loca 欠落は
+    make_plan 内で未捕捉 KeyError となった。欠けた内容は
+    他のテーブルから一意に定まらず修復できないため、
+    構造として読めない入力として TH070 とする (仕様5.7.1節
+    の loca 切断・glyf 切断、compiler62〜65 と同扱い。
+    新規診断コードなし)。有無の判定は lazy テーブルを
+    実体化せず、正常入力の生成バイトは不変である。
+    判定は open_input・make_plan・apply_modify 冒頭の
+    全入口で行う (make_plan 後に削除された形や make_plan を
+    経ない直接 apply_modify でも部分変更前に止める)。
+    """
+    for tag in REQUIRED_TABLES:
+        if tag not in font:
+            raise ModifyError(TH070, f"必須テーブル {tag} がない")
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -588,9 +612,7 @@ def open_input(path: str | Path,
                         "GDEF Item Variation Store を持つフォントは"
                         "非対応")
             break
-    for tag in REQUIRED_TABLES:
-        if tag not in font:
-            raise ModifyError(TH070, f"必須テーブル {tag} がない")
+    _check_required_tables(font)
     upem = font["head"].unitsPerEm
     if not (16 <= upem <= 16384):
         raise ModifyError(TH070, f"unitsPerEm={upem} が範囲外 (16..16384)")
@@ -931,7 +953,9 @@ def _repair_metrics_count(font: TTFont) -> int:
     なしの正常形として不変であり、システムフォント
     1,845件で hhea/hmtx は全件両方あるため正常入力は
     不変である。他の必須テーブル (head/maxp/cmap/glyf/
-    loca/post) の直接 TTFont 検証は残FAILとする。
+    loca/post) の直接 TTFont 検証は compiler66 で
+    _check_required_tables として全入口へ入れた
+    (本関数の stub 単体では従来どおり hhea/hmtx 対のみ)。
     """
     # 両方とも無い hhea/hmtx は必須テーブル欠落として TH070
     # (compiler65。vhea/vmtx の両方なしは正常)。対の片方だけ
@@ -4402,6 +4426,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 実署名 DSIG は入力受付 (open_input) と同じく TH070。直接
     # TTFont を渡す経路でも無効署名を保持出力しない (compiler25)。
     _check_dsig_font(font)
+    # compiler66: 必須テーブル全般の欠落も入力受付と同じく
+    # TH070。直接 TTFont の cmap/post 欠落は必須テーブルを
+    # 欠いた出力を黙って生成し、head/maxp/glyf/loca 欠落は
+    # 本関数内で未捕捉 KeyError となっていた。
+    _check_required_tables(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -4700,6 +4729,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 落とさない (TH069)。変更を始める前に判定し、部分変更を
     # 残さない。keep の対象指定競合 (TH073) も同じ理由で先に判定する。
     _check_dsig_font(font)
+    # compiler66: make_plan 後・make_plan を経ない直接呼び出し
+    # でも必須テーブル欠落を部分変更前に TH070 とする。
+    _check_required_tables(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
     # TH070 とし、長さ36Bでない hhea/vhea、片方だけの
