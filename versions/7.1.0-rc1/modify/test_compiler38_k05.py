@@ -222,11 +222,14 @@ def main() -> int:
              True),
             # 未知入口でも Shift は loop/ZP のみ証明し、
             # 直接 asm 呼出は全成分を証明する。条件付き呼出は
-            # 未知入口と合流して証明できない。
+            # 未知入口と合流して証明できない。未知入口Shift後
+            # SHP1はcompiler83で入口RP未知のゾーン1間接参照
+            # としてTH025拒否へ是正された (本弾対象の期待追随、
+            # 緩和ではない)。
             ('未知入口Shift後SHP1',
              f'glyph("H") {{ Baseline.ShiftY(0.5.px); '
              f'{SHP1} {MALIGN} }}',
-             {'prep': 'keep', 'glyph_instr': 'replace'}, True),
+             {'prep': 'keep', 'glyph_instr': 'replace'}, False),
             ('未知入口Shift後ODD',
              f'glyph("H") {{ Baseline.ShiftY(0.5.px); '
              f'{ODD} {MALIGN} }}',
@@ -252,7 +255,9 @@ def main() -> int:
         ok, detail, _font = modify(src, modes)
         check(f"Modify: {name}",
               ok == want_ok
-              and (want_ok or 'TH115' in detail),
+              and (want_ok or 'TH115' in detail
+                   or (name == '未知入口Shift後SHP1'
+                       and 'TH025' in detail)),
               f"({detail})")
 
     # --- Modify 生成: 復元列の挿入 ---

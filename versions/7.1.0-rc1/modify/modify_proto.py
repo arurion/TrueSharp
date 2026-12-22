@@ -899,9 +899,11 @@ def _glyf_raw_source(font: TTFont):
     する。実体化済み glyf でも reader が残っていれば宣言
     長で loca の両端を判定する (compiler81。glyf 実体化の
     有無で結果が変わる形を止めるため)。reader も生バイト
-    列も無い構築形 (stub・一から組んだ TTFont) では長さ
+    列も無い構築形 (stub・一から組んだ TTFont) では生長さ
     を証明できないため (None, None, None) とし、loca 値の
-    形・単調性・先頭だけを判定する。
+    形・単調性・先頭に加え、宣言区間が実体化済み glyf
+    グリフの compile 長以上であることを判定する
+    (compiler83。証明できない形は残FAIL)。
     """
     tables = getattr(font, "tables", None)
     glyf_table = tables.get("glyf") \
@@ -1143,6 +1145,92 @@ def _check_loca_intervals(font: TTFont, values, source,
     _LOCA_INTERVAL_CACHE[key] = True
 
 
+def _constructed_glyph_lengths(font: TTFont, num_glyphs: int):
+    """構築形 glyf グリフの compile 長列 (証明できなければ
+    None) (compiler83)。
+
+    生 glyf バイト列が読めない構築形 (reader の無い直接
+    TTFont、テーブルを写した TTFont 等) でも、実体化済み
+    glyf の glyphs 辞書とグリフ順が証明できれば、各グリフ
+    の compile 長 (recalcBBoxes=False。未展開グリフは生
+    データそのもの、展開済みは座標・コンポーネントから
+    再構成した長さ) が定まる。loca 区間はこの長さ以上で
+    なければならない (超える分はグリフ間ゼロパディング
+    として正当であり、展開済み実フォントでは元の4B整列
+    等で区間が compile 長より長い形が通常である)。
+    グリフ順が証明できない形、順のグリフが辞書に無い形、
+    compile できないグリフ (var複合の軸不足等) は証明
+    できないため None とし残FAILとする (順・欠落自体は
+    _check_num_glyphs・_check_glyph_order の担当)。
+    """
+    tables = getattr(font, "tables", None)
+    glyf_table = tables.get("glyf") \
+        if isinstance(tables, dict) else None
+    if glyf_table is None and isinstance(font, dict):
+        glyf_table = font.get("glyf")
+    glyphs = getattr(glyf_table, "glyphs", None)
+    if not isinstance(glyphs, dict):
+        return None
+    order = getattr(font, "glyphOrder", None)
+    if order is None:
+        order = getattr(glyf_table, "glyphOrder", None)
+    if not isinstance(order, (list, tuple)) \
+            or len(order) != num_glyphs \
+            or any(not isinstance(name, str) for name in order) \
+            or any(name not in glyphs for name in order):
+        return None
+    lengths = []
+    for name in order:
+        compile_glyph = getattr(glyphs[name], "compile", None)
+        if not callable(compile_glyph):
+            return None
+        try:
+            data = compile_glyph(glyf_table, False)
+        except Exception:
+            return None
+        if not isinstance(data, (bytes, bytearray)):
+            return None
+        lengths.append(len(data))
+    return lengths
+
+
+def _constructed_loca_locations(font: TTFont, num_glyphs: int):
+    """構築形で保存時に書かれる loca 値列 (証明できなければ
+    None) (compiler83)。
+
+    compile 長列に glyf.padding の規則 (fontTools の glyf
+    compile と同じ: padding 2・4 は各グリフをその倍数へ、
+    padding 1 は短形式に収まる場合だけ奇数長グリフへ1B、
+    padding 0 は無し) を適用した累積値である。apply_modify
+    の適用後同期に使う。padding が 0・1・2・4 でない形は
+    保存時の値が定まらないため None とする。
+    """
+    lengths = _constructed_glyph_lengths(font, num_glyphs)
+    if lengths is None:
+        return None
+    tables = getattr(font, "tables", None)
+    glyf_table = tables.get("glyf") \
+        if isinstance(tables, dict) else None
+    if glyf_table is None and isinstance(font, dict):
+        glyf_table = font.get("glyf")
+    padding = getattr(glyf_table, "padding", 1)
+    if isinstance(padding, bool) or padding not in (0, 1, 2, 4):
+        return None
+    if padding > 1:
+        lengths = [length + (-length % padding)
+                   for length in lengths]
+    elif padding == 1:
+        odd = sum(1 for length in lengths if length % 2)
+        total = sum(lengths)
+        if total < 0x20000 and total + odd < 0x20000:
+            lengths = [length + (length % 2)
+                       for length in lengths]
+    locations = [0]
+    for length in lengths:
+        locations.append(locations[-1] + length)
+    return locations
+
+
 def _check_loca_values(font: TTFont, values, loc_format: int,
                        label: str) -> None:
     """loca の値自体の構造不正を TH070 で止める (compiler81)。
@@ -1153,18 +1241,43 @@ def _check_loca_values(font: TTFont, values, loc_format: int,
     場合は loca 区間列が glyf の非ゼロバイト全体を覆う
     こと (末尾が glyf 長を超えず、先頭より前・末尾より後
     はゼロパディングのみ。Sazanami Gothic は glyf 末尾に
-    ゼロ4Bを持つ実在形) である。生 glyf 長が読めない
-    構築形では先頭0だけを判定し末尾整合は残FAILとする。
-    空グリフ (隣接値が等しい形)・グリフ間のパディング
-    (区間がグリフデータより長い形)・長形式の奇数
-    オフセット (システムフォントに実在) は既存受理として
-    維持する。compiler82 で、区間の中間ずれ (単調性・
-    両端は正しいがグリフ境界がデータ内部と食い違う形) も
-    同じ判定に含めた (_check_loca_intervals。各区間の
-    グリフデータ消費長が区間内に収まり残りがゼロ
-    パディングのみであること)。生 glyf が読めない構築形
-    での中間ずれ・末尾整合と、輪郭数-2以下 (var複合等)
-    の消費長は証明できず残FAILとする。
+    ゼロ4Bを持つ実在形) である。空グリフ (隣接値が等しい
+    形)・グリフ間のパディング (区間がグリフデータより
+    長い形)・長形式の奇数オフセット (システムフォントに
+    実在) は既存受理として維持する。compiler82 で、区間の
+    中間ずれ (単調性・両端は正しいがグリフ境界がデータ
+    内部と食い違う形) も同じ判定に含めた
+    (_check_loca_intervals。各区間のグリフデータ消費長が
+    区間内に収まり残りがゼロパディングのみであること)。
+    輪郭数-2以下 (var複合等) の消費長は証明できず
+    残FAILとする。
+
+    compiler83 で、生 glyf が読めない構築形の中間ずれ・
+    末尾整合も同じ判定に含めた。実測 (是正前): 実態
+    3グリフ (loca=[0,40,66,92]) の直接 TTFont から
+    reader を外す・テーブルを新しい TTFont へ写すと、
+    中間ずれ [0,66,66,92]・[0,40,40,92]・中間値±4・
+    末尾切断 [0,40,66,66] は全入口を素通りし、保存時に
+    loca が実態へ黙って正規化された (reader が残る形では
+    compiler81・82 が TH070 とするため、reader の有無で
+    結果が変わっていた)。構築形では実体化済み glyf
+    グリフの compile 長が定まるため
+    (_constructed_glyph_lengths)、宣言区間が compile 長
+    より短い形 (グリフデータが区間へ収まらない中間ずれ・
+    末尾切断) を TH070 とする。区間が compile 長より
+    長い形はグリフ間ゼロパディングとして正当であり
+    既存受理のままである (展開済み実フォントでは元の
+    4B整列等で区間が compile 長より長い形が通常であり、
+    システムフォント標本32件・51,011グリフを展開済み
+    構築形にして区間不足は無かった。末尾過長・輪郭数0
+    ヘッダ相当区間・padding 設定と異なるパディング配分
+    もこの範囲で受理する)。パディング配分の範囲内で
+    境界をずらした形は正当なパディング配分と区別できず
+    残FAILとする。グリフ順・compile 長が証明できない
+    構築形 (stub・順未導出・compile 不能グリフ) も
+    残FAILとする。apply_modify は構築形に限り適用後に
+    loca を保存時の実態へ同期するため、適用後の再計画・
+    再適用の既存受理は保たれる (保存バイトは不変)。
     """
     for i, value in enumerate(values):
         if isinstance(value, bool) or not isinstance(value, int):
@@ -1200,6 +1313,34 @@ def _check_loca_values(font: TTFont, values, loc_format: int,
                 f"{label}[0]={values[0]} が0でなく glyf 先頭"
                 f"{values[0]}B がどのグリフにも属さず黙って"
                 "捨てられるため構造として読めない")
+        # compiler83: 構築形では実体化済み glyf グリフの
+        # compile 長が定まるため、宣言区間がそれより短い
+        # 中間ずれ・末尾切断も判定する (区間が長い形は
+        # ゼロパディングとして受理。証明できない形は
+        # 残FAIL)。
+        lengths = _constructed_glyph_lengths(
+            font, len(values) - 1)
+        if lengths is not None:
+            order = getattr(font, "glyphOrder", None)
+            if order is None:
+                tables = getattr(font, "tables", None)
+                glyf_table = tables.get("glyf") \
+                    if isinstance(tables, dict) else None
+                if glyf_table is None and isinstance(font, dict):
+                    glyf_table = font.get("glyf")
+                order = getattr(glyf_table, "glyphOrder", [])
+            for gid, length in enumerate(lengths):
+                interval = values[gid + 1] - values[gid]
+                if interval < length:
+                    raise ModifyError(
+                        TH070,
+                        f"gid={gid} の {label} 区間 "
+                        f"[{values[gid]}, {values[gid + 1]}) "
+                        f"({interval}B) が構築形 glyf グリフ "
+                        f"{order[gid]!r} の compile 長 "
+                        f"{length}B より短くグリフデータが"
+                        "区間へ収まらず中間ずれ・末尾整合が"
+                        "取れず構造として読めない")
         return
     if values[-1] > glyf_len:
         raise ModifyError(
@@ -1346,12 +1487,16 @@ def _check_num_glyphs(font: TTFont) -> None:
     区間内に収まり残りがゼロパディングのみであること。
     実測 (是正前) は同関数の docstring 参照。システムの
     glyf フォント1,844件・1,830,636グリフは全件本判定を
-    通り余りはゼロ0〜3Bのみ)。生 glyf が読めない構築形
-    での中間ずれ・末尾整合、輪郭数-2以下 (var複合等) の
-    消費長、区間が偶然有効な別グリフとして読める形は
-    証明できず残FAILとする。未実体化の lazy 入力は
-    loca・glyf を実体化せず生バイト列だけを見る。正常
-    入力の生成バイトは不変である。
+    通り余りはゼロ0〜3Bのみ)。compiler83 で生 glyf が
+    読めない構築形の中間ずれ・末尾整合も同じ判定に
+    含めた (宣言区間が実体化済み glyf グリフの compile
+    長以上であること。実測は _check_loca_values の
+    docstring 参照)。グリフ順・
+    compile 長が証明できない構築形、輪郭数-2以下
+    (var複合等) の消費長、区間が偶然有効な別グリフと
+    して読める形は証明できず残FAILとする。未実体化の
+    lazy 入力は loca・glyf を実体化せず生バイト列だけを
+    見る。正常入力の生成バイトは不変である。
     """
     for tag in ("head", "maxp", "loca"):
         if tag not in font:
@@ -7881,6 +8026,24 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
             (hhea.advanceWidthMax, hhea.minLeftSideBearing,
              hhea.minRightSideBearing,
              hhea.xMaxExtent) = widened
+    # compiler83: 生 glyf が読めない構築形では、適用で
+    # グリフ長が変わっても loca.locations は旧実態のまま
+    # 残り、compiler83 の区間判定が適用後の再計画・
+    # 再適用を誤って止める。保存時に glyf compile が
+    # loca を実態へ書き換えるのと同じ同期をここで行い、
+    # indexToLocFormat も保存時の選択 (全偶数かつ
+    # 0x20000 未満で短形式) へ合わせる。reader のある
+    # 通常形では生 glyf が判定基準のため触れず、保存
+    # バイトは従来と不変である。
+    if _glyf_raw_source(font)[0] is None:
+        locations = _constructed_loca_locations(font, len(order))
+        if locations is not None and "loca" in font:
+            font["loca"].locations = locations
+            if "head" in font:
+                font["head"].indexToLocFormat = (
+                    0 if locations[-1] < 0x20000 and all(
+                        value % 2 == 0 for value in locations)
+                    else 1)
 
 
 # --- 原子的出力 (B15) -------------------------------------------------------

@@ -1283,11 +1283,33 @@ class Compiler:
         # from the reset state.  A proven glyph entry does
         # not: Phase 1/2 geometry runs before the Phase 3
         # scalar stream and sets RP through MDAP/MDRP/MIRP,
-        # so the glyph RP entry stays unknown (INIT).
+        # so the glyph RP entry stays unknown (INIT) -- but
+        # a valid glyph point, or still the initial 0, so
+        # compiler82 does not diagnose it under a glyph-zone
+        # register.  compiler83: an unproven glyph entry
+        # (Modify replace over a kept existing prep, or over
+        # a keep-append prep whose generated part is empty,
+        # so no GS_INIT / restore intervenes) proves no such
+        # thing: the kept prep may leave RP0/RP1/RP2 at any
+        # value (measured: SRP2=100 in the kept prep, an
+        # IgnoreDof glyph with no geometry, and SHP[0] under
+        # SZP1=1 emitted for a 16-point glyph).  That entry
+        # therefore starts from ENTRY_UNKNOWN, whose RP
+        # components carry the entry-unknown marker, and a
+        # glyph-zone indirect reference through an RP the
+        # program has not set since then stops as TH025
+        # (zone0_rp_ref).  An unproven prep/fn entry keeps
+        # the plain UNKNOWN state: a Modify prep-keep source
+        # prep is not emitted (TH073 in the profile phase)
+        # and the generated fn entry always restores, so
+        # those entrances stay a residual rather than a new
+        # rejection of non-emitted code.
         self.entry_states = {
             ctx: ((self._ASM_STATE_INIT if ctx == 'glyph'
                    else self._ASM_STATE_RESET)
                   if entry_states.get(ctx)
+                  else self._ASM_STATE_ENTRY_UNKNOWN
+                  if ctx == 'glyph'
                   else self._ASM_STATE_UNKNOWN)
             for ctx in ('glyph', 'prep', 'fn')}
         # Modify Profile: glyph names that exist in the input font
@@ -1435,7 +1457,9 @@ class Compiler:
         self._asm_contour_refs = []
         # (ctx, fn_name, pos, glyph_index, refs) per asm block
         # containing a point reference (direct, compiler81,
-        # or indirect through RP0/RP1/RP2, compiler82) whose
+        # indirect through RP0/RP1/RP2, compiler82, or
+        # through an unproven-entry RP under a register
+        # proven 1, compiler83) whose
         # zone register is proven 1 (glyph zone) or unknown,
         # refs being (lower, bound, zp) per point:
         # the valid range is context-dependent --
@@ -1453,7 +1477,10 @@ class Compiler:
         # point of a four-point glyph, and an RP the
         # program set to 8 / 100 / -1 / MPPEM was likewise
         # accepted through SHP/IP/ALIGNRP/
-        # MDRP/MIRP/MSIRP/SHC/SHZ.  resource_stage diagnoses
+        # MDRP/MIRP/MSIRP/SHC/SHZ, as was an entry RP over
+        # kept Modify code that the kept prep could leave
+        # out of range (compiler83; a proven-entry RP is
+        # still not recorded).  resource_stage diagnoses
         # the unproven ones as TH025, the existing index-out-of-
         # bounds diagnostic (a dead function's asm is not
         # emitted and does not diagnose).
@@ -6608,18 +6635,39 @@ class Compiler:
     # generated phases set it through MDAP/MDRP/MIRP, or
     # it is still the initial 0), so compiler82 does not
     # diagnose the entry branch under a glyph-zone
-    # register -- a preceding prep SRP or kept Modify code
-    # setting it out of range stays a residual, as does
-    # the entry-state modelling that would prove it.  The
-    # set branch of a joined component is still checked
-    # against the glyph points, and under a twilight
-    # register the entry branch is still unproven
-    # (compiler78: a glyph point index is not a twilight
-    # allocation), so its lower end does not count there.
+    # register.  The set branch of a joined component is
+    # still checked against the glyph points, and under a
+    # twilight register the entry branch is still
+    # unproven (compiler78: a glyph point index is not a
+    # twilight allocation), so its lower end does not
+    # count there.  compiler83 splits the entry value by
+    # provenance: None is the proven-entry value above
+    # (and the generic unknown fallback, whose transitions
+    # are already diagnosed or unmodelled), while
+    # _RP_ENTRY_UNKNOWN is the entry value of a glyph
+    # context whose entry state the generation path does
+    # not prove (kept Modify prep above it, no GS_INIT /
+    # restore intervening), so it may be any value the
+    # kept code left; a set value joined with it carries
+    # ('iv', lower, bound, 'unknown') instead of True.
+    # A glyph-zone indirect reference through either form
+    # stops as TH025 unless the program sets the RP to a
+    # proven value first (zone0_rp_ref); under a twilight
+    # or unknown register the compiler78 TH109 stands.
+    # Phase 1/2 geometry overwriting RP before Phase 3 is
+    # not modelled, so a form whose geometry happens to
+    # reset every RP is still stopped until the asm sets
+    # the RP itself (the interval-proof boundary of
+    # compiler74-82; measured over-rejection residual).
+    _RP_ENTRY_UNKNOWN = ('entry-unknown',)
     _ASM_STATE_INIT = (1, (1, 1, 1), 'RTG', (None, None, None))
     _ASM_STATE_RESET = (1, (1, 1, 1), 'RTG', (0, 0, 0))
     _ASM_STATE_UNKNOWN = (None, (None, None, None), None,
                           (None, None, None))
+    _ASM_STATE_ENTRY_UNKNOWN = (
+        None, (None, None, None), None,
+        (_RP_ENTRY_UNKNOWN, _RP_ENTRY_UNKNOWN,
+         _RP_ENTRY_UNKNOWN))
 
     @staticmethod
     def _rp_interval(v):
@@ -6632,6 +6680,16 @@ class Compiler:
             return (v[1] if isinstance(v[1], int) else None,
                     v[2] if isinstance(v[2], int) else None)
         return (None, None)
+
+    @classmethod
+    def _rp_entry_unknown(cls, v):
+        """Whether an RP component still carries the
+        unproven glyph-entry value on some path
+        (compiler83): the entry-unknown marker itself, or
+        a set interval joined with it."""
+        return v == cls._RP_ENTRY_UNKNOWN or (
+            isinstance(v, tuple) and len(v) == 4
+            and v[3] == 'unknown')
 
     @classmethod
     def _rp_bound(cls, v):
@@ -6659,9 +6717,34 @@ class Compiler:
         while the entry branch is not diagnosed there;
         joining the entry value with itself stays the
         entry value, and a hull either side of which
-        carries the marker keeps it."""
+        carries the marker keeps it.  compiler83: joining
+        the unproven-entry marker with a set value keeps
+        the set interval with an 'unknown' entry branch
+        (diagnosed under a glyph-zone register, unlike
+        the proven-entry True), joining it with the
+        proven entry value or with itself stays the
+        marker, and a hull either side of which carries
+        'unknown' keeps 'unknown' over True."""
         if a == b:
             return a
+        if cls._rp_entry_unknown(a) \
+                or cls._rp_entry_unknown(b):
+            # Hull of the set intervals either side proved
+            # (the marker / proven entry value contributes
+            # no end); no set side at all stays the marker.
+            sides = [v for v in (a, b)
+                     if v is not None
+                     and v != cls._RP_ENTRY_UNKNOWN]
+            if not sides:
+                return cls._RP_ENTRY_UNKNOWN
+            ends = [cls._rp_interval(v) for v in sides]
+            lo = min(e[0] for e in ends) \
+                if all(e[0] is not None for e in ends) \
+                else None
+            hi = max(e[1] for e in ends) \
+                if all(e[1] is not None for e in ends) \
+                else None
+            return ('iv', lo, hi, 'unknown')
         if a is None or b is None:
             x = b if a is None else a
             lo, hi = cls._rp_interval(x)
@@ -6723,7 +6806,11 @@ class Compiler:
         interval hull with the reset value (compiler41/78,
         so joining a proven [0, bound] RP with the reset 0
         stays proven and joining an unknown or negative RP
-        does not)."""
+        does not).  compiler83: an RP 'unknown' summary
+        applied to an unproven-entry component keeps that
+        component (the callee may leave the entry value in
+        place), instead of dropping to the proven-entry
+        None."""
         if comp == 'id':
             return cur
         if comp == 'may':
@@ -6731,6 +6818,8 @@ class Compiler:
                 return cls._rp_join(cur, reset)
             return cur if cur == reset else None
         if comp == 'unknown':
+            if rp and cls._rp_entry_unknown(cur):
+                return cur
             return None
         return comp[1]
 
@@ -9058,16 +9147,25 @@ class Compiler:
             # and DELTAP points) and indirect RP references
             # (zone0_rp_ref below, carrying the RP
             # component's proven interval) both record here,
-            # except an entry RP the program has not set
-            # (entry_rp): a glyph entry RP is normally a
-            # valid point of that glyph, set by the
-            # generated phases or still the initial 0, and
-            # the interval framework cannot prove which, so
-            # it stays a residual under a glyph-zone
-            # register (a preceding prep SRP or kept Modify
-            # code setting it out of range is not caught;
-            # under a twilight register it is still
-            # unproven, compiler78).  A proven Zone 0
+            # except a proven-entry RP the program has not
+            # set (entry_rp='proven'): a glyph entry RP
+            # there is a valid point of that glyph, set by
+            # the generated phases or still the initial 0,
+            # and the interval framework cannot prove which,
+            # so it is not diagnosed under a glyph-zone
+            # register (under a twilight register it is
+            # still unproven, compiler78).  compiler83: an
+            # unproven-entry RP (entry_rp='unknown', a glyph
+            # context over kept Modify code with no GS_INIT
+            # / restore intervening) records as an unproven
+            # interval under a register proven 1, so it
+            # stops as TH025 like a set-but-unproven RP;
+            # formerly it was accepted and emitted although
+            # the kept prep could leave it at 100 for a
+            # 16-point glyph.  Under an unknown register it
+            # keeps the compiler78 TH109 below instead of
+            # also recording here, so that boundary's
+            # diagnostic does not change.  A proven Zone 0
             # register records nothing here (the twilight
             # accounting below owns it), and Modify source
             # asm records the same way (as contour_ref):
@@ -9076,12 +9174,18 @@ class Compiler:
             # point count.
             if zstate is None:
                 return
-            if not entry_rp and zp[zone] in (1, None) \
+            if entry_rp != 'proven' \
+                    and (zp[zone] == 1
+                         or (zp[zone] is None
+                             and entry_rp != 'unknown')) \
                     and 'point_refs' in zstate:
-                lo = point if isinstance(point, int) \
-                    else lower
-                hi = point if isinstance(point, int) \
-                    else bound
+                if entry_rp == 'unknown':
+                    lo = hi = None
+                else:
+                    lo = point if isinstance(point, int) \
+                        else lower
+                    hi = point if isinstance(point, int) \
+                        else bound
                 zstate['point_refs'].append(
                     (lo, hi, zp[zone]))
             if zp[zone] not in (0, None):
@@ -9109,13 +9213,23 @@ class Compiler:
             # check in zone0_ref, so an RP that cannot be
             # proven inside the reaching context's glyph
             # points stops as TH025, like a direct point
-            # (compiler81).
+            # (compiler81).  compiler83: the entry value is
+            # split by provenance -- None is the
+            # proven-entry value (not diagnosed under a
+            # glyph-zone register), while an unproven-entry
+            # component (_rp_entry_unknown) records there
+            # as unproven; both stay unproven under a
+            # twilight / unknown register (compiler78).
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
                       self._rp_bound(v), self._rp_lower(v),
-                      entry_rp=v is None,
+                      entry_rp='proven' if v is None else
+                      'unknown' if self._rp_entry_unknown(v)
+                      else False,
                       zone0_lower_unproven=
-                      isinstance(v, tuple) and len(v) == 4)
+                      isinstance(v, tuple)
+                      and (len(v) == 4
+                           or v == self._RP_ENTRY_UNKNOWN))
         def zone_ref(value, bound=None, lower=None):
             # Zone-number operand (compiler79): SZP0/SZP1/
             # SZP2/SZPS pop the zone to point at and SHZ pops
@@ -12220,7 +12334,8 @@ class Compiler:
                 pos, gi = min(contour_bad)
                 self.diag('TH108', pos, glyph=gi)
         # Glyph-zone point numbers (compiler81 direct,
-        # compiler82 indirect RP): a point
+        # compiler82 indirect RP, compiler83 unproven-entry
+        # RP under a register proven 1): a point
         # reference whose zone register is proven 1, or
         # unknown, must be proven inside the glyph zone of
         # every execution context that can reach the block.
