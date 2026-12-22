@@ -319,12 +319,12 @@ check("rareTokenNames + weak predicates in lean, no sorry",
                         lean, re.M))
 check("lean header: round10 weak/rare/overflow/boundary "
       "disclosure, UNADJUDICATED overflow residual",
-      "Round 10" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "ambWeakGenericCandidatePairs" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "ambRareCandidatePairs" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "surface" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "UNADJUDICATED" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "NOT established" in lean[:60000])  # widened compiler57, compiler77 (header grew)
+      "Round 10" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "ambWeakGenericCandidatePairs" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "ambRareCandidatePairs" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "surface" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "UNADJUDICATED" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "NOT established" in lean[:60000])  # widened compiler57, compiler77, compiler80 (header grew)
 
 # --- weak-generic adjudication (355 pairs, 18 groups) ----------
 # Compiler23 integration: the K05 spec edit adds amb
@@ -828,7 +828,7 @@ for pad, want_ws, want_over in ((4, 1, 0), (5, 0, 1)):
           and aa["surface_overflow"] == want_over)
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:40000]  # widened compiler57, compiler77 (header grew)
+head = main[:44000]  # widened compiler57, compiler77, compiler80 (header grew)
 check("main header: round10 weak/rare/union/overflow + "
       "regenerate at integration, not a proof",
       "Round 10 (K08)" in head

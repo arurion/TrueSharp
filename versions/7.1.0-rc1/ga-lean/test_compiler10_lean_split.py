@@ -607,7 +607,17 @@ def main():
     # 63395 -> 67849 lines; reports/compiler79-k08.md.
     # Pins follow measured values; no expectation is
     # loosened.
-    assert report["main_lines"] == 67849, report["main_lines"]
+    # compiler80 K08: share-nothing different-section
+    # line-distance 519..530 / 531..542 / 543..554 /
+    # 555..566 tiers (main 533/586/514/464, amb
+    # 128/136/129/95, chunk target 25) enumerated in
+    # Lean + adjudicated; semantic decls 2356 -> 2517,
+    # private 80 unchanged, subnames 57 unchanged,
+    # main header paragraph extended, main
+    # 67849 -> 72760 lines; reports/compiler80-k08.md.
+    # Pins follow measured values; no expectation is
+    # loosened.
+    assert report["main_lines"] == 72760, report["main_lines"]
     # compiler54 parallel system A spec edit (changelog
     # 54) moved the spec hash (0b6d13e6 -> f60dce4b);
     # generated tables regenerated and synced at
@@ -797,12 +807,20 @@ def main():
     # outside the new tiers is the spec-hash lines
     # only).  Pins follow measured values; no
     # expectation is loosened.
+    # compiler80 spec edit (changelog 80) moved the
+    # spec hash (b46b5d31 -> 330b51fa); generated
+    # tables regenerated and synced at integration
+    # (clauses 527 / amb 70, MUST lines 300 and every
+    # pair set mechanically identical, generated diff
+    # outside the new tiers is the spec-hash lines
+    # only).  Pins follow measured values; no
+    # expectation is loosened.
     assert report["main_sha256"] == (
-        "719ae02e0e2a9e00edbaa2caf5c2267a64e69031938dfd7b08706778e4e156be")
+        "ec734524a7f61fbde238bac003c9df1f44b5700ee04b0b06723f14f7500bc9f2")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {
-        "pre": 899, "normative71": 46, "semantic71": 2356}
+        "pre": 899, "normative71": 46, "semantic71": 2517}
     assert report["private_counts"] == {
         "pre": 83, "normative71": 25, "semantic71": 80}
     assert report["subname_counts"] == {
@@ -824,7 +842,7 @@ def main():
             assert text.startswith("set_option ") and \
                 text.endswith(" in"), (piece, text)
     assert [len(report["globals"][p])
-            for p in ("pre", "normative71", "semantic71")] == [1, 1, 2817]
+            for p in ("pre", "normative71", "semantic71")] == [1, 1, 3051]
     assert report["attributes"] == {
         "pre": {}, "normative71": {}, "semantic71": {}}
     # deriving only DecidableEq / Repr / BEq on own-piece types
@@ -844,7 +862,7 @@ def main():
     assert report["level_name_counts"] == {
         "TrueSharp (body)": 686,
         "TrueSharp.NormativeLaw71": 46,
-        "TrueSharp.NormativeSemantic71": 2356}
+        "TrueSharp.NormativeSemantic71": 2517}
     assert all(not v for v in report["shadow_candidates"].values()), \
         report["shadow_candidates"]
 
@@ -878,10 +896,10 @@ def main():
 
     # skeleton holds every declaration exactly once
     skel = c.skeleton(c.parse(_main))
-    assert skel.count(" : Unit := ()") == 899 + 46 + 2356 + 474 + 19 + 57
+    assert skel.count(" : Unit := ()") == 899 + 46 + 2517 + 474 + 19 + 57
 
     print("PASS compiler10 lean split cohabitation checks "
-          "(decls 899+46+2356, collisions 0, shadow candidates 0)")
+          "(decls 899+46+2517, collisions 0, shadow candidates 0)")
     return 0
 
 

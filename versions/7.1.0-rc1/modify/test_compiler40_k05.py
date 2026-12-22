@@ -198,10 +198,12 @@ def main() -> int:
              'DELTAC1[];'),
     ]:
         expect_twilight(f"非計上: {name}", asm, 0)
-    # compiler78: SHC[1] の輪郭番号5は点でないが、ZP0=0 の
+    # compiler78: SHC[1] の輪郭番号は点でないが、ZP0=0 の
     # RP1 間接参照は入口 RP1 未知のため TH109 (旧期待
-    # 非計上受理は未知 RP 間接参照の残FAIL)。
-    r, _maxp = probe('PUSHB[0] 0; SZP0[]; PUSHB[0] 5; SHC[1];')
+    # 非計上受理は未知 RP 間接参照の残FAIL)。輪郭番号は
+    # compiler80 の TH108 境界に触れない 0 とする (旧形の
+    # 輪郭5はそちらが先に立つ)。
+    r, _maxp = probe('PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHC[1];')
     check("compiler78: SHC[1] 入口RP1未知は TH109",
           r.codes == ['TH109'] and not r.font_bytes,
           f"({r.codes}, resource={r.resource.get('twilight')})")

@@ -1413,6 +1413,26 @@ class Compiler:
         # for _asm_zone0_bad above; a dead function's asm
         # is not emitted and does not diagnose).
         self._asm_zone_bad = []
+        # (ctx, fn_name, pos, glyph_index, refs) per asm block
+        # containing SHC, refs being (lower, bound, zp2) per
+        # popped contour number (compiler80): the valid range
+        # is context-dependent -- contour 0 only in the
+        # twilight zone (its points form the single contour
+        # 0), [0, contour_count) in the glyph zone, and no
+        # glyph contour at all in prep, where zone 1 has no
+        # outline -- so the interval and the proven ZP2 are
+        # recorded here and resource_stage decides against
+        # the contour count of every execution context that
+        # can reach the block (the glyph itself, prep, or
+        # every entry context calling the function).  Formerly
+        # the contour number was not checked at all, so a
+        # constant 100 / -1, an unbounded MPPEM, or a
+        # lower-unproven MIN(MPS, 0) was accepted and emitted
+        # in a one-contour glyph.  resource_stage diagnoses
+        # the unproven ones as TH108, the existing contour
+        # index diagnostic (a dead function's asm is not
+        # emitted and does not diagnose).
+        self._asm_contour_refs = []
         self._plan = None
         self._plan_base_cache = {}
         self._ctx_spans = []      # (lo,hi,code) context-priority spans
@@ -7909,6 +7929,7 @@ class Compiler:
                     zstate = {'zp': list(zp_in), 'zone0': [],
                               'cvt': [], 'cvt_bad': [],
                               'zone0_bad': [], 'zone_bad': [],
+                              'contour_refs': [],
                               'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
@@ -8020,6 +8041,20 @@ class Compiler:
                     # is decided in resource_stage.
                     self._asm_zone_bad.append(
                         (ctx, fn_name, pos, gi))
+                if zstate.get('contour_refs') and known \
+                        and not under and net == 0:
+                    # Same gate as zone_bad above
+                    # (compiler80): only a block whose stack
+                    # effect is proven reaches the SHC
+                    # contour check; an unknown-effect /
+                    # leaking / underflowing block is already
+                    # TH115 below.  The contour count of the
+                    # execution context (and dead-function
+                    # reachability) is decided in
+                    # resource_stage.
+                    self._asm_contour_refs.append(
+                        (ctx, fn_name, pos, gi,
+                         tuple(zstate['contour_refs'])))
                 if zstate.get('cvt_bad') and known and not under \
                         and net == 0:
                     # Only a block whose stack effect is proven
@@ -8981,6 +9016,33 @@ class Compiler:
                     and isinstance(bound, int) and bound <= 1:
                 return
             zstate['zone_bad'].append((value, lower, bound))
+        def contour_ref(bound=None, lower=None):
+            # SHC contour number (compiler80): SHC pops the
+            # contour to shift in the zone ZP2 points at.
+            # The valid range depends on that zone and on
+            # the execution context -- contour 0 only in
+            # the twilight zone, [0, contour_count) in the
+            # glyph zone, no glyph contour in prep -- which
+            # this analysis does not know (a function's
+            # callers decide its glyph), so every SHC is
+            # recorded with its proven interval and the
+            # proven ZP2 (0, 1, or None) and resource_stage
+            # stops the ones it cannot prove inside the
+            # range of every reaching context as TH108,
+            # the existing contour index diagnostic.
+            # Formerly the popped contour number was not
+            # checked at all (compiler79 left it as a
+            # residual), so a constant 100 / -1, an
+            # unbounded MPPEM, a lower-unproven
+            # MIN(MPS, 0), or contour 1 under ZP2=0 was
+            # accepted and emitted.  Modify source asm
+            # records the same way (as zone_ref): the
+            # emitted contour reference is this program's
+            # own there too, against the input glyph's
+            # contour count.
+            if zstate is None or 'contour_refs' not in zstate:
+                return
+            zstate['contour_refs'].append((lower, bound, zp[2]))
         def cvt_ref(index, bound=None, lower=None):
             # CVT index reference (compiler46): RCVT/WCVTP/
             # WCVTF/MIAP/MIRP/DELTAC pop a CVT index, and the
@@ -9147,6 +9209,13 @@ class Compiler:
                     # operands (compiler79).
                     z1['zone_bad'] = zstate['zone_bad']
                     z2['zone_bad'] = zstate['zone_bad']
+                if zstate is not None \
+                        and 'contour_refs' in zstate:
+                    # Same sharing for SHC contour numbers
+                    # (compiler80); each branch records its
+                    # own proven ZP2 with the reference.
+                    z1['contour_refs'] = zstate['contour_refs']
+                    z2['contour_refs'] = zstate['contour_refs']
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
                 s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
@@ -9437,12 +9506,16 @@ class Compiler:
                     zone0_rp_ref(1, 2)
                 if name == 'SHZ' and vals:
                     # The popped zone to shift must likewise
-                    # be proven inside [0, 1] (compiler79);
-                    # SHC's popped contour number is not a
-                    # zone number and is not checked here.
+                    # be proven inside [0, 1] (compiler79).
                     zone_ref(effval(vals[0], lvals[0],
                                     bvals[0]),
                              bvals[0], lvals[0])
+                if name == 'SHC' and vals:
+                    # The popped contour number is recorded
+                    # with its interval and the proven ZP2
+                    # for the context-dependent range check
+                    # in resource_stage (compiler80).
+                    contour_ref(bvals[0], lvals[0])
             # RP updates (spec 5.2 item 2): SRP0/1/2 assign,
             # MDAP/MIAP set RP0=RP1=point, MDRP/MIRP/MSIRP set
             # RP1=old RP0 and RP2=point, and RP0=point only
@@ -11910,6 +11983,100 @@ class Compiler:
         if zone0_bad and twilight <= 65535:
             pos, gi = min(zone0_bad)
             self.diag('TH109', pos, glyph=gi)
+        # SHC contour numbers (compiler80): the popped
+        # contour must be proven inside the range of the
+        # zone ZP2 points at in every execution context
+        # that can reach the block.  The twilight zone's
+        # points form its single contour 0, so ZP2=0
+        # admits contour 0 only; the glyph zone admits
+        # [0, contour_count), where the count is the
+        # declared glyph's (the RECT default is one
+        # contour; a Modify glyph's count comes from the
+        # input font) and prep admits no glyph contour,
+        # zone 1 there having no outline.  An unproven
+        # ZP2 must satisfy both zones, so only contour 0
+        # in a glyph with at least one contour passes.
+        # A glyph whose contours are empty here is an
+        # empty or composite glyph (Modify maps both to
+        # no direct contours, and its expanded contour
+        # count is not known to this stage) or a missing
+        # outline; its count is unproven, so a glyph-zone
+        # SHC there is not proven either (in practice the
+        # geometry/profile phase has already stopped such
+        # a glyph's side effects as TH069/TH071, which
+        # outrank this resource diagnostic).  A negative
+        # or lower-unproven contour, or one with no
+        # proven upper bound, is unproven in every
+        # context.  A function is judged against every
+        # entry context that can call it, transitively
+        # (prep included); a dead function's asm is not
+        # emitted and does not diagnose.  The first such
+        # block in source order is reported, as TH108,
+        # the existing contour index diagnostic (this
+        # resource phase: TH116 still outranks it, and an
+        # unknown-effect block was already TH115 in
+        # stab_asm_stage and is not recorded here).
+        if self._asm_contour_refs:
+            def glyph_count(gi):
+                if gi is None or gi >= len(self.glyphs):
+                    return None
+                name = self.glyphs[gi][0]
+                if self._outline_missing(gi, name):
+                    return None
+                contours = self._contours_for(gi, name)
+                return len(contours) if contours else None
+            fn_counts = {}
+            queue = []
+            glyph_entry = 0
+            for label, _body in self.entries:
+                if label.startswith('glyph:'):
+                    count = glyph_count(glyph_entry)
+                    glyph_entry += 1
+                else:
+                    count = 0
+                calls = self.entry_info.get(
+                    label, ([], [], []))[0]
+                queue += [(c, count) for c, _p in calls]
+            while queue:
+                fn_name, count = queue.pop()
+                seen = fn_counts.setdefault(fn_name, set())
+                if count in seen or fn_name not in self.fns:
+                    continue
+                seen.add(count)
+                queue += [(c, count)
+                          for c, _p in self.fns[fn_name].calls]
+            contour_bad = []
+            for ctx, fn_name, pos, gi, refs \
+                    in self._asm_contour_refs:
+                if ctx == 'glyph':
+                    counts = {glyph_count(gi)}
+                elif ctx == 'fn':
+                    counts = fn_counts.get(fn_name, set())
+                else:
+                    counts = {0}
+                for lower, bound, zp2 in refs:
+                    for count in counts:
+                        if zp2 == 0:
+                            limit = 0
+                        elif count is None:
+                            limit = None
+                        elif zp2 == 1:
+                            limit = count - 1
+                        else:
+                            limit = min(0, count - 1)
+                        if not isinstance(lower, int) \
+                                or lower < 0 \
+                                or not isinstance(bound, int) \
+                                or limit is None \
+                                or bound > limit:
+                            contour_bad.append((pos, gi))
+                            break
+                    else:
+                        continue
+                    break
+            if contour_bad:
+                pos, gi = min(contour_bad)
+                self.diag('TH108', pos, glyph=gi)
         # CVT entries required by asm CVT references
         # (compiler46): prep/glyph asm and reachable functions
         # count, a dead function's asm does not (as twilight).

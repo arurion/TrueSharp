@@ -244,10 +244,12 @@ def main() -> int:
                     glyph_asm('PUSHB[0] 0; SRP1[]; MPS[]; '
                               'PUSHB[0] 0; MAX[]; PUSHB[0] 1; '
                               'MIN[]; SHZ[1];'), 0)
-    # SHC の輪郭番号は対象外で従来どおり (残FAIL)。
-    expect_twilight('境界: SHC輪郭100は従来どおり (残FAIL)',
-                    glyph_asm('PUSHB[0] 0; SRP1[]; '
-                              'PUSHB[0] 100; SHC[1];'), 0)
+    # SHC の輪郭番号は本弾の対象外だった残FAILで、
+    # compiler80 で TH108 として閉じた (旧期待の追随)。
+    r = glyph_asm('PUSHB[0] 0; SRP1[]; PUSHB[0] 100; SHC[1];')
+    check('境界: SHC輪郭100は compiler80 で TH108',
+          r.codes == ['TH108'] and not r.font_bytes,
+          f"({r.codes})")
 
     # --- 優先順位: TH115 / TH116 / TH105 は従来どおり ---
     for name, asm, want in [

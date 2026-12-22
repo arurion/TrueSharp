@@ -364,11 +364,11 @@ check("overflow dictionary/band mask/predicates in lean, "
                         lean, re.M))
 check("lean header: round11 subset + UNADJUDICATED "
       "residual + df-dependent boundary",
-      "Round 11" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "surfaceOverflowSubsetCandidatePairs" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "UNADJUDICATED residual" in lean[:60000]  # widened compiler57, compiler77 (header grew)
-      and "NOT established" in lean[:60000])  # widened compiler57, compiler77 (header grew)
+      "Round 11" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "surfaceOverflowSubsetCandidatePairs" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "ambSurfaceOverflowSubsetCandidatePairs" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "UNADJUDICATED residual" in lean[:60000]  # widened compiler57, compiler77, compiler80 (header grew)
+      and "NOT established" in lean[:60000])  # widened compiler57, compiler77, compiler80 (header grew)
 
 # --- main subset adjudication (479 pairs, 97 mustNot groups) ---
 MAIN_ADJ = {
@@ -947,7 +947,7 @@ for pad, want in ((4, "weak-surface"), (7, "subset"),
           got == want, f"got={got}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:40000]  # widened compiler57, compiler77 (header grew)
+head = main[:44000]  # widened compiler57, compiler77, compiler80 (header grew)
 check("main header: round11 subset/residual + regenerate "
       "at integration, not a proof",
       "Round 11 (K08)" in head

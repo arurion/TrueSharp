@@ -31,6 +31,7 @@ from pathlib import Path
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables import ttProgram
+from fontTools.ttLib.tables._c_m_a_p import cmap_classes, table__c_m_a_p
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 
 # --- 診断 -----------------------------------------------------------------
@@ -1749,10 +1750,711 @@ def _check_reverse_glyph_order(font: TTFont, order,
                 "しており構造として読めない")
 
 
+# cmap サブテーブル形式のうち、fontTools が再コンパイルでき
+# 参照先 gid を証明できる形式 (compiler80)。形式8・10 と
+# 未知形式は fontTools が cmap 辞書を持たず、保存時に未捕捉
+# AttributeError となるため TH070 とする。
+_CMAP_FORMATS = (0, 2, 4, 6, 12, 13, 14)
+_CMAP_HEADER_LEN = {0: 6, 2: 6, 4: 6, 6: 6, 12: 16, 13: 16, 14: 10}
+_CMAP_MAX_KEY = {0: 0xFF, 2: 0xFFFF, 4: 0xFFFF, 6: 0xFFFF,
+                 12: 0x10FFFF, 13: 0x10FFFF}
+
+
+def _cmap_num_glyphs(font: TTFont, order) -> int:
+    """cmap 参照先判定に使うグリフ数 (証明できなければ TH070)。"""
+    num = len(order) if order is not None \
+        else _declared_num_glyphs(font)
+    if isinstance(num, bool) or not isinstance(num, int) \
+            or not (1 <= num <= 65535):
+        raise ModifyError(
+            TH070,
+            f"cmap の参照先を証明できず maxp.numGlyphs={num!r} "
+            "が不正で構造として読めない")
+    return num
+
+
+def _check_cmap_raw_subtable(chunk: bytes, num_glyphs: int,
+                             label: str) -> None:
+    """生 cmap サブテーブル1件の参照先 gid を TH070 で止める
+    (compiler80)。chunk はサブテーブル先頭から cmap 末尾まで
+    で、長さ欄で切り取る。gid=0 (.notdef・欠落) は従来どおり
+    受理する。"""
+    if len(chunk) < 2:
+        raise ModifyError(
+            TH070, f"{label} が切断され構造として読めない")
+    fmt = struct.unpack(">H", chunk[:2])[0]
+    if fmt not in _CMAP_FORMATS:
+        raise ModifyError(
+            TH070,
+            f"{label} 形式{fmt} は参照先を証明できず構造として"
+            "読めない")
+    label = f"{label} 形式{fmt}"
+    if fmt in (12, 13):
+        if len(chunk) < 16:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        length = struct.unpack(">I", chunk[4:8])[0]
+    elif fmt == 14:
+        if len(chunk) < 10:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        length = struct.unpack(">I", chunk[2:6])[0]
+    else:
+        if len(chunk) < 6:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        length = struct.unpack(">H", chunk[2:4])[0]
+    if length < _CMAP_HEADER_LEN[fmt] or length > len(chunk):
+        raise ModifyError(
+            TH070,
+            f"{label} サブテーブル長 {length}B が切断され構造"
+            "として読めない")
+    chunk = chunk[:length]
+
+    def check_gid(gid: int, code: int) -> None:
+        if gid and gid >= num_glyphs:
+            raise ModifyError(
+                TH070,
+                f"{label} の参照先 gid={gid} (コード {code:#x}) "
+                f"が maxp.numGlyphs={num_glyphs} の範囲外で"
+                "構造として読めない")
+
+    if fmt == 0:
+        if length != 262:
+            raise ModifyError(
+                TH070,
+                f"{label} サブテーブル長 {length}B が固定長262B"
+                "でなく構造として読めない")
+        for code, gid in enumerate(chunk[6:]):
+            check_gid(gid, code)
+    elif fmt == 2:
+        if length < 6 + 512 + 8:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        keys = struct.unpack(">256H", chunk[6:518])
+        if any(key % 8 for key in keys):
+            raise ModifyError(
+                TH070,
+                f"{label} の subHeaderKeys が8の倍数でなく"
+                "参照先を証明できず構造として読めない")
+        count = max(keys) // 8 + 1
+        if length < 518 + 8 * count:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        for i in range(count):
+            first, entries, delta, range_offset = struct.unpack(
+                ">HHhH", chunk[518 + 8 * i:526 + 8 * i])
+            if first + entries > 256:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の subHeader{i} の範囲 "
+                    f"{first}..{first + entries - 1} が1バイト"
+                    "範囲外で構造として読めない")
+            if not entries:
+                continue
+            start = 518 + 8 * i + 6 + range_offset
+            if start + 2 * entries > length:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の subHeader{i} の "
+                    "glyphIndexArray が切断され構造として"
+                    "読めない")
+            words = struct.unpack(
+                f">{entries}H", chunk[start:start + 2 * entries])
+            for j, word in enumerate(words):
+                gid = 0 if not word else (word + delta) & 0xFFFF
+                check_gid(gid, first + j)
+    elif fmt == 4:
+        if length < 14 or length % 2:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        seg_count_x2 = struct.unpack(">H", chunk[6:8])[0]
+        if not seg_count_x2 or seg_count_x2 % 2:
+            raise ModifyError(
+                TH070,
+                f"{label} の segCountX2={seg_count_x2} が不正で"
+                "構造として読めない")
+        seg_count = seg_count_x2 // 2
+        if length < 16 + 8 * seg_count:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        end_codes = struct.unpack(
+            f">{seg_count}H", chunk[14:14 + 2 * seg_count])
+        start_codes = struct.unpack(
+            f">{seg_count}H",
+            chunk[16 + 2 * seg_count:16 + 4 * seg_count])
+        deltas = struct.unpack(
+            f">{seg_count}h",
+            chunk[16 + 4 * seg_count:16 + 6 * seg_count])
+        range_offsets = struct.unpack(
+            f">{seg_count}H",
+            chunk[16 + 6 * seg_count:16 + 8 * seg_count])
+        glyph_array = chunk[16 + 8 * seg_count:]
+        words = struct.unpack(
+            f">{len(glyph_array) // 2}H", glyph_array) \
+            if glyph_array else ()
+        if start_codes[-1] != 0xFFFF or end_codes[-1] != 0xFFFF:
+            raise ModifyError(
+                TH070,
+                f"{label} の最終セグメントが 0xffff..0xffff "
+                "でなく末尾の対応が黙って捨てられ構造として"
+                "読めない")
+        for i in range(seg_count):
+            start, end = start_codes[i], end_codes[i]
+            delta, range_offset = deltas[i], range_offsets[i]
+            if start > end or (i and start <= end_codes[i - 1]):
+                raise ModifyError(
+                    TH070,
+                    f"{label} のセグメント{i} の範囲 "
+                    f"{start:#x}..{end:#x} が不正または重なり"
+                    "構造として読めない")
+            if not range_offset:
+                for code in range(start, end + 1):
+                    check_gid((code + delta) & 0xFFFF, code)
+            else:
+                if range_offset % 2:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} のセグメント{i} の "
+                        f"idRangeOffset={range_offset} が奇数で"
+                        "構造として読めない")
+                first_index = range_offset // 2 + i - seg_count
+                last_index = first_index + (end - start)
+                if first_index < 0 or last_index >= len(words):
+                    raise ModifyError(
+                        TH070,
+                        f"{label} のセグメント{i} の "
+                        "glyphIndexArray 参照が範囲外で構造"
+                        "として読めない")
+                for j in range(end - start + 1):
+                    word = words[first_index + j]
+                    gid = 0 if not word \
+                        else (word + delta) & 0xFFFF
+                    check_gid(gid, start + j)
+    elif fmt == 6:
+        if length < 10:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        first, entries = struct.unpack(">HH", chunk[6:10])
+        if first + entries > 0x10000:
+            raise ModifyError(
+                TH070,
+                f"{label} の範囲 {first:#x}.."
+                f"{first + entries - 1:#x} がBMP範囲外で構造"
+                "として読めない")
+        if length < 10 + 2 * entries:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        words = struct.unpack(
+            f">{entries}H", chunk[10:10 + 2 * entries]) \
+            if entries else ()
+        for j, gid in enumerate(words):
+            check_gid(gid, first + j)
+    elif fmt in (12, 13):
+        n_groups = struct.unpack(">I", chunk[12:16])[0]
+        if length != 16 + 12 * n_groups:
+            raise ModifyError(
+                TH070,
+                f"{label} サブテーブル長 {length}B が "
+                f"nGroups={n_groups} から定まる"
+                f"{16 + 12 * n_groups}B と一致せず構造として"
+                "読めない")
+        prev_end = -1
+        for i in range(n_groups):
+            start, end, gid = struct.unpack(
+                ">III", chunk[16 + 12 * i:28 + 12 * i])
+            if start > end or end > 0x10FFFF or start <= prev_end:
+                raise ModifyError(
+                    TH070,
+                    f"{label} のグループ{i} の範囲 "
+                    f"{start:#x}..{end:#x} が不正または重なり"
+                    "構造として読めない")
+            prev_end = end
+            max_gid = gid if fmt == 13 else gid + (end - start)
+            if max_gid and max_gid >= num_glyphs:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の参照先 gid={gid}..{max_gid} "
+                    f"(コード {start:#x}..{end:#x}) が "
+                    f"maxp.numGlyphs={num_glyphs} の範囲外で"
+                    "構造として読めない")
+    else:  # fmt == 14
+        n_records = struct.unpack(">I", chunk[6:10])[0]
+        if length < 10 + 11 * n_records:
+            raise ModifyError(
+                TH070, f"{label} が切断され構造として読めない")
+        for i in range(n_records):
+            pos = 10 + 11 * i
+            selector = int.from_bytes(chunk[pos:pos + 3], "big")
+            if selector > 0x10FFFF:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の varSelector={selector:#x} が"
+                    "範囲外で構造として読めない")
+            default_offset, non_default_offset = struct.unpack(
+                ">II", chunk[pos + 3:pos + 11])
+            if default_offset:
+                if default_offset < 10 \
+                        or default_offset + 4 > length:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の defaultUVSOffset が範囲外で"
+                        "構造として読めない")
+                count = struct.unpack(
+                    ">I", chunk[default_offset:
+                                default_offset + 4])[0]
+                if default_offset + 4 + 4 * count > length:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の default UVS 範囲が切断され"
+                        "構造として読めない")
+                for j in range(count):
+                    rec = default_offset + 4 + 4 * j
+                    uv = int.from_bytes(chunk[rec:rec + 3], "big")
+                    if uv + chunk[rec + 3] > 0x10FFFF:
+                        raise ModifyError(
+                            TH070,
+                            f"{label} の default UVS 範囲 "
+                            f"{uv:#x}..{uv + chunk[rec + 3]:#x} "
+                            "が範囲外で構造として読めない")
+            if non_default_offset:
+                if non_default_offset < 10 \
+                        or non_default_offset + 4 > length:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の nonDefaultUVSOffset が範囲外"
+                        "で構造として読めない")
+                count = struct.unpack(
+                    ">I", chunk[non_default_offset:
+                                non_default_offset + 4])[0]
+                if non_default_offset + 4 + 5 * count > length:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の non-default UVS 対応が切断"
+                        "され構造として読めない")
+                for j in range(count):
+                    rec = non_default_offset + 4 + 5 * j
+                    uv = int.from_bytes(chunk[rec:rec + 3], "big")
+                    if uv > 0x10FFFF:
+                        raise ModifyError(
+                            TH070,
+                            f"{label} の UV={uv:#x} が範囲外で"
+                            "構造として読めない")
+                    gid = struct.unpack(
+                        ">H", chunk[rec + 3:rec + 5])[0]
+                    check_gid(gid, uv)
+
+
+def _check_cmap_raw(raw, num_glyphs: int) -> None:
+    """生 cmap テーブル全体の参照先 gid を TH070 で止める
+    (compiler80)。lazy テーブルを実体化しない。"""
+    if not isinstance(raw, (bytes, bytearray)):
+        raise ModifyError(
+            TH070, "cmap テーブルがバイト列でなく構造として読めない")
+    raw = bytes(raw)
+    if len(raw) < 4:
+        raise ModifyError(
+            TH070,
+            f"cmap テーブル長 {len(raw)}B が切断され構造として"
+            "読めない")
+    _version, n_tables = struct.unpack(">HH", raw[:4])
+    if 4 + 8 * n_tables > len(raw):
+        raise ModifyError(
+            TH070,
+            f"cmap テーブル長 {len(raw)}B に対しサブテーブル"
+            f"記録 {n_tables} 件が切断され構造として読めない")
+    seen_offsets = set()
+    for i in range(n_tables):
+        platform, encoding, offset = struct.unpack(
+            ">HHI", raw[4 + 8 * i:12 + 8 * i])
+        if offset < 4 + 8 * n_tables or offset >= len(raw):
+            raise ModifyError(
+                TH070,
+                f"cmap サブテーブル記録{i} の offset={offset} が"
+                "範囲外で構造として読めない")
+        if offset in seen_offsets:
+            continue    # 同一サブテーブルの共有記録
+        seen_offsets.add(offset)
+        _check_cmap_raw_subtable(
+            raw[offset:], num_glyphs,
+            f"cmap サブテーブル (platform={platform}, "
+            f"encoding={encoding})")
+
+
+def _check_cmap_dict(fmt: int, cmap: dict, order_set: set,
+                     label: str) -> None:
+    """実体化済み cmap 辞書のキー形と参照先名を TH070 で
+    止める (compiler80)。"""
+    max_key = _CMAP_MAX_KEY[fmt]
+    min_key = max_key_seen = None
+    for code, name in cmap.items():
+        if isinstance(code, bool) or not isinstance(code, int) \
+                or not (0 <= code <= max_key):
+            raise ModifyError(
+                TH070,
+                f"{label} のキー {code!r} が不正 "
+                f"(0..{max_key:#x} の整数でなければならない) "
+                "で構造として読めない")
+        if not isinstance(name, str) or name not in order_set:
+            raise ModifyError(
+                TH070,
+                f"{label} の参照先グリフ名 {name!r} "
+                f"(コード {code:#x}) が glyphOrder になく"
+                "構造として読めない")
+        min_key = code if min_key is None else min(min_key, code)
+        max_key_seen = code if max_key_seen is None \
+            else max(max_key_seen, code)
+    if fmt == 6 and min_key is not None \
+            and max_key_seen - min_key + 1 > 0xFFFF:
+        raise ModifyError(
+            TH070,
+            f"{label} のコード範囲 {min_key:#x}.."
+            f"{max_key_seen:#x} が entryCount 欄へ書けず構造"
+            "として読めない")
+
+
+def _check_cmap_uvs(uvs_dict: dict, order_set: set,
+                    label: str) -> None:
+    """実体化済み形式14 uvsDict の形と参照先名を TH070 で
+    止める (compiler80)。"""
+    for selector, entries in uvs_dict.items():
+        if isinstance(selector, bool) \
+                or not isinstance(selector, int) \
+                or not (0 <= selector <= 0x10FFFF):
+            raise ModifyError(
+                TH070,
+                f"{label} の uvsDict キー {selector!r} が不正で"
+                "構造として読めない")
+        if not isinstance(entries, (list, tuple)):
+            raise ModifyError(
+                TH070,
+                f"{label} の uvsDict[{selector:#x}] が列でなく"
+                "構造として読めない")
+        for entry in entries:
+            if not isinstance(entry, (list, tuple)) \
+                    or len(entry) != 2:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の uvsDict 項目 {entry!r} が"
+                    "(UV, グリフ名) 対でなく構造として読めない")
+            uv, name = entry
+            if isinstance(uv, bool) or not isinstance(uv, int) \
+                    or not (0 <= uv <= 0x10FFFF):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の UV={uv!r} が不正で構造として"
+                    "読めない")
+            if name is not None and (not isinstance(name, str)
+                                     or name not in order_set):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の参照先グリフ名 {name!r} "
+                    f"(UV {uv:#x}) が glyphOrder になく構造"
+                    "として読めない")
+
+
+def _check_cmap_materialized(font: TTFont, table, order) -> None:
+    """実体化済み cmap テーブルの参照先を TH070 で止める
+    (compiler80)。
+
+    サブテーブルは、未展開の生データ (data) を保持する形と
+    展開済み cmap 辞書 (形式14は uvsDict) の形がある。前者は
+    生バイト列として、後者は参照先名がグリフ順にあることで
+    判定する。属性は __dict__ から直接読む: getattr は
+    fontTools の遅延展開を起こし、バイト保持を壊すためである。
+    DefaultTable へ生バイト列を入れた形 (fullfont 等の構築
+    経路) も生 cmap として判定する。
+    """
+    missing = object()
+    table_dict = getattr(table, "__dict__", None)
+    if not isinstance(table_dict, dict):
+        raise ModifyError(
+            TH070, "cmap テーブルが構造として読めない")
+    if not isinstance(table, table__c_m_a_p):
+        raw = table_dict.get("data", missing)
+        if "tables" not in table_dict \
+                and isinstance(raw, (bytes, bytearray)):
+            _check_cmap_raw(raw, _cmap_num_glyphs(font, order))
+            return
+        raise ModifyError(
+            TH070,
+            "cmap テーブルがサブテーブル列でも生バイト列でも"
+            "なく構造として読めない")
+    if "data" in table_dict:
+        raise ModifyError(
+            TH070,
+            "cmap.data がサブテーブル列と併存し保存時に黙って"
+            "無視され構造として読めない")
+    version = table_dict.get("tableVersion", missing)
+    if isinstance(version, bool) or not isinstance(version, int) \
+            or not (0 <= version <= 0xFFFF):
+        raise ModifyError(
+            TH070,
+            f"cmap.tableVersion="
+            f"{'なし' if version is missing else repr(version)} "
+            "が不正で構造として"
+            "読めない")
+    subtables = table_dict.get("tables", missing)
+    if not isinstance(subtables, list):
+        raise ModifyError(
+            TH070,
+            "cmap.tables が列でなく構造として読めない")
+
+    # (種別, 形式, ラベル, 生チャンク|cmap辞書, サブテーブル辞書)
+    states = []
+    for index, subtable in enumerate(subtables):
+        sub_dict = getattr(subtable, "__dict__", None)
+        if not isinstance(sub_dict, dict):
+            raise ModifyError(
+                TH070,
+                f"cmap サブテーブル{index} が構造として読めない")
+        fmt = sub_dict.get("format", missing)
+        if isinstance(fmt, bool) or not isinstance(fmt, int) \
+                or fmt not in _CMAP_FORMATS:
+            raise ModifyError(
+                TH070,
+                f"cmap サブテーブル{index} 形式{fmt!r} は"
+                "参照先を証明できず構造として読めない")
+        if not isinstance(subtable, cmap_classes[fmt]):
+            raise ModifyError(
+                TH070,
+                f"cmap サブテーブル{index} の形式{fmt} と"
+                "クラスが一致せず保存時に化けるため構造として"
+                "読めない")
+        label = f"cmap サブテーブル{index} 形式{fmt}"
+        for field in ("platformID", "platEncID"):
+            value = sub_dict.get(field, missing)
+            if isinstance(value, bool) \
+                    or not isinstance(value, int) \
+                    or not (0 <= value <= 0xFFFF):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {field}={value!r} が不正で"
+                    "構造として読めない")
+        language = sub_dict.get("language", missing)
+        max_language = 0xFFFFFFFF if fmt in (12, 13) else 0xFFFF
+        if not (fmt == 14 and language is None) and (
+                isinstance(language, bool)
+                or not isinstance(language, int)
+                or not (0 <= language <= max_language)):
+            raise ModifyError(
+                TH070,
+                f"{label} の language={language!r} が不正で"
+                "構造として読めない")
+        data = sub_dict.get("data", missing)
+        if data is missing:
+            raise ModifyError(
+                TH070,
+                f"{label} に data がなく構造として読めない")
+        if data:
+            if not isinstance(data, (bytes, bytearray)):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の data がバイト列でなく構造として"
+                    "読めない")
+            if "cmap" in sub_dict or "uvsDict" in sub_dict:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の data と cmap 辞書が併存し"
+                    "どちらが正か定まらず構造として読めない")
+            length = sub_dict.get("length", missing)
+            if isinstance(length, bool) \
+                    or not isinstance(length, int) \
+                    or length != _CMAP_HEADER_LEN[fmt] + len(data):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の length={length!r} が data 長"
+                    f"{len(data)}B と一致せず構造として読めない")
+            if fmt in (12, 13):
+                reserved = sub_dict.get("reserved", missing)
+                n_groups = sub_dict.get("nGroups", missing)
+                if isinstance(reserved, bool) \
+                        or not isinstance(reserved, int) \
+                        or not (0 <= reserved <= 0xFFFF) \
+                        or isinstance(n_groups, bool) \
+                        or not isinstance(n_groups, int) \
+                        or n_groups < 0:
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の reserved/nGroups が不正で"
+                        "構造として読めない")
+                chunk = struct.pack(
+                    ">HHIII", fmt, reserved, length, language,
+                    n_groups) + bytes(data)
+            elif fmt == 14:
+                n_records = sub_dict.get(
+                    "numVarSelectorRecords", missing)
+                if isinstance(n_records, bool) \
+                        or not isinstance(n_records, int) \
+                        or not (0 <= n_records <= 0xFFFFFFFF):
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の numVarSelectorRecords="
+                        f"{n_records!r} が不正で構造として"
+                        "読めない")
+                chunk = struct.pack(
+                    ">HII", fmt, length, n_records) + bytes(data)
+            elif fmt == 0:
+                chunk = struct.pack(
+                    ">HHH", 0, 262, language) + bytes(data)
+            else:
+                chunk = struct.pack(
+                    ">HHH", fmt, length, language) + bytes(data)
+            states.append(("raw", fmt,
+                           f"cmap サブテーブル{index}",
+                           chunk, sub_dict))
+        else:
+            if data is not None and data != b"":
+                raise ModifyError(
+                    TH070,
+                    f"{label} の data={data!r} が不正で構造"
+                    "として読めない")
+            cmap = sub_dict.get("cmap", missing)
+            if not isinstance(cmap, dict):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の cmap が辞書でなく構造として"
+                    "読めない")
+            states.append(("dict", fmt, label, cmap, sub_dict))
+
+    # 同一辞書の共有は同一形式の記録共有でのみ正規であり、
+    # 形式が違うと保存時の重複排除で後方が黙って消える。
+    shared: dict[int, int] = {}
+    for kind, fmt, label, payload, _sub_dict in states:
+        if kind != "dict":
+            continue
+        if id(payload) in shared and shared[id(payload)] != fmt:
+            raise ModifyError(
+                TH070,
+                f"{label} の cmap 辞書が形式"
+                f"{shared[id(payload)]} のサブテーブルと共有"
+                "され保存時に黙って消えるため構造として"
+                "読めない")
+        shared[id(payload)] = fmt
+
+    if order is None and any(kind == "dict"
+                             for kind, *_rest in states):
+        # 辞書形の参照先名はグリフ順なしには証明できない。
+        # cmap が既に実体化している形でのみ順を導出する
+        # (lazy 生 cmap は導出せず生 gid で判定する)。
+        try:
+            order = font.getGlyphOrder()
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                f"cmap の参照先を証明できず glyphOrder が"
+                f"導出できず構造として読めない: {e}") from e
+        if not isinstance(order, (list, tuple)) or any(
+                not isinstance(name, str) for name in order):
+            raise ModifyError(
+                TH070,
+                "cmap の参照先を証明できず glyphOrder が"
+                "グリフ名の列でなく構造として読めない")
+    num_glyphs = _cmap_num_glyphs(font, order)
+    order_set = set(order) if order is not None else set()
+    for kind, fmt, label, payload, sub_dict in states:
+        if kind == "raw":
+            _check_cmap_raw_subtable(payload, num_glyphs, label)
+        elif fmt == 14:
+            if payload:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の cmap 辞書が空でなく保存時に"
+                    "黙って無視され構造として読めない")
+            uvs_dict = sub_dict.get("uvsDict", object())
+            if not isinstance(uvs_dict, dict):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の uvsDict が辞書でなく構造として"
+                    "読めない")
+            _check_cmap_uvs(uvs_dict, order_set, label)
+        else:
+            _check_cmap_dict(fmt, payload, order_set, label)
+
+
+def _check_cmap_references(font: TTFont, order) -> None:
+    """cmap の参照先欠落・形不正を TH070 で止める
+    (compiler80)。
+
+    compiler79 は逆引きキャッシュの陳腐化を閉じたが、cmap
+    自体の参照先は残FAILだった。実測 (是正前): 生形式12で
+    gid=99・3 (numGlyphs=3) を指すファイルは全入口を素通り
+    し、出力で U+0041 が存在しない glyph00099・glyph00003
+    を指した。形式0・2・4 (idDelta・glyphIndexArray)・6・
+    13・14 (non-default UVS) の範囲外 gid も同様に
+    glyphNNNNN 名として黙って出力され、形式12のグループ
+    範囲で末尾だけ範囲外になる形、形式4の最終セグメント
+    以外・重なるセグメント・切断・記録 offset 範囲外・
+    形式8/10/未知形式は黙った対応消失か未捕捉例外となった。
+    直接 TTFont の実体化済み辞書で参照先名が無い・空・
+    非文字列の形は保存時に未捕捉 KeyError、キー形不正
+    (文字列・None・負・形式容量超過) は未捕捉例外、
+    bool/float キーは黙って別コードへ化け、形式12の
+    U+110000 キーは不正なコードのまま出力された。
+    cmap.tables・サブテーブル欄・形式とクラスの不一致・
+    data と辞書の併存・形式違いの辞書共有も未捕捉例外か
+    黙った消失・化けとなった。
+
+    参照先が無い対応は補完すれば文字が黙って別グリフへ
+    化けるため、修復せず構造として読めない入力として
+    TH070 とする (仕様5.7.1.4節、compiler62〜79 と同扱い。
+    新規診断コードなし)。判定は、生 cmap (lazy・未展開
+    サブテーブル・DefaultTable 生バイト列) では形式
+    0・2・4・6・12・13・14 の全参照 gid が 0 か
+    numGlyphs 未満であることと、参照先を特定するのに要る
+    構造 (記録・長さ・セグメント/グループの単調性・配列
+    範囲) が読めること、実体化済み辞書ではキーが形式容量
+    内の整数で参照先名がグリフ順にあること (形式14は
+    uvsDict) である。判定は _check_glyph_order 内で全入口
+    (open_input・make_plan・apply_modify・plan_bases・
+    generate_payload・program_from_source) 共通に行い、
+    make_plan 後破壊・make_plan 迂回でも部分変更前に止める。
+    未実体化の lazy 入力は cmap・post を実体化せず生
+    バイト列だけを見る。辞書形でグリフ順が未導出の形だけ
+    順を導出して確かめる (cmap 実体化済みのためバイト保持
+    の対象外)。一方、gid=0・.notdef への対応、空の cmap・
+    空辞書、重複した記録・同一形式の辞書共有、形式6の
+    末尾余分バイト、cmap 版数・reserved・searchRange 等の
+    参照先と無関係な欄、サロゲート範囲のコードは既存受理
+    として維持する。正常入力の生成バイトは不変である
+    (システムの glyf フォント1,844件は生 cmap の全参照
+    gid・セグメント/グループ構造が本判定を通る)。
+    """
+    tables = getattr(font, "tables", None)
+    if isinstance(tables, dict) and tables.get("cmap") is not None:
+        table = tables["cmap"]
+    elif isinstance(font, dict) and font.get("cmap") is not None:
+        table = font["cmap"]
+    else:
+        # lazy テーブルは tables にキーが無い形が正常であり、
+        # 有無は reader 側で判定する。明示的に None を置いた
+        # 形も生バイト列が読めなければ TH070 とする。
+        explicit_none = (isinstance(tables, dict)
+                         and "cmap" in tables) or (
+                             isinstance(font, dict)
+                             and "cmap" in font)
+        try:
+            present = "cmap" in font
+        except Exception:
+            present = False
+        if not present and not explicit_none:
+            return    # cmap 欠落は必須テーブル検査の担当
+        table = None
+    if table is None:
+        _table, raw = _table_state(font, "cmap")
+        if raw is None:
+            raise ModifyError(
+                TH070,
+                "cmap テーブルが読めず構造として読めない")
+        _check_cmap_raw(raw, _cmap_num_glyphs(font, order))
+        return
+    _check_cmap_materialized(font, table, order)
+
+
 def _check_glyph_order(font: TTFont) -> None:
-    """glyphOrder キャッシュ・post 一時属性の形と逆引き
-    キャッシュの陳腐化の不正を TH070 で止める
-    (compiler78/79)。
+    """glyphOrder キャッシュ・post 一時属性の形、逆引き
+    キャッシュの陳腐化、cmap の参照先欠落の不正を TH070 で
+    止める (compiler78/79/80)。
 
     compiler75 はキャッシュ済み glyphOrder の型と件数、
     compiler76 は post 形式別内容 (追加名の空・標準名との
@@ -1821,7 +2523,11 @@ def _check_glyph_order(font: TTFont) -> None:
     キャッシュ _reverseGlyphOrderDict が存在する場合は
     上記のグリフ順と完全一致すること (順が未導出なら
     証明不能として拒否) も同じ判定に含めた
-    (_check_reverse_glyph_order)。
+    (_check_reverse_glyph_order)。compiler80 で、cmap の
+    参照先欠落・形不正も同じ判定に含めた
+    (_check_cmap_references。順が未導出の早期復帰路でも
+    生 cmap は numGlyphs で、辞書形は導出した順で判定し、
+    導出が起きた場合は順そのものも再判定する)。
     """
     tables = getattr(font, "tables", None)
     post_table = tables.get("post") \
@@ -1837,6 +2543,9 @@ def _check_glyph_order(font: TTFont) -> None:
             # キャッシュだけ手で置かれた形は証明できない
             # ため TH070 (compiler79、実体化はしない)。
             _check_reverse_glyph_order(font, None, label)
+            _check_cmap_references(font, None)
+            if getattr(font, "glyphOrder", missing) is not missing:
+                _check_glyph_order(font)
             return
         order = getattr(post_table, "glyphOrder", missing)
         label = "post.glyphOrder"
@@ -1851,10 +2560,18 @@ def _check_glyph_order(font: TTFont) -> None:
                 # 形式3.0 の正常な一時状態。逆引きキャッシュ
                 # だけがある形は証明できないため TH070。
                 _check_reverse_glyph_order(font, None, label)
+                _check_cmap_references(font, None)
+                if getattr(font, "glyphOrder", missing) \
+                        is not missing:
+                    _check_glyph_order(font)
                 return
             if not isinstance(fmt, float) \
                     or fmt not in (1.0, 2.0, 3.0, 4.0):
                 _check_reverse_glyph_order(font, None, label)
+                _check_cmap_references(font, None)
+                if getattr(font, "glyphOrder", missing) \
+                        is not missing:
+                    _check_glyph_order(font)
                 return    # formatType の形・値は compiler72 へ
             raise ModifyError(
                 TH070,
@@ -1920,6 +2637,8 @@ def _check_glyph_order(font: TTFont) -> None:
     # compiler79: 逆引きキャッシュの陳腐化も TH070 とする
     # (順そのものの不正を先に報告するため末尾で見る)。
     _check_reverse_glyph_order(font, order, label)
+    # compiler80: cmap の参照先欠落・形不正も TH070 とする。
+    _check_cmap_references(font, order)
 
 
 def _check_materialized_metrics(font: TTFont,
