@@ -370,10 +370,12 @@ def main() -> int:
              f'asm {{ PUSHB[0] 0; SHP[1]; }} }} '
              f'return 1; }} }} glyph("A") {{ compute '
              f'{{ var y: int = f(); }} {ALIGN} }}', ['TH115']),
+            # compiler81: prep の SHP 点は twilight (ZP2=0)。
             ('prep文脈持越し均衡',
              f'prep {{ unsafe(AllowStackGlitch) '
              f'{{ asm {{ PUSHB[0] 2; SLOOP[]; }} '
-             f'asm {{ PUSHB[1] 0, 1; SHP[1]; }} }} }} '
+             f'asm {{ PUSHB[0] 0; SZP2[]; PUSHB[1] 0, 1; '
+             f'SHP[1]; }} }} }} '
              f'glyph("A") {{ {ALIGN} }}', [])]:
         check(f"状態遷移: {name}", codes(src) == want,
               f"({codes(src)})")

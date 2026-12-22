@@ -84,6 +84,11 @@ SHP1 = wrap("PUSHB[0] 0; SHP[1];")
 # loop=2 となり SHP 1点がリークする。
 ODD = wrap("PUSHB[0] 100; ODD[]; PUSHB[0] 1; ADD[]; "
            "SLOOP[]; PUSHB[0] 0; SHP[1];")
+# compiler81: prep にはゾーン1の点がないため、prep 内の
+# ODD は SHP の点を twilight (ZP2=0) に置く。
+ODD_PREP = wrap("PUSHB[0] 0; SZP2[]; PUSHB[0] 100; ODD[]; "
+                "PUSHB[0] 1; ADD[]; SLOOP[]; PUSHB[0] 0; "
+                "SHP[1];")
 EVEN = wrap("PUSHB[0] 100; EVEN[]; SLOOP[]; "
             "PUSHB[0] 0; SHP[1];")
 ROFF = wrap("ROFF[];")
@@ -112,7 +117,7 @@ def main() -> int:
             ('glyph単独EVEN',
              f'glyph("A") {{ {EVEN} {ALIGN} }}'),
             ('prep単独ODD',
-             f'prep {{ {ODD} }} glyph("A") {{ {ALIGN} }}'),
+             f'prep {{ {ODD_PREP} }} glyph("A") {{ {ALIGN} }}'),
             ('fn単独ODD',
              f'fpgm {{ fn h() -> int {{ {ODD} return 1; }} }} '
              f'glyph("A") {{ compute {{ var z: int = h(); }} '
@@ -179,7 +184,7 @@ def main() -> int:
     # --- Modify: モード別入口証明 ---
     glyph_odd = f'glyph("H") {{ {ODD} {MALIGN} }}'
     glyph_shp = f'glyph("H") {{ {SHP1} {MALIGN} }}'
-    prep_odd = f'prep {{ {ODD} }} glyph("H") {{ {MALIGN} }}'
+    prep_odd = f'prep {{ {ODD_PREP} }} glyph("H") {{ {MALIGN} }}'
     fn_odd = (f'fpgm {{ fn h() -> int {{ {ODD} return 1; }} }} '
               f'glyph("H") {{ compute {{ var z: int = h(); }} '
               f'{MALIGN} }}')
@@ -272,8 +277,8 @@ def main() -> int:
             ('単独ODD', f'glyph("A") {{ {ODD} {ALIGN} }}',
              '05ce03fc56a0bc1f'),
             ('prep単独ODD',
-             f'prep {{ {ODD} }} glyph("A") {{ {ALIGN} }}',
-             '68d4dd14f2ac74b5'),
+             f'prep {{ {ODD_PREP} }} glyph("A") {{ {ALIGN} }}',
+             '4cb1d897232965a9'),
             ('fn単独ODD',
              f'fpgm {{ fn h() -> int {{ {ODD} return 1; }} }} '
              f'glyph("A") {{ compute {{ var z: int = h(); }} '

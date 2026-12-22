@@ -279,8 +279,11 @@ def main() -> int:
                               'PUSHB[0] 5; MIN[]; GC[0]; '
                               'POP[];'),
                     6)
-    expect_twilight('正常: ZP=1 区間[0,65535] GC は非計上',
-                    glyph_asm(f'{DYN65535} GC[0]; POP[];'), 0)
+    # compiler81: ゾーン1直接点の値域未証明は TH025
+    # (旧期待は残FAIL固定の非計上受理)。
+    check('compiler81: ZP=1 区間[0,65535] GC は TH025',
+          glyph_asm(f'{DYN65535} GC[0]; POP[];').codes
+          == ['TH025'])
     # 負・無界は本弾の対象外だったが、compiler77 で
     # 直接参照分を閉じ TH109 とした (旧期待の変更は
     # この2件のみ。詳細は test_compiler77_k05b.py)。
@@ -366,10 +369,6 @@ def main() -> int:
              f'MPPEM[]; {C65534} MIN[]; SRP1[]; PUSHB[0] 0; '
              f'SZP0[]; PUSHB[0] 0; SHP[1]; }} }} {ALIGN} }}',
              'cca47f8be0e232c2'),
-            ('ZP=1 区間[0,65535] GC',
-             'glyph("A") { unsafe(AllowStackGlitch) { asm { '
-             f'{DYN65535} GC[0]; POP[]; }} }} {ALIGN} }}',
-             'ff198c7ab2ff42f4'),
     ]:
         r = fullpath.compile_source(src)
         got = hashlib.sha256(r.font_bytes or b'').hexdigest()

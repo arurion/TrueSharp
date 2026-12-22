@@ -90,6 +90,11 @@ SHP1 = wrap("PUSHB[0] 0; SHP[1];")
 # loop=2 となり SHP 1点がリークする。
 ODD = wrap("PUSHB[0] 100; ODD[]; PUSHB[0] 1; ADD[]; "
            "SLOOP[]; PUSHB[0] 0; SHP[1];")
+# compiler81: prep にはゾーン1の点がないため、prep 内の
+# ODD は SHP の点を twilight (ZP2=0) に置く。
+ODD_PREP = wrap("PUSHB[0] 0; SZP2[]; PUSHB[0] 100; ODD[]; "
+                "PUSHB[0] 1; ADD[]; SLOOP[]; PUSHB[0] 0; "
+                "SHP[1];")
 EVEN = wrap("PUSHB[0] 100; EVEN[]; SLOOP[]; "
             "PUSHB[0] 0; SHP[1];")
 FB = wrap("PUSHB[0] 0; SZPS[];")
@@ -174,7 +179,7 @@ def main() -> int:
              f'{{ var z: int = h(); }} {ALIGN} }}'),
             ('prep内呼出_ODD',
              f'fpgm {{ {F} }} prep '
-             f'{{ var y: int = f(); {ODD} }} '
+             f'{{ var y: int = f(); {ODD_PREP} }} '
              f'glyph("A") {{ {ALIGN} }}'),
             ('呼出_SHP1_ODD第二',
              glyph(CALL + ' ' + SHP1)),
@@ -346,9 +351,9 @@ def main() -> int:
              f'{ODD} {ALIGN} }}', '0ea53a37be64596f'),
             ('prep呼出_ODD',
              f'fpgm {{ {F} }} prep '
-             f'{{ var y: int = f(); {ODD} }} '
+             f'{{ var y: int = f(); {ODD_PREP} }} '
              f'glyph("A") {{ {ALIGN} }}',
-             '092022911287f401'),
+             'd0281fcd4991cb2e'),
             ('fn呼出_ODD',
              f'fpgm {{ {F} fn h() -> int '
              f'{{ var y: int = f(); {ODD} return y; }} }} '

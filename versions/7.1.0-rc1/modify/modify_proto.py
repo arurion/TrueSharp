@@ -891,6 +891,162 @@ def _table_state_prefix(font: TTFont, tag: str, prefix_len: int):
     return None, entry.length, prefix
 
 
+def _glyf_raw_source(font: TTFont):
+    """生 glyf の (長さ, 生バイト列|None, reader項目|None)。
+
+    DefaultTable 等で生バイト列を持つ実体化済み glyf は
+    その長さを使い、それ以外は reader の宣言長を正と
+    する。実体化済み glyf でも reader が残っていれば宣言
+    長で loca の両端を判定する (compiler81。glyf 実体化の
+    有無で結果が変わる形を止めるため)。reader も生バイト
+    列も無い構築形 (stub・一から組んだ TTFont) では長さ
+    を証明できないため (None, None, None) とし、loca 値の
+    形・単調性・先頭だけを判定する。
+    """
+    tables = getattr(font, "tables", None)
+    glyf_table = tables.get("glyf") \
+        if isinstance(tables, dict) else None
+    if glyf_table is None and isinstance(font, dict):
+        glyf_table = font.get("glyf")
+    if glyf_table is not None:
+        data = getattr(glyf_table, "__dict__", {}).get("data")
+        if isinstance(data, (bytes, bytearray)):
+            return len(data), data, None
+    reader = getattr(font, "reader", None)
+    entry = getattr(reader, "tables", {}).get("glyf") \
+        if reader is not None else None
+    if entry is not None:
+        length = getattr(entry, "length", None)
+        if isinstance(length, int) and length >= 0:
+            return length, None, entry
+    return None, None, None
+
+
+def _glyf_range_nonzero(font: TTFont, source, start: int,
+                        end: int):
+    """生 glyf の [start, end) に非ゼロバイトがあるか。
+
+    読めなければ None。lazy テーブルは実体化せず reader
+    から範囲だけを読む (大きな範囲でも非ゼロが見つかれば
+    そこで止める)。
+    """
+    _length, data, entry = source
+    if data is not None:
+        return any(data[start:end])
+    reader = getattr(font, "reader", None)
+    if entry is None or reader is None:
+        return None
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(entry.offset + start)
+            remaining = end - start
+            while remaining > 0:
+                chunk = reader.file.read(min(remaining, 65536))
+                if not chunk:
+                    return None
+                if any(chunk):
+                    return True
+                remaining -= len(chunk)
+            return False
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return None
+
+
+def _check_loca_values(font: TTFont, values, loc_format: int,
+                       label: str) -> None:
+    """loca の値自体の構造不正を TH070 で止める (compiler81)。
+
+    判定は、値が宣言形式で書ける整数であること (短形式は
+    偶数・131070以下、長形式は uint32。bool・float・文字列
+    は数えない)、単調非減少であること、生 glyf 長が読める
+    場合は loca 区間列が glyf の非ゼロバイト全体を覆う
+    こと (末尾が glyf 長を超えず、先頭より前・末尾より後
+    はゼロパディングのみ。Sazanami Gothic は glyf 末尾に
+    ゼロ4Bを持つ実在形) である。生 glyf 長が読めない
+    構築形では先頭0だけを判定し末尾整合は残FAILとする。
+    空グリフ (隣接値が等しい形)・グリフ間のパディング
+    (区間がグリフデータより長い形)・長形式の奇数
+    オフセット (システムフォントに実在) は既存受理として
+    維持する。区間の中間ずれ (単調性・両端は正しいが
+    グリフ境界がデータ内部と食い違う形) はグリフデータ
+    自体の構造判定であり対象外として残FAILに残す。
+    """
+    for i, value in enumerate(values):
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ModifyError(
+                TH070,
+                f"{label}[{i}]={value!r} が整数でなく"
+                "構造として読めない")
+        if loc_format == 0:
+            if value < 0 or value > 131070 or value % 2:
+                raise ModifyError(
+                    TH070,
+                    f"{label}[{i}]={value} が短形式 loca で"
+                    "書けず (偶数・0..131070) 構造として"
+                    "読めない")
+        elif value < 0 or value > 0xFFFFFFFF:
+            raise ModifyError(
+                TH070,
+                f"{label}[{i}]={value} が長形式 loca で"
+                "書けず (0..4294967295) 構造として読めない")
+    for gid in range(len(values) - 1):
+        if values[gid + 1] < values[gid]:
+            raise ModifyError(
+                TH070,
+                f"gid={gid} の loca 範囲 "
+                f"[{values[gid]}, {values[gid + 1]}) が逆転し"
+                "構造として読めない")
+    source = _glyf_raw_source(font)
+    glyf_len = source[0]
+    if glyf_len is None:
+        if values[0] != 0:
+            raise ModifyError(
+                TH070,
+                f"{label}[0]={values[0]} が0でなく glyf 先頭"
+                f"{values[0]}B がどのグリフにも属さず黙って"
+                "捨てられるため構造として読めない")
+        return
+    if values[-1] > glyf_len:
+        raise ModifyError(
+            TH070,
+            f"{label} 末尾 {values[-1]} が glyf テーブル長 "
+            f"{glyf_len} を超え末尾整合が取れず"
+            "構造として読めない")
+    if values[0] > 0:
+        leading = _glyf_range_nonzero(font, source, 0,
+                                      values[0])
+        if leading is None:
+            raise ModifyError(
+                TH070,
+                "glyf 先頭が読めず loca 先頭整合を証明できず"
+                "構造として読めない")
+        if leading:
+            raise ModifyError(
+                TH070,
+                f"{label}[0]={values[0]} が0でなく glyf 先頭"
+                f"{values[0]}B の非ゼロデータがどのグリフにも"
+                "属さず黙って捨てられるため構造として読めない")
+    if values[-1] < glyf_len:
+        tail = _glyf_range_nonzero(font, source, values[-1],
+                                   glyf_len)
+        if tail is None:
+            raise ModifyError(
+                TH070,
+                "glyf 末尾が読めず loca 末尾整合を証明できず"
+                "構造として読めない")
+        if tail:
+            raise ModifyError(
+                TH070,
+                f"{label} 末尾 {values[-1]} が glyf テーブル長 "
+                f"{glyf_len} より短く、末尾の非ゼロ glyf "
+                f"データ {glyf_len - values[-1]}B がどの"
+                "グリフにも属さず黙って捨てられるため"
+                "末尾整合が取れず構造として読めない")
+
+
 def _check_num_glyphs(font: TTFont) -> None:
     """maxp.numGlyphs とグリフ実態の不整合を TH070 で止める
     (compiler75)。
@@ -948,11 +1104,10 @@ def _check_num_glyphs(font: TTFont) -> None:
     変わる形は compiler68〜74 と同じ境界で止める。一方、
     グリフ順に無い余分な glyf 辞書項目は保存時に無視
     されるため対象外とし (metrics の余分項目と同扱い)、
-    post 形式1.0・3.0 の余分バイト、loca の値自体
-    (単調性・glyf 範囲。ファイル経路は生走査が既に
-    TH070 とする)、post 形式2.0 の名前索引列・追加名の
-    切断は対象外として残FAILに残す。実体化済み post は
-    numGlyphs 欄を保持しないため、その形での欄不整合は
+    post 形式1.0・3.0 の余分バイト、post 形式2.0 の
+    名前索引列・追加名の切断は対象外として残FAILに残す。
+    実体化済み post は numGlyphs 欄を保持しないため、
+    その形での欄不整合は
     証明できず残FAILとする (生バイト列が読める形では
     判定する)。判定は open_input・make_plan・
     apply_modify・plan_bases (generate_payload 経由)・
@@ -966,6 +1121,36 @@ def _check_num_glyphs(font: TTFont) -> None:
     loca 長が宣言形式×(numGlyphs+1) と一致し末尾が glyf
     長と一致、post 形式2.0 の1,843件は numGlyphs 欄が
     maxp と一致、形式3.0 の1件は長さ32B)。
+
+    compiler81 で、loca の値自体も同じ判定に含めた
+    (_check_loca_values)。実測 (是正前): 生 loca の末尾
+    切断 (末尾が glyf 長未満) は末尾グリフが空化して
+    黙って出力されるか切断位置により未捕捉 struct.error、
+    先頭が0でない形・全ゼロ・全末尾値は先頭・全グリフが
+    空化して黙って出力され、逆転・glyf 範囲超過は
+    open_input の生走査だけが TH070 としていた。直接
+    TTFont の loca.locations 逆転・範囲外・負・文字列・
+    None・bool・短形式の奇数は glyf 未実体化で未捕捉
+    例外、float・数値文字列は黙って変換され、glyf
+    実体化済みでは逆転・文字列・範囲外が保存時に黙って
+    正規化されていた (実体化状態で結果が変わる)。判定は
+    値が宣言形式で書ける整数であること、単調非減少で
+    あること、生 glyf 長が読める場合は loca 区間列が
+    glyf の非ゼロバイト全体を覆うこと (末尾が glyf 長を
+    超えず、先頭より前・末尾より後はゼロパディングのみ)
+    である。空グリフ・グリフ間パディング・長形式の奇数
+    オフセット・glyf 両端のゼロパディングは既存受理と
+    して維持する (システムの glyf フォント1,844件は全件
+    先頭0・単調・末尾が glyf 長と一致し、長形式806件中
+    17件に奇数オフセットが実在した。Sazanami Gothic は
+    末尾が glyf 長より4B短く残りはゼロ4Bの実在形で、
+    末尾完全一致を要求すると誤拒否になる)。区間の中間
+    ずれ (単調性・両端は正しいがグリフ境界がデータ内部と
+    食い違う形)
+    と、生 glyf 長が読めない構築形での末尾整合は証明
+    できず残FAILとする。未実体化の lazy 入力は loca・
+    glyf を実体化せず生バイト列と reader 宣言長だけを
+    見る。正常入力の生成バイトは不変である。
     """
     for tag in ("head", "maxp", "loca"):
         if tag not in font:
@@ -1036,7 +1221,8 @@ def _check_num_glyphs(font: TTFont) -> None:
             "(0・1 のいずれかでなければならない)")
     entry_size = 2 if loc_format == 0 else 4
 
-    # loca の件数実態。
+    # loca の件数実態と値自体 (compiler81: 先頭0・単調性・
+    # 末尾整合。lazy 入力は実体化せず生バイト列だけを見る)。
     loca_table, loca_len, _loca_raw = _table_state_prefix(
         font, "loca", 0)
     if loca_len is not None:
@@ -1048,6 +1234,20 @@ def _check_num_glyphs(font: TTFont) -> None:
                 f"maxp.numGlyphs={num_glyphs}・"
                 f"head.indexToLocFormat={loc_format} から定まる"
                 f"{expected}B と一致せず構造として読めない")
+        _t, _l, loca_raw = _table_state_prefix(
+            font, "loca", expected)
+        if len(loca_raw) != expected:
+            raise ModifyError(
+                TH070,
+                "loca テーブルが読めず構造として読めない")
+        if loc_format == 0:
+            loca_values = [v * 2 for v in struct.unpack(
+                f">{num_glyphs + 1}H", loca_raw)]
+        else:
+            loca_values = list(struct.unpack(
+                f">{num_glyphs + 1}I", loca_raw))
+        _check_loca_values(font, loca_values, loc_format,
+                           "loca")
     else:
         if loca_table is None:
             loca_table = materialize("loca")
@@ -1064,6 +1264,8 @@ def _check_num_glyphs(font: TTFont) -> None:
                 f"maxp.numGlyphs={num_glyphs} から定まる"
                 f"{num_glyphs + 1} 件と一致せず"
                 "構造として読めない")
+        _check_loca_values(font, list(locations), loc_format,
+                           "loca.locations")
 
     # 生 post のグリフ数宣言 (形式2.0 の欄・形式4.0 の長さ)。
     # 実体化済み post は欄を保持しないため判定しない。

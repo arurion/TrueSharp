@@ -84,6 +84,9 @@ SHP1 = ('unsafe(AllowStackGlitch) { asm { PUSHB[0] 0; '
         'SHP[1]; } }')
 # RP1 を ZP0=0 で参照する形 (点 0 の直接参照は ZP2=1)。
 REF = 'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; SHP[1];'
+# compiler81: prep にはゾーン1の点がないため、prep 内の
+# REF は SHP の点を twilight (ZP2=0) に置く。
+REF_PREP = 'PUSHB[0] 0; SZP2[]; ' + REF
 NEG_SRP = 'PUSHB[0] 1; NEG[]; SRP1[]; ' + REF
 UNB_SRP = 'MPPEM[]; SRP1[]; ' + REF
 # 定数 65534 / 65535 の構築 (PUSHW は int16 まで)。
@@ -177,17 +180,17 @@ def main() -> int:
              'MPS[]; ABS[]; PUSHB[0] 5; MIN[]; SRP1[]; '
              + REF),
             ('MDAP 負点で RP 更新後 SHP[1]',
-             'PUSHB[0] 1; NEG[]; MDAP[0]; ' + REF),
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 1; NEG[]; MDAP[0]; ' + REF),
             ('MDAP 無界点で RP 更新後 SHP[1]',
-             'MPPEM[]; MDAP[0]; ' + REF),
+             'PUSHB[0] 0; SZP0[]; MPPEM[]; MDAP[0]; ' + REF),
             ('MIAP 負点で RP 更新後 SHP[1]',
-             'PUSHB[0] 1; NEG[]; PUSHB[0] 0; MIAP[0]; '
+             'PUSHB[0] 0; SZP0[]; PUSHB[0] 1; NEG[]; PUSHB[0] 0; MIAP[0]; '
              + REF),
             ('MDRP 負点 RP2 後 SHP[0] ZP1=0',
-             'PUSHB[0] 1; NEG[]; MDRP[0]; PUSHB[0] 0; '
+             'PUSHB[0] 0; SZP1[]; PUSHB[0] 1; NEG[]; MDRP[0]; PUSHB[0] 0; '
              'SZP1[]; PUSHB[0] 0; SHP[0];'),
             ('MSIRP 負点 RP2 後 SHP[0] ZP1=0',
-             'PUSHB[0] 1; NEG[]; PUSHB[0] 64; MSIRP[0]; '
+             'PUSHB[0] 0; SZP1[]; PUSHB[0] 1; NEG[]; PUSHB[0] 64; MSIRP[0]; '
              'PUSHB[0] 0; SZP1[]; PUSHB[0] 0; SHP[0];'),
             ('MDRP flag0 点5でも RP0 入口未知 ALIGNRP',
              'PUSHB[0] 5; MDRP[0]; PUSHB[0] 0; SZP0[]; '
@@ -200,12 +203,13 @@ def main() -> int:
     expect_th109('文脈: prep 負 SRP 後 SHP -> TH109',
                  fullpath.compile_source(
                      'prep { unsafe(AllowStackGlitch) { asm { '
-                     f'{NEG_SRP} }} }} }} '
+                     f'PUSHB[0] 1; NEG[]; SRP1[]; {REF_PREP} '
+                     '} } } '
                      f'glyph("A") {{ {ALIGN} }}'))
     expect_th109('文脈: prep 無界 SRP 後 SHP -> TH109',
                  fullpath.compile_source(
                      'prep { unsafe(AllowStackGlitch) { asm { '
-                     f'{UNB_SRP} }} }} }} '
+                     f'MPPEM[]; SRP1[]; {REF_PREP} }} }} }} '
                      f'glyph("A") {{ {ALIGN} }}'))
     expect_th109('文脈: 到達可能関数 負 RP -> TH109',
                  fullpath.compile_source(
@@ -280,7 +284,7 @@ def main() -> int:
     expect_twilight('正常: prep 入口 RP1=0 SHP',
                     fullpath.compile_source(
                         'prep { unsafe(AllowStackGlitch) '
-                        f'{{ asm {{ {REF} }} }} }} '
+                        f'{{ asm {{ {REF_PREP} }} }} }} '
                         f'glyph("A") {{ {ALIGN} }}'),
                     1)
     expect_twilight('正常: fn 入口 RP1=0 SHP',
@@ -295,7 +299,7 @@ def main() -> int:
                     fullpath.compile_source(
                         'prep { unsafe(AllowStackGlitch) '
                         '{ asm { PUSHB[0] 1; IF[]; PUSHB[0] 5; '
-                        f'SRP1[]; EIF[]; {REF} }} }} }} '
+                        f'SRP1[]; EIF[]; {REF_PREP} }} }} }} '
                         f'glyph("A") {{ {ALIGN} }}'),
                     6)
     expect_twilight('正常: ブロック跨ぎ SRP1=[0,5] 後 SHP',
@@ -477,8 +481,8 @@ def main() -> int:
              'cca47f8be0e232c2'),
             ('prep入口 RP1=0 SHP',
              'prep { unsafe(AllowStackGlitch) { asm { '
-             f'{REF} }} }} }} glyph("A") {{ {ALIGN} }}',
-             '99b2e886b5341218'),
+             f'{REF_PREP} }} }} }} glyph("A") {{ {ALIGN} }}',
+             '134317684b0393da'),
             ('ZP=1負RP SHP',
              'glyph("A") { unsafe(AllowStackGlitch) { asm { '
              'PUSHB[0] 1; NEG[]; SRP1[]; PUSHB[0] 0; '

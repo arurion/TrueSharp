@@ -253,10 +253,12 @@ def main() -> int:
              'asm { PUSHB[0] 100; ODD[]; PUSHB[0] 1; ADD[]; '
              'SLOOP[]; PUSHB[1] 0, 1; SHP[1]; } } '
              'return 1; } } glyph("A") { ' + ALIGN + ' }', []),
+            # compiler81: prep の SHP 点は twilight (ZP2=0)。
             ('prep内round跨ぎ受理',
              'prep { unsafe(AllowStackGlitch) { '
              'asm { ROFF[]; } '
-             'asm { PUSHB[0] 100; ODD[]; PUSHB[0] 1; ADD[]; '
+             'asm { PUSHB[0] 0; SZP2[]; PUSHB[0] 100; ODD[]; '
+             'PUSHB[0] 1; ADD[]; '
              'SLOOP[]; PUSHB[1] 0, 1; SHP[1]; } } } '
              'glyph("A") { ' + ALIGN + ' }', []),
             # 直接 asm 呼出は RestoreDefaultGS で round=RTG。

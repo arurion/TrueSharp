@@ -262,7 +262,7 @@ def main() -> int:
     expect_src(
         "入口RP: prep入口 RP1=0",
         'prep { unsafe(AllowStackGlitch) { asm { PUSHB[0] 0; '
-        'SZP0[]; PUSHB[0] 0; SHP[1]; } } } '
+        'SZP0[]; PUSHB[0] 0; SZP2[]; PUSHB[0] 0; SHP[1]; } } } '
         f'glyph("A") {{ {ALIGN} }}', 1)
     expect_src(
         "入口RP: fn入口 RP1=0",
@@ -274,7 +274,7 @@ def main() -> int:
         "入口RP: prep片枝SRP1=5は上界5",
         'prep { unsafe(AllowStackGlitch) { asm { MPPEM[]; '
         'IF[]; PUSHB[0] 5; SRP1[]; EIF[]; PUSHB[0] 0; SZP0[]; '
-        'PUSHB[0] 0; SHP[1]; } } } '
+        'PUSHB[0] 0; SZP2[]; PUSHB[0] 0; SHP[1]; } } } '
         f'glyph("A") {{ {ALIGN} }}', 6)
     # compiler78: 未知 RP 間接参照は TH109 (旧期待受理は
     # 残FAIL固定)。
@@ -361,7 +361,7 @@ def main() -> int:
     prog = srcmod.program_from_source(
         font_in,
         'prep { unsafe(AllowStackGlitch) { asm { PUSHB[0] 0; '
-        'SZP0[]; PUSHB[0] 0; SHP[1]; } } } '
+        'SZP0[]; PUSHB[0] 0; SZP2[]; PUSHB[0] 0; SHP[1]; } } } '
         f'glyph("H") {{ {MALIGN} }}', mp.ModifyConfig())
     check("Modify: prep入口RP1=0で要求1",
           prog.max_twilight == 1, f"({prog.max_twilight})")

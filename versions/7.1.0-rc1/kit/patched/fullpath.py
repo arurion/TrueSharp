@@ -1433,6 +1433,27 @@ class Compiler:
         # index diagnostic (a dead function's asm is not
         # emitted and does not diagnose).
         self._asm_contour_refs = []
+        # (ctx, fn_name, pos, glyph_index, refs) per asm block
+        # containing a direct point reference whose zone
+        # register is proven 1 (glyph zone) or unknown, refs
+        # being (lower, bound, zp) per point (compiler81):
+        # the valid range is context-dependent --
+        # [0, outline points + 4 phantom points) in the glyph
+        # zone, no glyph-zone point at all in prep, and an
+        # unknown zone must additionally fit the twilight
+        # range -- so the interval and the proven zone are
+        # recorded here and resource_stage decides against
+        # the point count of every execution context that can
+        # reach the block, as for _asm_contour_refs above.
+        # Formerly only the Zone 0 side was checked
+        # (compiler77/78), so a constant 100 / -1, an
+        # unbounded MPPEM, or a lower-unproven MIN(MPS, 7)
+        # was accepted and emitted as a glyph-zone point of
+        # a four-point glyph.  resource_stage diagnoses the
+        # unproven ones as TH025, the existing index-out-of-
+        # bounds diagnostic (a dead function's asm is not
+        # emitted and does not diagnose).
+        self._asm_point_refs = []
         self._plan = None
         self._plan_base_cache = {}
         self._ctx_spans = []      # (lo,hi,code) context-priority spans
@@ -7930,6 +7951,7 @@ class Compiler:
                               'cvt': [], 'cvt_bad': [],
                               'zone0_bad': [], 'zone_bad': [],
                               'contour_refs': [],
+                              'point_refs': [],
                               'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
                         exit_loop, exit_round = \
@@ -8055,6 +8077,20 @@ class Compiler:
                     self._asm_contour_refs.append(
                         (ctx, fn_name, pos, gi,
                          tuple(zstate['contour_refs'])))
+                if zstate.get('point_refs') and known \
+                        and not under and net == 0:
+                    # Same gate as contour_refs above
+                    # (compiler81): only a block whose stack
+                    # effect is proven reaches the glyph-zone
+                    # point check; an unknown-effect /
+                    # leaking / underflowing block is already
+                    # TH115 below.  The point count of the
+                    # execution context (and dead-function
+                    # reachability) is decided in
+                    # resource_stage.
+                    self._asm_point_refs.append(
+                        (ctx, fn_name, pos, gi,
+                         tuple(zstate['point_refs'])))
                 if zstate.get('cvt_bad') and known and not under \
                         and net == 0:
                     # Only a block whose stack effect is proven
@@ -8896,7 +8932,8 @@ class Compiler:
         # rstate['mode'] carries it in/out like zstate['zp'].
         round_mode = rstate['mode'] if rstate is not None else None
 
-        def zone0_ref(zone, point, bound=None, lower=None):
+        def zone0_ref(zone, point, bound=None, lower=None,
+                      direct=True):
             # compiler30: an unknown zone register (dynamic SZP
             # value, or an entry state that could not be proven
             # across asm blocks / control flow) cannot exclude
@@ -8955,11 +8992,47 @@ class Compiler:
             # records and stops exactly like a direct point,
             # while a proven [0, bound] RP (MIN clamp, IF
             # join of non-negative constants, prep/fn entry
-            # or reset 0) counts bound+1 as before.  A
-            # proven non-Zone-0 register still returns above
-            # without recording, so the same RP under ZP=1
-            # is not diagnosed.
-            if zstate is None or zp[zone] not in (0, None):
+            # or reset 0) counts bound+1 as before.
+            # compiler81 closes the glyph-zone side of the
+            # same gap: a reference whose zone register is
+            # proven 1, or unknown (so it may be 1), is also
+            # recorded with its proven interval and zone in
+            # zstate['point_refs'] (when the caller collects
+            # it: stab_asm_stage), and resource_stage stops
+            # the ones it cannot prove inside
+            # [0, outline points + 4 phantom points) of
+            # every reaching context (no glyph-zone point
+            # in prep; an unknown zone must fit both zones)
+            # as TH025, the existing index-out-of-bounds
+            # diagnostic.  Formerly a constant 100 / -1, an
+            # unbounded MPPEM, or a lower-unproven
+            # MIN(MPS, 7) under the default ZP=1 was
+            # accepted and emitted for a four-point glyph,
+            # and prep accepted a glyph-zone point 0 with
+            # no glyph loaded.  Direct references (popped
+            # points, loop points and DELTAP points) record
+            # here; an indirect RP reference under a
+            # glyph-zone register is not recorded yet and
+            # stays a residual, as the Zone 0 direct form
+            # (compiler77) preceded its RP form
+            # (compiler78).  A proven Zone 0
+            # register records nothing here (the twilight
+            # accounting below owns it), and Modify source
+            # asm records the same way (as contour_ref):
+            # the emitted point reference is this program's
+            # own there too, against the input glyph's
+            # point count.
+            if zstate is None:
+                return
+            if direct and zp[zone] in (1, None) \
+                    and 'point_refs' in zstate:
+                lo = point if isinstance(point, int) \
+                    else lower
+                hi = point if isinstance(point, int) \
+                    else bound
+                zstate['point_refs'].append(
+                    (lo, hi, zp[zone]))
+            if zp[zone] not in (0, None):
                 return
             if isinstance(point, int):
                 if point >= 0:
@@ -8978,10 +9051,13 @@ class Compiler:
             # upper bound (compiler41) and, since compiler78,
             # recorded as unproven when the RP interval is
             # not proven inside [0, 65534], exactly like a
-            # direct point.
+            # direct point.  Under a glyph-zone register
+            # the RP point range is not checked yet
+            # (compiler81 covers direct references only).
             v = rp[rp_index]
             zone0_ref(zone, v if isinstance(v, int) else None,
-                      self._rp_bound(v), self._rp_lower(v))
+                      self._rp_bound(v), self._rp_lower(v),
+                      direct=False)
         def zone_ref(value, bound=None, lower=None):
             # Zone-number operand (compiler79): SZP0/SZP1/
             # SZP2/SZPS pop the zone to point at and SHZ pops
@@ -9216,6 +9292,14 @@ class Compiler:
                     # own proven ZP2 with the reference.
                     z1['contour_refs'] = zstate['contour_refs']
                     z2['contour_refs'] = zstate['contour_refs']
+                if zstate is not None \
+                        and 'point_refs' in zstate:
+                    # Same sharing for glyph-zone point
+                    # numbers (compiler81); each branch
+                    # records its own proven zone with the
+                    # reference.
+                    z1['point_refs'] = zstate['point_refs']
+                    z2['point_refs'] = zstate['point_refs']
                 r1 = {'mode': round_mode}
                 r2 = {'mode': round_mode}
                 s1, l1, k1, u1, p1, b1, lo1 = self._asm_analyze(
@@ -12077,6 +12161,99 @@ class Compiler:
             if contour_bad:
                 pos, gi = min(contour_bad)
                 self.diag('TH108', pos, glyph=gi)
+        # Glyph-zone point numbers (compiler81): a point
+        # reference whose zone register is proven 1, or
+        # unknown, must be proven inside the glyph zone of
+        # every execution context that can reach the block.
+        # The glyph zone holds the outline points plus the
+        # four phantom points, so the declared glyph (the
+        # RECT default is four outline points; a Modify
+        # glyph's count comes from the input font) admits
+        # [0, outline points + 4), and prep admits no
+        # glyph-zone point, no glyph being loaded there.
+        # An unproven zone must satisfy both zones, so it
+        # additionally fits the twilight range above.  A
+        # glyph whose contours are empty here is an empty
+        # or composite glyph (Modify maps both to no direct
+        # contours, and its expanded point count is not
+        # known to this stage) or a missing outline; its
+        # count is unproven, so a glyph-zone point there
+        # is not proven either (in practice the geometry/
+        # profile phase has already stopped such a glyph's
+        # side effects as TH069/TH071, which outrank this
+        # resource diagnostic).  A negative or
+        # lower-unproven point, or one with no proven upper
+        # bound, is unproven in every context.  A function
+        # is judged against every entry context that can
+        # call it, transitively (prep included); a dead
+        # function's asm is not emitted and does not
+        # diagnose.  The first such block in source order
+        # is reported, as TH025, the existing index-out-of-
+        # bounds diagnostic, in this resource phase (its
+        # tape-index form is a type-phase diagnostic; the
+        # point-count decision here is a resource decision
+        # like the TH108 contour count above, so TH116
+        # still outranks it, and an unknown-effect block
+        # was already TH115 in stab_asm_stage and is not
+        # recorded here).
+        if self._asm_point_refs:
+            def glyph_point_limit(gi):
+                if gi is None or gi >= len(self.glyphs):
+                    return None
+                name = self.glyphs[gi][0]
+                if self._outline_missing(gi, name):
+                    return None
+                contours = self._contours_for(gi, name)
+                if not contours:
+                    return None
+                return sum(len(c) for c in contours) + 3
+            fn_limits = {}
+            queue = []
+            glyph_entry = 0
+            for label, _body in self.entries:
+                if label.startswith('glyph:'):
+                    limit = glyph_point_limit(glyph_entry)
+                    glyph_entry += 1
+                else:
+                    limit = -1
+                calls = self.entry_info.get(
+                    label, ([], [], []))[0]
+                queue += [(c, limit) for c, _p in calls]
+            while queue:
+                fn_name, limit = queue.pop()
+                seen = fn_limits.setdefault(fn_name, set())
+                if limit in seen or fn_name not in self.fns:
+                    continue
+                seen.add(limit)
+                queue += [(c, limit)
+                          for c, _p in self.fns[fn_name].calls]
+            point_bad = []
+            for ctx, fn_name, pos, gi, refs \
+                    in self._asm_point_refs:
+                if ctx == 'glyph':
+                    limits = {glyph_point_limit(gi)}
+                elif ctx == 'fn':
+                    limits = fn_limits.get(fn_name, set())
+                else:
+                    limits = {-1}
+                for lower, bound, zpv in refs:
+                    for limit in limits:
+                        if limit is not None and zpv is None:
+                            limit = min(limit, 65534)
+                        if not isinstance(lower, int) \
+                                or lower < 0 \
+                                or not isinstance(bound, int) \
+                                or limit is None \
+                                or bound > limit:
+                            point_bad.append((pos, gi))
+                            break
+                    else:
+                        continue
+                    break
+            if point_bad:
+                pos, gi = min(point_bad)
+                self.diags.append(Diagnostic(
+                    'TH025', pos, phase='resource', glyph=gi))
         # CVT entries required by asm CVT references
         # (compiler46): prep/glyph asm and reachable functions
         # count, a dead function's asm does not (as twilight).

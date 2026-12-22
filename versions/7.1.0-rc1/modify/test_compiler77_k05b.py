@@ -165,9 +165,6 @@ def main() -> int:
             ('負 FLIPRGON ZP0=0',
              'PUSHB[0] 0; SZP0[]; PUSHB[0] 0; PUSHB[0] 1; '
              'NEG[]; FLIPRGON[];'),
-            ('未知ゾーン無界 GC',
-             'MPPEM[]; PUSHB[0] 1; MIN[]; SZP2[]; MPPEM[]; '
-             'GC[0]; POP[];'),
             ('GC 由来点 GC ZP2=0',
              'PUSHB[0] 5; GC[0]; PUSHB[0] 0; SZP2[]; GC[0]; '
              'POP[];'),
@@ -282,11 +279,18 @@ def main() -> int:
     expect_th109('境界: 定数点65535は従来どおりTH109',
                  glyph_asm(f'PUSHB[0] 0; SZP2[]; {C65535} '
                            'GC[0]; POP[];'))
-    expect_twilight('正常: ZP=1 無界 GC は非計上',
-                    glyph_asm('MPPEM[]; GC[0]; POP[];'), 0)
-    expect_twilight('正常: ZP=1 負定数点 GC は非計上',
-                    glyph_asm('PUSHB[0] 1; NEG[]; GC[0]; '
-                              'POP[];'), 0)
+    # compiler81: ゾーン1直接点の値域未証明は TH025
+    # (旧期待は残FAIL固定の非計上受理。ゾーン未知の
+    # 無界点も両ゾーンで証明できず TH025 が先に立つ)。
+    for _name, _asm in [
+            ('ZP=1 無界 GC', 'MPPEM[]; GC[0]; POP[];'),
+            ('ZP=1 負定数点 GC',
+             'PUSHB[0] 1; NEG[]; GC[0]; POP[];'),
+            ('未知ゾーン無界 GC',
+             'MPPEM[]; PUSHB[0] 1; MIN[]; SZP2[]; MPPEM[]; '
+             'GC[0]; POP[];')]:
+        check(f'compiler81: {_name} は TH025',
+              glyph_asm(_asm).codes == ['TH025'])
     # compiler78: RP 間接参照の残FAILは閉じ TH109
     # (旧期待は残FAIL維持固定。下界未証明形の上界計上6は
     # 要求量として維持)。
