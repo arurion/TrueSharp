@@ -161,7 +161,13 @@ def _font_contours(font):
 
 
 def _name_to_cp(font, name):
-    cmap = font.getBestCmap()
+    # compiler86: Unicode cmap を持たない形 (空 cmap・
+    # Mac/symbol 等の非Unicodeサブテーブルのみ・形式14
+    # のみ) では getBestCmap() が None を返す。空の
+    # Unicode 辞書形と同一に空辞書として扱う (一律停止
+    # しない。保持経路と gid/name 指定は正当な既存受理で、
+    # unicode 指定の TH071 は resolve_glyph 側で判定する)。
+    cmap = font.getBestCmap() or {}
     for cp, gname in cmap.items():
         if gname == name:
             return cp
@@ -712,7 +718,11 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # Modify では kerning/metrics/compose のグリフ名はソース宣言
     # だけでなく入力フォント内グリフ (post名 + cmap文字) で解決
     # する (仕様5.7.3)。どちらにも無い名前だけ TH033/TH042/TH028。
-    cmap = font.getBestCmap()
+    # compiler86: Unicode cmap が無い形の None は空辞書と
+    # 同一に扱う (_name_to_cp と同じ境界。cmap 文字の
+    # 既知集合・エイリアスが空になるだけで、post 名での
+    # 解決と保持経路の既存受理は維持する)。
+    cmap = font.getBestCmap() or {}
     known = set(font.getGlyphOrder())
     known |= {chr(cp) for cp in cmap}
     # 文字リテラル宣言 glyph("À") を cmap 経由で post 名グリフへ

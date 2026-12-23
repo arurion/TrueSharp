@@ -38,11 +38,11 @@ source.program_from_source (同一判定を前倒し) に入れた。
 (是正前実測ハッシュで固定)。循環 (TH026)・欠落
 コンポーネント (TH028) の既存診断は変えていない。
 
-残FAIL: 直接 Payload 経路 (open_input / make_plan /
-apply_modify / plan_bases) は modify_proto.py の範囲で
-本検査を通らず、展開後90,000点でも頭打ち maxp で受理
-される (本テストで残FAIL境界として固定。modify_proto
-側で同じ飽和計数を TH063 にするのが正しい是正)。
+直接 Payload 経路 (open_input / make_plan / apply_modify /
+plan_bases) は当初 modify_proto.py の範囲で本検査を通らず
+頭打ち maxp で受理されていたが、compiler86 で同じ飽和
+計数を TH063 とし是正済みである (本テストの直接 Payload
+期待も TH063 へ更新。詳細は test_compiler86_k05b)。
 循環・欠落・切断・var 複合の平坦化は証明できないため
 数えない。複合グリフの asm 点参照を展開後点数で証明
 して通す形は未実施で TH025 のまま (安全側過剰拒否)。
@@ -168,7 +168,7 @@ def build(path, glyphs, zero_decl=False):
 
 def modify_routes(name, glyphs, want, zero_decl=False):
     """generate / program_from_source / modify_source の3入口と、
-    直接 Payload (残FAIL境界) を測る。want=None は全入口受理。"""
+    直接 Payload を測る。want=None は全入口受理。"""
     with tempfile.TemporaryDirectory() as td:
         base = str(Path(td) / 'base.ttf')
         build(base, glyphs, zero_decl=zero_decl)
@@ -206,10 +206,9 @@ def modify_routes(name, glyphs, want, zero_decl=False):
                   and codes['program_from_source'] == want
                   and codes['modify_source'] == want,
                   f"({codes})")
-            # 直接 Payload は modify_proto 範囲の残FAIL境界:
-            # 現行は頭打ち maxp で受理される。是正時は要更新。
-            check(f'{name}・直接Payloadは残FAIL境界で受理',
-                  codes['direct_payload'] is None,
+            # 直接 Payload も compiler86 で TH063 (旧残FAIL境界)。
+            check(f'{name}・直接Payloadも TH063',
+                  codes['direct_payload'] == want,
                   f"({codes['direct_payload']})")
         return base, codes
 

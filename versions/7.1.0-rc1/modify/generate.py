@@ -478,7 +478,12 @@ def cap_height_ref(font):
     else head.yMax.  Shared by generation here and, via
     source.py, by fullpath verification, so both use one band
     centre."""
-    cmap = font.getBestCmap()
+    # compiler86: Unicode cmap を持たない形では
+    # getBestCmap() が None を返す。H 不在として扱い、
+    # 仕様5.7.4.2 の head.yMax フォールバックへ落とす
+    # (gid/name 指定の幾何opsは正当な既存受理であり、
+    # 一律停止しない)。
+    cmap = font.getBestCmap() or {}
     name = cmap.get(0x48)
     if name is not None:
         g = font["glyf"][name]

@@ -49,6 +49,7 @@ class ModifyError(Exception):
         self.references = references
         self.target_gids = target_gids
 
+TH063 = "TH063"  # BinaryFieldOverflow (実態が uint16 欄に収まらない)
 TH069 = "TH069"  # EmptyGlyphSideEffectDisallowed (輪郭数0単純グリフへの命令)
 TH070 = "TH070"  # UnsupportedFontProfile
 TH071 = "TH071"  # GlyphMappingNotFound
@@ -3489,6 +3490,12 @@ def open_input(path: str | Path,
     # バイト列のうちに捕捉する。解釈できない埋め込みは TH070。
     font._ts_zero_contour_instr = _scan_zero_contour_embedded(data)
     font._ts_dsig_raw = dsig_raw
+    # compiler86: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
+    # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
+    # 65,535 へ頭打ちにして黙って出力せず TH063 とする
+    # (compiler85 の生成系入口と同一判定。構造不正の TH070
+    # 群より後に判定し、既存の診断優先順は変えない)。
+    _check_outline_maxp_overflow(font)
     return font
 
 
@@ -3553,115 +3560,167 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
     return len(coords)
 
 
-def _outline_maxp_requirements(font: TTFont) -> tuple[int, ...]:
-    """輪郭・点数系 maxp 6欄の実態要求量 (compiler56)。
+_OUTLINE_MAXP_FIELDS = (
+    "maxPoints", "maxContours", "maxCompositePoints",
+    "maxCompositeContours", "maxComponentElements",
+    "maxComponentDepth")
 
-    (maxPoints, maxContours, maxCompositePoints,
+
+def _outline_maxp_actual(font: TTFont,
+                         stop_at_overflow: bool = False):
+    """輪郭・点数系 maxp 6欄の実態要求量と最初の超過 (compiler56/86)。
+
+    戻り値は ((maxPoints, maxContours, maxCompositePoints,
     maxCompositeContours, maxComponentElements,
-    maxComponentDepth) の順で、各欄 65,535 で頭打ちにする。
+    maxComponentDepth), 超過 (グリフ名, 欄名) | None) で、
+    要求量の各欄は 65,536 で飽和させる (ちょうど 65,535 と
+    超過を区別するため。適用段の宣言修復用
+    _outline_maxp_requirements は 65,535 で頭打ちに戻す)。
+    stop_at_overflow=True では最初の超過で打ち切るため
+    要求量は途中までの値になる (判定専用)。
+
     仕様5.7.8節は輪郭不変のため既存値保持とし、既存値が
     実態より小さい破損フォントでは実態へ合わせてよいと
     定めるが、従来は合わせていなかったため、宣言0の入力が
     実態8点2輪郭のまま受理・生成されていた (実測は
     test_compiler56_k05)。compiler48〜55 の宣言修復と同形に、
     出力側で既存値と実態の大きい方を書くための実態側である。
+    実態が 65,535 を超える形は uint16 欄へ書けないため、
+    compiler85 で生成系入口が、compiler86 で直接 Payload
+    経路 (open_input / plan_bases / make_plan / apply_modify)
+    が既存コード TH063 で止める (_check_outline_maxp_overflow)。
 
-    実態は生 glyf のヘッダ・endPts・コンポーネント列だけから
-    数え、座標は展開しない (CJK 全量でも支配項にしない)。
-    展開済みグリフ (生データ無し) は endPts/coordinates・
-    components から数える。複合の点数・輪郭数はコンポーネント
-    再帰の平坦化合計、深さは単純・空を0として複合で1を足す
-    (fontTools maxp.recalc と同一定義。DejaVuSans の宣言と
-    完全一致をテストで固定)。循環・欠落コンポーネント・
-    切断形・var 複合 (輪郭数 -2 以下) の平坦化は証明できない
-    ためそのグリフ分を数えない (直接のコンポーネント個数
-    maxComponentElements だけは循環・欠落でも数える)。
-    実態が 65,535 を超える形は uint16 欄へ書けないため
-    65,535 で頭打ちとし、超過分は残FAILとする (診断追加なし)。
+    実態は生 glyf のヘッダ・endPts 末尾・コンポーネント列
+    だけから数え、座標は展開しない (CJK 全量でも支配項に
+    しない)。展開済みグリフ (生データ無し) は
+    endPts/coordinates・components から数える。複合の点数・
+    輪郭数はコンポーネント再帰の平坦化合計 (メモ化 DAG
+    計数で菱形複合でも指数展開しない)、深さは単純・空を0
+    として複合で1を足す (fontTools maxp.recalc と同一定義。
+    DejaVuSans の宣言と完全一致をテストで固定)。循環・欠落
+    コンポーネント・切断形・var 複合 (輪郭数 -2 以下) の
+    平坦化は証明できないためそのグリフ分を数えない (直接の
+    コンポーネント個数 maxComponentElements だけは循環・
+    欠落でも数える。残FAIL)。形が壊れて数えられない
+    展開済みグリフ (非整数の輪郭数・読めない endPts 等) も
+    推測せず数えない。
     """
     if "glyf" not in font:
-        return (0, 0, 0, 0, 0, 0)
+        return (0, 0, 0, 0, 0, 0), None
     order = font.getGlyphOrder()
     glyphs = font["glyf"].glyphs
     # base: name -> (kind, points, contours, components|None)
     # kind は simple / composite / empty / unknown。
-    base_cache: dict[str, tuple] = {}
+    base_cache: dict = {}
 
     def base(name):
         if name in base_cache:
             return base_cache[name]
-        glyph = glyphs.get(name)
+        glyph = glyphs.get(name) if hasattr(glyphs, "get") else None
         info = ("unknown", 0, 0, None)
         if glyph is not None:
-            raw = glyph.__dict__.get("data")
+            raw = glyph.__dict__.get("data") \
+                if hasattr(glyph, "__dict__") else None
             if raw is not None:
-                if not raw:
-                    info = ("empty", 0, 0, None)
-                elif len(raw) >= 10:
-                    n_contours = struct.unpack_from(">h", raw, 0)[0]
+                if isinstance(raw, (bytes, bytearray)):
+                    if not raw:
+                        info = ("empty", 0, 0, None)
+                    elif len(raw) >= 10:
+                        n_contours = struct.unpack_from(
+                            ">h", raw, 0)[0]
+                        if n_contours > 0:
+                            if 10 + 2 * n_contours <= len(raw):
+                                # 点数は endPts 末尾+1 だけで
+                                # 定まるため全 endPts は読まない。
+                                last = struct.unpack_from(
+                                    ">H", raw,
+                                    10 + 2 * (n_contours - 1))[0]
+                                info = ("simple", last + 1,
+                                        n_contours, None)
+                        elif n_contours == 0:
+                            info = ("empty", 0, 0, None)
+                        elif n_contours == -1:
+                            comps = []
+                            pos = 10
+                            ok = True
+                            while True:
+                                if pos + 4 > len(raw):
+                                    ok = False
+                                    break
+                                flags, gid = struct.unpack_from(
+                                    ">HH", raw, pos)
+                                pos += 4
+                                if gid >= len(order):
+                                    ok = False
+                                    break
+                                comps.append(order[gid])
+                                pos += 4 if flags & 0x0001 else 2
+                                if flags & 0x0008:  # WE_HAVE_A_SCALE
+                                    pos += 2
+                                elif flags & 0x0040:  # X_AND_Y_SCALE
+                                    pos += 4
+                                elif flags & 0x0080:  # TWO_BY_TWO
+                                    pos += 8
+                                if pos > len(raw):
+                                    ok = False
+                                    break
+                                if not flags & 0x0020:  # MORE_COMPONENTS
+                                    break
+                            if ok:
+                                info = ("composite", 0, 0,
+                                        tuple(comps))
+                        # n_contours < -1 (var 複合) は unknown のまま。
+            else:
+                n_contours = getattr(glyph, "numberOfContours", 0)
+                if isinstance(n_contours, int) \
+                        and not isinstance(n_contours, bool):
                     if n_contours > 0:
-                        if 10 + 2 * n_contours <= len(raw):
-                            end_pts = struct.unpack_from(
-                                f">{n_contours}H", raw, 10)
-                            info = ("simple", end_pts[-1] + 1,
+                        end_pts = getattr(
+                            glyph, "endPtsOfContours", None)
+                        coords = getattr(glyph, "coordinates", None)
+                        points = 0
+                        if end_pts:
+                            try:
+                                last = end_pts[-1]
+                            except Exception:
+                                last = None
+                            if isinstance(last, int) \
+                                    and not isinstance(last, bool):
+                                points = max(points, last + 1)
+                        if coords is not None:
+                            try:
+                                points = max(points, len(coords))
+                            except Exception:
+                                pass
+                        if points or end_pts or coords is not None:
+                            info = ("simple", points,
                                     n_contours, None)
                     elif n_contours == 0:
                         info = ("empty", 0, 0, None)
                     elif n_contours == -1:
-                        comps = []
-                        pos = 10
-                        ok = True
-                        while True:
-                            if pos + 4 > len(raw):
-                                ok = False
-                                break
-                            flags, gid = struct.unpack_from(
-                                ">HH", raw, pos)
-                            pos += 4
-                            if gid >= len(order):
-                                ok = False
-                                break
-                            comps.append(order[gid])
-                            pos += 4 if flags & 0x0001 else 2
-                            if flags & 0x0008:    # WE_HAVE_A_SCALE
-                                pos += 2
-                            elif flags & 0x0040:  # X_AND_Y_SCALE
-                                pos += 4
-                            elif flags & 0x0080:  # TWO_BY_TWO
-                                pos += 8
-                            if pos > len(raw):
-                                ok = False
-                                break
-                            if not flags & 0x0020:  # MORE_COMPONENTS
-                                break
-                        if ok:
-                            info = ("composite", 0, 0, tuple(comps))
-                    # n_contours < -1 (var 複合) は unknown のまま。
-            else:
-                n_contours = getattr(glyph, "numberOfContours", 0)
-                if n_contours > 0:
-                    end_pts = getattr(glyph, "endPtsOfContours", None)
-                    coords = getattr(glyph, "coordinates", None)
-                    points = max(
-                        end_pts[-1] + 1 if end_pts else 0,
-                        len(coords) if coords is not None else 0)
-                    if points or end_pts or coords is not None:
-                        info = ("simple", points, n_contours, None)
-                elif n_contours == 0:
-                    info = ("empty", 0, 0, None)
-                elif n_contours == -1:
-                    comps = getattr(glyph, "components", None)
-                    if comps is not None and all(
-                            hasattr(c, "glyphName") for c in comps):
-                        info = ("composite", 0, 0,
-                                tuple(c.glyphName for c in comps))
+                        comps = getattr(glyph, "components", None)
+                        if comps is not None:
+                            try:
+                                # 名前が読めない要素は欠落として
+                                # 平坦化だけを証明不能にし、要素数
+                                # 自体は数える。
+                                names = tuple(
+                                    c.glyphName
+                                    if isinstance(
+                                        getattr(c, "glyphName", None),
+                                        str) else None
+                                    for c in comps)
+                            except Exception:
+                                names = None
+                            if names is not None:
+                                info = ("composite", 0, 0, names)
         base_cache[name] = info
         return info
 
     # flat: name -> (points, contours, depth) | None (証明不能)。
     # 合計は 65,536 で頭打ちし、菱形複合の指数的膨張でも
     # 巨大整数を作らない。
-    flat: dict[str, tuple | None] = {}
+    flat: dict = {}
 
     def flatten(root):
         if root in flat:
@@ -3718,19 +3777,82 @@ def _outline_maxp_requirements(font: TTFont) -> tuple[int, ...]:
         return flat[root]
 
     req = [0, 0, 0, 0, 0, 0]
+    overflow = None
     for name in order:
         kind, points, contours, comps = base(name)
         if kind == "simple":
-            req[0] = max(req[0], points)
-            req[1] = max(req[1], contours)
+            values = (points, contours, 0, 0, 0, 0)
         elif kind == "composite":
-            req[4] = max(req[4], len(comps))
             result = flatten(name)
-            if result is not None:
-                req[2] = max(req[2], result[0])
-                req[3] = max(req[3], result[1])
-                req[5] = max(req[5], result[2])
+            values = (0, 0,
+                      result[0] if result else 0,
+                      result[1] if result else 0,
+                      len(comps),
+                      result[2] if result else 0)
+        else:
+            continue
+        for i, value in enumerate(values):
+            if value > req[i]:
+                req[i] = min(65536, value)
+            if overflow is None and value > 65535:
+                overflow = (name, _OUTLINE_MAXP_FIELDS[i])
+                if stop_at_overflow:
+                    return tuple(req), overflow
+    return tuple(req), overflow
+
+
+def _outline_maxp_requirements(font: TTFont) -> tuple[int, ...]:
+    """適用段の宣言修復用の実態要求量 (compiler56)。
+
+    _outline_maxp_actual と同一定義で、各欄 65,535 で頭打ち
+    にする。超過形は入口判定 (_check_outline_maxp_overflow、
+    compiler86) が TH063 で止めるため、修復段へは通常到達
+    しないが、頭打ち自体は防御として残す。
+    """
+    req, _overflow = _outline_maxp_actual(font)
     return tuple(min(65535, v) for v in req)
+
+
+def _check_outline_maxp_overflow(font: TTFont) -> None:
+    """輪郭・点数系 maxp 6欄の実態超過を TH063 で止める (compiler86)。
+
+    maxPoints / maxContours / maxCompositePoints /
+    maxCompositeContours / maxComponentElements /
+    maxComponentDepth はいずれも uint16 欄であり、実態が
+    65,535 を超える形 (例: 30,000点の単純グリフ3個を合成した
+    展開後90,000点の複合グリフ、65,536点の単純グリフ) は
+    出力 maxp へ実態を書けない。compiler85 で Standalone と
+    Modify 生成系入口 (generate_payload /
+    program_from_source) は TH063 となったが、直接 Payload
+    経路 (open_input / plan_bases / make_plan / apply_modify /
+    modify_file) は判定を通らず、適用段の実態修復
+    (compiler56) が 65,535 で頭打ちにした maxp で受理・出力
+    されていた。仕様5.2節はこの超過を TH063
+    BinaryFieldOverflow と定めるため、既存コード TH063
+    (新規診断なし) で全入口共通に止める。
+
+    実態の数え方は実態修復・生成系判定と同一定義
+    (_outline_maxp_actual。生 glyf のヘッダ・endPts 末尾・
+    コンポーネント列だけから数え座標は展開しない。展開済み
+    は endPts/coordinates・components。複合は飽和加算の
+    メモ化 DAG 平坦化合計、深さは単純・空を0として複合で1を
+    足す) で、ちょうど 65,535 は受理する。空グリフは0点
+    0輪郭である。循環・欠落コンポーネント・切断形・var
+    複合 (輪郭数-2以下) の平坦化は証明できないためその
+    グリフ分を数えない (直接のコンポーネント個数だけは
+    数える。残FAIL)。glyf 自体が無い形は必須テーブル検査
+    (TH070) の範囲であり、ここでは止めない。実態が
+    65,535 以下の正常入力では何もせず、生成バイトは不変
+    である。
+    """
+    _req, overflow = _outline_maxp_actual(
+        font, stop_at_overflow=True)
+    if overflow is not None:
+        name, field_name = overflow
+        raise ModifyError(
+            TH063,
+            f"グリフ {name!r} の実態 {field_name} が "
+            "uint16 上限 65535 を超える")
 
 
 def _table_state(font: TTFont, tag: str):
@@ -7242,6 +7364,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     _check_table_versions(font)
     # compiler72: post 形式欄の不正も TH070 とする。
     _check_post_format(font)
+    # compiler86: 輪郭・点数系 maxp 6欄の実態超過も TH063 と
+    # する (生成側が生成前に呼ぶ本経路でも、頭打ち maxp の
+    # 出力へ進ませない。make_plan は本関数経由でも判定する)。
+    _check_outline_maxp_overflow(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
     # Storage は保持される既存命令 (fpgm/prep/glyph のいずれか keep 系)
@@ -7384,6 +7510,12 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # compiler72: post 形式欄の不正も入力受付と同じく TH070。
     # 計画・適用を素通りし保存時に未捕捉例外となっていた。
     _check_post_format(font)
+    # compiler86: 輪郭・点数系 maxp 6欄の実態超過も入力受付と
+    # 同じく TH063。直接 Payload 経路では従来、適用段の実態
+    # 修復が 65,535 で頭打ちにした maxp で受理されていた。
+    # 入力自体の二進欄超過として Payload 側の TH069 より先に
+    # 判定する (plan_bases でも同じ判定を行う)。
+    _check_outline_maxp_overflow(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
     # (仕様7.1節のフェーズ順)。長さによらず TH069 が優先する。
@@ -7724,6 +7856,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler72: make_plan 後・make_plan を経ない直接呼び出し
     # でも post 形式欄の不正を部分変更前に TH070 とする。
     _check_post_format(font)
+    # compiler86: make_plan 後・make_plan を経ない直接呼び出し
+    # でも輪郭・点数系 maxp 6欄の実態超過を部分変更前に
+    # TH063 とする (計画後にグリフを差し替えた形も止める)。
+    _check_outline_maxp_overflow(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または
     # TH070 とし、長さ36Bでない hhea/vhea、片方だけの
@@ -8084,7 +8220,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # よい」)。従来は既存値保持のみで、宣言0の入力が実態
     # 8点2輪郭のまま出力されていた。既存値が実態以上なら
     # 不変で正常入力のバイトは変わらない。循環・欠落・切断・
-    # var 複合の平坦化と 65,535 超過分は数えず残FAILとする。
+    # var 複合の平坦化は数えず残FAILとする。65,535 超過分は
+    # compiler86 で入口判定が TH063 とするため、ここへは通常
+    # 到達しない (修復側の頭打ちは防御として残す)。
     (outline_points, outline_contours, outline_comp_points,
      outline_comp_contours, outline_comp_elements,
      outline_comp_depth) = _outline_maxp_requirements(font)

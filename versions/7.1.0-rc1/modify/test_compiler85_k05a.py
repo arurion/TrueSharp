@@ -28,21 +28,23 @@ compiler80 が空 cmap 直接形の受理を既存受理として
   modify/source.py の cmap 反復で未捕捉 TypeError、
   generate_payload の gid/name 幾何ops は
   modify/generate.py の cap_height_ref で未捕捉
-  AttributeError。本系統の編集範囲
-  (modify/modify_proto.py 系。fullpath・generate系は
-  系統Bと分離) の外のため、本弾では閉じられず
-  残FAILとして境界を固定する。正しい是正は
-  source/generate 側で None を空辞書として扱うこと
-  であり (空の Unicode 辞書形では program_from_source
-  が受理し modify_source が TH071 となる既存挙動と
-  一致する。CapHeight は H 不在時の head.yMax
-  フォールバック、仕様5.7.4.2)、一律 TH070 ではない。
+  AttributeError であった。本系統の編集範囲
+  (modify/modify_proto.py 系) の外のため本弾では
+  閉じられなかったが、compiler86 系統Aで
+  source/generate 側が None を空辞書として扱う形へ
+  是正済みである (空の Unicode 辞書形と同一に
+  program_from_source が受理し modify_source が
+  TH071、CapHeight は H 不在時の head.yMax
+  フォールバック、仕様5.7.4.2)。一律 TH070 では
+  ない。下の境界チェックは compiler86 で是正後の
+  期待へ追随した (旧期待追随、緩和ではない)。
 
 正常入力バイトは不変 (DejaVuSans Modify Align の
 出力ハッシュ a44655de8212… は compiler83/84 と一致)。
 旧期待追随は無し (既存テストの期待変更なし)。
 失敗は FAIL 明示・非0終了。残FAIL境界のチェックは
-source/generate 側が是正された時点で要更新である。
+compiler86 で source/generate 側が是正されたため
+是正後の期待へ更新済みである。
 """
 from __future__ import annotations
 
@@ -137,23 +139,6 @@ def expect_th071(label, fn, *needles):
               f"({e.code}: {e.message})")
     except Exception as e:  # 未捕捉例外は FAIL として明示
         check(label, False, f'(未捕捉 {type(e).__name__}: {e})')
-
-
-def expect_residual(label, fn, exc_name):
-    """残FAIL境界: 未捕捉例外の現状を固定する。
-
-    source/generate 側で是正されたらこのチェックは
-    FAIL となり、期待の更新が必要になる。
-    """
-    try:
-        fn()
-        check(label, False, '(受理された。要更新)')
-    except mp.ModifyError as e:
-        check(label, False,
-              f'(診断 {e.code} へ変化。要更新: {e.message})')
-    except Exception as e:
-        check(label, type(e).__name__ == exc_name,
-              f'(残FAIL境界: 未捕捉 {type(e).__name__}: {e})')
 
 
 def main() -> int:
@@ -269,38 +254,35 @@ def main() -> int:
                                               unicode_cp=0x41),
                      'Unicode cmap を持たず')
 
-    # --- 残FAIL境界 (source/generate 側、編集範囲外) ---
+    # --- 旧残FAIL境界 (compiler86 で source/generate 側を
+    #     是正済み。期待は是正後の受理・TH071 へ追随) ---
     with tempfile.TemporaryDirectory() as td:
         path = variant_file(td, VARIANTS['空cmap'])
-        expect_residual(
-            '空cmap program_from_source (残FAIL境界)',
-            lambda: srcmod.program_from_source(
-                direct_font(path), GLYPH_SRC),
-            'TypeError')
+        check('空cmap program_from_source 受理 '
+              '(compiler86是正後)',
+              srcmod.program_from_source(
+                  direct_font(path), GLYPH_SRC) is not None)
         out = str(Path(td) / 'o.ttf')
-        expect_residual(
-            '空cmap modify_source (残FAIL境界)',
+        expect_th071(
+            '空cmap modify_source -> TH071 '
+            '(compiler86是正後)',
             lambda: srcmod.modify_source(
                 path, out, mp.ModifyConfig(), GLYPH_SRC),
-            'TypeError')
-        check('空cmap modify_source 残FAILでも出力なし',
+            'Unicode cmap を持たず', 'U+0041')
+        check('空cmap modify_source TH071 で出力なし',
               not Path(out).exists())
-        expect_residual(
-            '空cmap generate_payload gid幾何ops '
-            '(残FAIL境界)',
-            lambda: gen.generate_payload(
-                direct_font(path), mp.ModifyConfig(),
-                gen.Program(glyphs=[gen.GlyphProgram(
-                    gid=2, ops=list(OPS))])),
-            'AttributeError')
-        expect_residual(
-            '空cmap generate_payload name幾何ops '
-            '(残FAIL境界)',
-            lambda: gen.generate_payload(
-                direct_font(path), mp.ModifyConfig(),
-                gen.Program(glyphs=[gen.GlyphProgram(
-                    name='A', ops=list(OPS))])),
-            'AttributeError')
+        check('空cmap generate_payload gid幾何ops 受理 '
+              '(compiler86是正後)',
+              gen.generate_payload(
+                  direct_font(path), mp.ModifyConfig(),
+                  gen.Program(glyphs=[gen.GlyphProgram(
+                      gid=2, ops=list(OPS))])) is not None)
+        check('空cmap generate_payload name幾何ops 受理 '
+              '(compiler86是正後)',
+              gen.generate_payload(
+                  direct_font(path), mp.ModifyConfig(),
+                  gen.Program(glyphs=[gen.GlyphProgram(
+                      name='A', ops=list(OPS))])) is not None)
 
     # --- 空の Unicode 辞書形との対照 (None ではない) ---
     with tempfile.TemporaryDirectory() as td:
