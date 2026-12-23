@@ -272,9 +272,12 @@ def main() -> int:
     expect('fn if内else-if合流; 外側DEPTH は TH108',
            fn(f'if (true) {{ {CHAIN} }} ' + DEPTH_SHC),
            ['TH108'])
-    expect('fn else-if中間枝returnのみ; DEPTH は TH108 (残FAIL)',
+    # 中間枝 return のみは compiler97 で受理へ移ったため、
+    # 最終枝スカラー (証明なし) の境界へ寄せる
+    # (期待緩和ではない)。
+    expect('fn else-if中間枝return・最終枝スカラー; TH108',
            fn(f'if (true) {{ {CLEAR} }} else if (true) '
-              f'{{ return 1; }} else {{ {CLEAR} }} '
+              '{ return 1; } else { var a: int = 1; } '
               + DEPTH_SHC), ['TH108'])
     expect('glyph else-if全枝SLOOP2; 合流SHP1リークは TH115',
            glyph(f'compute {{ var cnt: int = 1; '

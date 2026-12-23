@@ -13,7 +13,7 @@ assigned slice 0-138 matching DATA exactly (line, section, full
 segment text).  Category counts, duty polarity counts, subject
 assignment and indeterminate rationale are pinned.  No pairing or
 contradiction adjudication is claimed; absence of obligation
-contradictions remains unproven.  Spec SHA-256 c4f9332666dc7ad4f813842644814798197bc737128c50203b01bc803ff84783.
+contradictions remains unproven.  Spec SHA-256 760cb5bb03a92ccb3bc2e87c350a55d06af15979fd3e670e75f70e1b7186aa4e.
 """
 
 import collections
@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = "c4f9332666dc7ad4f813842644814798197bc737128c50203b01bc803ff84783"
+SPEC_SHA256 = "760cb5bb03a92ccb3bc2e87c350a55d06af15979fd3e670e75f70e1b7186aa4e"
 # (index, line, section, category, polarity, subject, rationale, segment)
 DATA = [
 (0, 15, '1.1', '説明', '', '', '言語の目的の宣言であり、個別の要求ではない', 'フォント設計空間における幾何トポロジー制御と、TrueType VM が内在的に備える汎用計算アーキテクチャを統合し、タイポグラフィの幾何構造化および実行時バイトコード生成を直交的かつ決定論的に記述することを目的とする。'),

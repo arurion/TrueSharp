@@ -729,6 +729,9 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # compiler96: kern テーブルの構造・参照先不正も TH070 とする
     # (保存時に未捕捉例外・存在しないグリフ参照となる)。
     mp._check_kern_table(font)
+    # compiler97: gasp テーブルの構造不正も TH070 とする
+    # (保存時に未捕捉例外・重複範囲の黙った消失となる)。
+    mp._check_gasp_table(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は TH063 と
     # する (generate_payload と同一判定。ソース変換単体でも

@@ -14,7 +14,7 @@ segmentation on the Japanese full stop and table-cell
 pipe, no main MARKERS and no AMB_MARKERS form, segment
 ending in plain suru / to-suru (optional full stop).
 Spec SHA-256 c4f933265fd36c201c6a9e0636cbb53ec909e8e
-7128c50203b01bc803ff84783; denominators 3781 total /
+9fd3e670e75f70e1b7186aa4e; denominators 3781 total /
 3301 no-main-marker / 3231 no-main-no-ambiguous /
 3221 after 1.2 exclusion; plain candidates 554.
 Sensitivity: 608 including sareru endings, 860
@@ -33,8 +33,8 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
-SPEC_SHA256 = ("c4f9332666dc7ad4f813842644814798197bc73"
-               "7128c50203b01bc803ff84783")
+SPEC_SHA256 = ("760cb5bb03a92ccb3bc2e87c350a55d06af1597"
+               "9fd3e670e75f70e1b7186aa4e")
 LO, HI = 277, 415
 
 # (index, spec line, section, segment sha256[:16],

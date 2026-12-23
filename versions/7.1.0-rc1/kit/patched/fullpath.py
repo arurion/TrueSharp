@@ -8447,6 +8447,35 @@ class Compiler:
         proof from an enclosing structure's entry keep
         the former verdict.
 
+        compiler97 counts an arm that cannot fall through
+        to the merge: formerly `if { asm { CLEAR[]; } }`
+        `else { return 1; }` followed by
+        `asm { DEPTH[]; SHC[0]; }` in a fn was TH108
+        although only the CLEAR arm reaches the merge
+        (likewise a return arm in an else-if chain or a
+        nested merge, a scalar / balanced statement
+        before the return, and a break / continue arm
+        whose merge and DEPTH block sit inside the loop
+        it exits or re-enters).  An arm now also proves
+        the exact depth at its exit when it contains a
+        return / break / continue statement directly in
+        the arm (at the arm's own brace / paren / bracket
+        level, at a statement boundary): every path
+        through the arm either leaves before it, loops
+        or exits at it, or never reaches the merge,
+        because no statement can jump over a direct
+        statement of the arm, so whatever the arm did to
+        the depth before the exit (an asm call in the
+        return expression included) is not carried to
+        the merge.  The other arms, and the skip path of
+        a statement with no final else, must still prove
+        it as before, and a leaking asm block in the arm
+        keeps its own TH115.  A conditional exit (inside
+        a nested if / while / for, a bare block, or an
+        unsafe / compute wrapper), an exit arm whose
+        sibling arm proves nothing, and a merge carried
+        out of a loop keep the former verdict.
+
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
         diagnostics (TH108/TH025/TH109/TH105/TH115).
@@ -8479,10 +8508,10 @@ class Compiler:
 
         if enters_if_else(prev_path):
             return gap_neutral(body[prev_span[1]:span[0]])
-        # compiler92/93/94/95/96: both-branch / else-if
+        # compiler92/93/94/95/96/97: both-branch / else-if
         # chain / nested merge / pre-merge proof into a
         # scalar arm or skip path / preceding-merge entry
-        # proof (see docstring).
+        # proof / non-fallthrough arm (see docstring).
         if residual is None or not prev_path:
             return False
         history = [entry for entry
@@ -8662,18 +8691,60 @@ class Compiler:
 
         arm_memo = {}
 
+        def arm_exits(arm_span):
+            """Whether the arm contains a return / break /
+            continue statement directly in the arm
+            (compiler97): at the arm's own brace / paren /
+            bracket level and at a statement boundary, so
+            no fallthrough path through the arm reaches
+            its end.  A conditional exit inside a nested
+            structure or wrapper block does not count."""
+            brace = paren = bracket = 0
+            for i in range(arm_span[0] + 1, arm_span[1] - 1):
+                tok = body[i]
+                text = tok.text
+                if brace == paren == bracket == 0 \
+                        and tok.kind in ('ident', 'keyword') \
+                        and text in ('return', 'break',
+                                     'continue') \
+                        and body[i - 1].text in ('{', ';', '}') \
+                        and (text == 'return'
+                             or (i + 1 < arm_span[1] - 1
+                                 and body[i + 1].text == ';')):
+                    return True
+                if text == '{':
+                    brace += 1
+                elif text == '}':
+                    brace -= 1
+                elif text == '(':
+                    paren += 1
+                elif text == ')':
+                    paren -= 1
+                elif text == '[':
+                    bracket += 1
+                elif text == ']':
+                    bracket -= 1
+                if brace < 0 or paren < 0 or bracket < 0:
+                    return False
+            return False
+
         def prove_arm(arm_path, arm_span, entry_proven=False):
             """Whether every fallthrough path through the
             arm leaves the physical depth at the tracked
             residual (compiler92/93 direct block, a nested
-            merge directly in the arm, compiler94, or a
+            merge directly in the arm, compiler94, a
             proven entry preserved by an asm-free neutral
-            arm, compiler95)."""
+            arm, compiler95, or an arm with no fallthrough
+            path at all, compiler97)."""
             key = (arm_path, arm_span, entry_proven)
             if key in arm_memo:
                 return arm_memo[key]
             arm_memo[key] = False
-            result = False
+            # compiler97: an arm with a direct return /
+            # break / continue never reaches the merge, so
+            # it proves the merge vacuously whatever it
+            # did to the depth before the exit.
+            result = arm_exits(arm_span)
             # compiler95: a proven entry survives an arm
             # with no asm block at all whose whole body is
             # neutral (scalar statements, method calls and

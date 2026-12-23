@@ -245,10 +245,13 @@ def main() -> int:
               f'if (h() == 1) {{ {BALANCED} }} }} '
               + DEPTH_SHC),
            ['TH108'])
-    expect('fn 入れ子内側returnのみ枝; DEPTH は TH108 (残FAIL)',
+    # 内側 return のみ枝は compiler97 で受理へ移ったため、
+    # 内側他枝スカラー (証明なし) の境界へ寄せる
+    # (期待緩和ではない)。
+    expect('fn 入れ子内側return/スカラー枝; DEPTH は TH108',
            fn(f'if (true) {{ {CLEAR} }} else {{ '
-              f'if (true) {{ return 1; }} '
-              f'else {{ {CLEAR} }} }} ' + DEPTH_SHC),
+              'if (true) { return 1; } '
+              'else { var a: int = 1; } } ' + DEPTH_SHC),
            ['TH108'])
     # 腕内 CLEAR + 内側スカラー枝は compiler95 で受理へ
     # 移ったため、内側スカラー枝 asm 呼出の境界へ寄せる

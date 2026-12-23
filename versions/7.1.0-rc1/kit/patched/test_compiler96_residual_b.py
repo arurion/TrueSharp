@@ -212,8 +212,11 @@ def main() -> int:
            fn(f'if (true) {{ {M_CLEAR} }} '
               f'else {{ {SCALAR} }} {M_BAL} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn 直前合流CLEAR/return後BAL/スカラー; TH108 (残FAIL)',
-           fn(f'if (true) {{ {CLEAR} }} '
+    # 直前合流 CLEAR/return は compiler97 で受理へ移った
+    # ため、直前合流スカラー/return (証明なし) の境界へ
+    # 寄せる (期待緩和ではない)。
+    expect('fn 直前合流スカラー/return後BAL/スカラー; TH108',
+           fn(f'if (true) {{ {SCALAR} }} '
               f'else {{ return 1; }} {M_BAL} '
               + DEPTH_SHC), ['TH108'])
     expect('fn 合流前CLEAR 外側腕内入れ子BAL/スカラーDEPTH; TH108 (残FAIL)',

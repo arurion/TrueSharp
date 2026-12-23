@@ -1519,3 +1519,40 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler96.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler97 draft梱包記録（2026-12-23、ZIP外）
+
+- 作業用draft ZIP:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler97-draft.zip`
+- サイズ: 10,547,924バイト、エントリ989件
+  （収録988件＋`MANIFEST.sha256`）
+- SHA-256:
+  `5bee81de0cc6031acc87de0f98d9d9779149769be6c8a8da9ff02679bab1a7c5`
+- MANIFEST照合: 988/988一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler97.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第九十五弾（compiler97）の統合終了時点の作業場。
+  K05A 保持テーブル `gasp` の構造不正の
+  `TH070` 停止
+  （123/123、旧期待追随なし、必須テーブル構造不正の
+  残りは残FAIL維持）、
+  K05B return/break/continue のみの腕への `DEPTH`
+  正確値証明の引き継ぎ
+  （66/66、旧期待追随3件は閉じた対象そのもの）、
+  K08素のマーカーなし義務380件の対向ペアリング
+  72,275ペアのトークン共有層分け（共有あり12,133＝
+  thEmit90／obj864／surface11,179、共有なし60,142）と
+  共有あり先頭2,000ペア裁定
+  （C0／D1,999／判定保留1、確定矛盾0件は本2,000ペア内
+  のみ、義務矛盾不在未証明）。
+  統合回帰317スイート全exit 0（初回ピン未追随118件は
+  実測追随後に再実行して全exit 0）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler97.md`
+  のとおり残る。serif系TH067は緩和していない。

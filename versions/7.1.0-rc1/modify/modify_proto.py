@@ -5523,6 +5523,164 @@ def _kern_order(font):
     return list(order)
 
 
+def _gasp_fail(detail: str) -> None:
+    raise ModifyError(
+        TH070, f"gasp テーブルが構造として読めない ({detail})")
+
+
+def _check_gasp_raw(raw: bytes) -> None:
+    """生 gasp バイト列の構造を判定する (compiler97)。
+
+    fontTools の展開規則 (version 0/1、numRanges 件の
+    (rangeMaxPPEM, rangeGaspBehavior) 対がちょうど続く形)
+    を鏡写しにし、展開で未捕捉例外になる切断・余分
+    バイト・未知 version と、辞書化で先の behavior が
+    黙って消える重複 rangeMaxPPEM だけを止める。
+    rangeMaxPPEM の並び順 (保存時に整列され内容は
+    変わらない)、behavior の予約ビット (uint16 のまま
+    保持される)、version と behavior ビットの不整合
+    (保存時に behavior から version が再導出され意味は
+    保たれる)、rangeMaxPPEM 0、空の範囲列は既存受理
+    として維持する。
+    """
+    if len(raw) < 4:
+        _gasp_fail(f"長さ {len(raw)}B でヘッダに満たない")
+    version, num_ranges = struct.unpack(">HH", raw[:4])
+    if version not in (0, 1):
+        _gasp_fail(f"version {version} が不正 "
+                   "(0 または 1 でなければならない)")
+    if len(raw) != 4 + 4 * num_ranges:
+        _gasp_fail(
+            f"numRanges {num_ranges}件に対して長さ "
+            f"{len(raw)}B が合わない "
+            f"(期待 {4 + 4 * num_ranges}B、切断または余分バイト)")
+    seen = set()
+    for index in range(num_ranges):
+        ppem = struct.unpack(
+            ">H", raw[4 + 4 * index:6 + 4 * index])[0]
+        if ppem in seen:
+            _gasp_fail(
+                f"rangeMaxPPEM {ppem} が重複し先の "
+                "rangeGaspBehavior が黙って消える")
+        seen.add(ppem)
+
+
+def _check_gasp_materialized(table) -> None:
+    """実体化済み gasp テーブルの構造を判定する
+    (compiler97)。"""
+    missing = object()
+    version = getattr(table, "version", missing)
+    # version 欠落は compile が behavior から再導出する
+    # 既存受理 (TTX 展開形等) のため止めない。存在する
+    # version が 0/1 でない形は生形式と同一境界とし、
+    # 保存時に黙って 0/1 へ正規化されて版の意味が
+    # 消えるため止める。numRanges は compile が
+    # gaspRange の件数から再導出する冗長欄のため問わない。
+    if version is not missing and (
+            isinstance(version, bool)
+            or not isinstance(version, int)
+            or version not in (0, 1)):
+        _gasp_fail(f"version={version!r} が不正 "
+                   "(0 または 1 でなければならない)")
+    gasp_range = getattr(table, "gaspRange", missing)
+    if gasp_range is missing or not isinstance(gasp_range, dict):
+        _gasp_fail("gaspRange が範囲の辞書でない")
+    for ppem, behavior in gasp_range.items():
+        if isinstance(ppem, bool) or not isinstance(ppem, int) \
+                or not (0 <= ppem <= 0xFFFF):
+            _gasp_fail(
+                f"rangeMaxPPEM={ppem!r} が uint16 欄に収まらない")
+        if isinstance(behavior, bool) \
+                or not isinstance(behavior, int) \
+                or not (0 <= behavior <= 0xFFFF):
+            _gasp_fail(
+                f"rangeMaxPPEM {ppem} の rangeGaspBehavior="
+                f"{behavior!r} が uint16 欄に収まらない")
+
+
+def _check_gasp_table(font: TTFont) -> None:
+    """gasp テーブルの構造不正を TH070 で止める
+    (compiler97)。
+
+    残FAIL「name/OS/2/gasp 等の他保持テーブル内容の
+    構造不正」の候補実測で、保持テーブル gasp は
+    未判定だった。実測 (是正前): 生 gasp の version 7・
+    ヘッダ切断・空テーブル・numRanges 宣言不一致・
+    余分バイトは open_input を受理し、modify_file が
+    gasp を実体化する段で未捕捉 AssertionError /
+    struct.error となった (ファイル経路自体が落ちる)。
+    重複 rangeMaxPPEM は辞書化で先の behavior が黙って
+    消えた。実体化済み形でも rangeMaxPPEM /
+    rangeGaspBehavior の uint16 範囲外・bool/float/
+    文字列、gaspRange の欠落・None・list、version 7 等は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存時に未捕捉例外か version の黙った
+    正規化となった。候補比較では、name の重複
+    レコードは保持され意味が定まる形、生 name / OS/2 の
+    切断・宣言不一致は modify_file でバイト保持され
+    入力の破損がそのまま残る形 (実体化形の欄不正は
+    保存時例外だがファイル経路は落ちない)、OS/2
+    version 9 は版数欄の意味論で閉じると将来版を壊し
+    得る形、hhea 他欄の実体化形不正も保存時例外に
+    とどまる形だったため、ファイル経路自体で未捕捉
+    例外・黙った消失になる gasp を最重クラスとして
+    選んだ。欠けた範囲・behavior は他のテーブルから
+    一意に定まらず、落とせば gasp 実体が消えるため、
+    kern (compiler96) と同形に既存コード TH070 (新規
+    診断なし) で部分変更前に止める。gasp=replace の
+    明示置換でも、既存内容が読めない入力は同一境界で
+    止める (置換内容自体の検証は従来どおり TH073)。
+
+    判定は open_input・plan_bases・make_plan・
+    apply_modify (modify_file は open_input 経由)・
+    generate_payload・program_from_source の全入口で、
+    kern 判定の後に行う。未実体化の lazy 入力は gasp を
+    実体化せず生バイト列だけを見る。rangeMaxPPEM の
+    並び順・behavior の予約ビット・version と behavior
+    の不整合・rangeMaxPPEM 0・空の範囲列、実体化形の
+    version 欠落と numRanges の冗長欄、extract_outline・
+    cap_height_ref の対象限定受理は維持する。正常入力
+    バイトは不変である。
+    """
+    tables = getattr(font, "tables", None)
+    table = None
+    explicit = False
+    if isinstance(tables, dict) and "gasp" in tables:
+        table = tables["gasp"]
+        explicit = True
+    elif isinstance(font, dict) and "gasp" in font:
+        table = font["gasp"]    # stub 辞書形
+        explicit = True
+    if explicit and table is None:
+        _gasp_fail("テーブル実体が None である")
+    if not explicit:
+        try:
+            present = "gasp" in font
+        except Exception:
+            present = False
+        if not present:
+            return
+        _table, raw = _table_state(font, "gasp")
+        if raw is None:
+            _gasp_fail("テーブルが読めない")
+        _check_gasp_raw(raw)
+        return
+    # 生バイト列保持は DefaultTable そのものの場合だけである
+    # (gasp クラスへ data 属性を置いた形は compile が
+    # gaspRange を読むため生保持にならない)。
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+    if type(table) is DefaultTable:
+        data = getattr(table, "__dict__", {}).get("data")
+        if data is None:
+            _gasp_fail("保持バイト列 data がない")
+        if not isinstance(data, (bytes, bytearray)):
+            _gasp_fail("保持バイト列 data がバイト列でない")
+        _check_gasp_raw(bytes(data))
+        return
+    _check_gasp_materialized(table)
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -5617,6 +5775,10 @@ def open_input(path: str | Path,
     # compiler96: kern テーブルの構造・参照先不正も TH070
     # (本経路は lazy のため生バイト列だけを見る)。
     _check_kern_table(font)
+    # compiler97: gasp テーブルの構造不正も TH070
+    # (modify_file の実体化段で未捕捉例外・重複範囲の
+    # 黙った消失となる。lazy は生バイト列だけを見る)。
+    _check_gasp_table(font)
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
@@ -9537,6 +9699,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler96: kern テーブルの構造・参照先不正も TH070
     # (保存時に未捕捉例外・存在しないグリフ参照となる)。
     _check_kern_table(font)
+    # compiler97: gasp テーブルの構造不正も TH070
+    # (modify_file の実体化段で未捕捉例外・重複範囲の
+    # 黙った消失となる。lazy は生バイト列だけを見る)。
+    _check_gasp_table(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -9698,6 +9864,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # compiler96: kern テーブルの構造・参照先不正も入力受付と
     # 同じく TH070 (部分変更前に止める)。
     _check_kern_table(font)
+    # compiler97: gasp テーブルの構造不正も TH070
+    # (modify_file の実体化段で未捕捉例外・重複範囲の
+    # 黙った消失となる。lazy は生バイト列だけを見る)。
+    _check_gasp_table(font)
     # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
@@ -10087,6 +10257,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler96: make_plan 後・make_plan を経ない直接呼び出しでも
     # kern テーブルの構造・参照先不正を部分変更前に TH070 とする。
     _check_kern_table(font)
+    # compiler97: gasp テーブルの構造不正も TH070
+    # (modify_file の実体化段で未捕捉例外・重複範囲の
+    # 黙った消失となる。lazy は生バイト列だけを見る)。
+    _check_gasp_table(font)
     # compiler69: make_plan 後・make_plan を経ない直接呼び出し
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。
