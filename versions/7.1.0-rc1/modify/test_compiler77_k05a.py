@@ -213,6 +213,12 @@ def main() -> int:
         with tempfile.TemporaryDirectory() as td:
             font = direct_font(td)
             font['post'].formatType = fmt
+            if fmt == 1.0:
+                # compiler90 追随: 形式1.0 の正常形は標準名列
+                # であり、順が食い違う形はヘッダ検査より先に
+                # TH070 になるため正常形へ寄せる。
+                font.glyphOrder = ['.notdef', '.null',
+                                   'nonmarkingreturn']
             font['post'].italicAngle = 'x'
             expect_th070(f'post形式{fmt} italicAngle文字列 '
                          '-> make_plan TH070',

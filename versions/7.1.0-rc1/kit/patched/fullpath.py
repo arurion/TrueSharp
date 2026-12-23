@@ -1334,7 +1334,12 @@ class Compiler:
         # delta count and CINDEX/MINDEX TH115, WS/RS slot
         # classification) sees the unproven upper end; a
         # CLEAR on every path through the block restores
-        # the exact depth for the rest of that block.
+        # the exact depth for the rest of that block, and
+        # since compiler90 that proof also carries to a
+        # following block every reaching path passes the
+        # CLEAR block to reach (same structure path or
+        # entering if/else only, no plain call between;
+        # see _asm_depth_carryover).
         depth_map = entry_states.get('depth') or {}
         self.depth_exact = {
             ctx: bool(depth_map.get(
@@ -7367,10 +7372,12 @@ class Compiler:
                 zstate = {'zp': list(entry[1]), 'zone0': [],
                           'rp': list(entry[3])}
                 (_net, _peak, known, _under, _fd, exit_loop,
-                 exit_round) = self._asm_stack_effect(
-                     toks[i + 2:end - 1], entry_loop=entry[0],
-                     entry_round=entry[2], zstate=zstate,
-                     depth_exact=depth_exact)
+                 exit_round, _exit_depth) = \
+                    self._asm_stack_effect(
+                        toks[i + 2:end - 1],
+                        entry_loop=entry[0],
+                        entry_round=entry[2], zstate=zstate,
+                        depth_exact=depth_exact)
                 exits['fall'] = (exit_loop,
                                  tuple(zstate['zp']),
                                  exit_round,
@@ -8051,6 +8058,88 @@ class Compiler:
             return self._ASM_STATE_UNKNOWN
         return capture['entry']
 
+    @staticmethod
+    def _asm_depth_carryover(body, path, span, prev):
+        """Whether the preceding asm block proves the exact
+        physical stack depth at this block's entry
+        (compiler90).
+
+        compiler84 proved DEPTH only inside the block that
+        CLEARs on every path (or in a context whose entry
+        depth is proven): a fn / Modify keep-append block
+        `asm { CLEAR[]; } asm { DEPTH[]; SHC[0]; }` was
+        TH108 although the CLEAR leaves the physical depth
+        at the tracked residual and the scalar stream
+        between the blocks is depth-neutral.  The proof
+        carries to the next block only when every path
+        reaching it passed the preceding block in the same
+        execution of the enclosing structures and nothing
+        between them can move the depth:
+
+        - the preceding block's exit depth is exact (its
+          own entry was proven, or it CLEARs on every
+          path: the _asm_analyze exit flag), its stack
+          effect is proven (known, no underflow) and
+          balanced (net 0, so the tracked residual is the
+          physical depth; a leaking / unknown-effect block
+          is TH115 anyway and proves nothing here);
+        - this block is at the same structure path as the
+          preceding one, or enters only if/else structures
+          from it (the header expression is depth-neutral,
+          so a branch entry keeps the proof).  Exiting a
+          structure does not carry: the skip / other-branch
+          / zero-iteration path never ran the preceding
+          block, and entering a while/for does not carry
+          either (later iterations re-enter past the rest
+          of the loop body, which this proof does not
+          model).  Same-path blocks inside a loop do
+          carry: reaching this block in an iteration means
+          the preceding block ran earlier in that same
+          iteration, since any structure that could skip
+          it would also enclose this block and change the
+          path.  when/stab/compose placements never carry
+          (they do not execute in the Phase 3 stream);
+        - the tokens between the blocks contain no plain
+          call (an ident followed by '(' not preceded by
+          '.'): a callee may CLEAR or leak under
+          AllowStackGlitch, so its return depth is not the
+          caller's tracked residual.  Method calls
+          (geometry selectors, Phase 2 and depth-neutral),
+          structure headers and scalar statements are
+          depth-neutral on every fallthrough path, and
+          break/continue/return paths in the gap do not
+          reach this block.
+
+        Anything else keeps the compiler84 interval
+        [tracked depth, unproven] and its existing
+        diagnostics (TH108/TH025/TH109/TH105/TH115).
+        """
+        if not prev or prev.get('body') is not body \
+                or not prev.get('depth_exit'):
+            return False
+        prev_path = prev.get('path') or ()
+        prev_span = prev.get('span')
+        if prev_span is None or prev_span[1] > span[0]:
+            return False
+        if any(kind in ('when', 'stab', 'compose')
+               for kind, _i in path + prev_path):
+            return False
+        if path != prev_path:
+            if len(path) < len(prev_path) \
+                    or path[:len(prev_path)] != prev_path \
+                    or any(kind not in ('if', 'else')
+                           for kind, _i
+                           in path[len(prev_path):]):
+                return False
+        gap = body[prev_span[1]:span[0]]
+        for i, tok in enumerate(gap):
+            if tok.kind == 'ident' \
+                    and i + 1 < len(gap) \
+                    and gap[i + 1].text == '(' \
+                    and (i == 0 or gap[i - 1].text != '.'):
+                return False
+        return True
+
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
         contexts = []
@@ -8113,8 +8202,17 @@ class Compiler:
                     rec = self._asm_state.setdefault(
                         rkey, {'entry': {}})
                     rec.update(state=self._ASM_STATE_UNKNOWN,
-                               path=path, span=span, body=body)
+                               path=path, span=span, body=body,
+                               depth_exit=False)
                     continue
+                # Exact entry depth carried from the preceding
+                # block (compiler90; see _asm_depth_carryover),
+                # captured before _asm_block_entry records this
+                # block's structure entries in the same record.
+                depth_exact_block = self.depth_exact.get(
+                    ctx, False) or self._asm_depth_carryover(
+                        body, path, span,
+                        self._asm_state.get(rkey))
                 # Loop/ZP entry state proven from the preceding
                 # block in this context (compiler30; formerly
                 # every block restarted at loop=1/ZP=[1,1,1]).
@@ -8138,27 +8236,27 @@ class Compiler:
                               'point_refs': [],
                               'rp': list(rp_in)}
                     net, peak, known, under, final_depth, \
-                        exit_loop, exit_round = \
+                        exit_loop, exit_round, exit_depth = \
                         self._asm_stack_effect(
                             inner, accesses, unknown, zstate,
                             entry_depth=entry_depth,
                             entry_loop=loop_in,
                             entry_round=round_in,
-                            depth_exact=self.depth_exact.get(
-                                ctx, False))
+                            depth_exact=depth_exact_block)
                     exit_state = (exit_loop,
                                   tuple(zstate['zp']),
                                   exit_round,
                                   tuple(zstate['rp'])) \
                         if known else self._ASM_STATE_UNKNOWN
                     return (net, peak, known, under, final_depth,
-                            accesses, unknown, zstate, exit_state)
+                            accesses, unknown, zstate, exit_state,
+                            exit_depth)
 
                 entry_state = (entry_loop, entry_zp,
                                entry_round, entry_rp)
                 (net, peak, known, under, final_depth, accesses,
-                 unknown, zstate, exit_state) = analyse(
-                     *entry_state)
+                 unknown, zstate, exit_state,
+                 exit_depth) = analyse(*entry_state)
                 if any(kind in ('while', 'for')
                        for kind, _i in path):
                     # Loop body (compiler33; nested loops
@@ -8207,15 +8305,20 @@ class Compiler:
                         entry_state = joined
                         (net, peak, known, under, final_depth,
                          accesses, unknown, zstate,
-                         exit_state) = analyse(*entry_state)
+                         exit_state, exit_depth) = analyse(
+                             *entry_state)
                     else:
                         entry_state = self._ASM_STATE_UNKNOWN
                         (net, peak, known, under, final_depth,
                          accesses, unknown, zstate,
-                         exit_state) = analyse(*entry_state)
+                         exit_state, exit_depth) = analyse(
+                             *entry_state)
                 rec = self._asm_state.setdefault(rkey, {'entry': {}})
                 rec.update(state=exit_state, path=path, span=span,
-                           body=body)
+                           body=body,
+                           depth_exit=bool(
+                               exit_depth and known
+                               and not under and net == 0))
                 self._asm_residual[rkey] = final_depth
                 self._asm_timeline.setdefault(rkey, []).append(
                     (pos, final_depth))
@@ -10038,8 +10141,8 @@ class Compiler:
                           entry_loop=1, entry_round=None,
                           depth_exact=False):
         """-> (net, peak, known, underflow, final_depth,
-        exit_loop, exit_round), with net relative to
-        entry_depth and
+        exit_loop, exit_round, exit_depth_exact), with net
+        relative to entry_depth and
         peak/final_depth absolute (K06 round7 sequential
         composition; CLEAR[] resets the composed depth, popping
         into the residual is consumption, not underflow).
@@ -10052,7 +10155,10 @@ class Compiler:
         tracking in stab_asm_stage) and exit_loop the proven
         value at block exit (None when not proven).  The entry
         ZP registers arrive via zstate['zp'] and the exit values
-        are left there."""
+        are left there.  exit_depth_exact is the _asm_analyze
+        flag: the physical depth at block exit is the tracked
+        final_depth (entry proven, or CLEAR on every path;
+        compiler84/90)."""
         instrs, i = [], 0
         while i < len(toks):
             name = toks[i].text; i += 1
@@ -10093,12 +10199,13 @@ class Compiler:
                 instrs.append((name, args))
         rstate = {'mode': entry_round}
         stack, exit_loop, known, under, peak, _bounds, \
-            _lowers, _dexact = self._asm_analyze(
+            _lowers, exit_depth_exact = self._asm_analyze(
                 instrs, [None] * entry_depth, entry_loop,
                 accesses, unknown, zstate, rstate,
                 depth_exact=depth_exact)
         return (len(stack) - entry_depth, peak, known, under,
-                len(stack), exit_loop, rstate['mode'])
+                len(stack), exit_loop, rstate['mode'],
+                exit_depth_exact)
 
     def _encode_asm(self, toks):
         """Structured asm subset -> bytes. ValueError on TH001 forms."""

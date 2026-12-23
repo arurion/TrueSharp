@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 
+from fontTools import agl as _agl
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables import ttProgram
@@ -2099,6 +2100,50 @@ def _declared_num_glyphs(font: TTFont):
     return value
 
 
+def _materialized_glyph_order(font, table):
+    """実体化済み post と対応するグリフ順 (証明できなければ None)。
+
+    font のキャッシュ済み glyphOrder を優先し (保存はこちらを
+    使う)、無ければ post.glyphOrder 一時属性を見る。列でない・
+    非文字列・空名・重複を含む形は compiler78 の glyphOrder
+    検査が TH070 とするため、ここでは証明不能として None を
+    返し診断をそちらへ委ねる。順を新たに導出したり post を
+    実体化したりはしない。
+    """
+    missing = object()
+    order = getattr(font, "glyphOrder", missing)
+    if order is missing:
+        order = getattr(table, "glyphOrder", missing)
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) or not name
+                   for name in order) \
+            or len(set(order)) != len(order):
+        return None
+    return list(order)
+
+
+def _simulate_ps_name_mapping(ps_names):
+    """PostScript 名列を再読込したときの内部グリフ名列。
+
+    fontTools の build_psNameMapping と同一規則 (空名は
+    glyphNNNNN、重複は #連番) で、保存・再読込でグリフ名が
+    どう化けるかを実体化済み属性だけから証明するために使う。
+    """
+    internal = []
+    counts = {}
+    for gid, ps_name in enumerate(ps_names):
+        name = ps_name if ps_name else f"glyph{gid:05d}"
+        if name in counts:
+            n = counts[name]
+            while f"{name}#{n}" in counts:
+                n += 1
+            counts[name] = n + 1
+            name = f"{name}#{n}"
+        counts[name] = 1
+        internal.append(name)
+    return internal
+
+
 def _check_post_content(font: TTFont) -> None:
     """post 形式別内容の切断・構造不正を TH070 で止める
     (compiler76)。
@@ -2147,7 +2192,8 @@ def _check_post_content(font: TTFont) -> None:
     委ねる)。一方、重複したグリフ名・追加名 (システムの
     LiberationSerif 系4件に実在し、fontTools が # 連番で
     区別して保持する)、索引の重複、実体化済み extraNames
-    の未使用名 (保存時に保持される)、空白・記号・
+    の末尾でない未使用名 (保存時に保持される。末尾の
+    未使用名は compiler90 で TH070)、空白・記号・
     latin-1 の非ASCII文字を含む追加名 (往復で保持される)、
     mapping による PostScript 名の付け替え自体は既存受理
     として維持する。形式1.0・3.0・4.0 の実体化済み
@@ -2163,6 +2209,45 @@ def _check_post_content(font: TTFont) -> None:
     (システムの glyf フォント1,844件は形式2.0 が1,843件で
     全件名前索引列・追加名が厳密に読め末尾余分・空名・
     標準名との重なりは無く、形式3.0 の1件は長さ32B)。
+
+    compiler90: reader が無い構築形と実体化後に formatType
+    自体を変えた形のうち、実体化済み属性 (グリフ順・
+    extraNames・mapping) から宣言形式で表せないことが
+    証明できる形も同じ TH070 とする。実測 (是正前、3グリフ
+    合成フォントの構築形・形式変更形とも全入口受理):
+    形式1.0 でグリフ順が標準名列でない形は保存・再読込で
+    全グリフ名が標準名へ化け cmap の指す名も変わった。
+    形式4.0 で文字コードへ往復できない名 (foo・AB・
+    A.swash・u1F600・uniFFFF・単独の H#1 等) は
+    glyphNNNNN・H 等へ黙って化け、uniZZZZ 等の
+    uni+非16進名は保存時に未捕捉 ValueError となった。
+    形式2.0 で末尾の追加名がどのグリフからも使われない
+    形は、保存した出力自体が末尾余分バイトとして本判定の
+    生 post 検査に TH070 で弾かれる壊れた出力になり、
+    mapping のキーがグリフ順に無い形は保存時に黙って
+    破棄され、PostScript 名の重複が #連番形でない形
+    (mapping で2グリフを同名へ寄せる・他グリフの名へ
+    寄せる形) は再読込で後方が #連番へ黙って改名され、
+    使われる追加名の索引が65,535を超える形は保存時に
+    未捕捉 OverflowError となった。判定は、形式1.0 の
+    グリフ順が標準名列の先頭 numGlyphs 件と一致すること、
+    形式4.0 の各名が AGL 名・uniXXXX・glyphNNNNN
+    (gid位置と一致)・重複の #連番形として文字コードへ
+    往復すること (gid0 の .notdef は文字コード無し
+    0xFFFF の慣用名として往復扱いする)、形式2.0 の
+    mapping キーがグリフ順に含まれること・PostScript 名
+    重複の再読込結果がグリフ順と一致すること・末尾の
+    追加名が使われていること・使われる名前索引が
+    65,535以下であることである。一方、名前を持たない
+    形式3.0 の内部名 (形式の意味どおり捨てられる)、
+    mapping による付け替え自体 (PostScript 名が重複
+    しない形)、末尾でない未使用追加名・重複追加名
+    (保存・再読込で保持される)、重複 PostScript 名の
+    #連番形、グリフ順が証明できない stub 形は既存受理
+    として維持する。生 post の欄・内容そのものが落ちた
+    構築形 (末尾余分・numGlyphs 欄の不整合等で実体化済み
+    属性が正常形と一致する形) と形式3.0 への変更形は
+    区別できないため残FAILとして維持する。
     """
     if "post" not in font:
         raise ModifyError(TH070, "必須テーブル post がない")
@@ -2268,9 +2353,71 @@ def _check_post_content(font: TTFont) -> None:
                 f"post 形式1.0 は標準名258件までしか表せず "
                 f"maxp.numGlyphs={num_glyphs} と一致せず"
                 "構造として読めない")
+        # compiler90: 形式1.0 のグリフ名は標準名列そのもので
+        # あり、順が食い違う構築形・形式変更形は保存・再読込
+        # で全グリフ名が黙って化ける。
+        order = _materialized_glyph_order(font, table)
+        if order is not None and num_glyphs is not None \
+                and 1 <= num_glyphs <= 258 \
+                and len(order) == num_glyphs:
+            for gid, (name, standard) in enumerate(
+                    zip(order, standardGlyphOrder)):
+                if name != standard:
+                    raise ModifyError(
+                        TH070,
+                        f"post 形式1.0 のグリフ順 gid={gid} の名 "
+                        f"{name!r} が標準名 {standard!r} と一致せず"
+                        "保存時にグリフ名が黙って化けるため"
+                        "構造として読めない")
+        return
+    if fmt == 4.0:
+        # compiler90: 形式4.0 のグリフ名は文字コード列であり、
+        # 往復できない名の構築形・形式変更形は保存・再読込で
+        # 黙って化けるか (uni+非16進名は) 未捕捉例外になる。
+        num_glyphs = _declared_num_glyphs(font)
+        order = _materialized_glyph_order(font, table)
+        if order is not None and num_glyphs is not None \
+                and 1 <= num_glyphs <= 65535 \
+                and len(order) == num_glyphs:
+            decoded = []
+            for gid, name in enumerate(order):
+                base = name.split("#")[0]
+                if gid == 0 and name == ".notdef":
+                    decoded.append(".notdef")
+                    continue
+                if base in _agl.AGL2UV:
+                    code = _agl.AGL2UV[base]
+                elif len(base) == 7 and base[:3] == "uni":
+                    try:
+                        code = int(base[3:], 16)
+                    except ValueError:
+                        raise ModifyError(
+                            TH070,
+                            f"post 形式4.0 のグリフ名 {name!r} が"
+                            " uniXXXX (16進) 形式でなく保存時に"
+                            "未捕捉例外となるため構造として"
+                            "読めない") from None
+                else:
+                    code = 0xFFFF
+                if code == 0xFFFF:
+                    decoded.append(f"glyph{gid:05d}")
+                elif code in _agl.UV2AGL:
+                    decoded.append(_agl.UV2AGL[code])
+                else:
+                    decoded.append(f"uni{code:04X}")
+            internal = _simulate_ps_name_mapping(decoded)
+            for gid, (name, reloaded) in enumerate(
+                    zip(order, internal)):
+                if name != reloaded:
+                    raise ModifyError(
+                        TH070,
+                        f"post 形式4.0 のグリフ順 gid={gid} の名 "
+                        f"{name!r} が文字コードへ往復できず"
+                        f"保存・再読込で {reloaded!r} へ黙って"
+                        "化けるため構造として読めない")
         return
     if fmt != 2.0:
-        return
+        return            # 形式3.0 は名前を持たない (既存受理)
 
     def check_name(field, name):
         if not isinstance(name, str) or not name \
@@ -2321,6 +2468,69 @@ def _check_post_content(font: TTFont) -> None:
                 f"post.mapping のキー {key!r} が不正 "
                 "(空でない文字列でなければならない)")
         check_name("post.mapping", value)
+    # compiler90: 構築形・形式変更形の mapping/extraNames と
+    # グリフ順の不整合 (保存時の黙った破棄・改名・未捕捉例外
+    # と、出力自体が末尾余分で再入力 TH070 になる形) を止める。
+    # グリフ順が証明できない stub 形は判定しない。
+    num_glyphs = _declared_num_glyphs(font)
+    order = _materialized_glyph_order(font, table)
+    if order is None or num_glyphs is None \
+            or not (1 <= num_glyphs <= 65535) \
+            or len(order) != num_glyphs:
+        return
+    order_set = set(order)
+    for key in mapping:
+        if key not in order_set:
+            raise ModifyError(
+                TH070,
+                f"post.mapping のキー {key!r} がグリフ順に無く"
+                "保存時に黙って破棄されるため構造として"
+                "読めない")
+    ps_names = [mapping.get(name, name) for name in order]
+    if len(set(ps_names)) != len(ps_names) \
+            and _simulate_ps_name_mapping(ps_names) != order:
+        seen_ps = set()
+        duplicated = next(
+            name for name in ps_names
+            if name in seen_ps or seen_ps.add(name))
+        raise ModifyError(
+            TH070,
+            f"post 形式2.0 の PostScript 名 {duplicated!r} が"
+            "重複し #連番形のグリフ順と一致せず保存・再読込で"
+            "グリフ名が黙って改名されるため構造として読めない")
+    # 使われる名前索引の溢れ (保存時の未捕捉 OverflowError)。
+    extra_index = {}
+    for pos, name in enumerate(extra_names):
+        extra_index[name] = pos    # fontTools は最後の出現を使う
+    appended = 0
+    appended_index = {}
+    for ps_name in ps_names:
+        if ps_name in extra_index:
+            index = 258 + extra_index[ps_name]
+        elif ps_name in _POST_STANDARD_NAMES:
+            continue
+        elif ps_name in appended_index:
+            index = appended_index[ps_name]
+        else:
+            index = 258 + len(extra_names) + appended
+            appended_index[ps_name] = index
+            appended += 1
+        if index > 65535:
+            raise ModifyError(
+                TH070,
+                f"post 形式2.0 の追加名 {ps_name!r} の名前索引 "
+                f"{index} が uint16 上限 65535 を超え保存時に"
+                "未捕捉例外となるため構造として読めない")
+    # 付け替え先等の新しい追加名が後ろへ付く形では元の末尾も
+    # 再読込で読まれるため、追加が無く末尾が未使用の形だけ止める。
+    if extra_names and not appended \
+            and extra_names[-1] not in set(ps_names):
+        raise ModifyError(
+            TH070,
+            f"post 形式2.0 の末尾の追加名 {extra_names[-1]!r} が"
+            "どのグリフからも使われず保存した出力が末尾余分"
+            "バイトとして再入力で弾かれるため構造として"
+            "読めない")
 
 
 def _check_post_raw_reader(font: TTFont) -> None:
@@ -2354,9 +2564,13 @@ def _check_post_raw_reader(font: TTFont) -> None:
     apply_modify の部分変更前に止める。generate 側の同名判定は
     本関数へ委譲し、ソース・生成経路と同一境界を保つ。
     reader が無い構築形、実体化後に formatType 自体を変えた形
-    (形式変換の編集と区別できない)、WOFF 等の flavor 形、
-    生 post が読めない形は証明できないため判定しない
-    (残FAIL、既存受理維持)。正常入力では生宣言・内容が
+    は本判定では証明できないため判定しないが、宣言形式で
+    表せないことが実体化済み属性から証明できる形は
+    compiler90 で _check_post_content が TH070 とする
+    (実体化済み属性が正常形と一致する形と形式3.0 への
+    変更形は区別できず残FAIL、既存受理維持)。WOFF 等の
+    flavor 形、生 post が読めない形も判定しない。
+    正常入力では生宣言・内容が
     一致するため何もせず、生成バイトは不変である。post を
     実体化せず reader 位置も戻す。
     """
@@ -3331,9 +3545,10 @@ def _check_glyph_order(font: TTFont) -> None:
     使われず出力不変)、tuple・list 派生形、空白・記号・
     latin-1 非ASCII・255文字の名、mapping で付け替え
     られた256文字以上・latin-1 外の内部名 (形式2.0 の
-    保存は mapping 先の名を書く)、形式1.0・3.0・4.0 の
-    長い・latin-1 外の内部名 (その形式では名を書かず
-    形式の意味どおりに捨てられる)、lazy 入力へ手で
+    保存は mapping 先の名を書く)、形式3.0 の長い・
+    latin-1 外の内部名 (その形式では名を書かず形式の
+    意味どおりに捨てられる。形式1.0・4.0 で宣言形式へ
+    往復できない名は compiler90 で TH070)、lazy 入力へ手で
     置いたキャッシュの長い名 (post 未実体化では生 post
     が保持され保存で落ちないため、mapping を知る術も
     無く判定しない)。判定は open_input・make_plan・

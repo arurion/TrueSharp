@@ -28,7 +28,9 @@ latin-1 であることを TH070 で止めることである。生 post
 post.glyphOrder=None (正常な一時状態)、キャッシュ済み
 での post.glyphOrder 残存、tuple、空白・記号・latin-1
 非ASCII・255文字の名、mapping 付け替え済みの長い内部名、
-形式1.0・3.0・4.0 の長い内部名は既存受理として維持する。
+形式3.0 の長い内部名は既存受理として維持する (形式1.0・
+4.0 で宣言形式へ往復できない名は compiler90 で TH070 へ
+追随した)。
 判定は全入口で glyphOrder 導出より前に行い、make_plan 後
 破壊・make_plan 迂回でも部分変更前に止める。lazy 入力は
 post を実体化しない。正常入力の生成バイトは不変である
@@ -228,6 +230,15 @@ def main() -> int:
         lambda f: (setattr(f['post'], 'formatType', 3.0),
                    setattr(f, 'glyphOrder', ['.notdef', '', 'A'])),
         'glyphOrder', '空')
+    # compiler90 追随: 形式1.0 で標準名列と一致しない順
+    # (256文字内部名を含む) は保存時に名が化けるため TH070。
+    expect_bad_order(
+        'post形式1.0 256文字内部名 -> make_plan TH070 '
+        '(compiler90追随)',
+        lambda f: (setattr(f['post'], 'formatType', 1.0),
+                   setattr(f, 'glyphOrder',
+                           ['.notdef', 'H', 'x' * 256])),
+        'post 形式1.0', '標準名')
     # 実体化済み post 形式2.0 で書けない名 (是正前は保存時
     # 未捕捉 ValueError/UnicodeEncodeError)。
     expect_bad_order(
@@ -384,11 +395,6 @@ def main() -> int:
                         setattr(f, 'glyphOrder',
                                 ['.notdef', 'H', 'x' * 256])),
              ['.notdef', 'H', 'A']),
-            ('post形式1.0 256文字内部名',
-             lambda f: (setattr(f['post'], 'formatType', 1.0),
-                        setattr(f, 'glyphOrder',
-                                ['.notdef', 'H', 'x' * 256])),
-             ['.notdef', '.null', 'nonmarkingreturn']),
             ('キャッシュ済み post.glyphOrder残存',
              lambda f: setattr(f['post'], 'glyphOrder', ['x']),
              ['.notdef', 'H', 'A'])):

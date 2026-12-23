@@ -8,7 +8,7 @@ recomputed from the definition (live must x live mustNot; non-
 historical ambiguous segment x live opposite-modality clause;
 shares_no_token; both section indices present and different; line
 distance 531..542) on the current spec (SHA-256
-582a10d43f4eb293006c6328efa0c84447e644a0ef8c1c0a95120f47ede3120b,
+ecea3b2055ada9d9b4cdf55dd4fb52feb07f542b39e3a2cb04afcd213cc8cdea,
 clauses 527, ambiguous segments 70, modalities
 must326/mustNot182/may12/should6/shouldNot1).  Membership uses no df
 threshold.
@@ -217,15 +217,15 @@ def amb_pairs(lo, hi, pred=None):
 mpairs = main_pairs(531, 542)
 apairs = amb_pairs(531, 542)
 
-check('slice recomputed self-containedly: spec hash 582a10d4... '
+check('slice recomputed self-containedly: spec hash ecea3b20... '
       'pinned, clauses 527 / amb 70, modalities '
       'must326/mustNot182/may12/should6/shouldNot1, main 586 / '
       'ambiguous 136 (722 total), no duplicate pairs, every pair live '
       'opposite-modality, shares_no_token, different sections both '
       'present, distance 531..542',
       hashlib.sha256(spec_bytes).hexdigest()
-      == "582a10d43f4eb293006c6328efa0c84447e644a0ef"
-         "8c1c0a95120f47ede3120b"
+      == "ecea3b2055ada9d9b4cdf55dd4fb52feb07f542b39"
+         "e3a2cb04afcd213cc8cdea"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

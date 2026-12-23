@@ -264,9 +264,34 @@ def main() -> int:
                 'post')
 
     # --- 正常形式は従来どおり受理・保持 (1.0・3.0・4.0 含む) ---
+    # compiler90 追随: 形式1.0 の正常形はグリフ順が標準名列
+    # そのものである形であり、H・A のまま形式だけ変えた形は
+    # 保存時に名が化けるため TH070 になった。形式値の受理と
+    # いう意図は不変で、フィクスチャを正常形へ寄せる。
     for value in (1.0, 2.0, 3.0, 4.0):
         with tempfile.TemporaryDirectory() as td:
             font = broken_font(td, value)
+            if value == 1.0:
+                _order = font.getGlyphOrder()
+                glyf = font['glyf']
+                _hmtx = font['hmtx']
+                _cmap = font['cmap']
+                font.glyphOrder = ['.notdef', '.null',
+                                   'nonmarkingreturn']
+                glyf.glyphs['.null'] = glyf.glyphs.pop('H')
+                glyf.glyphs['nonmarkingreturn'] = \
+                    glyf.glyphs.pop('A')
+                if hasattr(glyf, 'glyphOrder'):
+                    glyf.glyphOrder = list(font.glyphOrder)
+                hmtx = font['hmtx']
+                hmtx.metrics['.null'] = hmtx.metrics.pop('H')
+                hmtx.metrics['nonmarkingreturn'] = \
+                    hmtx.metrics.pop('A')
+                for sub in font['cmap'].tables:
+                    for cp, name in list(sub.cmap.items()):
+                        sub.cmap[cp] = {'H': '.null',
+                                        'A': 'nonmarkingreturn'}.get(
+                                            name, name)
             cfg, payload = mp.ModifyConfig(), mp.Payload()
             plan = mp.make_plan(font, cfg, payload)
             mp.apply_modify(font, cfg, payload, plan)

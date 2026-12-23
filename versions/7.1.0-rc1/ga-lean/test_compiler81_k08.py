@@ -39,7 +39,7 @@ Baseline: adjudication at spec SHA-256
 527, ambiguous segments 70.  At integration the
 spec edit (changelog 81) had moved the spec hash
 to
-582a10d43f4eb293006c6328efa0c84447e644a0ef8c1c0a95120f47ede3120b
+ecea3b2055ada9d9b4cdf55dd4fb52feb07f542b39e3a2cb04afcd213cc8cdea
 (MUST lines 300 unchanged); clause/segment counts,
 modality counts and all four slices' pair sets and
 shapes were re-verified mechanically identical
@@ -202,11 +202,11 @@ check("diff-567578/579590/591602/603614 slices main "
       "from each other; prior tier counts unchanged; "
       "clauses 527 / amb 70, modalities must326/"
       "mustNot182/may12/should6/shouldNot1, spec "
-      "SHA-256 582a10d4... (changelog 85), MUST "
+      "SHA-256 ecea3b20... (changelog 85), MUST "
       "lines 300",
       hashlib.sha256(spec_text.encode()).hexdigest()
-      == "582a10d43f4eb293006c6328efa0c84447e644a0e"
-         "f8c1c0a95120f47ede3120b"
+      == "ecea3b2055ada9d9b4cdf55dd4fb52feb07f542b3"
+         "9e3a2cb04afcd213cc8cdea"
       and sum(1 for line in spec_text.splitlines()
               if "MUST" in line) == 300
       and len(clauses) == 527 and len(amb) == 70

@@ -35,14 +35,15 @@ Standalone prep/グリフと Modify replace prep/グリフ
 TH108、点は TH025、ゾーンは TH109、CVT は TH105、
 個数・添字は TH115 で止まる (新規診断コードなし)。
 ブロック内で全経路 CLEAR を通過すればそのブロックの
-残りでは正確値に戻る。正常入力の生成バイトは不変で、
+残りでは正確値に戻る。先行ブロックの CLEAR を後続
+ブロックへ引き継ぐ形は compiler90 で受理へ是正され、
+本テストの期待も追随した (閉じた対象そのもの)。正常入力の生成バイトは不変で、
 是正前実測ハッシュで固定する。
 
 残FAIL: 保持命令列側の輪郭番号そのもの (系統A範囲)、
 呼出箇所の深度集合を証明して fn 内 DEPTH 正確値を
 通す形 (文呼出のみでも現行は TH108 等になる安全側
-過剰拒否)、先行ブロックの CLEAR を後続ブロックへ
-引き継ぐ形、保持部残余が実際に0の keep-append で
+過剰拒否)、保持部残余が実際に0の keep-append で
 DEPTH 正確値を通す形、twilight 頭打ち・保持側ゾーン
 番号、空・複合グリフの展開後点数など compiler83
 残FAILのうち本弾で触れていないもの。失敗は FAIL
@@ -157,12 +158,6 @@ def main() -> int:
              'SLOOP[]; PUSHB[0] 0; SHP[0]; } } return 0; } } '
              f'glyph("A") {{ compute {{ var x: int = 1 + 2 '
              f'+ f(); }} {ALIGN} }}', ['TH025']),
-            ('先行 CLEAR ブロック後 DEPTH は TH108 (過剰拒否)',
-             'fpgm { fn f() -> int { unsafe(AllowStackGlitch) '
-             '{ asm { CLEAR[]; } } unsafe(AllowStackGlitch) '
-             '{ asm { DEPTH[]; SHC[0]; } } return 0; } } '
-             f'glyph("A") {{ compute {{ var x: int = 1 + 2 '
-             f'+ f(); }} {ALIGN} }}', ['TH108']),
     ]:
         r = fullpath.compile_source(src)
         check(f'文脈: {name}', r.codes == want
@@ -186,6 +181,13 @@ def main() -> int:
              'fpgm { fn f() -> int { unsafe(AllowStackGlitch) '
              '{ asm { CLEAR[]; DEPTH[]; SHC[0]; } } '
              'return 0; } } '
+             f'glyph("A") {{ compute {{ var x: int = 1 + 2 '
+             f'+ f(); }} {ALIGN} }}', 'b82e5249674752dc'),
+            ('先行 CLEAR ブロック後 DEPTH 輪郭0 '
+             '(compiler90 で引き継ぎ受理)',
+             'fpgm { fn f() -> int { unsafe(AllowStackGlitch) '
+             '{ asm { CLEAR[]; } } unsafe(AllowStackGlitch) '
+             '{ asm { DEPTH[]; SHC[0]; } } return 0; } } '
              f'glyph("A") {{ compute {{ var x: int = 1 + 2 '
              f'+ f(); }} {ALIGN} }}', 'b82e5249674752dc'),
             ('fn CLEAR 後 PUSH・DEPTH-1 輪郭0',
