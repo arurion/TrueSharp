@@ -26,8 +26,9 @@ apply_modify・generate_payload・program_from_source の
 定まらないため行わない。未実体化の lazy 入力 (展開時
 に辞書はグリフ順から作られ余分項目は生じない)、
 glyf.glyphOrder 属性が無い正常形、辞書キーの並び替え
-(集合は同一)、metrics の余分項目 (compiler67/68 の
-既存境界)、グリフ順が証明できない stub 形・glyphs が
+(集合は同一)、metrics 辞書キーの並び替え (集合は同一。
+metrics の余分項目自体は compiler95 で TH070)、
+グリフ順が証明できない stub 形・glyphs が
 辞書でない形 (既存 TH070 判定へ委譲)、extract_outline・
 cap_height_ref の対象限定受理は維持する。正常入力の
 生成バイトは不変 (合成入力 673015a6643118e7…、
@@ -315,9 +316,11 @@ def main() -> int:
         ('setGlyphOrder 同順',
          lambda f: f.setGlyphOrder(['.notdef', 'H', 'A'])),
         ('辞書キー並び替え (集合同一)', shuffle_glyphs),
-        ('metrics 余分項目 (既存境界)',
-         lambda f: f['hmtx'].metrics.__setitem__(
-             'ZZZ', (500, 0))),
+        ('metrics 辞書キー並び替え (集合同一)',
+         lambda f: setattr(
+             f['hmtx'], 'metrics',
+             {name: f['hmtx'].metrics[name] for name in
+              reversed(list(f['hmtx'].metrics.keys()))})),
     )
     for label, mutate in normal_forms:
         for entry_label, entry in direct_entries:

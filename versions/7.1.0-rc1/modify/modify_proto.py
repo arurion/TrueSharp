@@ -1535,7 +1535,7 @@ def _check_num_glyphs(font: TTFont) -> None:
     グリフ順に無い余分な glyf 辞書項目は当時保存時に無視
     されるため対象外としたが、compiler93 で黙って落ちる
     グリフ実体の消失として TH070 に含めた
-    (metrics の余分項目は既存境界のまま)、
+    (metrics の余分項目は compiler95 で TH070 に含めた)、
     post 形式1.0・3.0 の余分バイト、post 形式2.0 の
     名前索引列・追加名の切断は対象外として残FAILに残す。
     実体化済み post は numGlyphs 欄を保持しないため、
@@ -4279,7 +4279,8 @@ def _check_glyf_glyph_order(font: TTFont) -> None:
     証明できない stub 形 (既存 TH070 判定へ委ねる)、
     glyphs が辞書でない・属性が無い形 (欠落・辞書形の
     既存 TH070 判定へ委ねる)、metrics の余分項目
-    (compiler67/68 の既存境界)、extract_outline・
+    (compiler95 で _check_materialized_metrics が TH070
+    とする)、extract_outline・
     cap_height_ref の対象限定受理は維持する。診断優先順
     は glyf.glyphOrder 不整合・輪郭数-2等の既存構造診断
     の後、実態超過 TH063 より先である。
@@ -5023,6 +5024,58 @@ def _check_glyph_structure(font: TTFont) -> None:
                                   accumulated + sub_points)
 
 
+def _raise_if_metrics_extra(tag, metrics, order_set) -> None:
+    """グリフ順に無い余分な metrics 項目を TH070 とする
+    (compiler95。保存時に metrics が黙って落ちる)。"""
+    extra_count = 0
+    extra_first = None
+    for name in metrics:
+        if name not in order_set:
+            if extra_count == 0:
+                extra_first = name
+            extra_count += 1
+    if extra_count:
+        raise ModifyError(
+            TH070,
+            f"{tag}.metrics にグリフ順に無い余分な項目が"
+            f"{extra_count}件あり (先頭 {extra_first!r}) "
+            "保存時に metrics が黙って消えるため構造として"
+            "読めない")
+
+
+def _check_metrics_extra_items(font: TTFont) -> None:
+    """余分な metrics 辞書項目だけを TH070 とする
+    (compiler95)。
+
+    plan_bases・program_from_source・generate_payload
+    冒頭用。欠落・値不正は Payload/source metrics の
+    補完・上書きで一意に定まる形があるためここでは
+    判定せず (make_plan・apply_modify・open_input の
+    _check_materialized_metrics が補完分を除いて判定
+    する)、補完では定まらない余分項目だけを全入口で
+    同一境界にする。実体化済みテーブルだけを見て lazy
+    は実体化せず、グリフ順が証明できない形・metrics が
+    辞書でない形は既存判定へ委ねる。
+    """
+    tables = getattr(font, "tables", {}) or {}
+    present = [(tag, tables.get(tag)) for tag in ("hmtx", "vmtx")
+               if tables.get(tag) is not None]
+    if not present:
+        return
+    try:
+        order = font.getGlyphOrder()
+    except Exception:
+        return            # グリフ順が証明できない形は既存判定へ
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        return            # 順そのものの形は compiler78 へ
+    order_set = set(order)
+    for tag, table in present:
+        metrics = getattr(table, "metrics", None)
+        if isinstance(metrics, dict):
+            _raise_if_metrics_extra(tag, metrics, order_set)
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -5052,8 +5105,38 @@ def _check_materialized_metrics(font: TTFont,
     判定は実体化済みテーブルだけを見る (lazy テーブルは
     実体化せず、生バイト列の宣言・長さは
     _repair_metrics_count の担当)。グリフ順が読めない形は
-    証明できないため数えず残FAILとする。グリフ順に無い
-    余分な辞書項目は保存時に無視されるため対象外とする。
+    証明できないため数えず残FAILとする。
+
+    compiler95 で、グリフ順に無い余分な metrics 辞書項目
+    そのものも同じ判定に含めた。実測 (是正前、3グリフ
+    合成フォント全テーブル実体化の構築形・reader 残存形
+    とも): 'EXTRA' の metrics を hmtx/vmtx へ足した形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存・再読込でその metrics が黙って消えた
+    (numGlyphs・グリフ順は3のまま、診断なし)。値が
+    None・範囲外、非文字列キー (整数・None)・空名キーの
+    形も同様に素通りして落ちた。余分項目をグリフ順へ
+    繰り入れる修復は numGlyphs・post・loca・glyf 等の
+    どれをどう変えるか一意に定まらず、黙って落とせば
+    metrics 実体が消えるため、欠落・値不正と同形に既存
+    TH070 (新規診断なし) で部分変更前に止める。判定は
+    実体化済み hmtx/vmtx の辞書キーが証明済みグリフ順の
+    集合に含まれることであり、Payload metrics の補完・
+    上書き (順内の gid) では余分項目は定まらないため
+    免除しない。未実体化の lazy 入力 (展開時に辞書は
+    グリフ順から作られ余分項目は生じない)、辞書キーの
+    並び替え (集合は同一)、グリフ順が証明できない stub
+    形 (既存 TH070 判定へ委ねる)、extract_outline・
+    cap_height_ref の対象限定受理は維持する。余分項目
+    だけは _check_metrics_extra_items として、本判定の
+    呼び出しが無かった plan_bases・program_from_source・
+    generate_payload 冒頭にも置き全入口で同一境界にした
+    (欠落・値不正は Payload/source metrics の補完・
+    上書きで定まる形があるため、それらの入口では従来
+    境界のまま。make_plan 経由では補完分を除いて判定
+    する)。診断優先順は順内グリフの欠落・値不正の
+    既存診断の後である。
     値は (advance, lsb/tsb) の整数対とし、list 形は
     Payload metrics の既存検証 (generate._is_seq) と同じく
     従来どおり受理する (出力バイトも不変)。bool は整数
@@ -5114,6 +5197,9 @@ def _check_materialized_metrics(font: TTFont,
                     f"{tag}.metrics[{name!r}]={value!r} が"
                     "範囲外 (advance 0..65535、"
                     "lsb -32768..32767) で構造として読めない")
+        # compiler95: グリフ順に無い余分な metrics 辞書項目も
+        # TH070 とする (保存時に metrics が黙って落ちる)。
+        _raise_if_metrics_extra(tag, metrics, set(order))
 
 
 def open_input(path: str | Path,
@@ -9119,6 +9205,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # post.glyphOrder 一時属性の形も TH070 とする
     # (グリフ順を導出する段より前に行う)。
     _check_glyph_order(font)
+    # compiler95: グリフ順に無い余分な metrics 辞書項目も
+    # TH070 とする (従来は本経路に判定が無く、保存時に
+    # 黙って消えていた。欠落・値不正は Payload metrics
+    # 補完の対象になり得るため make_plan 側で判定する)。
+    _check_metrics_extra_items(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。

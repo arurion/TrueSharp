@@ -23,8 +23,10 @@ glyf 切断、compiler62〜66 と同扱い。新規診断コード
 を経ない直接 apply_modify でも部分変更前に止める。
 Payload metrics が欠けた gid を明示指定する形はその値で
 一意に定まり従来どおり受理・生成されていたため止めない。
-グリフ順に無い余分な辞書項目は保存時に無視されるため
-対象外とし、正常入力の生成バイトは不変である。
+グリフ順に無い余分な辞書項目は当時保存時に無視される
+ため対象外としたが、compiler95 で黙って落ちる metrics
+実体の消失として TH070 に含めた。正常入力の生成バイト
+は不変である。
 
 残FAIL: metrics 値の形・範囲の不正、グリフ順が読めない
 形、生バイト列が読めない形の hhea/vhea 宣言・長さ、
@@ -237,19 +239,19 @@ def main() -> int:
                                      mp.Payload()),
                 tag)
 
-    # --- 余分な辞書項目は従来どおり無視される ---
+    # --- 余分な辞書項目は compiler95 で TH070 ---
+    # (閉じた対象そのものへの旧期待追随。期待緩和ではない)
     with tempfile.TemporaryDirectory() as td:
         base = str(Path(td) / 'base.ttf')
         build_base(base)
         font = TTFont(base, recalcBBoxes=False)
         font['hmtx'].metrics['ZZZ'] = (500, 0)
-        cfg, payload = mp.ModifyConfig(), mp.Payload()
-        plan = mp.make_plan(font, cfg, payload)
-        mp.apply_modify(font, cfg, payload, plan)
-        out = str(Path(td) / 'o.ttf')
-        font.save(out)
-        check('hmtx.metrics 余分項目ZZZ -> 不変・出力に無し',
-              dict(TTFont(out)['hmtx'].metrics) == METRICS)
+        expect_th070(
+            'hmtx.metrics 余分項目ZZZ -> make_plan TH070 '
+            '(compiler95)',
+            lambda: mp.make_plan(font, mp.ModifyConfig(),
+                                 mp.Payload()),
+            'hmtx.metrics', '余分な項目が1件', "'ZZZ'")
 
     # --- stub 単体 ---
     def stub(tables, order=ORDER):

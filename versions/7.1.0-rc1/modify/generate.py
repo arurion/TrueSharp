@@ -10132,6 +10132,11 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
     # 化ける・消える・未捕捉例外となる形。構造診断の後)。
     mp._check_glyf_glyph_order(font)
+    # compiler95: グリフ順に無い余分な metrics 辞書項目も
+    # TH070 とする (保存時に黙って消えていた。欠落・値
+    # 不正は metrics 補完の対象になり得るため make_plan
+    # 側で判定する)。
+    mp._check_metrics_extra_items(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
     # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。

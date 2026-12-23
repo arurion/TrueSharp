@@ -8371,6 +8371,45 @@ class Compiler:
         call in an arm tail or the gap keep the former
         verdict.
 
+        compiler95 carries a proof established before the
+        merge into an arm with no asm block, and into the
+        skip path of a statement with no final else:
+        formerly `asm { CLEAR[]; } if { asm { PUSHB[0] 9;`
+        `POP[]; } } else { var a: int = 1; }` followed by
+        `asm { DEPTH[]; SHC[0]; }` in a fn was TH108
+        although the pre-merge CLEAR left the physical
+        depth at the tracked residual, the balanced arm
+        preserved it, and the scalar arm cannot move it
+        (likewise a CLEAR inside an arm before a nested
+        BAL/scalar merge, an else-if chain with a scalar
+        arm, and a no-else statement whose arm proves it:
+        the skip path keeps the pre-merge proof).  An arm
+        now also proves the exact depth when its entry is
+        proven, it contains no asm block at all, and its
+        whole body is neutral (no plain call other than a
+        transitively asm-free one, compiler91 neutrality);
+        a statement proves it when every arm does and
+        either it has a final else or its entry is proven
+        with every header neutral (the skip path).  Entry
+        proof for a statement is a direct exact balanced
+        block at the statement's own structure level
+        before it, at the same tracked residual, with no
+        asm block between it and the statement and a
+        neutral gap, or (for a nested statement) the
+        enclosing arm's proven entry carried over a
+        neutral, asm-free arm prefix; each arm's entry
+        additionally requires every header evaluated on
+        the paths reaching that arm to be neutral (an
+        asm-calling header before a scalar arm may have
+        moved the depth the scalar arm then preserves,
+        while a later header does not affect an earlier
+        arm).  No pre-merge proof, a non-neutral header /
+        gap / scalar arm, an asm block between the
+        proving block and the statement, a proof
+        established only by a preceding merge, and a
+        proof from an enclosing structure's entry keep
+        the former verdict.
+
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
         diagnostics (TH108/TH025/TH109/TH105/TH115).
@@ -8403,8 +8442,9 @@ class Compiler:
 
         if enters_if_else(prev_path):
             return gap_neutral(body[prev_span[1]:span[0]])
-        # compiler92/93/94: both-branch / else-if chain /
-        # nested merge (see docstring).
+        # compiler92/93/94/95: both-branch / else-if chain /
+        # nested merge / pre-merge proof into a scalar arm
+        # or skip path (see docstring).
         if residual is None or not prev_path:
             return False
         history = [entry for entry
@@ -8412,14 +8452,18 @@ class Compiler:
                    if entry[0] is body]
 
         def statement_arms(element):
-            """(arms, merge_end) of the if/else statement or
-            else-if chain one of whose arm elements (a then
-            'if' or an 'else') is element, arms in source
-            order as (element, span) with the final else
-            last, or None when there is no final else or a
-            link does not parse.  A plain if/else is the
-            one-link case."""
+            """(arms, merge_end, has_final_else) of the
+            if/else statement or else-if chain one of whose
+            arm elements (a then 'if' or an 'else') is
+            element, arms in source order as (element, span)
+            with the final else last when present, or None
+            when a link does not parse.  A plain if/else is
+            the one-link case; a statement with no final
+            else (compiler95) returns its then arms only,
+            and the caller must prove the skip path."""
             el = element
+            else_element = None
+            last_then = None
             while True:
                 if el[0] == 'else':
                     if el[1] + 1 < len(body) \
@@ -8429,53 +8473,119 @@ class Compiler:
                     else_element = el
                     break
                 then_span = cls._asm_structure_span(body, el)
-                if then_span is None \
-                        or then_span[1] >= len(body) \
-                        or body[then_span[1]].text != 'else':
+                if then_span is None:
                     return None
-                el = ('else', then_span[1])
+                last_then = (el, then_span)
+                if then_span[1] < len(body) \
+                        and body[then_span[1]].text == 'else':
+                    el = ('else', then_span[1])
+                    continue
+                break
             arms = []
-            cur_else = else_element
+            if else_element is not None:
+                else_span = cls._asm_structure_span(
+                    body, else_element)
+                cur = cls._asm_corresponding_if(
+                    body, else_element)
+                if else_span is None or cur is None:
+                    return None
+                merge_end = else_span[1]
+            else:
+                else_span = None
+                cur = last_then[0]
+                merge_end = last_then[1][1]
             while True:
-                if_element = cls._asm_corresponding_if(
-                    body, cur_else)
-                if if_element is None:
+                then_span = cls._asm_structure_span(body, cur)
+                if then_span is None:
                     return None
-                then_span = cls._asm_structure_span(
-                    body, if_element)
-                if then_span is None \
-                        or then_span[1] != cur_else[1]:
-                    return None
-                arms.append((if_element, then_span))
-                if if_element[1] > 0 \
-                        and body[if_element[1] - 1].text \
-                        == 'else':
-                    cur_else = ('else', if_element[1] - 1)
+                arms.append((cur, then_span))
+                if cur[1] > 0 \
+                        and body[cur[1] - 1].text == 'else':
+                    prev_if = cls._asm_corresponding_if(
+                        body, ('else', cur[1] - 1))
+                    if prev_if is None:
+                        return None
+                    prev_span = cls._asm_structure_span(
+                        body, prev_if)
+                    if prev_span is None \
+                            or prev_span[1] != cur[1] - 1:
+                        return None
+                    cur = prev_if
                     continue
                 break
             arms.reverse()
-            else_span = cls._asm_structure_span(
-                body, else_element)
-            if else_span is None:
-                return None
-            arms.append((else_element, else_span))
-            return arms, else_span[1]
+            if else_element is not None:
+                arms.append((else_element, else_span))
+            return arms, merge_end, else_element is not None
+
+        def prove_before(position, parent_path, parent_entry,
+                         region_start):
+            """Whether the exact depth at the tracked
+            residual is proven at position, directly under
+            parent_path (compiler95): the enclosing entry
+            carried over a neutral asm-free prefix, or a
+            direct exact balanced block at this structure
+            level before position with no asm block between
+            it and position and a neutral gap.  A proof
+            established only by a preceding merge, or from
+            an enclosing structure's entry, does not count."""
+            if parent_entry \
+                    and not any(
+                        region_start <= entry[2][0] < position
+                        for entry in history) \
+                    and gap_neutral(
+                        body[region_start:position]):
+                return True
+            for entry in history:
+                if entry[1] != parent_path:
+                    continue
+                _b, _p, block_span, block_exit, \
+                    block_final = entry
+                if not block_exit \
+                        or block_final != residual \
+                        or not (region_start <= block_span[0]
+                                and block_span[1]
+                                <= position):
+                    continue
+                if any(block_span[0] < other[2][0] < position
+                       for other in history):
+                    continue
+                if gap_neutral(body[block_span[1]:position]):
+                    return True
+            return False
 
         arm_memo = {}
 
-        def prove_arm(arm_path, arm_span):
+        def prove_arm(arm_path, arm_span, entry_proven=False):
             """Whether every fallthrough path through the
             arm leaves the physical depth at the tracked
-            residual (compiler92/93 direct block, or a
-            nested merge directly in the arm, compiler94)."""
-            key = (arm_path, arm_span)
+            residual (compiler92/93 direct block, a nested
+            merge directly in the arm, compiler94, or a
+            proven entry preserved by an asm-free neutral
+            arm, compiler95)."""
+            key = (arm_path, arm_span, entry_proven)
             if key in arm_memo:
                 return arm_memo[key]
             arm_memo[key] = False
             result = False
+            # compiler95: a proven entry survives an arm
+            # with no asm block at all whose whole body is
+            # neutral (scalar statements, method calls and
+            # transitively asm-free calls cannot move the
+            # depth; return/break/continue paths do not
+            # reach the merge).
+            if entry_proven \
+                    and not any(
+                        entry[1][:len(arm_path)] == arm_path
+                        and arm_span[0] < entry[2][0]
+                        < arm_span[1]
+                        for entry in history) \
+                    and gap_neutral(body[
+                        arm_span[0] + 1:arm_span[1] - 1]):
+                result = True
             direct = [entry for entry in history
                       if entry[1] == arm_path]
-            if direct:
+            if not result and direct:
                 _b, _p, block_span, block_exit, \
                     block_final = max(
                         direct,
@@ -8509,7 +8619,7 @@ class Compiler:
                     stmt = statement_arms(element)
                     if stmt is None:
                         continue
-                    arms, merge_end = stmt
+                    arms, merge_end, has_else = stmt
                     if merge_end in seen:
                         continue
                     seen.add(merge_end)
@@ -8529,13 +8639,43 @@ class Compiler:
                     if not gap_neutral(body[
                             merge_end:arm_span[1] - 1]):
                         continue
-                    if all(prove_arm(
-                            arm_path + (el,), el_span)
-                            for el, el_span in arms):
+                    nested_entry = prove_before(
+                        arms[0][0][1], arm_path,
+                        entry_proven, arm_span[0] + 1)
+                    if prove_statement(arms, has_else,
+                                       arm_path,
+                                       nested_entry):
                         result = True
                         break
             arm_memo[key] = result
             return result
+
+        def prove_statement(arms, has_else, parent_path,
+                            entry_proven):
+            """Whether every path reaching the statement's
+            merge leaves the physical depth at the tracked
+            residual: every arm proves it (an arm's entry
+            proof additionally requires every header
+            evaluated on the paths reaching that arm to be
+            neutral), and a statement with no final else
+            also needs its proven entry, with every header
+            neutral, for the skip path (compiler95)."""
+            headers_neutral = True
+            for el, el_span in arms:
+                if el[0] == 'if':
+                    header_neutral = gap_neutral(
+                        body[el[1] + 1:el_span[0]])
+                else:
+                    header_neutral = True
+                if not prove_arm(
+                        parent_path + (el,), el_span,
+                        entry_proven and headers_neutral
+                        and header_neutral):
+                    return False
+                headers_neutral = headers_neutral \
+                    and header_neutral
+            return has_else or (entry_proven
+                                and headers_neutral)
 
         # The merge carried over is the statement directly
         # under a common prefix of the preceding block's
@@ -8556,7 +8696,7 @@ class Compiler:
             stmt = statement_arms(element)
             if stmt is None:
                 continue
-            arms, merge_end = stmt
+            arms, merge_end, has_else = stmt
             if merge_end > span[0] \
                     or not (arms[0][0][1] <= prev_span[0]
                             and prev_span[1] <= merge_end):
@@ -8569,8 +8709,10 @@ class Compiler:
                 continue
             if not gap_neutral(body[merge_end:span[0]]):
                 continue
-            if all(prove_arm(base + (el,), el_span)
-                   for el, el_span in arms):
+            entry_proven = prove_before(
+                arms[0][0][1], base, False, 0)
+            if prove_statement(arms, has_else, base,
+                               entry_proven):
                 return True
         return False
 

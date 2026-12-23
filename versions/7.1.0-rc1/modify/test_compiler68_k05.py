@@ -27,8 +27,9 @@ Payload metrics の既存検証と同じく従来どおり受理し、
 Payload metrics が不正値を持つ gid 自体を明示指定して
 上書きする形はその値で一意に定まり従来どおり受理・生成
 されていたため止めない。グリフ順に無い余分な辞書項目は
-保存時に無視されるため対象外とし、正常入力の生成バイトは
-不変である。
+当時保存時に無視されるため対象外としたが、compiler95
+で黙って落ちる metrics 実体の消失として TH070 に含めた。
+正常入力の生成バイトは不変である。
 
 残FAIL: head.unitsPerEm 範囲外の直接 TTFont 素通り、
 グリフ順が読めない形での metrics 欠落・値不正、生バイト列が
@@ -283,9 +284,14 @@ def main() -> int:
         build_base(base)
         font = TTFont(base, recalcBBoxes=False)
         font['hmtx'].metrics['ZZZ'] = None
-        out = applied_metrics(td, font)
-        check('hmtx.metrics 余分項目ZZZ=None -> 不変・出力に無し',
-              dict(out['hmtx'].metrics) == METRICS)
+        # compiler95: 余分項目は値によらず TH070 (閉じた
+        # 対象そのものへの旧期待追随。期待緩和ではない)。
+        expect_th070(
+            'hmtx.metrics 余分項目ZZZ=None -> make_plan '
+            'TH070 (compiler95)',
+            lambda: mp.make_plan(font, mp.ModifyConfig(),
+                                 mp.Payload()),
+            'hmtx.metrics', '余分な項目が1件', "'ZZZ'")
 
     # --- stub 単体 ---
     def stub(tables, order=ORDER):

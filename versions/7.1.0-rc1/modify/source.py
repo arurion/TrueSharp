@@ -721,6 +721,11 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
     # 化ける・消える・未捕捉例外となる形。構造診断の後)。
     mp._check_glyf_glyph_order(font)
+    # compiler95: グリフ順に無い余分な metrics 辞書項目も
+    # TH070 とする (従来は本経路に判定が無く、保存時に
+    # 黙って消えていた。欠落・値不正は source metrics
+    # 補完の対象になり得るため make_plan 側で判定する)。
+    mp._check_metrics_extra_items(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は TH063 と
     # する (generate_payload と同一判定。ソース変換単体でも

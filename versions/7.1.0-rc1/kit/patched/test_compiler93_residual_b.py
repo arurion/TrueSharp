@@ -239,9 +239,12 @@ def main() -> int:
               f'{{ {CLEAR} }} '
               f'else {{ {CLEAR} var a: int = h(); }} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn else-if中間枝証明後入れ子asm; DEPTH は TH108',
+    # 腕内 CLEAR 後の入れ子 no-else 均衡形は compiler95 で
+    # 受理へ移ったため、入れ子ヘッダ asm 呼出の境界へ
+    # 寄せる (期待緩和ではない)。
+    expect('fn else-if中間枝証明後入れ子asmヘッダ呼出; TH108',
            fn(f'if (true) {{ {CLEAR} }} else if (true) '
-              f'{{ {CLEAR} if (true) {{ {BALANCED} }} }} '
+              f'{{ {CLEAR} if (h() == 1) {{ {BALANCED} }} }} '
               f'else {{ {CLEAR} }} ' + DEPTH_SHC), ['TH108'])
     expect('fn else-if全枝CLEAR; while内DEPTH は TH108',
            fn(CHAIN + 'var i: int = 0; while (i < 2) { '

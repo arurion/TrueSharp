@@ -171,14 +171,17 @@ def main() -> int:
            fn(f'if (true) {{ {CLEAR} }} '
               f'else {{ {CLEAR} var a: int = h(); }} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn then証明後入れ子asm; DEPTH は TH108',
-           fn(f'if (true) {{ {CLEAR} if (true) '
+    # 腕内 CLEAR 後の入れ子 no-else 均衡形は compiler95 で
+    # 受理へ移ったため、入れ子ヘッダ asm 呼出の境界へ
+    # 寄せる (期待緩和ではない)。
+    expect('fn then証明後入れ子asmヘッダ呼出; DEPTH は TH108',
+           fn(f'if (true) {{ {CLEAR} if (h() == 1) '
               f'{{ {BALANCED} }} }} else {{ {CLEAR} }} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn else証明後入れ子asm; DEPTH は TH108',
+    expect('fn else証明後入れ子asmヘッダ呼出; DEPTH は TH108',
            fn(f'if (true) {{ {CLEAR} }} else {{ {CLEAR} '
-              f'if (true) {{ {BALANCED} }} }} ' + DEPTH_SHC),
-           ['TH108'])
+              f'if (h() == 1) {{ {BALANCED} }} }} '
+              + DEPTH_SHC), ['TH108'])
     expect('fn 両枝CLEAR; while内DEPTH は TH108',
            fn(BOTH + 'var i: int = 0; while (i < 2) { '
               + DEPTH_SHC + ' i = i + 1; }'), ['TH108'])

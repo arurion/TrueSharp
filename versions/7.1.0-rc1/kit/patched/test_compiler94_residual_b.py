@@ -245,10 +245,13 @@ def main() -> int:
               f'if (true) {{ return 1; }} '
               f'else {{ {CLEAR} }} }} ' + DEPTH_SHC),
            ['TH108'])
-    expect('fn 合流前CLEAR+内側スカラー枝; DEPTH は TH108 (残FAIL)',
+    # 腕内 CLEAR + 内側スカラー枝は compiler95 で受理へ
+    # 移ったため、内側スカラー枝 asm 呼出の境界へ寄せる
+    # (期待緩和ではない)。
+    expect('fn 合流前CLEAR+内側スカラー枝asm呼出; TH108',
            fn(f'if (true) {{ {CLEAR} }} else {{ {CLEAR} '
               f'if (true) {{ {BALANCED} }} '
-              'else { var a: int = 1; } } ' + DEPTH_SHC),
+              'else { var a: int = h(); } } ' + DEPTH_SHC),
            ['TH108'])
     expect('fn 入れ子else全枝CLEAR; gap asm呼出; DEPTH は TH108',
            fn(NEST + 'var y: int = h(); ' + DEPTH_SHC),
