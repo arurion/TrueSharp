@@ -10152,6 +10152,10 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # compiler100: hhea/vhea テーブルの構造不正も TH070 とする
     # (実体化形の保存時未捕捉例外・黙った正規化となる)。
     mp._check_hhea_table(font)
+    # compiler101: hhea/vhea 自体の欠落・メトリクス
+    # テーブル対の片方欠落も TH070 とする (従来は
+    # vhea/vmtx 片方欠落を本経路でも受理していた)。
+    mp._check_metrics_table_pairs(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
     # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。

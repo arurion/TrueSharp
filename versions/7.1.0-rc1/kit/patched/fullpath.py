@@ -2038,7 +2038,8 @@ class Compiler:
         v, ty, c, err = self._const_eval(span['length'])
         if err in ('TH049', 'TH106', 'TH061', 'TH051', 'TH005',
                    'TH104', 'TH023', 'TH038', 'TH024', 'TH059',
-                   'TH016', 'TH057', 'TH065', 'TH066'):
+                   'TH016', 'TH057', 'TH058', 'TH065', 'TH066',
+                   'TH022'):
             self._sdiag(err, pos)
             return 0
         code = refparser.check_constexpr(
@@ -3109,6 +3110,25 @@ class Compiler:
                         depth += (x.text == '(') - (x.text == ')')
                         if depth == 0:
                             break
+                    # A geometric method call on the point is a
+                    # void subexpression like any other receiver
+                    # form, so raw_pt(0).AlignToGrid() ==
+                    # raw_pt(1).AlignToGrid() is the comparison
+                    # TH023, not a PointRef/bool mismatch TH104
+                    # (compiler101 residual B).  Other members
+                    # keep their existing handling elsewhere.
+                    if peek() and peek().text == '.' \
+                            and idx[0] + 2 < len(toks) \
+                            and toks[idx[0] + 1].text in GEO_METHODS \
+                            and toks[idx[0] + 2].text == '(':
+                        nxt(); nxt()
+                        depth = 0
+                        while peek():
+                            x = nxt()
+                            depth += (x.text == '(') - (x.text == ')')
+                            if depth == 0:
+                                break
+                        return 'void', False
                     return 'PointRef', False
                 if peek() and peek().text == '[':
                     nxt(); _istart = idx[0]
@@ -3117,6 +3137,41 @@ class Compiler:
                     if peek() and peek().text == ']':
                         nxt()
                     if name == 'Contour':
+                        # Contour[i].Extremes.<dir> is a PointRef
+                        # subexpression and a geometric method
+                        # call on it is void, mirroring the
+                        # whole-expression chain typing below;
+                        # returning unknown here left the member
+                        # chain unconsumed, so a comparison of two
+                        # such calls surfaced as TH104/TH056
+                        # instead of TH023 (compiler101 residual
+                        # B).  Other Contour forms (bare Contour[i],
+                        # .Extremes alone, .Width) keep their
+                        # existing handling elsewhere.
+                        members = []
+                        _save = idx[0]
+                        while peek() and peek().text == '.' \
+                                and idx[0] + 1 < len(toks):
+                            nxt(); mm = nxt()
+                            if mm:
+                                members.append(mm.text)
+                        if members and members[-1] in GEO_METHODS \
+                                and peek() and peek().text == '(':
+                            depth = 0
+                            while peek():
+                                x = nxt()
+                                depth += (x.text == '(') \
+                                    - (x.text == ')')
+                                if depth == 0:
+                                    break
+                            return 'void', False
+                        if len(members) == 2 \
+                                and members[0] == 'Extremes' \
+                                and members[1] in (
+                                    'Top', 'Bottom', 'Left',
+                                    'Right'):
+                            return 'PointRef', False
+                        idx[0] = _save
                         return None, False
                     elem = self._tape_elem_type(name, t.pos)
                     if elem is None:
@@ -3335,8 +3390,31 @@ class Compiler:
             return 'int', True
         # whole-expression geometric chain / geo method call: static
         # handle type (void for methods), so scalar contexts reject
-        # it with TH104 instead of treating it as unknown.
-        gm = re.fullmatch(
+        # it with TH104 instead of treating it as unknown.  The
+        # method-argument pattern below is greedy (.*), so it must
+        # only apply when the expression really is one chain: a
+        # top-level operator means the right-hand side is a
+        # separate operand, and swallowing it into the argument
+        # list typed e.g. AlignToGrid() == AlignToGrid() as a
+        # single void call, which the declaration check then
+        # reported as TH104 instead of the comparison's TH023
+        # (3.4; compiler101 residual B).  Operators inside call
+        # arguments / indices are nested and do not block this.
+        _depth = 0
+        _top_op = False
+        for _t in toks:
+            if _t.text in '([{':
+                _depth += 1
+            elif _t.text in ')]}':
+                _depth -= 1
+            elif _depth == 0 and _t.text in (
+                    '==', '!=', '<', '>', '<=', '>=', '+', '-', '*',
+                    '/', '%', '&', '|', '^', '<<', '>>', '&&', '||',
+                    '=', '+=', '-=', '*=', '/=', '%=', '&=', '|=',
+                    '^=', '<<=', '>>=', ',', '?', ':'):
+                _top_op = True
+                break
+        gm = None if _top_op else re.fullmatch(
             r'(VerticalPair\.\w+|HorizontalBar\.\w+'
             r'|Contour\[\d+\]\.Extremes\.\w+|Baseline|CapHeight'
             r'|raw_pt\(\d+\)|[A-Za-z_]\w*)((?:\.\w+)*)'
@@ -5159,6 +5237,31 @@ class Compiler:
                     if peek() and peek().text == '(':
                         eval_inner(arg_slices('(', ')'))
                     return 0, None, False
+                # Non-first-class identifiers used as a value are
+                # an internal error, not a dynamic reference: a
+                # function name without a call is TH058 (5.5.3)
+                # and a tape identifier without [expr]/.length is
+                # TH104 (3.3), in a ConstExpr context as elsewhere
+                # (3.4.3 internal-error priority).  Returning them
+                # as unknown-typed dynamic values turned
+                # arr == arr into TH044/TH041 and g == g into
+                # TH044/TH010 in constant contexts, while the
+                # non-constant contexts already gave TH104/TH058
+                # (compiler101 residual B).  Visibility is the
+                # scoped/global tape registry, so a glyph/fn-local
+                # tape named in a design-space context does not
+                # resolve here and stays TH010 there.
+                if t.text in self.fns:
+                    raise Bad('TH058')
+                if self._tape_elem_type(t.text, t.pos) is not None \
+                        or t.text in {n for n, _ln in
+                                      getattr(self, 'top_tapes', ())}:
+                    # top_tapes covers a top-level tape length
+                    # validated during parse, before the scoped
+                    # tape registry is built; a top-level tape is
+                    # a global, so its name cannot be shadowed by
+                    # a local declaration (TH011) either.
+                    raise Bad('TH104')
                 # dynamic reference (variable); declared type if known
                 ty = self._var_type_at(t.text, t.pos)
                 if ty is None:
@@ -5344,13 +5447,24 @@ class Compiler:
                         return None
                 elif t.text not in getattr(self, '_globals', ()) \
                         and t.text not in getattr(
-                            self, '_global_tape_names', ()):
+                            self, '_global_tape_names', ()) \
+                        and t.text not in self.fns:
+                    # A bare function name is not undefined here:
+                    # it is a function-as-value, TH058 from
+                    # _const_eval below (compiler101 residual B).
+                    # A global tape name likewise passes through
+                    # to _const_eval, which gives TH104 for a
+                    # bare tape value and resolves .length /
+                    # element access.  Glyph/fn locals and
+                    # undeclared names stay TH010 (not visible in
+                    # a design-space context, 3.4.3/3.7).
                     self.diag('TH010', t.pos, glyph=glyph)
                     return None
         v, ty, c, err = self._const_eval(expr, design=design, upto=upto)
         if err in ('TH022', 'TH005', 'TH051', 'TH049', 'TH106', 'TH061',
                    'TH001', 'TH104', 'TH023', 'TH038', 'TH024',
-                   'TH059', 'TH016', 'TH057', 'TH065', 'TH066'):
+                   'TH059', 'TH016', 'TH057', 'TH058', 'TH065',
+                   'TH066'):
             self.diag(err, pos, glyph=glyph)
             return None
         if c and ty == 'int' and v == 0 and refparser.is_zero_polymorphic(
@@ -16088,6 +16202,20 @@ class Compiler:
         # scope/geometry-type stages (Tokens.const length/index).
         self._compute_globals()
         result.stages_run.append('design'); self.design_stage(result)
+        # Scoped local types before the scope stage: tape length
+        # validation runs there, and an internal operator error
+        # over a glyph/compute-local operand whose type is fixed
+        # by its declaration (annotated, inferred, or a geometric
+        # alias) outranks the constancy violation TH044 (3.4.3).
+        # Without this the local type was still undetermined at
+        # tape validation and e.g. tape<int, p == p> for a local
+        # StemPair alias surfaced as TH044 instead of TH023
+        # (compiler101 residual B).  Design-space contexts above
+        # deliberately run first, so a glyph/fn local type cannot
+        # leak into tokens/metrics/kerning/compose, where such a
+        # name is not visible (TH010).  The prebuild is silent and
+        # is repeated before geometry-type below as before.
+        self._prebuild_scoped_types(toks)
         # 3 name, 4 type, 5 geometry, 6 resource: collect, then order.
         result.stages_run.append('scope'); self.scope_stage()
         result.stages_run.append('name'); self.name_stage()

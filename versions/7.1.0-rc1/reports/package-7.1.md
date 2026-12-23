@@ -1670,3 +1670,40 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler100.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler101 draft梱包記録（2026-12-24、ZIP外）
+
+- 作業用draft ZIP:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler101-draft.zip`
+- サイズ: 11,115,139バイト、エントリ1045件
+  （収録1044件＋`MANIFEST.sha256`）
+- SHA-256:
+  `88abb92899c181bb81eb7b5fdf2a7fbf7a4ee3d2629dd94719579a16adf862a9`
+- MANIFEST照合: 1044/1044一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler101.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第九十九弾（compiler101）の統合終了時点の作業場。
+  K05A メトリクステーブル対の欠落の
+  `TH070` 停止
+  （90/90、旧期待追随なし、必須テーブル
+  構造不正の残りは残FAIL維持）、
+  K05B tape長式内の局所型未確定による `TH044` 化・
+  tape／関数識別子の値使用の定数文脈での化け・
+  幾何メソッド呼出のvoid同士比較の振分けの是正
+  （108/108、旧期待追随はcompiler99テストの
+  旧残FAIL境界3件のみ）、
+  K08素のマーカーなし義務380件の対向ペアリング
+  共有あり12,133ペアの順位8000–9999裁定
+  （C0／D2,000／保留0、確定矛盾0件は本2,000ペア内
+  のみ、義務矛盾不在未証明。裁定済み累計10,000ペア）。
+  統合回帰343スイート全exit 0（仕様SHAピン断片は
+  機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler101.md`
+  のとおり残る。serif系TH067は緩和していない。

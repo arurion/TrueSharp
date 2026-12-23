@@ -16,8 +16,8 @@ mustNot; non-historical ambiguous segment x live
 opposite-modality clause; shares_no_token; both
 section indices present and different; line
 distance 1796..2145) on the current spec (SHA-256
-52dddb39de2ac2b6c4ded1b8d4d9af78f0f260fc
-5a02aa4c22514837baa21b27, clauses 527, ambiguous
+498f574d2b6627fc1c334c6daa2a604a7c1090a8
+06e7266e234d8f2e6b2fc63b, clauses 527, ambiguous
 segments 70, modalities must326/mustNot182/may12/
 should6/shouldNot1).  Membership uses no df
 threshold.  This is the final slice of the
@@ -208,8 +208,8 @@ check("slice recomputed self-containedly: spec hash "
       "max distance main 2145 / ambiguous 2083, no "
       "pair at distance >= 2146",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "52dddb39de2ac2b6c4ded1b8d4d9af78f0f260fc"
-         "5a02aa4c22514837baa21b27"
+      == "498f574d2b6627fc1c334c6daa2a604a7c1090a8"
+         "06e7266e234d8f2e6b2fc63b"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

@@ -33,15 +33,13 @@ TH038 優先、ゼロ多相比較の受理、単項 TH024、&&/&
 の TH104、キャスト TH104 は是正前から正しく、不変で
 あることを固定する。正常入力の生成バイトは不変。
 
-残FAIL (本是正の対象外、境界として固定): tape 長式内
-では局所幾何エイリアス・局所変数の型が tape 検証時点
-で未確定のため、p == p や px 変数 == 1 等の式内部
-エラーが TH044 に化ける形が残る (段階順序の問題で、
-combine_type の根とは別)。tape 識別子・関数識別子の
-値使用も定数文脈では TH044/TH010 に化ける (非定数
-文脈では TH104/TH058)。3.1 節・TH023 登録説明の文面
-整合は仕様側の残FAILとして維持する。失敗は FAIL
-明示・非0終了。
+残FAIL (本是正の対象外だった境界): tape 長式内の
+局所型未確定による TH044 化と、tape／関数識別子の
+値使用の定数文脈での化けは、compiler101 系統Bで
+是正されたため、下記の境界3件の期待は是正後の
+TH023/TH104/TH058 へ追随した (期待緩和ではない)。
+3.1 節・TH023 登録説明の文面整合は仕様側の残FAIL
+として維持する。失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations
 
@@ -200,16 +198,16 @@ def main() -> int:
     expect('prep var x=g()+h(); TH104 (非定数文脈)',
            G + 'prep { var x: int = g() + h(); }', ['TH104'])
 
-    # --- 残FAIL境界 (対象外、現状固定) ---
-    expect('残FAIL tape長 p==p 局所型未確定; TH044',
+    # --- 旧残FAIL境界 (compiler101 系統Bで是正、期待追随) ---
+    expect('tape長 p==p 局所型確定; TH023 (旧TH044)',
            f'glyph("A") {{ compute '
            f'{{ val p = VerticalPair.Leftmost; '
-           f'tape<int, p == p> a; }} {ALIGN} }}', ['TH044'])
-    expect('残FAIL tokens arr==arr tape値使用; TH044',
+           f'tape<int, p == p> a; }} {ALIGN} }}', ['TH023'])
+    expect('tokens arr==arr tape値使用; TH104 (旧TH044)',
            'prep { tape<int, 4> arr; } '
-           'tokens { const C = arr == arr; }', ['TH044'])
-    expect('残FAIL tokens g==g 関数値使用; TH010',
-           G + 'tokens { const C = g == g; }', ['TH010'])
+           'tokens { const C = arr == arr; }', ['TH104'])
+    expect('tokens g==g 関数値使用; TH058 (旧TH010)',
+           G + 'tokens { const C = g == g; }', ['TH058'])
 
     # --- 正常入力バイト不変 (是正前実測ハッシュ) ---
     for name, src, want in (

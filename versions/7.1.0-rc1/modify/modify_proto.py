@@ -6339,9 +6339,9 @@ def _check_hhea_table(font: TTFont) -> None:
     generate_payload・program_from_source の全入口で、
     OS/2 判定の後に行う。未実体化の lazy 入力は
     hhea/vhea を実体化せず生バイト列だけを見る。
-    hhea/vhea 自体の欠落 (必須テーブル検査・対検査は
-    既存入口の担当であり、plan_bases・
-    program_from_source の既存受理は変えない)、予約欄の
+    hhea/vhea 自体の欠落 (本判定では止めず、直後の
+    _check_metrics_table_pairs が compiler101 で全入口
+    TH070 とする)、予約欄の
     非ゼロ値、caret 傾き・ascent/descent/lineGap の
     符号等の設計値、集計欄の実態を包含しない宣言
     (compiler57 の実態修復)、numberOfHMetrics /
@@ -6391,6 +6391,84 @@ def _check_hhea_table(font: TTFont) -> None:
             continue
         _check_metrics_head_materialized(
             tag, versions, fields, count_field, table)
+
+
+def _check_metrics_table_pairs(font: TTFont) -> None:
+    """メトリクステーブル対の欠落を TH070 で止める
+    (compiler101)。
+
+    残FAIL「hhea/vhea 自体の欠落・メトリクステーブル対の
+    片方欠落を一部の既存入口で受理する形」を是正する。
+    実測 (是正前、3グリフ合成フォントの構築形・reader
+    残存形・lazy 形): hhea 欠落・hmtx 欠落・hhea/hmtx
+    両方欠落は plan_bases・program_from_source を受理し
+    (make_plan・apply_modify・generate_payload は必須
+    テーブル検査、open_input・modify_file は必須テーブル
+    検査で TH070)、vhea のみ・vmtx のみは plan_bases・
+    make_plan・generate_payload・program_from_source を
+    受理していた (apply_modify・open_input・modify_file
+    は _repair_metrics_count の compiler64 対検査で
+    TH070)。受理形を保存すると必須テーブル hhea/hmtx を
+    欠いた出力や、宣言の指す vmtx の無い出力・宣言元の
+    無い vmtx を持つ出力が黙って生成された。仕様は
+    Modify 入力に必須テーブル hhea・hmtx を要求しており
+    (modify-profile 5.7.1節)、欠落受理の明示はない。
+    欠けた側の内容 (宣言値・metrics) は残った側・他の
+    テーブルから一意に定まらず修復できないため、
+    compiler64/65 と同じ文面・既存コード TH070 (新規
+    診断なし) で部分変更前に止める。metrics 指定ソース
+    で hmtx 欠落が従来 TH073 (metrics 適用不能) だった
+    形も、必須テーブル欠落として TH070 が先に立つ
+    (compiler65 の Payload metrics と同方向)。
+
+    判定は _check_hhea_table の直後に open_input・
+    plan_bases・make_plan・apply_modify (modify_file は
+    open_input 経由)・generate_payload・
+    program_from_source の全入口で行う。既存構造診断
+    (metrics 余分項目・hhea/vhea 欄不正等) が先に立つ
+    優先順は変えない。open_input・make_plan・
+    apply_modify では必須テーブル検査が先に立つため
+    hhea/hmtx 欠落の文面は従来どおりであり、vhea/vmtx
+    片方欠落は従来の _repair_metrics_count 位置より
+    前倒しになる (どちらも TH070)。対の有無は実体化・
+    生バイト列の可読性によらず証明でき、lazy テーブル
+    は実体化しない。両方とも無い vhea/vmtx は垂直
+    メトリクスなしの正常形として受理し、両方ある形・
+    numberOfHMetrics/numberOfVMetrics の宣言修復
+    (compiler62)、extract_outline・cap_height_ref の
+    対象限定受理は維持する。正常入力バイトは不変で
+    ある (システムフォント1,845件で hhea/hmtx は全件
+    両方あり、vhea/vmtx は両方あり3件・両方なし
+    1,842件。compiler64/65 実測)。
+    """
+    def present(tag: str) -> bool:
+        tables = getattr(font, "tables", None)
+        if isinstance(tables, dict) and tag in tables:
+            return True
+        if isinstance(font, dict) and tag in font:
+            return True
+        try:
+            return tag in font
+        except Exception:
+            return False
+
+    if not present("hhea") and not present("hmtx"):
+        raise ModifyError(
+            TH070,
+            "必須テーブル hhea/hmtx が両方ともなく"
+            "構造として読めない")
+    for head_tag, metrics_tag in (("hhea", "hmtx"),
+                                  ("vhea", "vmtx")):
+        if present(head_tag) != present(metrics_tag):
+            present_tag = head_tag if present(head_tag) \
+                else metrics_tag
+            missing_tag = metrics_tag if present(head_tag) \
+                else head_tag
+            raise ModifyError(
+                TH070,
+                f"{present_tag} テーブルはあるが対の "
+                f"{missing_tag} テーブルがなく"
+                "構造として読めない")
 
 
 def open_input(path: str | Path,
@@ -6506,6 +6584,11 @@ def open_input(path: str | Path,
     # 生形式の長さ・版数・metricDataFormat 不正も他入口では
     # 素通りしていた。lazy は生バイト列だけを見る)。
     _check_hhea_table(font)
+    # compiler101: hhea/vhea 自体の欠落・メトリクス
+    # テーブル対の片方欠落も TH070 とする (従来は一部
+    # 入口で受理し、必須テーブル・対を欠いた出力が
+    # 黙って生成された)。
+    _check_metrics_table_pairs(font)
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
@@ -7024,21 +7107,10 @@ def _repair_metrics_count(font: TTFont) -> int:
     # (compiler65。vhea/vmtx の両方なしは正常)。対の片方だけ
     # が存在する形も、宣言・metrics の解釈が定まらないため
     # TH070 (compiler64)。長さ・宣言の検査より先に判定する
-    # (いずれも TH070)。
-    if "hhea" not in font and "hmtx" not in font:
-        raise ModifyError(
-            TH070,
-            "必須テーブル hhea/hmtx が両方ともなく"
-            "構造として読めない")
-    for head_tag, metrics_tag in (("hhea", "hmtx"),
-                                  ("vhea", "vmtx")):
-        if (head_tag in font) != (metrics_tag in font):
-            present = head_tag if head_tag in font else metrics_tag
-            missing = metrics_tag if head_tag in font else head_tag
-            raise ModifyError(
-                TH070,
-                f"{present} テーブルはあるが対の {missing} "
-                "テーブルがなく構造として読めない")
+    # (いずれも TH070)。判定本体は compiler101 で
+    # _check_metrics_table_pairs へ共通化し、全入口で
+    # _check_hhea_table の直後にも行う。
+    _check_metrics_table_pairs(font)
     # 長さ検査はグリフ数に依存しない (対の有無は上で判定済み)。
     for head_tag in ("hhea", "vhea"):
         if head_tag not in font:
@@ -10445,6 +10517,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 生形式の長さ・版数・metricDataFormat 不正も他入口では
     # 素通りしていた。lazy は生バイト列だけを見る)。
     _check_hhea_table(font)
+    # compiler101: hhea/vhea 自体の欠落・メトリクス
+    # テーブル対の片方欠落も TH070 とする (従来は一部
+    # 入口で受理し、必須テーブル・対を欠いた出力が
+    # 黙って生成された)。
+    _check_metrics_table_pairs(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -10625,6 +10702,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 生形式の長さ・版数・metricDataFormat 不正も他入口では
     # 素通りしていた。lazy は生バイト列だけを見る)。
     _check_hhea_table(font)
+    # compiler101: hhea/vhea 自体の欠落・メトリクス
+    # テーブル対の片方欠落も TH070 とする (従来は一部
+    # 入口で受理し、必須テーブル・対を欠いた出力が
+    # 黙って生成された)。
+    _check_metrics_table_pairs(font)
     # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
@@ -11033,6 +11115,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 生形式の長さ・版数・metricDataFormat 不正も他入口では
     # 素通りしていた。lazy は生バイト列だけを見る)。
     _check_hhea_table(font)
+    # compiler101: hhea/vhea 自体の欠落・メトリクス
+    # テーブル対の片方欠落も TH070 とする (従来は一部
+    # 入口で受理し、必須テーブル・対を欠いた出力が
+    # 黙って生成された)。
+    _check_metrics_table_pairs(font)
     # compiler69: make_plan 後・make_plan を経ない直接呼び出し
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。

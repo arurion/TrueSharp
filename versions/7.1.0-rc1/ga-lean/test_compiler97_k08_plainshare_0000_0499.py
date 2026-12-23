@@ -33,7 +33,7 @@ contradiction: the remaining shared pairs, the
 share-nothing layer, undecidable segments and the
 classification-boundary instability remain unadjudicated.
 No GA/freeze/completion declaration.  Spec SHA-256
-52dddb39de2ac2b6c4ded1b8d4d9af78f0f260fc5a02aa4c22514837baa21b27
+498f574d2b6627fc1c334c6daa2a604a7c1090a806e7266e234d8f2e6b2fc63b
 (measured at adjudication).
 """
 import collections
@@ -44,8 +44,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex  # noqa: E402
 
-SPEC_SHA256 = ("52dddb39de2ac2b6c4ded1b8d4d9af78f0f260fc"
-               "5a02aa4c22514837baa21b27")
+SPEC_SHA256 = ("498f574d2b6627fc1c334c6daa2a604a7c1090a8"
+               "06e7266e234d8f2e6b2fc63b")
 # compiler96 duty classification, embedded: idx:polarity
 # (A=affirmative, P=prohibitive, X=composite)
 DUTIES_RAW = (

@@ -33,7 +33,7 @@ under clause 59 / 3.4, with no explicit priority found).
 Absence of obligation contradictions is NOT proven; the held
 pair and all other slices remain unadjudicated here.  No GA /
 freeze / completion declaration.  Spec SHA-256
-52dddb39de2ac2b6c4ded1b8d4d9af78f0f260fc5a02aa4c22514837baa21b27.
+498f574d2b6627fc1c334c6daa2a604a7c1090a806e7266e234d8f2e6b2fc63b.
 """
 import collections
 import hashlib
@@ -43,8 +43,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("52dddb39de2ac2b6c4ded1b8d4d9af78f0f260fc5a02"
-               "aa4c22514837baa21b27")
+SPEC_SHA256 = ("498f574d2b6627fc1c334c6daa2a604a7c1090a806e7"
+               "266e234d8f2e6b2fc63b")
 RANK_LO, RANK_HI = 1500, 2000  # slice is [1500, 2000)
 
 PLAIN_AFFIRMATIVE = [
