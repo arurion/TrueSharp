@@ -5929,6 +5929,243 @@ def _check_name_table(font: TTFont) -> None:
     _check_name_materialized(table)
 
 
+def _os2_fail(detail: str) -> None:
+    raise ModifyError(
+        TH070, f"OS/2 テーブルが構造として読めない ({detail})")
+
+
+# 版数ごとの宣言長 (fontTools の展開規則)。version 0 は
+# 78B、1 は ulCodePageRange 2欄を加えて 86B、2〜4 は
+# sxHeight 等5欄を加えて 96B、5 は optical size 2欄を
+# 加えて 100B である。システムフォントの version 1・
+# 86B (11件) は末尾バイトではなく正規長である。
+_OS2_LENGTHS = {0: 78, 1: 86, 2: 96, 3: 96, 4: 96, 5: 100}
+
+_OS2_INT16_FIELDS = (
+    "xAvgCharWidth",
+    "ySubscriptXSize", "ySubscriptYSize",
+    "ySubscriptXOffset", "ySubscriptYOffset",
+    "ySuperscriptXSize", "ySuperscriptYSize",
+    "ySuperscriptXOffset", "ySuperscriptYOffset",
+    "yStrikeoutSize", "yStrikeoutPosition", "sFamilyClass",
+    "sTypoAscender", "sTypoDescender", "sTypoLineGap",
+)
+_OS2_UINT16_FIELDS = (
+    "usWeightClass", "usWidthClass", "fsType", "fsSelection",
+    "usFirstCharIndex", "usLastCharIndex",
+    "usWinAscent", "usWinDescent",
+)
+_OS2_UINT32_FIELDS = (
+    "ulUnicodeRange1", "ulUnicodeRange2",
+    "ulUnicodeRange3", "ulUnicodeRange4",
+)
+_OS2_PANOSE_FIELDS = (
+    "bFamilyType", "bSerifStyle", "bWeight", "bProportion",
+    "bContrast", "bStrokeVariation", "bArmStyle",
+    "bLetterForm", "bMidline", "bXHeight",
+)
+
+
+def _check_os2_raw(raw: bytes) -> None:
+    """生 OS/2 バイト列の構造を判定する (compiler99)。
+
+    fontTools の展開規則 (版数ごとの宣言長) を鏡写しにし、
+    既知版 0〜5 で宣言長に満たない切断と、版数欄自体が
+    読めない形だけを止める。宣言長を超える末尾バイトは
+    name (compiler98) と同じくバイト保持で内容が定まる
+    ため既存受理として維持する。未知版 (6以上) の生形式
+    も、将来版の欄構成を現行の意味論で閉じると保持
+    出力を壊し得るためバイト保持の既存受理として維持し
+    残FAILとする (実体化形は保存できないため止める)。
+    """
+    if len(raw) < 2:
+        _os2_fail(f"長さ {len(raw)}B で version 欄に満たない")
+    version = struct.unpack(">H", raw[:2])[0]
+    expected = _OS2_LENGTHS.get(version)
+    if expected is not None and len(raw) < expected:
+        _os2_fail(
+            f"version {version} の宣言長 {expected}B に対して"
+            f"長さ {len(raw)}B で切断し、再読込で未捕捉例外と"
+            "なる")
+
+
+def _check_os2_materialized(table) -> None:
+    """実体化済み OS/2 テーブルの構造を判定する
+    (compiler99)。"""
+    missing = object()
+    version = getattr(table, "version", missing)
+    if version is missing:
+        _os2_fail("version がない")
+    if isinstance(version, bool) or not isinstance(version, int) \
+            or version not in _OS2_LENGTHS:
+        _os2_fail(
+            f"version={version!r} が不正 (実体化済み OS/2 は "
+            "0〜5 としてのみ保存でき、未知版・bool・float・"
+            "文字列は保存時に未捕捉例外か別版へ黙って化ける)")
+
+    def check_int(field, low, high, kind):
+        value = getattr(table, field, missing)
+        if value is missing:
+            _os2_fail(f"{field} がない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (low <= value <= high):
+            _os2_fail(
+                f"{field}={value!r} が {kind} 欄に収まらない")
+
+    for field in _OS2_INT16_FIELDS:
+        check_int(field, -32768, 32767, "int16")
+    for field in _OS2_UINT16_FIELDS:
+        check_int(field, 0, 0xFFFF, "uint16")
+    for field in _OS2_UINT32_FIELDS:
+        check_int(field, 0, 0xFFFFFFFF, "uint32")
+    if version >= 1:
+        for field in ("ulCodePageRange1", "ulCodePageRange2"):
+            check_int(field, 0, 0xFFFFFFFF, "uint32")
+    if version >= 2:
+        for field in ("sxHeight", "sCapHeight"):
+            check_int(field, -32768, 32767, "int16")
+        for field in ("usDefaultChar", "usBreakChar",
+                      "usMaxContext"):
+            check_int(field, 0, 0xFFFF, "uint16")
+    if version == 5:
+        for field in ("usLowerOpticalPointSize",
+                      "usUpperOpticalPointSize"):
+            value = getattr(table, field, missing)
+            if value is missing:
+                _os2_fail(f"{field} がない")
+            # compile は round(value * 20) を uint16 欄へ書く。
+            # bool は 1.0 へ黙って化け、20分の1刻みで表せ
+            # ない値は別値へ黙って丸められるため止める
+            # (展開形の raw/20 は刻みに一致する)。
+            if isinstance(value, bool) \
+                    or not isinstance(value, (int, float)):
+                _os2_fail(
+                    f"{field}={value!r} が数値でない")
+            try:
+                scaled = value * 20
+                rounded = round(scaled)
+            except (OverflowError, ValueError):
+                _os2_fail(
+                    f"{field}={value!r} が uint16 欄に収まらない")
+            if not (0 <= rounded <= 0xFFFF) \
+                    or abs(scaled - rounded) > 1e-6:
+                _os2_fail(
+                    f"{field}={value!r} が20分の1刻みの "
+                    "uint16 欄で表せない")
+    panose = getattr(table, "panose", missing)
+    if panose is missing:
+        _os2_fail("panose がない")
+    for field in _OS2_PANOSE_FIELDS:
+        value = getattr(panose, field, missing)
+        if value is missing:
+            _os2_fail(f"panose.{field} がない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (0 <= value <= 0xFF):
+            _os2_fail(
+                f"panose.{field}={value!r} が uint8 欄に"
+                "収まらない")
+    vend = getattr(table, "achVendID", missing)
+    if vend is missing:
+        _os2_fail("achVendID がない")
+    if isinstance(vend, (bytes, bytearray)):
+        # 非ASCIIの生バイト列は展開形でも bytes のまま残り、
+        # 4B ちょうどなら保存・再読込で同じ値になる。
+        if len(vend) != 4:
+            _os2_fail(
+                f"achVendID={bytes(vend)!r} が4バイトでなく"
+                "保存時に切り捨て・ゼロ埋めされる")
+    elif isinstance(vend, str):
+        try:
+            encoded = vend.encode("ascii")
+        except UnicodeEncodeError:
+            _os2_fail(
+                f"achVendID={vend!r} が ASCII で表せない")
+        if len(encoded) != 4:
+            _os2_fail(
+                f"achVendID={vend!r} が4文字でなく保存時に"
+                "切り捨て・ゼロ埋めされる")
+    else:
+        _os2_fail(f"achVendID={vend!r} が文字列でも"
+                  "バイト列でもない")
+
+
+def _check_os2_table(font: TTFont) -> None:
+    """OS/2 テーブルの構造不正を TH070 で止める
+    (compiler99)。
+
+    残FAIL「必須テーブル内容の構造不正全般の残り」のうち
+    OS/2 を是正する。実測 (是正前): 生 OS/2 の空・
+    version 欄切断・既知版 0〜5 の宣言長未満 (78/86/96/
+    100B) は open_input を受理し modify_file でバイト
+    保持されたまま出力され、再読込では未捕捉 struct.error
+    となった。実体化済み形でも version の欠落・未知版・
+    bool (version 1 へ化ける)・float・文字列、各欄の
+    int16/uint16/uint32 範囲外・bool/float/文字列・欠落、
+    version 5 の optical size 欠落・bool・NaN/inf・
+    20分の1刻みで表せない値 (別値へ丸められる)、
+    panose の欠落・None・バイト列・欄の uint8 範囲外等、
+    achVendID の欠落・型不正・4文字/4バイトでない形
+    (切り捨て・ゼロ埋め)・非ASCII文字列は plan_bases・
+    make_plan・apply_modify・generate_payload・
+    program_from_source の全入口を受理し、保存時に未捕捉
+    例外か黙った正規化となった。欠けた欄は他のテーブル
+    から一意に定まらず、落とせば OS/2 実体が消えるため、
+    kern (compiler96)・gasp (compiler97)・name
+    (compiler98) と同形に既存コード TH070 (新規診断
+    なし) で部分変更前に止める。OS/2 自体の欠落は必須
+    テーブルではないため既存受理として維持する。
+
+    判定は open_input・plan_bases・make_plan・
+    apply_modify (modify_file は open_input 経由)・
+    generate_payload・program_from_source の全入口で、
+    name 判定の後に行う。未実体化の lazy 入力は OS/2 を
+    実体化せず生バイト列だけを見る。宣言長を超える末尾
+    バイト、未知版 (6以上) の生バイト保持、版数より
+    新しい欄の属性が残る実体化形 (version が形式を決め
+    余分属性は表に含まれない)、予約ビット・仕様範囲外の
+    欄値 (欄幅に収まる形)、achVendID の4バイト列・
+    NUL入り4文字、optical size の整数・逆転した上下、
+    extract_outline・cap_height_ref の対象限定受理は
+    維持する。正常入力バイトは不変である。
+    """
+    tables = getattr(font, "tables", None)
+    table = None
+    explicit = False
+    if isinstance(tables, dict) and "OS/2" in tables:
+        table = tables["OS/2"]
+        explicit = True
+    elif isinstance(font, dict) and "OS/2" in font:
+        table = font["OS/2"]    # stub 辞書形
+        explicit = True
+    if explicit and table is None:
+        _os2_fail("テーブル実体が None である")
+    if not explicit:
+        try:
+            present = "OS/2" in font
+        except Exception:
+            present = False
+        if not present:
+            return
+        _table, raw = _table_state(font, "OS/2")
+        if raw is None:
+            _os2_fail("テーブルが読めない")
+        _check_os2_raw(raw)
+        return
+    # 生バイト列保持は DefaultTable そのものの場合だけである
+    # (OS/2 クラスへ data 属性を置いた形は compile が欄を
+    # 読むため生保持にならない)。
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+    if type(table) is DefaultTable:
+        data = getattr(table, "__dict__", {}).get("data")
+        if data is None:
+            _os2_fail("保持バイト列 data がない")
+        if not isinstance(data, (bytes, bytearray)):
+            _os2_fail("保持バイト列 data がバイト列でない")
+        _check_os2_raw(bytes(data))
+        return
+    _check_os2_materialized(table)
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -6032,6 +6269,11 @@ def open_input(path: str | Path,
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_name_table(font)
+    # compiler99: OS/2 テーブルの構造不正も TH070
+    # (生形式の切断は再読込で未捕捉例外、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_os2_table(font)
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
@@ -9961,6 +10203,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_name_table(font)
+    # compiler99: OS/2 テーブルの構造不正も TH070
+    # (生形式の切断は再読込で未捕捉例外、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_os2_table(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -10131,6 +10378,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_name_table(font)
+    # compiler99: OS/2 テーブルの構造不正も TH070
+    # (生形式の切断は再読込で未捕捉例外、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_os2_table(font)
     # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
@@ -10529,6 +10781,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_name_table(font)
+    # compiler99: OS/2 テーブルの構造不正も TH070
+    # (生形式の切断は再読込で未捕捉例外、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_os2_table(font)
     # compiler69: make_plan 後・make_plan を経ない直接呼び出し
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。

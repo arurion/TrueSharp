@@ -735,6 +735,9 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # compiler98: name テーブルの構造不正も TH070 とする
     # (再読込でのレコード消失・保存時未捕捉例外となる)。
     mp._check_name_table(font)
+    # compiler99: OS/2 テーブルの構造不正も TH070 とする
+    # (切断の再読込例外・保存時未捕捉例外となる)。
+    mp._check_os2_table(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は TH063 と
     # する (generate_payload と同一判定。ソース変換単体でも

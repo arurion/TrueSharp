@@ -1591,3 +1591,46 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler98.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler99 draft梱包記録（2026-12-23、ZIP外）
+
+- 作業用draft ZIP:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler99-draft.zip`
+- サイズ: 10,833,178バイト、エントリ1017件
+  （収録1016件＋`MANIFEST.sha256`）
+- SHA-256:
+  `f9d82cf0cec4a626f0c8879009bb0a829456a0dc634d112554db997c8b78dfa3`
+- MANIFEST照合: 1016/1016一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler99.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第九十七弾（compiler99）の統合終了時点の作業場。
+  K05A 保持テーブル `OS/2` の構造不正の
+  `TH070` 停止
+  （206/206、旧期待追随なし、宣言長は
+  v0=78/v1=86/v2-4=96/v5=100Bでcompiler98報告の
+  v1宣言長78Bは誤りと訂正、必須テーブル構造不正の
+  残りは残FAIL維持）、
+  K05B 定数要求文脈で void 同士の比較等が
+  `TH044`／`TH041` に化ける実装不整合の是正
+  （72/72、旧期待追随なし。void／幾何ハンドル型
+  オペランドは比較 `TH023`・他二項 `TH104`）、
+  K08素のマーカーなし義務380件の対向ペアリング
+  共有あり12,133ペアの順位4000–5999裁定
+  （C0／D2,000／保留0、確定矛盾0件は本2,000ペア内
+  のみ、義務矛盾不在未証明）。
+  統合回帰329スイート全exit 0（初回ピン断片追随漏れ
+  130件は実測追随後に再実行して全exit 0）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+  系統B報告でexit 1だった2スイート
+  （`test_fail11_group1.py` 131/132、
+  `test_promotion_e10_c08.py` 27/29）は単独再実行でも
+  同一FAILで、compiler98時点でも同一FAILを再現する
+  既存残FAILとして記録した（統合回帰一覧外、期待緩和なし）。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler99.md`
+  のとおり残る。serif系TH067は緩和していない。

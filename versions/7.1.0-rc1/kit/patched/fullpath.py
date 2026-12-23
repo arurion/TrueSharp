@@ -5202,6 +5202,20 @@ class Compiler:
             not diagnose; the known side propagates."""
             za, zb = is_zero(ty), is_zero(ty2)
             ta, tb = base(ty), base(ty2)
+            if ta in GEO_TYPES or tb in GEO_TYPES or \
+                    ta == 'void' or tb == 'void':
+                # Non-scalar operand (spec 3.4): comparison type
+                # mismatch is TH023, every other binary operation
+                # is TH104, mirroring _infer's combine.  Without
+                # this guard a same-type pair (void == void,
+                # PointRef + PointRef, void * int) fell through
+                # the same-type rows below and surfaced in a
+                # ConstExpr context as the constancy violation
+                # TH044/TH041 instead of the internal error that
+                # 3.4.3 gives priority (compiler99 residual B).
+                raise Bad('TH023' if o in
+                          ('==', '!=', '<', '>', '<=', '>=')
+                          else 'TH104')
             if o in ('&&', '||'):
                 if ta not in (None, 'bool') or tb not in (None, 'bool'):
                     raise Bad('TH104')
