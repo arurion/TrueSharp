@@ -1340,7 +1340,9 @@ class Compiler:
         # CLEAR block to reach (same structure path or
         # entering if/else only, and no plain call between
         # other than to a transitively asm-free fn since
-        # compiler91; see _asm_depth_carryover).
+        # compiler91, or an if/else merge whose both
+        # branches end in such a block since compiler92;
+        # see _asm_depth_carryover).
         depth_map = entry_states.get('depth') or {}
         self.depth_exact = {
             ctx: bool(depth_map.get(
@@ -8059,9 +8061,9 @@ class Compiler:
             return self._ASM_STATE_UNKNOWN
         return capture['entry']
 
-    @staticmethod
-    def _asm_depth_carryover(body, path, span, prev,
-                             neutral_fns=()):
+    @classmethod
+    def _asm_depth_carryover(cls, body, path, span, prev,
+                             neutral_fns=(), residual=None):
         """Whether the preceding asm block proves the exact
         physical stack depth at this block's entry
         (compiler90).
@@ -8126,6 +8128,34 @@ class Compiler:
           break/continue/return paths in the gap do not
           reach this block.
 
+        compiler92 adds the merge of an if/else whose both
+        branches prove the exact depth: formerly
+        `if { asm { CLEAR[]; } } else { asm { CLEAR[]; } }`
+        followed by `asm { DEPTH[]; SHC[0]; }` in a fn was
+        TH108 although every path reaching the merge ran a
+        CLEAR (the preceding block alone is the else one,
+        and exiting a structure never carried).  The merge
+        carries only when the preceding block is the last
+        asm block of the else branch, the last asm block of
+        the then branch sits directly in that branch (a
+        deeper last block may be skipped by its own
+        structure) with an exact balanced exit at the same
+        tracked residual this block enters with, this block
+        is at the merge path or enters only if/else
+        structures from it (entering a while/for still does
+        not carry: later iterations re-enter past the rest
+        of the loop body), and neither branch tail after
+        its proving block nor the tokens from the else
+        proving block to this block contain a plain call
+        other than a transitively asm-free one (compiler91
+        neutrality).  Calls before a branch's proving
+        block, the if header included, do not matter: the
+        proving block's CLEAR / exact entry is after them.
+        A branch with no asm block, an else-if chain (the
+        path model flattens it, so the outer then path
+        would bypass the inner pair's proof), and a merge
+        out of a loop keep the former verdict.
+
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
         diagnostics (TH108/TH025/TH109/TH105/TH115).
@@ -8140,22 +8170,83 @@ class Compiler:
         if any(kind in ('when', 'stab', 'compose')
                for kind, _i in path + prev_path):
             return False
-        if path != prev_path:
-            if len(path) < len(prev_path) \
-                    or path[:len(prev_path)] != prev_path \
-                    or any(kind not in ('if', 'else')
-                           for kind, _i
-                           in path[len(prev_path):]):
-                return False
-        gap = body[prev_span[1]:span[0]]
-        for i, tok in enumerate(gap):
-            if tok.kind == 'ident' \
-                    and i + 1 < len(gap) \
-                    and gap[i + 1].text == '(' \
-                    and (i == 0 or gap[i - 1].text != '.') \
-                    and tok.text not in neutral_fns:
-                return False
-        return True
+
+        def gap_neutral(gap):
+            return not any(
+                tok.kind == 'ident'
+                and i + 1 < len(gap)
+                and gap[i + 1].text == '('
+                and (i == 0 or gap[i - 1].text != '.')
+                and tok.text not in neutral_fns
+                for i, tok in enumerate(gap))
+
+        def enters_if_else(base):
+            return len(path) >= len(base) \
+                and path[:len(base)] == base \
+                and all(kind in ('if', 'else')
+                        for kind, _i in path[len(base):])
+
+        if enters_if_else(prev_path):
+            return gap_neutral(body[prev_span[1]:span[0]])
+        # compiler92: both-branch merge (see docstring).
+        if not prev_path or prev_path[-1][0] != 'else' \
+                or residual is None:
+            return False
+        parent = prev_path[:-1]
+        if not enters_if_else(parent):
+            return False
+        else_element = prev_path[-1]
+        if_element = cls._asm_corresponding_if(
+            body, else_element)
+        if if_element is None or (if_element[1] > 0
+                                  and body[if_element[1] - 1]
+                                  .text == 'else'):
+            # An else-if chain flattens in the path model:
+            # this pair's merge is also reached from the
+            # outer then branch, which neither proving
+            # block covers.
+            return False
+        then_span = cls._asm_structure_span(body, if_element)
+        else_span = cls._asm_structure_span(body, else_element)
+        if then_span is None or else_span is None \
+                or then_span[1] != else_element[1] \
+                or not (else_span[0] < prev_span[0]
+                        and prev_span[1] <= else_span[1]):
+            return False
+        history = [entry for entry
+                   in prev.get('depth_blocks') or ()
+                   if entry[0] is body]
+        then_path = parent + (if_element,)
+        then_blocks = [entry for entry in history
+                       if entry[1] == then_path]
+        if not then_blocks:
+            return False
+        _b, _p, then_block_span, then_exit, then_final = \
+            max(then_blocks, key=lambda entry: entry[2][0])
+        if not then_exit or then_final != residual \
+                or not (then_span[0] < then_block_span[0]
+                        and then_block_span[1] <= then_span[1]):
+            return False
+        # No asm block after the proving one in either
+        # branch (a deeper one could move the depth on the
+        # paths that run it), and the else proving block is
+        # the preceding block itself, at this residual.
+        if any(entry[1][:len(then_path)] == then_path
+               and entry[2][0] > then_block_span[0]
+               for entry in history):
+            return False
+        else_blocks = [entry for entry in history
+                       if entry[1] == prev_path]
+        if not else_blocks:
+            return False
+        _b, _p, else_block_span, else_exit, else_final = \
+            max(else_blocks, key=lambda entry: entry[2][0])
+        if else_block_span != prev_span or not else_exit \
+                or else_final != residual:
+            return False
+        return gap_neutral(
+            body[then_block_span[1]:then_span[1] - 1]) \
+            and gap_neutral(body[prev_span[1]:span[0]])
 
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
@@ -8221,6 +8312,8 @@ class Compiler:
                     rec.update(state=self._ASM_STATE_UNKNOWN,
                                path=path, span=span, body=body,
                                depth_exit=False)
+                    rec.setdefault('depth_blocks', []).append(
+                        (body, path, span, False, None))
                     continue
                 # Exact entry depth carried from the preceding
                 # block (compiler90; see _asm_depth_carryover),
@@ -8230,12 +8323,18 @@ class Compiler:
                 # asm-free declared fn (not in the asm_fns
                 # closure) is depth-neutral and keeps the
                 # proof; every other plain call breaks it.
+                # compiler92: an if/else merge whose both
+                # branches end in an exact balanced block at
+                # this residual also keeps it (the block
+                # history in the record proves the then side).
                 depth_exact_block = self.depth_exact.get(
                     ctx, False) or self._asm_depth_carryover(
                         body, path, span,
                         self._asm_state.get(rkey),
                         neutral_fns=set(self.fns)
-                        - set(asm_fns))
+                        - set(asm_fns),
+                        residual=self._asm_residual.get(
+                            rkey, 0))
                 # Loop/ZP entry state proven from the preceding
                 # block in this context (compiler30; formerly
                 # every block restarted at loop=1/ZP=[1,1,1]).
@@ -8342,6 +8441,12 @@ class Compiler:
                            depth_exit=bool(
                                exit_depth and known
                                and not under and net == 0))
+                # compiler92: per-block history for the
+                # both-branch merge proof (body, path, span,
+                # exact balanced exit, final tracked depth).
+                rec.setdefault('depth_blocks', []).append(
+                    (body, path, span, rec['depth_exit'],
+                     final_depth))
                 self._asm_residual[rkey] = final_depth
                 self._asm_timeline.setdefault(rkey, []).append(
                     (pos, final_depth))

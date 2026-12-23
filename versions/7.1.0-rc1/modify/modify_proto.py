@@ -3773,6 +3773,89 @@ def _check_glyph_order(font: TTFont) -> None:
     _check_cmap_references(font, order)
 
 
+def _check_glyf_glyph_order(font: TTFont) -> None:
+    """glyf テーブルの glyphOrder 一時属性の不整合を TH070 で
+    止める (compiler92)。
+
+    compiler78 は font.glyphOrder キャッシュと
+    post.glyphOrder 一時属性、compiler79 は逆引きキャッシュ
+    の陳腐化を閉じたが、glyf テーブル自身の glyphOrder
+    一時属性は未判定だった。fontTools は glyf の展開時に
+    glyphOrder を証明済みグリフ順と同一に置き、保存時は
+    この属性の順に glyf 辞書を引いて輪郭を書く (属性が
+    無ければ証明済み順で補う)。実測 (是正前、3グリフ
+    合成フォント全テーブル実体化の構築形・reader 残存形
+    とも): glyf.glyphOrder を入替えた形・重複名にした形は
+    plan_bases・make_plan・apply_modify・generate_payload・
+    program_from_source の全入口を受理し、保存・再読込で
+    輪郭が別グリフのものへ黙って化けた。切断した形は
+    末尾グリフが落ちた壊れた出力となり再入力で loca 長
+    不整合の TH070 になった。辞書に無い名・余分な名・
+    文字列・None は保存時に未捕捉 KeyError/TypeError と
+    なった。glyf の書出し順はグリフの同一性を決めるため、
+    証明済み順と食い違う属性を補完・書換えで継続すれば
+    輪郭が黙って化けるか消える。構造として読めない入力
+    として既存コード TH070 (新規診断なし、仕様5.7.1.4節、
+    compiler62〜91 と同扱い) で全入口 (open_input・
+    plan_bases・make_plan・apply_modify、modify_file は
+    open_input 経由、generate_payload・program_from_source)
+    共通に部分変更前に止める。診断優先順は構造不正 TH070
+    群の一部として、輪郭数-2以下等の既存構造診断の後・
+    実態超過 TH063 より先である。一方、次は既存受理として
+    維持する: 属性が無い形 (保存時に証明済み順で補われ
+    出力不変)、証明済み順と一致する tuple 形、
+    setGlyphOrder で順を変えた形 (fontTools が glyf 側も
+    同期する)、未実体化の lazy 入力 (展開時に証明済み順
+    と同一に置かれるため判定で実体化しない)、グリフ順が
+    証明できない stub 形 (順導出失敗の原因である既存
+    TH070 判定へ委ねる)、グリフ順に無い余分な glyf 辞書
+    項目 (保存時に落ちる既存境界)、輪郭抽出・CapHeight
+    参照 (extract_outline・cap_height_ref) の対象限定
+    受理。正常入力の生成バイトは不変である。
+    """
+    tables = getattr(font, "tables", None)
+    glyf_table = tables.get("glyf") \
+        if isinstance(tables, dict) else None
+    if glyf_table is None and isinstance(font, dict):
+        glyf_table = font.get("glyf")    # stub 辞書形
+    if glyf_table is None:
+        return            # 未実体化は展開時に同一に置かれる
+    missing = object()
+    glyf_order = getattr(glyf_table, "glyphOrder", missing)
+    if glyf_order is missing:
+        return            # 保存時に証明済み順で補われる
+    order = getattr(font, "glyphOrder", missing)
+    if order is missing:
+        try:
+            order = font.getGlyphOrder()
+        except Exception:
+            return        # 順が証明できない形は既存判定へ
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        return            # 順そのものの形は compiler78 へ
+    if not isinstance(glyf_order, (list, tuple)) \
+            or any(not isinstance(name, str)
+                   for name in glyf_order):
+        raise ModifyError(
+            TH070,
+            "glyf.glyphOrder がグリフ名の列でなく保存時に"
+            "未捕捉例外となるため構造として読めない")
+    if list(glyf_order) != list(order):
+        for gid, (got, want) in enumerate(
+                zip(glyf_order, order)):
+            if got != want:
+                detail = (f"gid={gid} で {got!r} != {want!r}")
+                break
+        else:
+            detail = (f"件数 {len(glyf_order)} != "
+                      f"{len(order)}")
+        raise ModifyError(
+            TH070,
+            f"glyf.glyphOrder が glyphOrder と一致せず "
+            f"({detail}) 保存時に輪郭が黙って化けるか"
+            "消えるため構造として読めない")
+
+
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで
 # 決まるため、検証済み生データの集合をキャッシュし入口ごとの
 # 再走査を避ける (loca 区間判定のキャッシュと同趣旨。複合の
@@ -4676,6 +4759,10 @@ def open_input(path: str | Path,
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
+    # compiler92: glyf.glyphOrder 一時属性の不整合も
+    # TH070 とする (保存時に輪郭が化ける・消える・
+    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
     return font
 
@@ -8562,6 +8649,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
+    # compiler92: glyf.glyphOrder 一時属性の不整合も
+    # TH070 とする (保存時に輪郭が化ける・消える・
+    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
@@ -8723,6 +8814,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
+    # compiler92: glyf.glyphOrder 一時属性の不整合も
+    # TH070 とする (保存時に輪郭が化ける・消える・
+    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
@@ -9081,6 +9176,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
+    # compiler92: glyf.glyphOrder 一時属性の不整合も
+    # TH070 とする (保存時に輪郭が化ける・消える・
+    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または

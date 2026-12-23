@@ -10127,6 +10127,10 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # 正常形と一致する形だけ残FAIL)。
     _check_post_num_glyphs_raw(font)
     _check_derived_glyph_contours(font)
+    # compiler92: glyf.glyphOrder 一時属性の不整合も
+    # TH070 とする (保存時に輪郭が化ける・消える・
+    # 未捕捉例外となる形。構造診断の後)。
+    mp._check_glyf_glyph_order(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
     # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。

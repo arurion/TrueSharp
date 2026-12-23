@@ -214,8 +214,8 @@ check("diff-767780/781794/795808/809822 slices main "
       "SHA-256 ecea3b20... (changelog 85), MUST "
       "lines 300",
       hashlib.sha256(spec_text.encode()).hexdigest()
-      == "8994914654b8229ed6114692c13b4a74396e4e199"
-         "e863f41bc21df308e127489"
+      == "c6f0cd928c897ec8451daceb4400e2c80bdf7939c"
+         "8140c912d278849b210b30a"
       and sum(1 for line in spec_text.splitlines()
               if "MUST" in line) == 300
       and len(clauses) == 527 and len(amb) == 70
