@@ -51,7 +51,7 @@ Result in tier C only: C 0, T 0, D 1036, H 0.
 Absence of obligation contradictions is NOT proven;
 tier D (2168 pairs) remains unadjudicated.
 No GA / freeze / completion declaration.  Spec SHA-256
-201e7a0d82fa8029b6b0ffddd2be2634e66da3e640834a4c24207c79e7e291ac.
+eaf1beecdcdb4d20e22b9123e33225e2896ec6c02e7bf1ddb28e20ecb48ca673.
 """
 
 import collections
@@ -62,8 +62,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("201e7a0d82fa8029b6b0ffddd2be2634"
-               "e66da3e640834a4c24207c79e7e291ac")
+SPEC_SHA256 = ("eaf1beecdcdb4d20e22b9123e33225e2"
+               "896ec6c02e7bf1ddb28e20ecb48ca673")
 OPP = {"ambProhib": "must", "ambPermit": "mustNot",
        "ambShould": "mustNot"}
 EXCLUDED = [(7, 73), (9, 144), (10, 147), (11, 151),

@@ -6901,6 +6901,67 @@ def _best_unicode_cmap(font):
     return None
 
 
+def _derived_glyph_order(font):
+    """導出したグリフ順。導出不能は未捕捉例外でなく TH070
+    (compiler108。generate._derived_glyph_order・
+    source._resolve_gid と同一境界・同一文面)。
+
+    対象限定入口 (resolve_glyph・glyph_point_count) は
+    gid の分母と対象名の決定にグリフ順が要る。lazy 形で
+    maxp が欠落した形等は導出が未捕捉 KeyError となり、
+    glyphOrder 自体が文字列・None・非文字列要素の列の形は
+    glyph_point_count が文字列添字で別グリフの点数を黙って
+    受理していた (実測)。順の長さと maxp.numGlyphs の
+    不一致自体は対象限定入口では分母を順長とする既存境界
+    を維持し、ここでは判定しない。"""
+    try:
+        order = font.getGlyphOrder()
+    except Exception as e:
+        raise ModifyError(
+            TH070,
+            f"glyphOrder を導出できず構造として読めない: {e}"
+        ) from e
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        raise ModifyError(
+            TH070,
+            "glyphOrder がグリフ名の列でなく構造として読めない")
+    return order
+
+
+def _glyph_contour_count_bad(glyph):
+    """輪郭数-2以下 (var複合・未定義) の値。無ければ None。
+
+    判定は compiler84・generate._glyph_contour_count_bad と
+    同形で、未展開 data 先頭と numberOfContours 属性の
+    どちらかが -2以下なら止める。非整数の属性形は
+    extract_outline の既存受理を維持するため見ない。"""
+    data = getattr(glyph, "data", None)
+    if isinstance(data, (bytes, bytearray)) and len(data) >= 2:
+        count = struct.unpack_from(">h", data, 0)[0]
+        if count <= -2:
+            return count
+    value = getattr(glyph, "numberOfContours", None)
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and value <= -2:
+        return value
+    return None
+
+
+def _check_one_glyph_contours(gid, name, glyph) -> None:
+    """対象グリフの輪郭数-2以下を TH070 とする
+    (generate._check_one_glyph_contours と同一文面)。"""
+    bad = _glyph_contour_count_bad(glyph)
+    if bad is not None:
+        where = f"gid={gid} の" if isinstance(gid, int) \
+            and gid >= 0 else ""
+        raise ModifyError(
+            TH070,
+            f"{where}グリフ {name!r} の輪郭数 {bad} が "
+            "-2以下 (var複合・未定義) で対象外であり"
+            "構造として読めない")
+
+
 def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
     """gid・name・unicode の併記一致を確かめて gid を返す (B03)。
 
@@ -6937,18 +6998,7 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
     ValueError となった)。正常入力の生成バイトは
     不変である。
     """
-    try:
-        order = font.getGlyphOrder()
-    except Exception as e:
-        raise ModifyError(
-            TH070,
-            f"glyphOrder を導出できず構造として読めない: {e}"
-        ) from e
-    if not isinstance(order, (list, tuple)) \
-            or any(not isinstance(name, str) for name in order):
-        raise ModifyError(
-            TH070,
-            "glyphOrder がグリフ名の列でなく構造として読めない")
+    order = _derived_glyph_order(font)
     found: dict[str, int] = {}
     if gid is not None:
         if isinstance(gid, bool) or not isinstance(gid, int) \
@@ -7015,7 +7065,28 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
     テーブル (cmap・maxp・head・post 等) の欠落・実体
     None と WOFF 読込形・lazy 未実体化の既存受理は
     維持する。正常入力の生成バイトは不変で
-    ある。"""
+    ある。
+
+    compiler108: 対象グリフの輪郭数-2以下 (属性形は
+    従来点数を黙って受理し、未展開 data 形は展開で
+    未捕捉 IndexError/ValueError となった。extract_outline・
+    cap_height_ref・全入口は既に TH070)、グリフ順の導出
+    不能 (lazy 形の maxp 欠落で未捕捉 KeyError、文字列の
+    glyphOrder で別グリフの点数を黙って受理) と、対象
+    グリフの展開不能 (lazy/WOFF 形で展開に要る head・
+    loca 欠落、グリフ実体が str/int 等、切断・破損 data)
+    も、結果の決定に必要な構造として既存コード TH070
+    (新規診断なし。extract_outline・cap_height_ref と
+    同境界・輪郭数とグリフ順は同一文面) で止める。
+    対象外グリフの輪郭数-2以下、複合グリフの 0 点
+    (構成先欠落を含む)、空グリフの 0 点、非整数の
+    numberOfContours 属性、順長と maxp.numGlyphs の
+    不一致、結果に不要なテーブルの欠落・実体 None
+    (展開済み形の head・loca・maxp 欠落を含む) の
+    既存受理は維持する。診断優先順は glyf 欠落 TH070、
+    グリフ順 TH070、gid TH071、対象グリフ TH070 の順で
+    extract_outline と同じである。正常入力の生成バイトは
+    不変である。"""
     # compiler106: glyf の欠落・実体 None を、グリフ順導出・
     # 実体化による復活より前に止める (generate._require_table
     # と同一境界・同一文面。診断型は本モジュールの
@@ -7035,22 +7106,38 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
         present = isinstance(tables, dict) and "glyf" in tables
     if not present:
         raise ModifyError(TH070, "必須テーブル glyf がない")
-    order = font.getGlyphOrder()
+    order = _derived_glyph_order(font)
     if isinstance(gid, bool) or not isinstance(gid, int) \
             or not (0 <= gid < len(order)):
         raise ModifyError(TH071, f"gid={gid!r} が範囲外")
     name = order[gid]
-    glyphs = getattr(font["glyf"], "glyphs", None)
+    try:
+        glyf_table = font["glyf"]    # lazy 未実体化を実体化する
+    except Exception as e:
+        raise ModifyError(
+            TH070,
+            f"グリフ {name!r} を展開できず構造として"
+            f"読めない: {e}") from e
+    glyphs = getattr(glyf_table, "glyphs", None)
     glyph = glyphs.get(name) if isinstance(glyphs, dict) else None
     if glyph is None:
         raise ModifyError(
             TH070,
             f"glyf にグリフ {name!r} がなく構造として読めない")
-    glyph = font["glyf"][name]    # 未展開グリフを展開する
-    if glyph.isComposite():
-        return 0  # 複合グリフ自体は直接輪郭を持たない
-    coords, _end_pts, _flags = glyph.getCoordinates(font["glyf"])
-    return len(coords)
+    _check_one_glyph_contours(gid, name, glyph)
+    try:
+        glyph = glyf_table[name]    # 未展開グリフを展開する
+        if glyph.isComposite():
+            return 0  # 複合グリフ自体は直接輪郭を持たない
+        coords, _end_pts, _flags = glyph.getCoordinates(glyf_table)
+        return len(coords)
+    except ModifyError:
+        raise
+    except Exception as e:
+        raise ModifyError(
+            TH070,
+            f"グリフ {name!r} を展開できず構造として"
+            f"読めない: {e}") from e
 
 
 _OUTLINE_MAXP_FIELDS = (

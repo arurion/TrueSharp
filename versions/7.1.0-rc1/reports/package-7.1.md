@@ -1924,3 +1924,36 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler107.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler108 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler108-draft.zip`
+- サイズ: 11,911,369バイト、エントリ1143件
+  （収録1142件＋`MANIFEST.sha256`）
+- SHA-256:
+  `bef11a4abef6898fa7c7e1db3afd2a3b86d3160c36eb5510ed76026810014708`
+- MANIFEST照合: 1142/1142一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler108.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百六弾（compiler108）の統合終了時点の作業場。
+  K05A 対象限定入口の対象グリフ構造不正の `TH070` 停止
+  （111/111、旧期待追随なし）、
+  K05B prep/fn裸文形 `Tokens.W.AlignToGrid();` の
+  素通りの `TH022`／`TH032` への是正
+  （147/147、旧期待追随なし）、
+  K08 共有なし層の裁定継続
+  （曖昧層D 2,168全件で層閉じ、plain L4先頭2,000、
+  計4,168ペア、いずれもC0／T0／H0。確定矛盾・
+  緊張0件は各裁定範囲内のみ、義務矛盾不在未証明）。
+  統合回帰385スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler108.md`
+  のとおり残る。serif系TH067は緩和していない。

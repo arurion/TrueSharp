@@ -12326,18 +12326,26 @@ class Compiler:
                             self.diag(code, t.pos, glyph=glyph)
                             hit = True
                     elif not hit and t.text == 'Tokens' and \
-                            operand_prefix_ok(seg, i) and \
+                            (i == 0 or
+                             operand_prefix_ok(seg, i)) and \
                             i + 2 < len(seg) and \
                             seg[i + 1].text == '.':
+                        # Tokens.W.AlignToGrid(); (bare statement
+                        # form, compiler108) and
                         # !Tokens.W.AlignToGrid(); /
                         # x + Tokens.W.Width.ConstrainTo(...);
-                        # in prep/fn/composite (compiler107):
-                        # the chain scan excludes Tokens (a
-                        # Tokens.W value use is legal here), so
-                        # the operand geometric call escaped the
-                        # context prohibition.  The bare
-                        # statement form Tokens.W.AlignToGrid();
-                        # in prep/fn remains a residual FAIL.
+                        # (operand form, compiler107) in
+                        # prep/fn/composite: the chain scan
+                        # excludes Tokens (a Tokens.W value use
+                        # is legal here), so the geometric call
+                        # escaped the context prohibition and
+                        # was silently dropped in prep/fn
+                        # (composite already reached TH032).
+                        # Segment-initial position is statement
+                        # form; value contexts (declaration /
+                        # assignment / condition / return / for
+                        # header) keep their existing codes via
+                        # operand_prefix_ok and call_ends_segment.
                         chain = [t.text]; j = i
                         while j + 2 < len(seg) and \
                                 seg[j + 1].text == '.' and \

@@ -44,7 +44,7 @@ omission/duplication.  Result in L1-L3 only:
 C 0, T 0, D 827, H 0.  L4 (395) and L5 (1032) remain
 unadjudicated; absence of obligation contradictions is NOT
 proven.  No GA / freeze / completion declaration.
-Spec SHA-256 201e7a0d82fa8029b6b0ffddd2be2634e66da3e640834a4c24207c79e7e291ac.
+Spec SHA-256 eaf1beecdcdb4d20e22b9123e33225e2896ec6c02e7bf1ddb28e20ecb48ca673.
 """
 
 import collections
@@ -56,7 +56,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = "201e7a0d82fa8029b6b0ffddd2be2634e66da3e640834a4c24207c79e7e291ac"
+SPEC_SHA256 = "eaf1beecdcdb4d20e22b9123e33225e2896ec6c02e7bf1ddb28e20ecb48ca673"
 
 # Short gloss per adjudicated mustNot clause (162 distinct).
 GLOSS = {

@@ -328,18 +328,10 @@ def _require_table(font, tag: str) -> None:
 def _glyph_contour_count_bad(glyph):
     """輪郭数-2以下 (var複合・未定義) の値。無ければ None。
 
-    判定は compiler84 と同形で、未展開 data 先頭と
-    numberOfContours 属性のどちらかが -2以下なら止める。"""
-    data = getattr(glyph, "data", None)
-    if isinstance(data, (bytes, bytearray)) and len(data) >= 2:
-        count = struct.unpack_from(">h", data, 0)[0]
-        if count <= -2:
-            return count
-    value = getattr(glyph, "numberOfContours", None)
-    if isinstance(value, int) and not isinstance(value, bool) \
-            and value <= -2:
-        return value
-    return None
+    判定本体は modify_proto._glyph_contour_count_bad
+    (compiler84 と同形。compiler108 で glyph_point_count と
+    同一境界にするため一本化した)。"""
+    return mp._glyph_contour_count_bad(glyph)
 
 
 def _check_one_glyph_contours(gid, name, glyph) -> None:
@@ -434,26 +426,53 @@ def extract_outline(font, gid: int):
     あり (resolve_glyph と同一)、maxp 欠落・実体 None の
     既存受理は維持する。診断優先順は生 post・glyf 欠落
     TH070 が先で、グリフ順導出後に gid を判定する。
-    正常入力の生成バイトは不変である。"""
+    正常入力の生成バイトは不変である。
+    compiler108: 対象グリフの展開不能 (lazy/WOFF 形で
+    展開に要る head・loca 欠落、グリフ実体が str/int 等、
+    切断・破損 data) も未捕捉 KeyError/AttributeError/
+    struct.error でなく既存コード TH070 (新規診断なし。
+    glyph_point_count・cap_height_ref と同境界・同一文面)
+    とする。複合の TH032・空輪郭の TH069 と、展開済み形の
+    head・loca・maxp 欠落等の既存受理は維持する。"""
     _check_post_num_glyphs_raw(font)
     _require_table(font, "glyf")
     order = _derived_glyph_order(font)
     if not _is_int(gid) or not (0 <= gid < len(order)):
         raise GenerateError(mp.TH071, f"gid={gid!r} が範囲外")
     name = order[gid]
-    glyphs = getattr(font["glyf"], "glyphs", None)
+    try:
+        glyf_table = font["glyf"]    # lazy 未実体化を実体化する
+    except Exception as e:
+        raise GenerateError(
+            mp.TH070,
+            f"グリフ {name!r} を展開できず構造として"
+            f"読めない: {e}") from e
+    glyphs = getattr(glyf_table, "glyphs", None)
     glyph = glyphs.get(name) if isinstance(glyphs, dict) else None
     if glyph is None:
         raise GenerateError(
             mp.TH070,
             f"glyf にグリフ {name!r} がなく構造として読めない")
     _check_one_glyph_contours(gid, name, glyph)
-    glyph = font["glyf"][name]    # 未展開グリフを展開する
-    if glyph.isComposite():
+    try:
+        glyph = glyf_table[name]    # 未展開グリフを展開する
+        is_composite = glyph.isComposite()
+    except Exception as e:
+        raise GenerateError(
+            mp.TH070,
+            f"グリフ {name!r} を展開できず構造として"
+            f"読めない: {e}") from e
+    if is_composite:
         raise GenerateError(
             TH032, f"複合グリフ {name!r} への幾何操作は非対応 "
                    "(構成グリフ側へヒントを付けること)")
-    coords, end_pts, flags = glyph.getCoordinates(font["glyf"])
+    try:
+        coords, end_pts, flags = glyph.getCoordinates(glyf_table)
+    except Exception as e:
+        raise GenerateError(
+            mp.TH070,
+            f"グリフ {name!r} を展開できず構造として"
+            f"読めない: {e}") from e
     if len(coords) == 0:
         raise GenerateError(TH069, f"輪郭数0のグリフ {name!r} へは生成できない")
     contours: list[list[tuple[int, int]]] = []
@@ -686,6 +705,13 @@ def cap_height_ref(font):
     # _best_unicode_cmap の境界で既存コード TH070 と
     # する。選択されないサブテーブルや対象外コードの
     # 破損など結果に不要なものの既存受理は維持する。
+    # compiler108: H の展開不能 (lazy/WOFF 形で展開に要る
+    # head・loca 欠落、グリフ実体が str/int 等、切断・破損
+    # data、複合の構成先欠落) も未捕捉例外や head.yMax
+    # フォールバックへの黙った落下でなく既存コード TH070
+    # (extract_outline・glyph_point_count と同境界・同一
+    # 文面) とする。H 不在・空輪郭のフォールバックと
+    # 展開済み形の head・loca・maxp 欠落は維持する。
     try:
         cmap = mp._best_unicode_cmap(font) or {}
     except mp.ModifyError as e:
@@ -698,7 +724,14 @@ def cap_height_ref(font):
             "glyphOrder になく構造として読めない")
     if name is not None:
         _require_table(font, "glyf")
-        glyphs = getattr(font["glyf"], "glyphs", None)
+        try:
+            glyf_table = font["glyf"]    # lazy 未実体化を実体化する
+        except Exception as e:
+            raise GenerateError(
+                mp.TH070,
+                f"グリフ {name!r} を展開できず構造として"
+                f"読めない: {e}") from e
+        glyphs = getattr(glyf_table, "glyphs", None)
         g = glyphs.get(name) if isinstance(glyphs, dict) else None
         if g is None:
             raise GenerateError(
@@ -711,10 +744,18 @@ def cap_height_ref(font):
             order.index(name)
             if isinstance(order, (list, tuple))
             and name in order else -1, name, g)
-        g = font["glyf"][name]    # 未展開グリフを展開する
-        coords, _end, _flags = g.getCoordinates(font["glyf"])
-        if len(coords):
-            return max(int(y) for _x, y in coords)
+        try:
+            g = glyf_table[name]    # 未展開グリフを展開する
+            coords, _end, _flags = g.getCoordinates(glyf_table)
+            if len(coords):
+                return max(int(y) for _x, y in coords)
+        except GenerateError:
+            raise
+        except Exception as e:
+            raise GenerateError(
+                mp.TH070,
+                f"グリフ {name!r} を展開できず構造として"
+                f"読めない: {e}") from e
     _require_table(font, "head")
     return int(font["head"].yMax)
 
