@@ -64,8 +64,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("5a59ae94c3310f8d6cdfc94a9a0d8fa943dfeb89f9df"
-               "8cd7a2f65d756bd990f5")
+SPEC_SHA256 = ("10711250ade7603407b3efbd7ced8d5fcad54f2a6612"
+               "6c96c635a815677c9dbe")
 
 GROUPS = {
     'ms-a': '同一セグメント内の相補対。条項6（StandaloneのUPEMは2048でなければならない）と7（異なる値の黙った換算・丸め禁止）、9（頂点はx・y・onCurve必須）と10（onCurve省略をon-curveとみなす禁止）、331（昇格SHPIX変位は一時スロットへ事前格納して分割出力）と330（同変位の直接インラインpush禁止）はいずれも同一規則の肯定面と否定面であり、要求と禁止の対象が分かれる。',

@@ -6817,13 +6817,54 @@ def glyph_point_count(font: TTFont, gid: int) -> int:
     の gid は、従来未捕捉 IndexError/TypeError や負添字に
     よる末尾グリフの点数の黙った受理となったため、
     extract_outline・resolve_glyph と同じ既存コード
-    TH071 (仕様5.7.3-5、新規診断なし) とする。"""
+    TH071 (仕様5.7.3-5、新規診断なし) とする。
+
+    compiler106: 結果の決定に必要な glyf の欠落・実体 None
+    (対象グリフの辞書欠落・実体 None を含む) は、従来
+    未捕捉 KeyError となり、reader が残る実体 None 形では
+    生バイト列から黙って復活して受理された (実体化の有無
+    で結果が変わる。compiler104 の extract_outline・
+    cap_height_ref と同形の対象限定入口)。欠けた点数は
+    他のテーブルから一意に定まらず 0 点へ黙って倒さない
+    ため、全入口の必須テーブル判定と同一文面の既存コード
+    TH070 (新規診断なし) で、実体化で None が置き換わる
+    前に止める。診断優先順は extract_outline と同じく
+    glyf TH070 が gid TH071 より先である。結果に不要な
+    テーブル (cmap・maxp・head・post 等) の欠落・実体
+    None と WOFF 読込形・lazy 未実体化の既存受理は
+    維持する。正常入力の生成バイトは不変で
+    ある。"""
+    # compiler106: glyf の欠落・実体 None を、グリフ順導出・
+    # 実体化による復活より前に止める (generate._require_table
+    # と同一境界・同一文面。診断型は本モジュールの
+    # ModifyError)。
+    tables = getattr(font, "tables", None)
+    if isinstance(tables, dict) and "glyf" in tables \
+            and tables["glyf"] is None \
+            and not isinstance(font, dict):
+        raise ModifyError(
+            TH070,
+            "必須テーブル glyf の実体が None で"
+            "構造として読めない")
+    try:
+        present = "glyf" in font
+    except Exception:
+        # tables だけを持つ stub 形は tables の有無で見る
+        present = isinstance(tables, dict) and "glyf" in tables
+    if not present:
+        raise ModifyError(TH070, "必須テーブル glyf がない")
     order = font.getGlyphOrder()
     if isinstance(gid, bool) or not isinstance(gid, int) \
             or not (0 <= gid < len(order)):
         raise ModifyError(TH071, f"gid={gid!r} が範囲外")
     name = order[gid]
-    glyph = font["glyf"][name]
+    glyphs = getattr(font["glyf"], "glyphs", None)
+    glyph = glyphs.get(name) if isinstance(glyphs, dict) else None
+    if glyph is None:
+        raise ModifyError(
+            TH070,
+            f"glyf にグリフ {name!r} がなく構造として読めない")
+    glyph = font["glyf"][name]    # 未展開グリフを展開する
     if glyph.isComposite():
         return 0  # 複合グリフ自体は直接輪郭を持たない
     coords, _end_pts, _flags = glyph.getCoordinates(font["glyf"])

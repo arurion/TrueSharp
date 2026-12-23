@@ -1852,3 +1852,41 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler105.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler106 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler106-draft.zip`
+- サイズ: 11,701,745バイト、エントリ1115件
+  （収録1114件＋`MANIFEST.sha256`）
+- SHA-256:
+  `a44e5edd21353bd4a5896e35fda2965cb5352cc0f123636e03e6aa3c40065cdf`
+- MANIFEST照合: 1114/1114一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler106.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百四弾（compiler106）の統合終了時点の作業場。
+  K05A 対象限定入口 `glyph_point_count` の必要
+  `glyf` 欠落・実体Noneの `TH070` 停止
+  （62/62、旧期待追随なし）、
+  K05B 添字でない非セレクタレシーバの幾何メソッド
+  呼出文の no-op素通りの `TH014` 等への是正
+  （116/116、旧期待追随なし）、
+  K08 共有なし層の再層分け定義に従う裁定継続
+  （plain L2 925＋L3先頭800、曖昧層B 663、
+  may/should L4・L5先頭800、計3,188ペア、
+  いずれもC0／T0／H0。確定矛盾・緊張0件は
+  各裁定範囲内のみ、義務矛盾不在未証明）。
+  統合回帰373スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし。初回は
+  normative71再生成漏れと短いピン断片の追随漏れで
+  FAILが出たため、再生成・追随後に未完・FAIL分を
+  再実行して確認）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler106.md`
+  のとおり残る。serif系TH067は緩和していない。

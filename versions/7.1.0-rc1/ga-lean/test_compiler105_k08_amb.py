@@ -58,7 +58,7 @@ Absence of obligation contradictions is NOT proven;
 tiers B/C/D (663 + 1036 + 2168 = 3867 pairs) remain
 unadjudicated here.
 No GA / freeze / completion declaration.  Spec SHA-256
-5a59ae94c3310f8d6cdfc94a9a0d8fa943dfeb89f9df8cd7a2f65d756bd990f5.
+10711250ade7603407b3efbd7ced8d5fcad54f2a66126c96c635a815677c9dbe.
 """
 
 import collections
@@ -69,8 +69,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("5a59ae94c3310f8d6cdfc94a9a0d8fa943dfeb89f9df"
-               "8cd7a2f65d756bd990f5")
+SPEC_SHA256 = ("10711250ade7603407b3efbd7ced8d5fcad54f2a6612"
+               "6c96c635a815677c9dbe")
 OPP = {"ambProhib": "must", "ambPermit": "mustNot",
        "ambShould": "mustNot"}
 EXCLUDED = [(7, 73), (9, 144), (10, 147), (11, 151),

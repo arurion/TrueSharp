@@ -402,7 +402,7 @@ check("population recomputed: spec sha pinned, "
       "neither / 3221 after 1.2 exclusion / 554 "
       "plain (548 with period, 6 bare)",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "5a59ae94c3310f8d6cdfc94a9a0d8fa943dfeb89f9df8cd7a2f65d756bd990f5"
+      == "10711250ade7603407b3efbd7ced8d5fcad54f2a66126c96c635a815677c9dbe"
       and len(all_rows) == 3781
       and len(nomark) == 3301
       and len(noamb) == 3231

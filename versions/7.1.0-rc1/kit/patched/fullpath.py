@@ -4825,7 +4825,8 @@ class Compiler:
                         break
                     hi = 0
                     while hi < len(core) and \
-                            core[hi].text == '(':
+                            core[hi].text in ('(', '-', '!', '~',
+                                              '+'):
                         hi += 1
                     head = core[hi].text if hi < len(core) and \
                         core[hi].kind in ('ident', 'keyword') \
@@ -4846,11 +4847,61 @@ class Compiler:
                     # Selector bases / raw_pt / bare Tokens keep
                     # their existing TH004/TH007/TH010, and an
                     # unknown head keeps TH010.
+                    # The same silent drop applied to the
+                    # non-subscript non-selector receivers
+                    # (compiler106 residual B): a void call
+                    # result (fv().AlignToGrid(); -- a non-void
+                    # call result already kept TH059, an unknown
+                    # callee TH057, a variable call TH065), a
+                    # parenthesized non-selector expression
+                    # ((1).AlignToGrid();, (true)..., (ppem)...,
+                    # (-x)..., (arr.length)...; a parenthesized
+                    # selector (Baseline)/(vp) resolves above
+                    # and generates as before), and a member
+                    # call result (vp.Outer().AlignToGrid();,
+                    # Tokens.W()...).  Statement form is TH014;
+                    # value contexts keep TH059/TH104/TH107.
                     subscript = any(x.text == '['
                                     for x in recv_toks)
                     call_result = hi + 1 < len(core) and \
                         core[hi + 1].text == '('
-                    if head in self.fns and \
+                    paren = bool(recv_toks) and \
+                        recv_toks[0].text == '('
+                    member_call = any(
+                        core[q].text == '.' and
+                        q + 2 < len(core) and
+                        core[q + 1].kind in ('ident', 'keyword') and
+                        core[q + 2].text == '('
+                        for q in range(len(core)))
+                    if call_result and head in self.fns \
+                            and not paren:
+                        # fv().AlignToGrid(); -- only the void
+                        # call result slipped through; a non-void
+                        # result keeps TH059 and an arity
+                        # mismatch keeps TH016.
+                        argc, depth = 0, 0
+                        for x in core[hi + 2:]:
+                            if x.text in '([{':
+                                depth += 1
+                            elif x.text in ')]}':
+                                if depth == 0:
+                                    break
+                                depth -= 1
+                            elif depth == 0 and x.text == ',':
+                                argc += 1
+                        if core[hi + 2:hi + 3] and \
+                                core[hi + 2].text != ')':
+                            argc += 1
+                        if statement and (
+                                subscript or
+                                (self.fn_ret.get(head) is None and
+                                 argc == len(
+                                     self.fns[head].params))):
+                            # subscript of a call result is the
+                            # compiler105 TH014 regardless of the
+                            # return type
+                            emit('TH014', pos)
+                    elif head in self.fns and \
                             not (call_result and subscript):
                         # A geometric method call on a function
                         # identifier is a value/reference use
@@ -4860,6 +4911,12 @@ class Compiler:
                         # compute/when/composite context
                         # priorities above are unchanged.
                         emit('TH058', pos)
+                    elif call_result:
+                        # x().AlignToGrid(); / zz()... / arr()...
+                        # keep TH065/TH057 from the type stage;
+                        # the scalar-head TH014 below is for a
+                        # bare scalar receiver, not a call of it.
+                        pass
                     elif head in scalar_names or \
                             self._var_type_at(head, pos):
                         emit('TH014', pos)
@@ -4878,6 +4935,27 @@ class Compiler:
                              head in ('Tokens', 'ppem', 'true',
                                       'false') or
                              (call_result and head in self.fns)):
+                        emit('TH014', pos)
+                    elif statement and (paren or member_call) and \
+                            head not in SELECTOR_BASES and \
+                            head != 'raw_pt' and \
+                            not (len(core) == 1 and head in
+                                 getattr(self, '_all_tape_names',
+                                         ())) and \
+                            (not head or head in env or
+                             head in token_env or
+                             head in getattr(
+                                 self, '_all_tape_names', ()) or
+                             head in ('Tokens', 'ppem', 'true',
+                                      'false', 'cast')):
+                        # (1).AlignToGrid(); / (-x)... /
+                        # (arr.length)... / vp.Outer()... /
+                        # Tokens.W()... -- a parenthesized or
+                        # member-call result is not a selector
+                        # type.  A lone parenthesized tape name
+                        # keeps its existing TH104, selector
+                        # bases / raw_pt keep TH004/TH007, and
+                        # an unknown head keeps TH010/TH004.
                         emit('TH014', pos)
                     # unknown geometry-like chain: Checker TH004
                     return
@@ -5035,15 +5113,20 @@ class Compiler:
                 1[0].Method(...)) so process_call can diagnose
                 the non-selector receiver instead of the call
                 being silently dropped (compiler105 residual
-                B); a bare call-result receiver without a
-                subscript (my_fn().Method(...)) is unchanged."""
+                B).  Call-result and parenthesized receivers
+                are consumed likewise (fv().Method(...),
+                vp.Outer().Method(...), (1).Method(...),
+                (-x).Method(...); compiler106 residual B): a
+                plain call statement fv(); has no following
+                member segment and is not consumed."""
                 t = toks[q]
                 if q > 0 and toks[q - 1].text == '.':
                     return None
                 if t.text == '(':
                     inner = q + 1
                     while inner < len(toks) and \
-                            toks[inner].text == '(':
+                            toks[inner].text in ('(', '-', '!',
+                                                 '~', '+'):
                         inner += 1
                     if inner >= len(toks) or toks[inner].kind \
                             not in ('ident', 'keyword') + \
@@ -5085,8 +5168,10 @@ class Compiler:
                                 break
                         continue
                     if toks[j].text == '(':
-                        # call segment only when a subscript
-                        # follows it (my_fn()[0].Method(...))
+                        # call segment only when a subscript or
+                        # a member segment follows it
+                        # (my_fn()[0].Method(...),
+                        # fv().Method(...), vp.Outer().Method(...))
                         depth, k = 0, j
                         while k < len(toks):
                             depth += (toks[k].text == '(') \
@@ -5094,7 +5179,8 @@ class Compiler:
                             k += 1
                             if depth == 0:
                                 break
-                        if k < len(toks) and toks[k].text == '[':
+                        if k < len(toks) and \
+                                toks[k].text in ('[', '.'):
                             j = k
                             continue
                         return None
@@ -11908,7 +11994,95 @@ class Compiler:
             if seg:
                 yield seg
 
-        def scan(body, code, glyph=None):
+        def scan(body, code, glyph=None, extra_known=()):
+            # names declared in this body, so a parenthesized
+            # receiver (x).AlignToGrid() is told apart from an
+            # unknown head (zz).AlignToGrid() (TH010 stands)
+            declared = set(extra_known)
+            for i, t in enumerate(body):
+                if t.text in ('val', 'var') and \
+                        i + 1 < len(body) and \
+                        body[i + 1].kind in ('ident', 'keyword'):
+                    declared.add(body[i + 1].text)
+                elif t.text == 'tape' and i + 1 < len(body) \
+                        and body[i + 1].text == '<':
+                    depth, j = 0, i + 1
+                    while j < len(body):
+                        depth += (body[j].text == '<') \
+                            - (body[j].text == '>')
+                        j += 1
+                        if depth == 0:
+                            break
+                    if j < len(body) and body[j].kind in \
+                            ('ident', 'keyword'):
+                        declared.add(body[j].text)
+            known = declared | set(self.fns) | heads | \
+                KNOWN_TYPES | GEO_TYPES | \
+                {'Tokens', 'ppem', 'true', 'false', 'cast'} | \
+                set(getattr(self, '_globals', ()) or ()) | \
+                set(getattr(self, '_all_tape_names', ()) or ())
+
+            def recv_hit(seg, i):
+                """Geometric call at seg[i] whose receiver the
+                chain scan above cannot see: subscript
+                (arr[0].AlignToGrid(), compiler105), void call
+                result (fv()...), parenthesized non-selector
+                ((1)..., (x)..., (Tokens.W)...), or member
+                call result (Tokens.W()..., vp.Outer()...)
+                (compiler106).  A non-void call result keeps
+                TH059, an unknown callee TH057, a variable
+                call TH065, and an unknown parenthesized head
+                TH010/TH004."""
+                if any(x.text == ']' for x in seg[:i - 1]):
+                    return True
+                if i < 2 or seg[i - 2].text != ')':
+                    return False
+                depth, p = 0, i - 2
+                while p >= 0:
+                    depth += (seg[p].text == ')') \
+                        - (seg[p].text == '(')
+                    if depth == 0:
+                        break
+                    p -= 1
+                if p < 0:
+                    return False
+                start = p
+                while start > 0:
+                    prev = seg[start - 1]
+                    if prev.text == '.' and start >= 2 and \
+                            seg[start - 2].kind in \
+                            ('ident', 'keyword'):
+                        start -= 2
+                    elif prev.text in (')', ']'):
+                        open_t = '(' if prev.text == ')' else '['
+                        depth, q = 0, start - 1
+                        while q >= 0:
+                            depth += (seg[q].text == prev.text) \
+                                - (seg[q].text == open_t)
+                            if depth == 0:
+                                break
+                            q -= 1
+                        if q < 0:
+                            break
+                        start = q
+                    elif prev.kind in ('ident', 'keyword') and \
+                            seg[start].text == '(':
+                        start -= 1
+                    else:
+                        break
+                if seg[start].text == '(':
+                    return all(
+                        x.text in known or
+                        (q > start and seg[q - 1].text == '.')
+                        for q, x in enumerate(seg)
+                        if start <= q < i - 1 and
+                        x.kind in ('ident', 'keyword'))
+                if start + 1 == p:
+                    head = seg[start].text
+                    return head in self.fns and \
+                        self.fn_ret.get(head) is None
+                return seg[start].text in known
+
             # when/stab placement itself is prohibited here
             for i, t in enumerate(body):
                 if t.text in ('when', 'stab'):
@@ -11958,12 +12132,13 @@ class Compiler:
                             i >= 2 and seg[i - 1].text == '.' and \
                             i + 1 < len(seg) and \
                             seg[i + 1].text == '(' and \
-                            any(x.text == ']' for x in seg[:i - 1]):
-                        # subscript receiver (arr[0].AlignToGrid(),
-                        # arr[0].Width.ConstrainTo(...)): the
+                            recv_hit(seg, i):
+                        # subscript / void-call / parenthesized /
+                        # member-call receiver (arr[0]...,
+                        # fv()..., (1)..., Tokens.W()...): the
                         # chain scan above requires ident '.' so
                         # this geometric call escaped the context
-                        # prohibition entirely (compiler105
+                        # prohibition entirely (compiler105/106
                         # residual B)
                         self.diag(code, t.pos, glyph=glyph)
                         hit = True
@@ -11989,7 +12164,9 @@ class Compiler:
             if label in ('prep', 'top'):
                 scan(body, 'TH022')
         for fn in self.fns.values():
-            scan(fn.body, 'TH022')
+            scan(fn.body, 'TH022',
+                 extra_known=list(fn.params) + list(fn.locals) +
+                 list(fn.tapes))
 
     @staticmethod
     def _checker_text(text):
