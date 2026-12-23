@@ -290,14 +290,18 @@ def main() -> int:
     # --- 証明できない形は数えない (残FAIL) ---
     # compiler59 で 2x2 は平坦化して修復するようになった
     # (計上強化方向の旧期待追随)。anchor は先行点の無い形
-    # のため証明不能のまま保持する。
+    # のため compiler88 で TH070 として止める。
     headers, _head, _hhea = modify({'C': SHRUNK}, comp_mode='2x2')
     check('2x2 (compiler59で修復) -> 超えた辺だけ修復',
           headers['C'] == (-700, 50, 600, 1000),
           f"(C={headers['C']})")
-    headers, _head, _hhea = modify({'C': SHRUNK}, comp_mode='anchor')
-    check('証明不能 anchor -> ヘッダ保持 (残FAIL)',
-          headers['C'] == SHRUNK, f"(C={headers['C']})")
+    try:
+        modify({'C': SHRUNK}, comp_mode='anchor')
+        code = None
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', type(e).__name__)
+    check('先行点の無い anchor は TH070 (compiler88)',
+          code == 'TH070', f"({code})")
     # 循環複合は compiler87 で TH070 として止める。
     try:
         modify({'C': SHRUNK}, comp_mode='cycle')

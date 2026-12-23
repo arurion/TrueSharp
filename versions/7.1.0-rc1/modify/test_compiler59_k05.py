@@ -23,10 +23,11 @@ floor/ceil まで広げることである。bbox の隅の変換では
 回転・剪断で過大になりタイト宣言の正常書体を広げるため
 採らない。差1未満 (整数丸め範囲)・ヘッダが実態以上の
 正常入力は不変。先行点の無いアンカー・範囲外点番号
-(ファントム点含む)・循環・欠落・var 複合・切断形・
+(ファントム点含む) は compiler88 で TH070、循環・
+欠落は compiler87 で TH070。var 複合・切断形・
 平坦化点数上限超過は数えず残FAILとする。診断追加は無い。
 
-残FAIL: 先行点の無い/範囲外アンカー・循環・欠落・var 複合・
+残FAIL: var 複合・
 切断ヘッダの実態、平坦化点数上限超過、タイト実態の
 int16 超過分、差1未満の内向き丸め (正常範囲として維持)、
 source metrics の rsb 幅計算が修復前ヘッダを使う点、
@@ -262,12 +263,15 @@ def main() -> int:
     check('2x2+UNSCALED offset -> (-690,70,600,1000)',
           headers['C'] == (-690, 70, 600, 1000),
           f"(C={headers['C']})")
-    headers, _head, _hhea = modify(
-        {'C': SHRUNK},
-        comps={'C': [component('H', 10, 20,
-                               0x0002 | 0x0800 | 0x1000, ROT)]})
-    check('証明不能 2x2+SCALED/UNSCALED両指定 -> 保持 (残FAIL)',
-          headers['C'] == SHRUNK, f"(C={headers['C']})")
+    try:
+        modify({'C': SHRUNK},
+               comps={'C': [component(
+                   'H', 10, 20, 0x0002 | 0x0800 | 0x1000, ROT)]})
+        code = None
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', type(e).__name__)
+    check('2x2+SCALED/UNSCALED両指定は TH070 (compiler88)',
+          code == 'TH070', f"({code})")
     # 空コンポーネント混在。
     headers, _head, _hhea = modify(
         {'C': SHRUNK},
@@ -359,7 +363,7 @@ def main() -> int:
     check('アンカー 参照先が複合 -> 合成実態へ修復',
           headers['D'] == ACTUAL, f"(D={headers['D']})")
 
-    # --- 証明できない形は数えない (残FAIL) ---
+    # --- アンカー範囲外は compiler88 で TH070 ---
     for label, cs in (
             ('先行点の無いアンカー',
              [component('H', anchor=(0, 0))]),
@@ -369,10 +373,13 @@ def main() -> int:
              [component('B'), component('H', anchor=(0, 99))]),
             ('空コンポーネントへのアンカー',
              [component('B'), component('space', anchor=(0, 0))])):
-        headers, _head, _hhea = modify(
-            {'C': SHRUNK}, comps={'C': cs})
-        check(f'証明不能 {label} -> ヘッダ保持 (残FAIL)',
-              headers['C'] == SHRUNK, f"(C={headers['C']})")
+        try:
+            modify({'C': SHRUNK}, comps={'C': cs})
+            code = None
+        except Exception as e:  # noqa: BLE001
+            code = getattr(e, 'code', type(e).__name__)
+        check(f'{label} は TH070 (compiler88)',
+              code == 'TH070', f"({code})")
     # 循環複合 (アンカー経由) は compiler87 で TH070 として止める。
     try:
         modify({'C': SHRUNK},

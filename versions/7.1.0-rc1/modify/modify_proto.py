@@ -3341,16 +3341,49 @@ def _check_glyph_structure(font: TTFont) -> None:
     仕様へ明記された場合、または実在フォントに循環・
     欠落複合が正当な形として存在する実測が出た場合。
 
+    compiler88 で残FAILのうちアンカー点番号の実在範囲と
+    保持される形の一部を是正した。実測 (是正前): 先行点の
+    無いアンカー・firstPt が先行コンポーネントの平坦化
+    点数以上 (ファントム点相当の同値含む)・secondPt が
+    参照先の平坦化点数以上・空コンポーネントへの
+    アンカーは全入口受理・出力され、出力の
+    getCoordinates は IndexError、ヘッダ bbox 実態修復も
+    証明不能として破損ヘッダのままだった (参照点が
+    実在せずオフセットの意味が定まらない)。
+    SCALED_COMPONENT_OFFSET と UNSCALED_COMPONENT_OFFSET
+    の両立て (xy 形で transform がある場合) も受理・
+    保持され、getCoordinates は AssertionError、bbox
+    実態は証明不能だった (オフセットをスケール前後
+    どちらで解釈するか定まらない)。展開済み単純形の
+    flags に符号化ビット 0x3e (x/y-short・repeat・
+    x/y-same) が立った形は、fontTools の展開では
+    生じない形 (展開済み flags は on-curve と予約
+    ビットのみ) で、保存時に符号化ビットが座標列の
+    解釈を変えて座標が黙って壊れるか (0x02/0x04/0x10/
+    0x20)、未捕捉 IndexError になった (0x08)。これら
+    は意味が定まらない・黙って壊れる形として既存コード
+    TH070 で止める。アンカー判定は循環検出の後に行い、
+    平坦化点数は DAG 上でメモ化して 65,536 で頭打ちに
+    する (アンカー値は uint16 のため判定は正確)。
+    疑い直す条件: ファントム点等、平坦化点列の外を
+    指すアンカーに意味を与える代替意味論が仕様へ明記
+    された場合、または実在フォントに範囲外アンカー・
+    両立てが正当な形として存在する実測が出た場合。
+
     判定はグリフ順の全グリフについて、生データ形は
     ヘッダ・endPts 単調非減少・命令列・フラグ/座標消費長・
     コンポーネント列 (参照 gid 範囲・scale フラグの排他・
-    消費長・末尾ゼロパディングのみ) を、展開済み形は
+    SCALED/UNSCALED 両立ての排他・アンカー点番号の
+    実在範囲・消費長・末尾ゼロパディングのみ) を、
+    展開済み形は
     numberOfContours の型、bbox 4欄の int16 整数性
     (輪郭数0は欠落可、存在すれば同じ型)、単純形の
     endPts 件数・単調非減少・coordinates (GlyphCoordinates・
-    有限・丸め後デルタ int16) と flags の件数一致、
+    有限・丸め後デルタ int16) と flags の件数一致・
+    符号化ビット不在、
     複合形の components 非空列・参照名の実在・flags の
-    uint16 整数性・xy/アンカーの排他と型範囲・transform
+    uint16 整数性・xy/アンカーの排他と型範囲と実在範囲・
+    SCALED/UNSCALED 両立ての排他・transform
     の 2x2 有限 F2DOT14 範囲、輪郭数0・単純・複合で
     使われない属性 (座標・コンポーネント等) が非空で
     ないこと、program が読める命令列であることを見る。
@@ -3362,13 +3395,26 @@ def _check_glyph_structure(font: TTFont) -> None:
     (保存時丸めで意味が定まる)、transform だけあって
     scale フラグが無い形 (保存時にフラグが定まる)、
     tuple・array 形の endPts/flags、list・tuple 形の
-    flags、予約フラグビット (保持される)、アンカー点
-    番号の実在範囲 (平坦化点数との照合は残FAIL)、
+    flags、scale 0 (一様・x のみ・y のみ) と特異な
+    2x2・負スケール (意味が定まり bbox・平坦化も正しく
+    数えられる。x スケール0は実在フォントに3件)、
+    予約フラグビット (複合 0xe000 は保存時に落ちて
+    意味が保たれ、点 0xc0 は保持され無視されて座標は
+    壊れない。head 予約ビット不判定の前例と同境界)、
+    OVERLAP と NON_OVERLAPPING の両立て・USE_MY_METRICS
+    複数 (後者は DejaVu に実在2件)・アンカーへの
+    ROUND_XY_TO_GRID・効かない形の SCALED/UNSCALED
+    両立て (アンカー形・transform 無し) 等、構造と
+    実態証明を壊さない保持形、
     グリフ順に無い余分な glyf 辞書項目、ちょうど
     65,535点/輪郭/要素 (TH063 判定の担当)。正常入力の
     生成バイトは不変である (システムの glyf フォント
-    全1,830,636グリフで endPts 減少0件・複合
-    予約フラグ0件を実測。循環・欠落の実在形は無い)。
+    1,844件・全1,830,636グリフ・複合要素1,160,574件・
+    単純点52,933,281点で、アンカー使用0件・複合/点
+    予約ビット0件・SCALED/UNSCALED 両立て0件・
+    OVERLAP 両立て0件、x スケール0が3件、
+    USE_MY_METRICS 複数が2件を実測。循環・欠落・
+    範囲外アンカーの実在形は無い)。
     """
     if "glyf" not in font:
         raise ModifyError(TH070, "必須テーブル glyf がない")
@@ -3415,16 +3461,22 @@ def _check_glyph_structure(font: TTFont) -> None:
                 and math.isfinite(value))
 
     edges: dict[str, tuple] = {}
+    # compiler88: アンカー実在範囲の判定材料。anchor_glyphs は
+    # アンカーを含む複合だけに (参照名, (firstPt, secondPt)|None)
+    # の列を持ち、base_counts は単純・空グリフの点数を持つ。
+    anchor_glyphs: dict[str, tuple] = {}
+    base_counts: dict[str, int] = {}
 
     def check_raw(gid, name, raw):
-        """生グリフデータを検証し、複合なら参照名列を返す。"""
+        """生グリフデータを検証し、(参照名列|None, 点数|None)
+        を返す。複合は参照名列、単純・空は点数を返す。"""
         if not raw:
-            return None
+            return None, 0
         if len(raw) < 10:
             if any(raw):
                 fail(gid, name,
                      f"ヘッダ長未満の非ゼロデータ {len(raw)}B")
-            return None
+            return None, 0
         n_contours = struct.unpack_from(">h", raw, 0)[0]
         if n_contours <= -2:
             fail(gid, name,
@@ -3432,6 +3484,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                  "(var複合・未定義) で対象外")
         if n_contours == -1:
             comps = []
+            specs = []
             pos = 10
             have_instructions = False
             while True:
@@ -3450,7 +3503,28 @@ def _check_glyph_structure(font: TTFont) -> None:
                     fail(gid, name,
                          "scale 系フラグが複数立っており"
                          "消費長が一意に定まらない")
-                pos += 4 if flags & 0x0001 else 2
+                # compiler88: xy 形で scale がある場合の
+                # SCALED/UNSCALED 両立てはオフセット解釈が
+                # 定まらない。アンカー形・scale 無しでは
+                # 効かないため従来どおり受理する。
+                if flags & 0x1800 == 0x1800 and flags & 0x0002 \
+                        and scale_bits:
+                    fail(gid, name,
+                         "SCALED_COMPONENT_OFFSET と "
+                         "UNSCALED_COMPONENT_OFFSET が両方"
+                         "立っておりオフセットのスケール解釈が"
+                         "定まらない")
+                arg_len = 4 if flags & 0x0001 else 2
+                if pos + arg_len > len(raw):
+                    fail(gid, name, "コンポーネント列が切断")
+                if flags & 0x0002:
+                    specs.append((order[comp_gid], None))
+                else:
+                    specs.append((order[comp_gid],
+                                  struct.unpack_from(
+                                      ">HH" if arg_len == 4
+                                      else ">BB", raw, pos)))
+                pos += arg_len
                 if flags & 0x0008:
                     pos += 2
                 elif flags & 0x0040:
@@ -3472,11 +3546,12 @@ def _check_glyph_structure(font: TTFont) -> None:
             if pos < len(raw) and any(raw[pos:]):
                 fail(gid, name,
                      "グリフデータの後に非ゼロバイトが残る")
-            return tuple(comps)
+            if any(anchor is not None for _n, anchor in specs):
+                anchor_glyphs[name] = tuple(specs)
+            return tuple(comps), None
         # 単純・輪郭数0は内容だけで決まるため成功をキャッシュ。
-        key = bytes(raw)
-        if key in _GLYPH_RAW_OK_CACHE:
-            return None
+        # 点数はキャッシュ命中時もアンカー判定に要るため、
+        # endPts だけは先に読む。
         if n_contours > 0:
             pos = 10 + 2 * n_contours
             if pos + 2 > len(raw):
@@ -3490,6 +3565,12 @@ def _check_glyph_structure(font: TTFont) -> None:
                      f"endPtsOfContours {list(ends)} が"
                      "単調非減少でない")
             n_points = ends[-1] + 1
+        else:
+            n_points = 0
+        key = bytes(raw)
+        if key in _GLYPH_RAW_OK_CACHE:
+            return None, n_points
+        if n_contours > 0:
             pos += 2 + struct.unpack_from(">H", raw, pos)[0]
             if pos > len(raw):
                 fail(gid, name, "命令列が切断")
@@ -3524,7 +3605,7 @@ def _check_glyph_structure(font: TTFont) -> None:
         if len(_GLYPH_RAW_OK_CACHE) >= 16384:
             _GLYPH_RAW_OK_CACHE.clear()
         _GLYPH_RAW_OK_CACHE.add(key)
-        return None
+        return None, n_points
 
     def check_program(gid, name, glyph):
         program = getattr(glyph, "program", missing)
@@ -3594,9 +3675,11 @@ def _check_glyph_structure(font: TTFont) -> None:
                              f"生データと {key}="
                              f"{glyph_dict[key]!r} が一致せず"
                              "どちらが正か定まらない")
-            comps = check_raw(gid, name, raw)
+            comps, raw_points = check_raw(gid, name, raw)
             if comps is not None:
                 edges[name] = comps
+            else:
+                base_counts[name] = raw_points
             continue
         # 展開済み形。
         n_contours = getattr(glyph, "numberOfContours", missing)
@@ -3628,6 +3711,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                 fail(gid, name,
                      f"輪郭数0グリフに {attr} が付いており"
                      "保存時に黙って落ちる")
+            base_counts[name] = 0
             continue
         if n_contours > 0:
             attr = unused_nonempty(glyph, ("components",))
@@ -3665,6 +3749,16 @@ def _check_glyph_structure(font: TTFont) -> None:
                            for flag in flags):
                 fail(gid, name,
                      "flags が点数と一致するバイト列でない")
+            # compiler88: 展開済み flags は on-curve と予約
+            # ビットのみで、符号化ビット 0x3e が立つと保存時
+            # に座標列の解釈が変わり座標が黙って壊れるか
+            # 未捕捉例外になる。生データ形の符号化ビットは
+            # 正当な符号化そのものなので対象外。予約ビット
+            # 0xc0 は保持され無視されるため従来どおり受理。
+            if any(flag & 0x3e for flag in flags):
+                fail(gid, name,
+                     "flags に符号化ビット (0x3e) が立っており"
+                     "保存時に座標が壊れる")
             values = getattr(coords, "_a", None)
             if not isinstance(values, array) \
                     or len(values) != 2 * n_points:
@@ -3683,6 +3777,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                          "coordinates のデルタが int16 に"
                          "収まらない")
                 prev_x, prev_y = rounded_x, rounded_y
+            base_counts[name] = n_points
             continue
         # 複合形 (n_contours == -1)。
         attr = unused_nonempty(
@@ -3696,6 +3791,7 @@ def _check_glyph_structure(font: TTFont) -> None:
             fail(gid, name,
                  "components が空でない列でない")
         comp_names = []
+        specs = []
         for comp in comps:
             comp_name = getattr(comp, "glyphName", missing)
             if not isinstance(comp_name, str) \
@@ -3718,6 +3814,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                      "コンポーネントに xy とアンカー点が"
                      "併存し一方が黙って落ちる")
             if has_xy:
+                specs.append((comp_name, None))
                 for axis in ("x", "y"):
                     value = getattr(comp, axis, missing)
                     if not is_num(value) or not (
@@ -3727,6 +3824,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                              f"コンポーネント {axis}={value!r} が"
                              "int16 に収まる有限数でない")
             elif has_anchor:
+                anchor = []
                 for point in ("firstPt", "secondPt"):
                     value = getattr(comp, point, missing)
                     if not is_int(value) \
@@ -3734,6 +3832,8 @@ def _check_glyph_structure(font: TTFont) -> None:
                         fail(gid, name,
                              f"コンポーネント {point}={value!r} が"
                              "uint16 の整数でない")
+                    anchor.append(value)
+                specs.append((comp_name, tuple(anchor)))
             else:
                 fail(gid, name,
                      "コンポーネントに xy もアンカー点もない")
@@ -3755,7 +3855,17 @@ def _check_glyph_structure(font: TTFont) -> None:
                     fail(gid, name,
                          f"コンポーネント transform={transform!r} "
                          "が F2DOT14 範囲の 2x2 有限数行列でない")
+                # compiler88: xy 形で transform がある場合の
+                # SCALED/UNSCALED 両立ては生形と同境界。
+                if has_xy and comp_flags & 0x1800 == 0x1800:
+                    fail(gid, name,
+                         "SCALED_COMPONENT_OFFSET と "
+                         "UNSCALED_COMPONENT_OFFSET が両方"
+                         "立っておりオフセットのスケール解釈が"
+                         "定まらない")
         edges[name] = tuple(comp_names)
+        if any(anchor is not None for _n, anchor in specs):
+            anchor_glyphs[name] = tuple(specs)
 
     # 参照グラフの循環検出 (反復 DFS、深い鎖でも再帰しない)。
     state: dict[str, int] = {}    # 1=訪問中、2=完了
@@ -3790,6 +3900,61 @@ def _check_glyph_structure(font: TTFont) -> None:
                 state[node] = 2
                 stack.pop()
                 path.pop()
+
+    # compiler88: アンカー点番号の実在範囲。firstPt は先行
+    # コンポーネントの平坦化点列、secondPt は参照先の平坦化
+    # 点列を指す (fontTools getCoordinates と同じ解釈で、
+    # ファントム点は含まない)。範囲外は参照点が実在せず
+    # オフセットの意味が定まらないため TH070 とする。
+    # 平坦化点数は DAG 上でメモ化し 65,536 で頭打ちにする
+    # (アンカー値は uint16 のため判定は正確で、DAG の指数
+    # 展開でも点列自体は作らない)。
+    if anchor_glyphs:
+        flat_counts = dict(base_counts)
+
+        def flat_count(root):
+            if root in flat_counts:
+                return flat_counts[root]
+            stack = [(root, False)]
+            while stack:
+                node, expanded = stack.pop()
+                if node in flat_counts:
+                    continue
+                if not expanded:
+                    stack.append((node, True))
+                    for child in edges.get(node, ()):
+                        if child not in flat_counts:
+                            stack.append((child, False))
+                else:
+                    flat_counts[node] = min(
+                        65536,
+                        sum(flat_counts[child]
+                            for child in edges.get(node, ())))
+            return flat_counts[root]
+
+        for gid, name in enumerate(order):
+            specs = anchor_glyphs.get(name)
+            if specs is None:
+                continue
+            accumulated = 0
+            for comp_name, anchor in specs:
+                sub_points = flat_count(comp_name)
+                if anchor is not None:
+                    first_pt, second_pt = anchor
+                    if first_pt >= accumulated:
+                        fail(gid, name,
+                             f"アンカー firstPt={first_pt} が"
+                             "先行コンポーネントの平坦化点数 "
+                             f"{accumulated} の範囲外で参照点が"
+                             "実在しない")
+                    if second_pt >= sub_points:
+                        fail(gid, name,
+                             f"アンカー secondPt={second_pt} が"
+                             f"参照先 {comp_name!r} の平坦化点数 "
+                             f"{sub_points} の範囲外で参照点が"
+                             "実在しない")
+                accumulated = min(65536,
+                                  accumulated + sub_points)
 
 
 def _check_materialized_metrics(font: TTFont,

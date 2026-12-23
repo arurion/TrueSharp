@@ -24,9 +24,10 @@ apply_modify / modify_file) 共通に部分変更前に止めること
 循環・欠落形も TH070)。正常入力バイトは不変
 (compiler86 のハッシュで固定)。
 
-残FAIL: アンカー点番号の実在範囲 (平坦化点数との照合)、
-予約フラグビット・scale 0 等の保持される形、グリフ順に
-無い余分な glyf 辞書項目は既存受理のままである。
+残FAIL: 予約フラグビット・scale 0 等の保持される形、
+グリフ順に無い余分な glyf 辞書項目は既存受理のまま
+である (アンカー点番号の実在範囲は compiler88 で
+TH070 として是正)。
 失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations
@@ -261,10 +262,10 @@ def main() -> int:
         {'B': composite(['A', 'A']), 'C': composite(['B', 'B'])},
         None)
     direct_routes(
-        'アンカー点番号範囲外は残FAILとして受理',
+        'アンカー点番号範囲外は TH070 (compiler88)',
         {'B': raw_glyph(
             hdr(-1) + struct.pack('>HHbb', 0, 1, 0, 99), -1)},
-        None)
+        'TH070')
     direct_routes(
         '予約フラグビット複合は保持として受理',
         {'B': raw_glyph(
@@ -512,11 +513,14 @@ def _with(glyph, attr, value):
 
 
 def _anchor_composite():
-    glyph = composite(['A'], flags=0)
-    comp = glyph.components[0]
+    # 先行コンポーネント A (3点) の点2へ A の点1を合わせる
+    # 正常アンカー (compiler88 で範囲外は TH070)。
+    glyph = composite(['A', 'A'])
+    comp = glyph.components[1]
+    comp.flags = 0
     del comp.x
     del comp.y
-    comp.firstPt = 0
+    comp.firstPt = 2
     comp.secondPt = 1
     return glyph
 

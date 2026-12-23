@@ -705,8 +705,8 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     mp._check_table_versions(font)
     # compiler72: post 形式欄の不正も同様に TH070 とする。
     mp._check_post_format(font)
-    # compiler87: post 実体化後も reader に残る生 post の
-    # numGlyphs 宣言不整合と、導出後のグリフ順で証明できる
+    # compiler87・88: post 実体化後も reader に残る生 post の
+    # numGlyphs 宣言・形式別内容不整合と、導出後のグリフ順で証明できる
     # 輪郭数-2以下は TH070 とする (generate_payload と
     # 同一判定。順未証明形の未捕捉例外・受理を止める。
     # 構築形・形式変換形は証明できないため残FAIL)。
