@@ -1957,3 +1957,36 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler108.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler109 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler109-draft.zip`
+- サイズ: 11,989,779バイト、エントリ1157件
+  （収録1156件＋`MANIFEST.sha256`）
+- SHA-256:
+  `253cc46295b99ebb275c5314a092d88ae18c3b82ef418add48d46ff2a2b10a98`
+- MANIFEST照合: 1156/1156一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler109.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百七弾（compiler109）の統合終了時点の作業場。
+  K05A テーブルとして読めない実体の `TH070` 停止
+  （174/174、旧期待追随なし）、
+  K05B 幾何/TokenRef別名連鎖への添字
+  `vp.Outer[0]` の値使用の素通りの `TH066` への是正
+  （74/74、旧期待追随なし）、
+  K08 共有なし層の裁定継続
+  （plain L4残余1,969でL4閉じ、L5先頭2,000、
+  計3,969ペア、いずれもC0／T0／H0。確定矛盾・
+  緊張0件は各裁定範囲内のみ、義務矛盾不在未証明）。
+  統合回帰391スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler109.md`
+  のとおり残る。serif系TH067は緩和していない。

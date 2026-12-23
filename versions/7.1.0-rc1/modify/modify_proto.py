@@ -734,18 +734,94 @@ def _check_table_entities(font: TTFont) -> None:
     項目が無い形)・stub 辞書形 (値 None が存在を表す形)・
     extract_outline・cap_height_ref の対象限定受理は
     維持する。正常入力バイトは不変である。
+
+    compiler109: 実体 None の次に残っていた、None でない
+    がテーブルとして読めない実体も同じ境界で止める。
+    実測 (是正前、3グリフ合成フォントの構築形・reader
+    残存形・lazy 形): GSUB・GPOS・GDEF・FFTM・STAT・
+    BASE・hdmx・未知タグ等の実体が str/int/list/dict/
+    object/bytes/bool の形と、name 実体が int/list/
+    dict/object/bytes/bool の形 (names 欄が無いため空
+    テーブルとして素通りした) は全入口を受理し、保存時
+    に未捕捉 AttributeError となった。prep・fpgm・cvt・
+    DSIG の同形は入口により未捕捉 AttributeError/
+    TypeError か受理に分かれた。DefaultTable そのもの
+    で保持バイト列 data が欠落・None・str/int/list の
+    形 (任意タグ・GSUB・FFTM 等) も全入口を受理し保存
+    時に未捕捉例外となった。タグキーが文字列でない・
+    4文字でない・ASCII で表せない形も全入口を受理し
+    保存時に未捕捉例外となった。実在フォントの実体化
+    済みテーブルは全て DefaultTable のサブクラスであり
+    (システムフォント1,845件で実測)、未知タグの正当な
+    保持形は DefaultTable＋バイト列 data であるため、
+    これらと compile を持つ構築形 (保存でバイト列に
+    なる既存受理)・GlyphOrder 疑似テーブル項目・
+    stub 形 (辞書形と TTFont でない tables 形)・lazy
+    未実体化は維持し、テーブルとして読めない実体だけ
+    を既存コード TH070 (新規診断なし) で止める。実体
+    None の既存文面・優先順は変えない (必須・個別判定
+    済みテーブルの None はそちらの判定へ委ねる)。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
     tables = getattr(font, "tables", None)
     if not isinstance(tables, dict):
         return
+    # stub tables 形 (TTFont でない形) は実体 None の既存
+    # 境界だけを維持し、型判定は実 TTFont に限る。
+    real_font = isinstance(font, TTFont)
+    if real_font:
+        from fontTools.ttLib.tables.DefaultTable import (
+            DefaultTable)
     for tag, table in list(tables.items()):
-        if table is None and tag not in _TABLE_ENTITY_NONE_HANDLED:
+        if table is None:
+            if tag not in _TABLE_ENTITY_NONE_HANDLED:
+                raise ModifyError(
+                    TH070,
+                    f"テーブル {tag} の実体が None で"
+                    "構造として読めない")
+            continue
+        if not real_font or tag == "GlyphOrder":
+            # GlyphOrder は疑似テーブルで保存時に無視される
+            # 既存受理 (None のみ上記で止める)。
+            continue
+        if not isinstance(tag, str) or len(tag) != 4:
             raise ModifyError(
                 TH070,
-                f"テーブル {tag} の実体が None で"
+                f"テーブルタグ {tag!r} が4文字の文字列でなく"
                 "構造として読めない")
+        try:
+            tag.encode("ascii")
+        except UnicodeEncodeError:
+            raise ModifyError(
+                TH070,
+                f"テーブルタグ {tag!r} が ASCII で表せず"
+                "構造として読めない") from None
+        if type(table) is DefaultTable:
+            # 生バイト列保持は data がバイト列の場合だけ
+            # 保存・再読込で同じ内容になる。
+            data = getattr(table, "__dict__", {}).get("data")
+            if data is None:
+                raise ModifyError(
+                    TH070,
+                    f"テーブル {tag} の保持バイト列 data が"
+                    "なく構造として読めない")
+            if not isinstance(data, (bytes, bytearray)):
+                raise ModifyError(
+                    TH070,
+                    f"テーブル {tag} の保持バイト列 data が"
+                    "バイト列でなく構造として読めない")
+            continue
+        if isinstance(table, DefaultTable):
+            continue
+        if callable(getattr(table, "compile", None)):
+            # compile でバイト列になる構築形は既存受理を
+            # 維持する (戻り値の形は残FAIL)。
+            continue
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の実体がテーブルでなく"
+            "構造として読めない")
 
 
 def _check_units_per_em(font: TTFont) -> int:

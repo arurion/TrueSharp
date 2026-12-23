@@ -3160,6 +3160,45 @@ class Compiler:
         env, _tenv = self._geo_env_at(pos)
         return env.get(name)
 
+    def _geo_alias_chain_head(self, span):
+        """Head token when span is exactly a geometric/TokenRef
+        alias chain -- ident ('.' ident)*, optionally wrapped in
+        parentheses -- whose head is a visible alias, else None.
+        Direct selector chains (VerticalPair.Leftmost.Outer,
+        Baseline), Contour/raw_pt forms and unknown heads are not
+        alias chains: their trailing-index diagnosis stays with
+        the extraction stage (TH004), as before (compiler109
+        residual B).  Before geometry_type_stage records the
+        bindings, the scoped type table still fixes the alias's
+        static type (compiler101 prebuild)."""
+        toks = list(span)
+        while len(toks) >= 2 and toks[0].text == '(' \
+                and toks[-1].text == ')':
+            depth = 0
+            wraps = True
+            for i, t in enumerate(toks):
+                depth += (t.text == '(') - (t.text == ')')
+                if depth == 0 and i < len(toks) - 1:
+                    wraps = False
+                    break
+            if not wraps:
+                break
+            toks = toks[1:-1]
+        if not toks or len(toks) % 2 == 0:
+            return None
+        for i, t in enumerate(toks):
+            if i % 2 == 0:
+                if t.kind not in ('ident', 'keyword'):
+                    return None
+            elif t.text != '.':
+                return None
+        head = toks[0]
+        env, token_env = self._geo_env_at(head.pos)
+        if head.text in env or head.text in token_env or \
+                self._var_type_at(head.text, head.pos) in GEO_TYPES:
+            return head
+        return None
+
     def _infer(self, expr, pos=0, emit=True, env=None):
         """Scalar type inference: (type|None, zero_polymorphic).
         Emits TH104 binary/assign, TH023 comparison, TH038 unit vs
@@ -3207,6 +3246,41 @@ class Compiler:
                         if depth == 0:
                             break
                 return None, False
+            if ty in GEO_TYPES and peek() \
+                    and peek().text == '[':
+                # Indexing a geometric/TokenRef alias value
+                # reached through a member chain or parentheses
+                # (vp.Outer[0], (vp.Outer)[0], (e)[0], (t)[0]):
+                # only tape/Contour are indexable, so this is
+                # TH066 (3.3), like the bare alias e[0].  The
+                # chain parser returned the handle type and left
+                # the index unconsumed, so the value was silently
+                # accepted (and generated as the bare alias) in
+                # declarations and operands (compiler109
+                # residual B).  Direct selector chains keep
+                # their extraction TH004 via the alias-head
+                # check; an inapplicable member already returned
+                # unknown with TH014 above.  Consume the index
+                # and any trailing member/index/call chain so
+                # vp.Outer[0].Width / [0][1] do not leak either;
+                # name resolution inside the index (zz -> TH010)
+                # keeps its earlier phase, as for e[zz].
+                head = self._geo_alias_chain_head(
+                    toks[_start:idx[0]])
+                if head is not None:
+                    errs.append(('TH066', head.pos))
+                    while peek() and peek().text in ('[', '.', '('):
+                        if peek().text == '.':
+                            nxt(); nxt()
+                        else:
+                            _open = nxt().text
+                            _close = ']' if _open == '[' else ')'
+                            depth = 1
+                            while peek() and depth:
+                                x = nxt()
+                                depth += (x.text == _open) \
+                                    - (x.text == _close)
+                    return None, False
             if ty == 'int' and z:
                 # zero polymorphism is a token-form property (2.6.1):
                 # --0, -(-0), (((0))) are not zero-polymorphic
@@ -5676,6 +5750,7 @@ class Compiler:
                 out.append((v, ty, c))
             return out
         def primary():
+            _start = pos[0]
             t = nxt()
             if t is None:
                 raise Bad('TH001')
@@ -5683,6 +5758,17 @@ class Compiler:
                 v, ty, c = or_expr()
                 if not peek() or nxt().text != ')':
                     raise Bad('TH001')
+                if peek() and peek().text == '[' \
+                        and base(ty) in GEO_TYPES \
+                        and self._geo_alias_chain_head(
+                            toks[_start:pos[0]]) is not None:
+                    # (vp.Outer)[0] / (e)[0] in a ConstExpr
+                    # context: the internal error TH066 (3.3)
+                    # outranks the constancy violation (3.4.3),
+                    # like e[0]; leaving the index unconsumed
+                    # turned it into TH044/TH104 (compiler109
+                    # residual B)
+                    raise Bad('TH066')
                 if ty == 'z0':
                     ty = 'zp1'
                 elif ty == 'zp1':
@@ -5888,6 +5974,18 @@ class Compiler:
                         raise Bad('TH014')
                     if h is not None and h['kind'] not in (
                             'token_candidate',):
+                        if peek() and peek().text == '[' \
+                                and self._geo_alias_chain_head(
+                                    toks[_start:pos[0]]) \
+                                is not None:
+                            # vp.Outer[0] in a ConstExpr
+                            # context: TH066 (3.3) outranks the
+                            # constancy violation (3.4.3), like
+                            # e[0]; leaving the index unconsumed
+                            # turned it into TH044/TH104
+                            # (compiler109 residual B).  Direct
+                            # selector chains keep TH022 above.
+                            raise Bad('TH066')
                         return 0, h['static'], False
                     return 0, None, False
                 # Non-first-class identifiers used as a value are
