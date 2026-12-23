@@ -5202,6 +5202,327 @@ def _check_materialized_metrics(font: TTFont,
         _raise_if_metrics_extra(tag, metrics, set(order))
 
 
+def _kern_fail(detail: str) -> None:
+    raise ModifyError(
+        TH070, f"kern テーブルが構造として読めない ({detail})")
+
+
+def _check_kern_raw(raw: bytes, num_glyphs: int) -> None:
+    """生 kern バイト列の構造・参照先を判定する (compiler96)。
+
+    fontTools の展開規則 (Microsoft 形式 version 0、Apple
+    形式 version 1.0、単一 format 0 サブテーブルの length
+    欄が実長と食い違う既知書体の再計算、未知形式
+    サブテーブルのバイト保持) を鏡写しにし、展開・保存で
+    未捕捉例外になる切断、存在しない gid へのペア参照、
+    重複ペアだけを止める。coverage 予約ビット・
+    searchRange 等の参照先と無関係な欄、サブテーブル内の
+    余分バイト・末尾バイト、ペアの並び順は既存受理として
+    維持する (生バイト保持ではそのまま残り、実体化しても
+    ペアの意味は変わらない)。
+    """
+    if len(raw) < 4:
+        _kern_fail(f"長さ {len(raw)}B でヘッダに満たない")
+    version16, n_tables = struct.unpack(">HH", raw[:4])
+    apple = False
+    offset = 4
+    if version16 == 1 and len(raw) >= 8:
+        # fontTools と同じく Apple 形式として読む。
+        fixed, n_tables = struct.unpack(">LL", raw[:8])
+        if fixed != 0x00010000:
+            _kern_fail(f"Apple 形式の version {fixed:#010x} が不正")
+        apple = True
+        offset = 8
+    elif version16 != 0:
+        _kern_fail(f"version {version16} が不正 "
+                   "(0 または Apple 形式 1.0 でなければならない)")
+    for index in range(n_tables):
+        if apple:
+            if offset + 6 > len(raw):
+                _kern_fail(f"サブテーブル{index} のヘッダが切断")
+            length, _coverage, fmt = struct.unpack(
+                ">LBB", raw[offset:offset + 6])
+            header_len = 8
+        else:
+            if offset + 6 > len(raw):
+                _kern_fail(f"サブテーブル{index} のヘッダが切断")
+            sub_version, length, fmt, _coverage = struct.unpack(
+                ">HHBB", raw[offset:offset + 6])
+            if sub_version != 0:
+                _kern_fail(
+                    f"サブテーブル{index} の version "
+                    f"{sub_version} が不正")
+            header_len = 6
+        if fmt != 0:
+            # 未知形式はバイト保持されるため、長さが読める
+            # ことだけを要求する (内容の意味は判定しない)。
+            if length < 6 or offset + length > len(raw):
+                _kern_fail(
+                    f"サブテーブル{index} (形式{fmt}) の長さ "
+                    f"{length} がテーブル長に収まらない")
+            offset += length
+            continue
+        body = offset + header_len
+        if body + 8 > len(raw):
+            _kern_fail(f"サブテーブル{index} のペア表ヘッダが切断")
+        n_pairs = struct.unpack(">H", raw[body:body + 2])[0]
+        calc_length = header_len + 8 + 6 * n_pairs
+        if offset + calc_length > len(raw):
+            _kern_fail(
+                f"サブテーブル{index} のペア {n_pairs}件が"
+                "テーブル長に収まらない")
+        if apple or n_tables > 1:
+            # 単一 Microsoft 形式 format 0 の length 欄だけは
+            # fontTools が実長へ再計算する既知書体があるため
+            # 宣言値を問わない。それ以外は次サブテーブルの
+            # 位置を決めるため実長以上でなければならない。
+            if length < calc_length or offset + length > len(raw):
+                _kern_fail(
+                    f"サブテーブル{index} の長さ {length} が"
+                    f"ペア表の実長 {calc_length} と合わない")
+            step = length
+        else:
+            step = calc_length
+        seen = set()
+        for pair_index in range(n_pairs):
+            pos = body + 8 + 6 * pair_index
+            left, right, _value = struct.unpack(
+                ">HHh", raw[pos:pos + 6])
+            if left >= num_glyphs or right >= num_glyphs:
+                _kern_fail(
+                    f"サブテーブル{index} のペア "
+                    f"gid=({left}, {right}) がグリフ数 "
+                    f"{num_glyphs} の範囲外を指す")
+            if (left, right) in seen:
+                _kern_fail(
+                    f"サブテーブル{index} のペア "
+                    f"gid=({left}, {right}) が重複する")
+            seen.add((left, right))
+        offset += step
+
+
+def _check_kern_materialized(table, order) -> None:
+    """実体化済み kern テーブルの構造・参照先を判定する
+    (compiler96)。"""
+    missing = object()
+    version = getattr(table, "version", missing)
+    if version is missing:
+        _kern_fail("version がない")
+    if isinstance(version, bool) \
+            or not isinstance(version, (int, float)):
+        _kern_fail(f"version={version!r} が読めない")
+    if version == 0 and isinstance(version, int):
+        apple = False
+    elif version == 1.0:
+        # int 1 も fontTools の compile は Apple 形式として
+        # 書くため、サブテーブル側の apple 整合で判定する。
+        apple = True
+    else:
+        _kern_fail(f"version={version!r} が不正 "
+                   "(0 または Apple 形式 1.0 でなければならない)")
+    kern_tables = getattr(table, "kernTables", missing)
+    if kern_tables is missing \
+            or not isinstance(kern_tables, (list, tuple)):
+        _kern_fail("kernTables がサブテーブルの列でない")
+    if not apple and len(kern_tables) > 0xFFFF:
+        _kern_fail(f"サブテーブル {len(kern_tables)}件が"
+                   "uint16 欄に収まらない")
+    order_set = set(order)
+    for index, sub in enumerate(kern_tables):
+        fmt = getattr(sub, "format", missing)
+        if fmt is missing:
+            _kern_fail(f"サブテーブル{index} の format がない")
+        if isinstance(fmt, bool) or not isinstance(fmt, int) \
+                or not (0 <= fmt <= 0xFF):
+            _kern_fail(f"サブテーブル{index} の format="
+                       f"{fmt!r} が読めない")
+        if fmt != 0:
+            # 未知形式は data のバイト保持で意味が定まる。
+            # 保存・再読込で同じサブテーブルとして読める
+            # 形だけを受理する。
+            data = getattr(sub, "data", missing)
+            if data is missing \
+                    or not isinstance(data, (bytes, bytearray)):
+                _kern_fail(f"サブテーブル{index} (形式{fmt}) の"
+                           "保持バイト列 data がない")
+            if apple:
+                if len(data) < 6 \
+                        or struct.unpack(">L", data[:4])[0] \
+                        != len(data) or data[5] != fmt:
+                    _kern_fail(
+                        f"サブテーブル{index} (形式{fmt}) の"
+                        "保持バイト列の長さ・形式欄が合わない")
+            else:
+                if len(data) < 6 \
+                        or struct.unpack(">HH", data[:4]) \
+                        != (0, len(data)) or data[4] != fmt:
+                    _kern_fail(
+                        f"サブテーブル{index} (形式{fmt}) の"
+                        "保持バイト列の長さ・形式欄が合わない")
+            continue
+        sub_apple = getattr(sub, "apple", missing)
+        if not isinstance(sub_apple, bool) or sub_apple != apple:
+            _kern_fail(
+                f"サブテーブル{index} の apple={sub_apple!r} が"
+                f"テーブル version={version!r} と合わず保存時に"
+                "別形式として読まれる")
+        coverage = getattr(sub, "coverage", missing)
+        if coverage is missing:
+            _kern_fail(f"サブテーブル{index} の coverage がない")
+        if isinstance(coverage, bool) \
+                or not isinstance(coverage, int) \
+                or not (0 <= coverage <= 0xFF):
+            _kern_fail(f"サブテーブル{index} の coverage="
+                       f"{coverage!r} が uint8 欄に収まらない")
+        if apple:
+            tuple_index = getattr(sub, "tupleIndex", missing)
+            # None は fontTools が 0 として書く既存受理。
+            if tuple_index is missing:
+                _kern_fail(
+                    f"サブテーブル{index} の tupleIndex がない")
+            if tuple_index is not None and (
+                    isinstance(tuple_index, bool)
+                    or not isinstance(tuple_index, int)
+                    or not (0 <= tuple_index <= 0xFFFF)):
+                _kern_fail(
+                    f"サブテーブル{index} の tupleIndex="
+                    f"{tuple_index!r} が uint16 欄に収まらない")
+        kern_table = getattr(sub, "kernTable", missing)
+        if kern_table is missing \
+                or not isinstance(kern_table, dict):
+            _kern_fail(f"サブテーブル{index} の kernTable が"
+                       "辞書でない")
+        if len(kern_table) > 0xFFFF:
+            _kern_fail(
+                f"サブテーブル{index} のペア "
+                f"{len(kern_table)}件が uint16 欄に収まらず"
+                "保存時に切り捨てられる")
+        if not apple and len(kern_tables) > 1 \
+                and 14 + 6 * len(kern_table) > 0xFFFF:
+            _kern_fail(
+                f"サブテーブル{index} の長さが uint16 欄に"
+                "収まらず次サブテーブルの位置が定まらない")
+        for pair, value in kern_table.items():
+            if not isinstance(pair, tuple) or len(pair) != 2 \
+                    or not all(isinstance(name, str)
+                               for name in pair):
+                _kern_fail(
+                    f"サブテーブル{index} のペア {pair!r} が"
+                    "グリフ名の対でない")
+            for name in pair:
+                if name not in order_set:
+                    _kern_fail(
+                        f"サブテーブル{index} のペア {pair!r} が"
+                        f"グリフ順に無い {name!r} を指し保存時に"
+                        "未捕捉例外となるか別グリフへ化ける")
+            if isinstance(value, bool) \
+                    or not isinstance(value, int) \
+                    or not (-32768 <= value <= 32767):
+                _kern_fail(
+                    f"サブテーブル{index} のペア {pair!r} の値 "
+                    f"{value!r} が int16 欄に収まらない")
+
+
+def _check_kern_table(font: TTFont) -> None:
+    """kern テーブルの構造・参照先不正を TH070 で止める
+    (compiler96)。
+
+    残FAIL「必須テーブル内容の構造不正全般の残り」の候補
+    実測で、保持テーブル kern は未判定だった。実測
+    (是正前): 実体化済み format 0 ペアがグリフ順に無い名
+    ('EXTRA' 等) を指す構築形・reader 残存形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存時に未捕捉 KeyError となった
+    ('glyph00003' は存在しない gid のまま出力、
+    'glyph00002' は別名の A へ黙って化けた)。値の
+    int16 範囲外・bool/float、ペア形不正、coverage・
+    version・kernTables・kernTable の形不正、Apple 形式と
+    サブテーブルの apple 不整合も未捕捉例外か別形式として
+    読まれる壊れた出力となった。生 kern でも gid が
+    グリフ数以上のペアは全入口を素通りして存在しない
+    グリフを指す出力となり、切断・nPairs/nTables の
+    宣言不一致は再読込で未捕捉例外となる壊れた出力
+    だった。ペアの参照先は他のテーブルから一意に
+    定まらず、落とせばカーニング実体が消えるため、
+    cmap 参照先 (compiler80)・余分な glyf/metrics 項目
+    (compiler93/95) と同形に既存コード TH070 (新規診断
+    なし) で部分変更前に止める。
+
+    判定は open_input・plan_bases・make_plan・
+    apply_modify (modify_file は open_input 経由)・
+    generate_payload・program_from_source の全入口で、
+    glyphOrder 検査の後 (順が証明済み) に行う。
+    未実体化の lazy 入力は kern を実体化せず生バイト列
+    だけを見る。未知形式サブテーブル (Apple 形式2 等) の
+    バイト保持、Apple 形式1.0・tupleIndex None、coverage
+    予約ビット、searchRange 等の無関係な欄、生形式の
+    余分・末尾バイトとペア並び順、単一 Microsoft 形式
+    format 0 の length 宣言ずれ (fontTools が再計算する
+    既知書体)、グリフ順が証明できない stub 形 (既存
+    TH070 判定へ委譲)、extract_outline・cap_height_ref
+    の対象限定受理は維持する。正常入力バイトは不変で
+    ある。
+    """
+    tables = getattr(font, "tables", None)
+    table = None
+    explicit = False
+    if isinstance(tables, dict) and "kern" in tables:
+        table = tables["kern"]
+        explicit = True
+    elif isinstance(font, dict) and "kern" in font:
+        table = font["kern"]    # stub 辞書形
+        explicit = True
+    if explicit and table is None:
+        _kern_fail("テーブル実体が None である")
+    if not explicit:
+        try:
+            present = "kern" in font
+        except Exception:
+            present = False
+        if not present:
+            return
+        _table, raw = _table_state(font, "kern")
+        if raw is None:
+            _kern_fail("テーブルが読めない")
+        order = _kern_order(font)
+        if order is None:
+            return        # 順が証明できない形は既存判定へ
+        _check_kern_raw(raw, len(order))
+        return
+    order = _kern_order(font)
+    if order is None:
+        return            # 順が証明できない形は既存判定へ
+    # 生バイト列保持は DefaultTable そのものの場合だけである
+    # (kern クラスへ data 属性を置いた形は compile が
+    # version/kernTables を読むため生保持にならない)。
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+    data = getattr(table, "__dict__", {}).get("data") \
+        if type(table) is DefaultTable else None
+    if data is not None:
+        # DefaultTable 等の生バイト列保持形。
+        if not isinstance(data, (bytes, bytearray)):
+            _kern_fail("保持バイト列 data がバイト列でない")
+        _check_kern_raw(bytes(data), len(order))
+        return
+    _check_kern_materialized(table, order)
+
+
+def _kern_order(font):
+    """証明済みグリフ順 (証明できなければ None)。"""
+    missing = object()
+    order = getattr(font, "glyphOrder", missing)
+    if order is missing:
+        try:
+            order = font.getGlyphOrder()
+        except Exception:
+            return None
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        return None
+    return list(order)
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -5293,6 +5614,9 @@ def open_input(path: str | Path,
     # compiler67/68: 実体化済み metrics 辞書のグリフ欠落・
     # 値の形・範囲の不正も TH070 (本経路は lazy のため通常は無操作)。
     _check_materialized_metrics(font)
+    # compiler96: kern テーブルの構造・参照先不正も TH070
+    # (本経路は lazy のため生バイト列だけを見る)。
+    _check_kern_table(font)
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
@@ -9210,6 +9534,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 黙って消えていた。欠落・値不正は Payload metrics
     # 補完の対象になり得るため make_plan 側で判定する)。
     _check_metrics_extra_items(font)
+    # compiler96: kern テーブルの構造・参照先不正も TH070
+    # (保存時に未捕捉例外・存在しないグリフ参照となる)。
+    _check_kern_table(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -9368,6 +9695,9 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 値の形・範囲の不正も TH070 (Payload metrics が欠けた gid を
     # 補う形・不正値を上書きする形は従来どおり受理)。
     _check_materialized_metrics(font, payload.metrics)
+    # compiler96: kern テーブルの構造・参照先不正も入力受付と
+    # 同じく TH070 (部分変更前に止める)。
+    _check_kern_table(font)
     # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
@@ -9630,11 +9960,29 @@ def _apply_kerning(font: TTFont, order, pairs) -> None:
         sub.kernTable = {}
         kern.kernTables = [sub]
         font["kern"] = kern
+    # compiler96: format 0 サブテーブルが無い kern (未知形式
+    # のみ・空) では従来、明示 kerning が kern テーブルへ
+    # 反映されず黙って消えていた。テーブル version に合う
+    # format 0 サブテーブルを追加して反映する (既存の未知
+    # 形式サブテーブルはバイト保持のまま残す)。
+    kern_sub = None
     for sub in font["kern"].kernTables:
         if getattr(sub, "format", 0) == 0:
-            for left, right, value in norm:
-                sub.kernTable[(left, right)] = value
+            kern_sub = sub
             break
+    if kern_sub is None:
+        from fontTools.ttLib.tables._k_e_r_n import (
+            KernTable_format_0)
+        apple = font["kern"].version == 1.0
+        kern_sub = KernTable_format_0(apple)
+        kern_sub.version = 0
+        kern_sub.coverage = 1
+        kern_sub.tupleIndex = 0 if apple else None
+        kern_sub.kernTable = {}
+        font["kern"].kernTables = [
+            *font["kern"].kernTables, kern_sub]
+    for left, right, value in norm:
+        kern_sub.kernTable[(left, right)] = value
 
     for lookup, vals in gpos_plan:
         by_left: dict[str, list[tuple[str, int]]] = {}
@@ -9736,6 +10084,9 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # でも実体化済み metrics 辞書のグリフ欠落・値不正を部分変更前に
     # TH070 とする (Payload metrics の補完・上書き分は従来どおり受理)。
     _check_materialized_metrics(font, payload.metrics)
+    # compiler96: make_plan 後・make_plan を経ない直接呼び出しでも
+    # kern テーブルの構造・参照先不正を部分変更前に TH070 とする。
+    _check_kern_table(font)
     # compiler69: make_plan 後・make_plan を経ない直接呼び出し
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。

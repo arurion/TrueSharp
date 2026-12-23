@@ -256,16 +256,20 @@ def main() -> int:
            fn(f'if (true) {{ {CLEAR} if (h() == 1) '
               f'{{ {BAL} }} }} else {{ {CLEAR} }} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn 合流前CLEAR 介在合流CLEAR/スカラー後BAL/スカラー; TH108 (残FAIL)',
+    # compiler96 で介在合流・直前合流そのものは受理へ
+    # 移ったため、合流間 gap asm 呼出・後段ヘッダ asm
+    # 呼出の境界へ寄せた (期待緩和ではない。受理形は
+    # test_compiler96_residual_b.py で固定済み)。
+    expect('fn 合流前CLEAR 介在合流後gap asm呼出BAL/スカラー; TH108',
            fn(f'{CLEAR} if (true) {{ {CLEAR} }} '
-              f'else {{ {SCALAR} }} '
+              f'else {{ {SCALAR} }} var y: int = h(); '
               f'if (true) {{ {BAL} }} '
               'else { var b: int = 2; } ' + DEPTH_SHC),
            ['TH108'])
-    expect('fn 直前合流CLEAR/CLEAR後BAL/スカラー; TH108 (残FAIL)',
+    expect('fn 直前合流CLEAR/CLEAR後ヘッダasm呼出BAL/スカラー; TH108',
            fn(f'if (true) {{ {CLEAR} }} '
               f'else {{ {CLEAR} }} '
-              f'if (true) {{ {BAL} }} '
+              f'if (h() == 1) {{ {BAL} }} '
               f'else {{ {SCALAR} }} ' + DEPTH_SHC),
            ['TH108'])
     expect('fn 合流前CLEAR 外側腕内入れ子BAL/スカラーDEPTH; TH108 (残FAIL)',

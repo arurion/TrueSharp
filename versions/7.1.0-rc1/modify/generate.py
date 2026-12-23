@@ -10137,6 +10137,9 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # 不正は metrics 補完の対象になり得るため make_plan
     # 側で判定する)。
     mp._check_metrics_extra_items(font)
+    # compiler96: kern テーブルの構造・参照先不正も TH070 とする
+    # (保存時に未捕捉例外・存在しないグリフ参照となる)。
+    mp._check_kern_table(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
     # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。

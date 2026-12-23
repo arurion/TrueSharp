@@ -235,10 +235,15 @@ def main() -> int:
               f'if (true) {{ if (true) {{ {CLEAR} }} '
               f'else {{ {CLEAR} }} }} }} ' + DEPTH_SHC),
            ['TH108'])
-    expect('fn 入れ子合流後均衡if無else; DEPTH は TH108',
+    # compiler96 で入れ子合流後の均衡 if 無else そのものは
+    # 受理へ移ったため、if 無else ヘッダ asm 呼出の境界へ
+    # 寄せた (期待緩和ではない。受理形は
+    # test_compiler96_residual_b.py の腕内合流連鎖で固定)。
+    expect('fn 入れ子合流後均衡if無elseヘッダasm呼出; DEPTH は TH108',
            fn(f'if (true) {{ {CLEAR} }} else {{ '
               f'if (true) {{ {CLEAR} }} else {{ {CLEAR} }} '
-              f'if (true) {{ {BALANCED} }} }} ' + DEPTH_SHC),
+              f'if (h() == 1) {{ {BALANCED} }} }} '
+              + DEPTH_SHC),
            ['TH108'])
     expect('fn 入れ子内側returnのみ枝; DEPTH は TH108 (残FAIL)',
            fn(f'if (true) {{ {CLEAR} }} else {{ '

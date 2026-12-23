@@ -8410,6 +8410,43 @@ class Compiler:
         proof from an enclosing structure's entry keep
         the former verdict.
 
+        compiler96 lets a preceding merge establish that
+        entry proof: formerly `if { asm { CLEAR[]; } }`
+        `else { asm { CLEAR[]; } } if { asm { PUSHB[0] 9;`
+        `POP[]; } } else { var a: int = 1; }` followed by
+        `asm { DEPTH[]; SHC[0]; }` in a fn was TH108
+        although the first merge left the physical depth
+        at the tracked residual on every path, the
+        balanced arm of the second statement preserved
+        it, and its scalar arm cannot move it (likewise
+        a pre-merge CLEAR, a CLEAR/scalar merge and then
+        a BAL/scalar merge, a chain of three merges, a
+        no-else statement after a merge, and the same
+        sequence nested in an arm).  Entry proof for a
+        statement now also comes from an if/else
+        statement (or else-if chain) directly under the
+        same structure level before it whose merge
+        recursively proves the exact depth at the same
+        tracked residual (prove_statement, with that
+        statement's own entry proof obtained the same
+        way, so merges chain), with no asm block
+        between its merge and this statement and a
+        neutral gap.  Every path reaching this statement
+        passed that merge earlier in the same execution
+        of the enclosing structures (a break/continue/
+        return in the gap does not reach this statement
+        in that iteration, and a later iteration passes
+        the preceding merge again first), so the
+        residual is the physical depth at its entry.  A
+        preceding merge that does not prove it (a
+        BAL/scalar merge with no entry proof, an
+        asm-calling header before its scalar arm), a
+        non-neutral gap or an asm block between the
+        merge and the statement, a merge inside a
+        while/for or when/stab/compose structure, and a
+        proof from an enclosing structure's entry keep
+        the former verdict.
+
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
         diagnostics (TH108/TH025/TH109/TH105/TH115).
@@ -8442,9 +8479,10 @@ class Compiler:
 
         if enters_if_else(prev_path):
             return gap_neutral(body[prev_span[1]:span[0]])
-        # compiler92/93/94/95: both-branch / else-if chain /
-        # nested merge / pre-merge proof into a scalar arm
-        # or skip path (see docstring).
+        # compiler92/93/94/95/96: both-branch / else-if
+        # chain / nested merge / pre-merge proof into a
+        # scalar arm or skip path / preceding-merge entry
+        # proof (see docstring).
         if residual is None or not prev_path:
             return False
         history = [entry for entry
@@ -8518,17 +8556,44 @@ class Compiler:
                 arms.append((else_element, else_span))
             return arms, merge_end, else_element is not None
 
+        before_memo = {}
+
         def prove_before(position, parent_path, parent_entry,
                          region_start):
+            """Memoised prove_before_uncached (compiler96:
+            a chain of preceding merges would otherwise
+            re-prove every earlier merge for each later
+            one; the recursion only moves to an earlier
+            position or a longer parent path, and the
+            in-progress entry keeps any re-entry at the
+            former verdict)."""
+            key = (position, parent_path, parent_entry,
+                   region_start)
+            if key in before_memo:
+                return before_memo[key]
+            before_memo[key] = False
+            result = prove_before_uncached(
+                position, parent_path, parent_entry,
+                region_start)
+            before_memo[key] = result
+            return result
+
+        def prove_before_uncached(position, parent_path,
+                                  parent_entry,
+                                  region_start):
             """Whether the exact depth at the tracked
             residual is proven at position, directly under
             parent_path (compiler95): the enclosing entry
             carried over a neutral asm-free prefix, or a
             direct exact balanced block at this structure
             level before position with no asm block between
-            it and position and a neutral gap.  A proof
-            established only by a preceding merge, or from
-            an enclosing structure's entry, does not count."""
+            it and position and a neutral gap; or
+            (compiler96) a preceding if/else statement
+            directly under parent_path whose merge
+            recursively proves it, with no asm block
+            between that merge and position and a neutral
+            gap.  A proof from an enclosing structure's
+            entry alone does not count."""
             if parent_entry \
                     and not any(
                         region_start <= entry[2][0] < position
@@ -8551,6 +8616,47 @@ class Compiler:
                        for other in history):
                     continue
                 if gap_neutral(body[block_span[1]:position]):
+                    return True
+            # compiler96: a preceding merge directly under
+            # parent_path proves the entry when the merge
+            # itself recursively proves the exact depth
+            # (its own entry proof is obtained the same
+            # way, so merges chain), no asm block sits
+            # between its merge and position, and the gap
+            # is neutral.  A merge inside a while/for or
+            # when/stab/compose structure directly under
+            # parent_path has that structure as its first
+            # element below parent_path and never matches.
+            seen = set()
+            for entry in history:
+                entry_path = entry[1]
+                if len(entry_path) <= len(parent_path) \
+                        or entry_path[:len(parent_path)] \
+                        != parent_path:
+                    continue
+                element = entry_path[len(parent_path)]
+                if element[0] not in ('if', 'else'):
+                    continue
+                stmt = statement_arms(element)
+                if stmt is None:
+                    continue
+                arms, merge_end, has_else = stmt
+                if merge_end in seen \
+                        or merge_end > position \
+                        or arms[0][0][1] < region_start:
+                    continue
+                seen.add(merge_end)
+                if any(merge_end <= other[2][0] < position
+                       for other in history):
+                    continue
+                if not gap_neutral(
+                        body[merge_end:position]):
+                    continue
+                prev_entry = prove_before(
+                    arms[0][0][1], parent_path,
+                    parent_entry, region_start)
+                if prove_statement(arms, has_else,
+                                   parent_path, prev_entry):
                     return True
             return False
 
