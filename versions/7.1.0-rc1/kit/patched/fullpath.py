@@ -10216,6 +10216,108 @@ class Compiler:
             for _i, _f, spos, _c, _p, _s in found:
                 self.diag('TH022', spos)
 
+    def _stab_lhs_nonselector(self, toks, env, token_env):
+        """True when a stab exceptions LHS is a known
+        non-selector form (spec 5.6.2(6)): a scalar / tape /
+        function-name or call-result expression, a literal, or
+        a geometric method-call result.  Those are TH014, ahead
+        of TH007/TH044/TH104; syntax and undefined-identifier
+        errors (TH001/TH005/TH010/TH057, arity TH016) and the
+        nonexistent-selector extraction TH004 (unknown
+        uppercase chain head, index form on a handle,
+        Contour.Extremes without an index) keep their existing
+        diagnosis, so unknown heads return False here.  The
+        raw_pt(...) member form must be caught here: the
+        _chain_handle raw_pt pattern greedily absorbs
+        '.AlignToGrid()' into the index text and reports a
+        PointRef, so the exception was accepted and then
+        silently dropped at generation (compiler110 B)."""
+        toks = list(toks)
+        while len(toks) >= 2 and toks[0].text == '(' \
+                and toks[-1].text == ')':
+            depth, wraps = 0, True
+            for i, t in enumerate(toks):
+                depth += (t.text == '(') - (t.text == ')')
+                if depth == 0 and i < len(toks) - 1:
+                    wraps = False
+                    break
+            if not wraps:
+                break
+            toks = toks[1:-1]
+        i = 0
+        while i < len(toks) and toks[i].text == '(':
+            i += 1
+        if i >= len(toks):
+            return False
+        head = toks[i]
+        if head.text == 'raw_pt' and i + 1 < len(toks) \
+                and toks[i + 1].text == '(':
+            depth, close = 0, None
+            for j in range(i + 1, len(toks)):
+                depth += (toks[j].text == '(') \
+                    - (toks[j].text == ')')
+                if depth == 0:
+                    close = j
+                    break
+            if close is None:
+                return False
+            j = close + 1
+            while j < len(toks) and toks[j].text == ')':
+                j += 1    # grouping parens: (raw_pt(0)).Method()
+            return j < len(toks) and toks[j].text == '.'
+        if head.kind in ('int', 'funits', 'px', 'frames',
+                         'string'):
+            return True
+        if head.text in ('true', 'false', 'ppem', 'cast'):
+            return True
+        if head.kind == 'op':
+            return True
+        if head.kind not in ('ident', 'keyword'):
+            return False
+        name = head.text
+        if name == 'Tokens':
+            return False    # TH005 / token_candidate TH014 paths
+        # geometric method call '.name(' outside any [...] index
+        method_call, bracket = False, 0
+        for j, t in enumerate(toks):
+            bracket += (t.text == '[') - (t.text == ']')
+            if bracket == 0 and t.text == '.' \
+                    and j + 2 < len(toks) \
+                    and toks[j + 1].kind in ('ident', 'keyword') \
+                    and toks[j + 2].text == '(':
+                method_call = True
+                break
+        if name in ('VerticalPair', 'HorizontalBar', 'Baseline',
+                    'CapHeight', 'Contour'):
+            return method_call
+        if name in env or name in token_env:
+            return method_call
+        if name in self.fns:
+            if i + 1 < len(toks) and toks[i + 1].text == '(':
+                depth, close = 0, None
+                for j in range(i + 1, len(toks)):
+                    depth += (toks[j].text == '(') \
+                        - (toks[j].text == ')')
+                    if depth == 0:
+                        close = j
+                        break
+                if close is not None:
+                    inner = toks[i + 2:close]
+                    argc, depth = (1 if inner else 0), 0
+                    for t in inner:
+                        depth += (t.text in '([{') \
+                            - (t.text in ')]}')
+                        if depth == 0 and t.text == ',':
+                            argc += 1
+                    if argc != len(self.fns[name].params):
+                        return False    # arity TH016 keeps priority
+            return True
+        if self._var_type_at(name, head.pos) is not None:
+            return True
+        if self._tape_elem_type(name, head.pos) is not None:
+            return True
+        return name in (getattr(self, '_globals', None) or ())
+
     def _parse_stab(self, toks, pos, gi, flags):
         info = dict(select='All', stepping='Discrete', inject=False,
                     default=0, exceptions=[])
@@ -10286,7 +10388,17 @@ class Compiler:
                                 if gi < len(self.token_envs) else {}
                             h, herr = self._chain_handle(lhs, env, tenv)
                             lhs_bad = False
-                            if herr or h is not None and (
+                            if self._stab_lhs_nonselector(
+                                    lhs_toks, env, tenv):
+                                # non-selector type expression /
+                                # function name / method result:
+                                # TH014 (5.6.2(6)), not the
+                                # extraction TH004; the raw_pt
+                                # method form was even accepted
+                                # and its exception dropped.
+                                self.diag('TH014', part[0].pos, glyph=gi)
+                                lhs_bad = True
+                            elif herr or h is not None and (
                                     h['kind'] in ('intermediate',
                                                   'width',
                                                   'token_candidate')

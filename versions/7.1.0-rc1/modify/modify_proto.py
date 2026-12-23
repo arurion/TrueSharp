@@ -701,6 +701,94 @@ _TABLE_ENTITY_NONE_HANDLED = frozenset(REQUIRED_TABLES) | {
     "kern", "gasp", "name", "OS/2", "hhea", "vhea"}
 
 
+def _check_program_table(tag: str, table) -> None:
+    """prep/fpgm 実体の program の形を TH070 で止める
+    (compiler110)。判定本体は _check_table_entities 参照。"""
+    from fontTools.ttLib.tables._f_p_g_m import table__f_p_g_m
+    from fontTools.ttLib.tables._p_r_e_p import table__p_r_e_p
+    # prep/fpgm は保持専用でなく、入口が program を走査し
+    # 保存が program から再コンパイルする。生バイト列保持
+    # (DefaultTable)・compile 構築形・汎用サブクラスは
+    # 走査内容と保存内容が乖離し得る (program と data/
+    # compile 戻り値が別内容でも全入口受理・保存は後者)
+    # ため、program から再コンパイルする実体クラスで
+    # なければならない。prep/fpgm 両クラスは同形のため
+    # 相互配置の既存受理は維持する。
+    if not isinstance(table, (table__p_r_e_p, table__f_p_g_m)):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の実体が prep/fpgm テーブルでなく"
+            "構造として読めない")
+    missing = object()
+    program = getattr(table, "program", missing)
+    if program is missing:
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の program がなく"
+            "構造として読めない")
+    if not callable(getattr(program, "getBytecode", None)):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の program が命令列でなく"
+            "構造として読めない")
+    if not isinstance(program, ttProgram.Program):
+        # getBytecode を持つ構築形は既存受理を維持する
+        # (戻り値の形は compile 構築形と同様に残FAIL)。
+        return
+    bytecode = getattr(program, "bytecode", missing)
+    if bytecode is not missing:
+        # 実フォント・fromBytecode の形は array('B')。
+        # 1バイト要素の array('b') はバイト列として同内容
+        # のため維持し、多バイト要素・bytes/str/list 等は
+        # getBytecode が未捕捉例外か長さの黙った再解釈に
+        # なるため止める。bytecode がある場合 assembly は
+        # 読まれない冗長欄のため問わない。
+        if not isinstance(bytecode, array) \
+                or bytecode.typecode not in ("B", "b"):
+            raise ModifyError(
+                TH070,
+                f"テーブル {tag} の program.bytecode が"
+                "バイト列でなく構造として読めない")
+        return
+    assembly = getattr(program, "assembly", missing)
+    if assembly is missing:
+        return    # 空 Program は空命令列の既存受理
+    if not isinstance(assembly, (list, tuple)) or any(
+            not isinstance(line, str) for line in assembly):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の program.assembly が"
+            "文字列の列でなく構造として読めない")
+    # assembly の内容 (未知ニーモニック等) は判定で
+    # getBytecode を呼ぶ副作用を避けるため残FAILとする。
+
+
+def _check_cvt_table(table) -> None:
+    """cvt 実体の values の形を TH070 で止める
+    (compiler110)。判定本体は _check_table_entities 参照。"""
+    from fontTools.ttLib.tables._c_v_t import table__c_v_t
+    if not isinstance(table, table__c_v_t):
+        raise ModifyError(
+            TH070,
+            "テーブル cvt の実体が cvt テーブルでなく"
+            "構造として読めない")
+    missing = object()
+    values = getattr(table, "values", missing)
+    if values is missing:
+        raise ModifyError(
+            TH070,
+            "テーブル cvt の values がなく構造として読めない")
+    # 実フォント・構築形の values は array('h') (int16)。
+    # list/str 等は全入口受理・保存時未捕捉例外となり、
+    # array('H'/'i'/'d' 等) は要素の黙った再解釈で
+    # 件数・符号・値が化けたまま保存されるため止める。
+    if not isinstance(values, array) or values.typecode != "h":
+        raise ModifyError(
+            TH070,
+            "テーブル cvt の values が int16 配列でなく"
+            "構造として読めない")
+
+
 def _check_table_entities(font: TTFont) -> None:
     """任意テーブルの実体 None を TH070 で止める (compiler103)。
 
@@ -761,6 +849,37 @@ def _check_table_entities(font: TTFont) -> None:
     を既存コード TH070 (新規診断なし) で止める。実体
     None の既存文面・優先順は変えない (必須・個別判定
     済みテーブルの None はそちらの判定へ委ねる)。
+
+    compiler110: prep/fpgm の program と cvt の values の
+    形も同じ境界で止める。実測 (是正前、3グリフ合成
+    フォントの構築形・reader 残存形・lazy 形):
+    program 欠落・None・str/bytes/int/list/object の形と
+    Program.bytecode が bytes/str/list/None・多バイト要素
+    array の形、assembly が文字列・非文字列要素の形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload で未捕捉 AttributeError/TypeError、
+    program_from_source では受理 (保存時未捕捉例外) と
+    入口で分かれた。cvt values 欠落・None の形は入口に
+    より未捕捉例外か受理、list/str/bytes/tuple/dict の
+    形は全入口受理・保存時未捕捉例外、array('H'/'b'/
+    'i'/'d' 等) の形は要素が黙って再解釈され件数・
+    符号・値が化けたまま保存された (array('i',[1,2]) が
+    [0,1,0,2]、array('H',[40000]) が [-25536] 等)。
+    prep/fpgm/cvt 実体が DefaultTable 生保持・compile
+    構築形・汎用サブクラスの形は入口により未捕捉例外か
+    受理に分かれ、program/values と data/compile 戻り値
+    が別内容でも全入口受理して保存は後者になる乖離も
+    あった。実在フォントの prep/fpgm/cvt は全て対応
+    テーブルクラス＋Program(array('B') bytecode)/
+    array('h') values であるため (システムフォント
+    1,845件中 prep/fpgm 各1,693件・cvt 1,695件で実測)、
+    これらと prep/fpgm 相互配置・対応クラス/Program/
+    array のサブクラス・空 Program・assembly 列形・
+    array('b') bytecode・getBytecode 構築形・stub 形・
+    lazy 未実体化・対象限定入口の既存受理は維持し、
+    読めない program/values だけを既存コード TH070
+    (新規診断なし) で止める。assembly の内容・
+    getBytecode/compile 戻り値の形は残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -811,17 +930,24 @@ def _check_table_entities(font: TTFont) -> None:
                     TH070,
                     f"テーブル {tag} の保持バイト列 data が"
                     "バイト列でなく構造として読めない")
-            continue
-        if isinstance(table, DefaultTable):
-            continue
-        if callable(getattr(table, "compile", None)):
+        elif isinstance(table, DefaultTable):
+            pass
+        elif callable(getattr(table, "compile", None)):
             # compile でバイト列になる構築形は既存受理を
             # 維持する (戻り値の形は残FAIL)。
-            continue
-        raise ModifyError(
-            TH070,
-            f"テーブル {tag} の実体がテーブルでなく"
-            "構造として読めない")
+            pass
+        else:
+            raise ModifyError(
+                TH070,
+                f"テーブル {tag} の実体がテーブルでなく"
+                "構造として読めない")
+        # compiler110: prep/fpgm/cvt は program/values の
+        # 形まで判定する (生保持・compile 構築形・汎用
+        # サブクラスはここで止まる)。
+        if tag in ("prep", "fpgm"):
+            _check_program_table(tag, table)
+        elif tag == "cvt ":
+            _check_cvt_table(table)
 
 
 def _check_units_per_em(font: TTFont) -> int:
