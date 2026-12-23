@@ -619,8 +619,10 @@ def _check_container_declaration(font: TTFont) -> None:
             "ならない)")
 
 
-def _check_required_tables(font: TTFont) -> None:
-    """必須テーブル全般の欠落を TH070 で止める (compiler66)。
+def _check_required_tables(font: TTFont,
+                           entities_only: bool = False) -> None:
+    """必須テーブル全般の欠落・実体 None を TH070 で止める
+    (compiler66・102)。
 
     ファイル経路 (open_input) は従来から必須テーブル検査で
     TH070 としていたが、open_input を経ない直接 TTFont では
@@ -637,10 +639,58 @@ def _check_required_tables(font: TTFont) -> None:
     判定は open_input・make_plan・apply_modify 冒頭の
     全入口で行う (make_plan 後に削除された形や make_plan を
     経ない直接 apply_modify でも部分変更前に止める)。
+
+    compiler102: 残っていた入口不整合を是正する。実測
+    (是正前、3グリフ合成フォントの構築形・reader 残存形・
+    lazy 形): cmap 欠落は plan_bases を受理し保存すると
+    cmap を欠いた出力が黙って生成され、cmap・glyf 欠落は
+    program_from_source が未捕捉 KeyError となった
+    (open_input・make_plan・apply_modify・generate_payload
+    は TH070)。必須テーブルの実体が明示的に None の形
+    (font.tables[tag] = None) は、hmtx では全入口
+    (plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) を受理し
+    保存時に未捕捉 AttributeError となり、glyf では
+    generate_payload・program_from_source が未捕捉
+    KeyError、reader が残る cmap・hmtx の None は全入口を
+    受理し保存時に未捕捉 AttributeError となった
+    (kern・gasp・name・OS/2・hhea の実体 None は
+    compiler96〜100 で TH070 済み)。欠けた実体は他の
+    テーブルから一意に定まらず、reader の生バイト列から
+    黙って復活させる形は実体化の有無で結果が変わるため、
+    既存コード TH070 (新規診断なし) で部分変更前に止める。
+
+    判定は open_input・make_plan・apply_modify 冒頭
+    (modify_file は open_input 経由) に加え、plan_bases・
+    generate_payload・program_from_source では実体 None
+    だけを入口直後 (entities_only。実体化で None が
+    置き換わる前に捕捉し、make_plan 側と同一境界にする)
+    に、欠落を含む全判定をメトリクステーブル対判定
+    (compiler101) の直後に行い、既存構造診断・対判定が
+    先に立つ優先順は変えない。lazy 未実体化 (tables に
+    項目が無い形)・stub 辞書形 (値 None が存在を表す形)・
+    extract_outline の対象限定受理は維持する。正常入力
+    バイトは不変である。
     """
+    tables = getattr(font, "tables", None)
     for tag in REQUIRED_TABLES:
-        if tag not in font:
-            raise ModifyError(TH070, f"必須テーブル {tag} がない")
+        if not entities_only:
+            try:
+                present = tag in font
+            except Exception:
+                # tables だけを持つ stub 形は tables の有無で見る
+                present = isinstance(tables, dict) \
+                    and tag in tables
+            if not present:
+                raise ModifyError(
+                    TH070, f"必須テーブル {tag} がない")
+        if isinstance(tables, dict) and tag in tables \
+                and tables[tag] is None \
+                and not isinstance(font, dict):
+            raise ModifyError(
+                TH070,
+                f"必須テーブル {tag} の実体が None で"
+                "構造として読めない")
 
 
 def _check_units_per_em(font: TTFont) -> int:
@@ -10470,6 +10520,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
         allowed = ("keep", "replace") if c == "gasp" else ("keep", "replace", "keep-append")
         if m not in allowed:
             raise ModifyError(TH073, f"{c} のモード {m!r} は不正")
+    # compiler102: 必須テーブルの実体 None も TH070 とする
+    # (従来は hmtx の None が全入口を受理し保存時に未捕捉
+    # 例外となった。実体化で None が置き換わる前に捕捉する。
+    # 欠落を含む全判定は対判定の直後で行う)。
+    _check_required_tables(font, entities_only=True)
     # compiler74: head 他欄の形・範囲の不正も TH070 とする
     # (head を実体化する unitsPerEm 検査より先に行う)。
     _check_head_other_fields(font)
@@ -10522,6 +10577,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 入口で受理し、必須テーブル・対を欠いた出力が
     # 黙って生成された)。
     _check_metrics_table_pairs(font)
+    # compiler102: 必須テーブル全般の欠落も TH070 とする
+    # (従来は cmap 欠落を本経路が受理し、cmap を欠いた
+    # 出力が黙って生成された。既存構造診断・対判定の
+    # 優先順は変えない)。
+    _check_required_tables(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。

@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = "498f574d2b6627fc1c334c6daa2a604a7c1090a806e7266e234d8f2e6b2fc63b"
+SPEC_SHA256 = "5e9330660fbc4ab7416988f14458d606b0199ee4289b5fdaf1b27937d4ed9162"
 # (index, line, section, category, polarity, subject, rationale, segment)
 DATA = [
 (0, 15, '1.1', '説明', '', '', '言語の目的の宣言であり、個別の要求ではない', 'フォント設計空間における幾何トポロジー制御と、TrueType VM が内在的に備える汎用計算アーキテクチャを統合し、タイポグラフィの幾何構造化および実行時バイトコード生成を直交的かつ決定論的に記述することを目的とする。'),

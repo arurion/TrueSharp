@@ -675,6 +675,12 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # compiler91: flavor・sfntVersion 等の容器宣言不整合は
     # 非対応容器の出力・未捕捉例外になるため TH070 とする。
     mp._check_container_declaration(font)
+    # compiler102: 必須テーブルの実体 None も TH070 とする
+    # (従来は hmtx の None が全入口を受理し保存時に未捕捉
+    # 例外、glyf の None は本経路で未捕捉 KeyError となった。
+    # 実体化で None が置き換わる前に捕捉する。欠落を含む
+    # 全判定は対判定の直後で行う)。
+    mp._check_required_tables(font, entities_only=True)
     # compiler74: 直接 TTFont の head 他欄の形・範囲の不正も
     # 同様に TH070 とする (head を実体化する unitsPerEm
     # 検査より先に行う)。
@@ -745,6 +751,10 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # テーブル対の片方欠落も TH070 とする (従来は
     # 本経路で全欠落形を受理していた)。
     mp._check_metrics_table_pairs(font)
+    # compiler102: 必須テーブル全般の欠落も TH070 とする
+    # (従来は cmap・glyf 欠落が本経路で未捕捉 KeyError と
+    # なった。既存構造診断・対判定の優先順は変えない)。
+    mp._check_required_tables(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は TH063 と
     # する (generate_payload と同一判定。ソース変換単体でも

@@ -39,8 +39,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("498f574d2b6627fc1c334c6daa2a604a7c1090a806e72"
-               "66e234d8f2e6b2fc63b")
+SPEC_SHA256 = ("5e9330660fbc4ab7416988f14458d606b0199ee4289b5"
+               "fdaf1b27937d4ed9162")
 LO, HI = 500, 999
 EXPECTED = {
     "all_segments": 3781, "plain_population": 554,

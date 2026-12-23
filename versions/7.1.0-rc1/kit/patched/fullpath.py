@@ -2039,7 +2039,7 @@ class Compiler:
         if err in ('TH049', 'TH106', 'TH061', 'TH051', 'TH005',
                    'TH104', 'TH023', 'TH038', 'TH024', 'TH059',
                    'TH016', 'TH057', 'TH058', 'TH065', 'TH066',
-                   'TH022'):
+                   'TH022', 'TH014'):
             self._sdiag(err, pos)
             return 0
         code = refparser.check_constexpr(
@@ -3008,6 +3008,22 @@ class Compiler:
         def peek(): return toks[idx[0]] if idx[0] < len(toks) else None
         def nxt():
             t = peek(); idx[0] += 1; return t
+        def consume_call():
+            # peek() is '('; consume through the matching ')'
+            depth = 0
+            while peek():
+                x = nxt()
+                depth += (x.text == '(') - (x.text == ')')
+                if depth == 0:
+                    break
+        def consume_members():
+            members = []
+            while peek() and peek().text == '.' \
+                    and idx[0] + 1 < len(toks):
+                nxt(); mm = nxt()
+                if mm:
+                    members.append(mm.text)
+            return members
         def primary():
             _start = idx[0]
             ty, z = primary_inner()
@@ -3115,20 +3131,27 @@ class Compiler:
                     # form, so raw_pt(0).AlignToGrid() ==
                     # raw_pt(1).AlignToGrid() is the comparison
                     # TH023, not a PointRef/bool mismatch TH104
-                    # (compiler101 residual B).  Other members
-                    # keep their existing handling elsewhere.
+                    # (compiler101 residual B).  Any other member
+                    # (raw_pt(0).Width, .Foo, a method name without
+                    # a call, .Width.ConstrainTo(...)) is an
+                    # inapplicable member on a PointRef, TH014
+                    # (3.6); leaving it unconsumed silently dropped
+                    # it in a declaration and turned it into the
+                    # extraction TH004 elsewhere (compiler102
+                    # residual B).
                     if peek() and peek().text == '.' \
                             and idx[0] + 2 < len(toks) \
                             and toks[idx[0] + 1].text in GEO_METHODS \
                             and toks[idx[0] + 2].text == '(':
                         nxt(); nxt()
-                        depth = 0
-                        while peek():
-                            x = nxt()
-                            depth += (x.text == '(') - (x.text == ')')
-                            if depth == 0:
-                                break
+                        consume_call()
                         return 'void', False
+                    if peek() and peek().text == '.':
+                        consume_members()
+                        if peek() and peek().text == '(':
+                            consume_call()
+                        errs.append(('TH014', t.pos))
+                        return None, False
                     return 'PointRef', False
                 if peek() and peek().text == '[':
                     nxt(); _istart = idx[0]
@@ -3145,33 +3168,33 @@ class Compiler:
                         # chain unconsumed, so a comparison of two
                         # such calls surfaced as TH104/TH056
                         # instead of TH023 (compiler101 residual
-                        # B).  Other Contour forms (bare Contour[i],
-                        # .Extremes alone, .Width) keep their
-                        # existing handling elsewhere.
-                        members = []
-                        _save = idx[0]
-                        while peek() and peek().text == '.' \
-                                and idx[0] + 1 < len(toks):
-                            nxt(); mm = nxt()
-                            if mm:
-                                members.append(mm.text)
+                        # B).  Every other Contour form as a value
+                        # (bare Contour[i], .Extremes alone, an
+                        # unknown direction, a trailing member on
+                        # the point such as .Extremes.Top.Width) is
+                        # an intermediate/inapplicable member,
+                        # TH014 (3.2.1/3.6); leaving it unconsumed
+                        # silently dropped it in a declaration
+                        # (compiler102 residual B).  A method call
+                        # keeps the void typing above; receiver
+                        # applicability for the call form is owned
+                        # by the geometry-type stage.
+                        members = consume_members()
                         if members and members[-1] in GEO_METHODS \
                                 and peek() and peek().text == '(':
-                            depth = 0
-                            while peek():
-                                x = nxt()
-                                depth += (x.text == '(') \
-                                    - (x.text == ')')
-                                if depth == 0:
-                                    break
+                            consume_call()
                             return 'void', False
-                        if len(members) == 2 \
+                        called = bool(peek()
+                                      and peek().text == '(')
+                        if called:
+                            consume_call()
+                        if not called and len(members) == 2 \
                                 and members[0] == 'Extremes' \
                                 and members[1] in (
                                     'Top', 'Bottom', 'Left',
                                     'Right'):
                             return 'PointRef', False
-                        idx[0] = _save
+                        errs.append(('TH014', t.pos))
                         return None, False
                     elem = self._tape_elem_type(name, t.pos)
                     if elem is None:
@@ -3224,19 +3247,11 @@ class Compiler:
                         return None, False
                     # geometric chain: consume members/call args
                     members = [member.text] if member else []
-                    while peek() and peek().text == '.':
-                        nxt(); mm = nxt()
-                        if mm:
-                            members.append(mm.text)
+                    members += consume_members()
                     called = False
                     if peek() and peek().text == '(':
                         called = True
-                        depth = 0
-                        while peek():
-                            x = nxt()
-                            depth += (x.text == '(') - (x.text == ')')
-                            if depth == 0:
-                                break
+                        consume_call()
                     if called and members and \
                             members[-1] in GEO_METHODS:
                         return 'void', False
@@ -3244,9 +3259,40 @@ class Compiler:
                     h, _err = self._chain_handle(
                         name + ''.join('.' + x for x in members),
                         _genv, token_env)
-                    if h is not None and h['kind'] not in (
-                            'intermediate', 'token_candidate', 'width'):
+                    if h is None and _err is None:
+                        # Before geometry_type_stage records the
+                        # alias bindings (tape-length validation,
+                        # Shift arguments inside that stage), the
+                        # static type is still fixed by the
+                        # declaration in the scoped type table
+                        # (compiler101 prebuild); member
+                        # applicability follows the static type.
+                        _sty = self._var_type_at(name, t.pos)
+                        if _sty in GEO_TYPES:
+                            h, _err = self._apply_geo_members(
+                                self._handle(_sty, _sty, None, name,
+                                             'edge'), members)
+                    if not called and h is not None \
+                            and h['kind'] not in (
+                                'intermediate', 'token_candidate',
+                                'width'):
                         return h['static'], False
+                    # An inapplicable member (Baseline.Width,
+                    # VerticalPair.Leftmost.Foo, an alias's
+                    # e.Width), a width/intermediate chain used as
+                    # a value (p.Width, VerticalPair.Width), or a
+                    # method name without a call is TH014
+                    # (3.2.1/3.6).  Returning unknown here let an
+                    # alias form pass entirely (p.Width == 1 was
+                    # accepted) and turned a direct head into the
+                    # extraction TH004 (compiler102 residual B).
+                    # An unknown head (h and _err both None) stays
+                    # unknown: name resolution owns it (TH010, or
+                    # TH004 for an unknown selector-like chain).
+                    if _err or (h is not None and (
+                            called or h['kind'] in (
+                                'intermediate', 'width'))):
+                        errs.append(('TH014', t.pos))
                     return None, False
                 if peek() and peek().text == '(':
                     nxt(); args = []
@@ -3285,6 +3331,18 @@ class Compiler:
                 _genv, _tenv = self._geo_env_at(t.pos)
                 if name in _tenv:
                     return 'TokenRef', False
+                # Bare geometric heads: Baseline/CapHeight are
+                # EdgeRef values (3.2.1), so a comparison/arithmetic
+                # operand is typed like any other edge instead of
+                # unknown (Baseline == CapHeight was the extraction
+                # TH004, not TH023); VerticalPair/HorizontalBar/
+                # Contour alone are intermediate entities, TH014
+                # as a value (compiler102 residual B).
+                if name in ('Baseline', 'CapHeight'):
+                    return 'EdgeRef', False
+                if name in ('VerticalPair', 'HorizontalBar',
+                            'Contour'):
+                    errs.append(('TH014', t.pos))
                 return None, False
             return None, False
         def unary():
@@ -3429,8 +3487,16 @@ class Compiler:
                    or gm.group(1) in token_env):
             h, _err = self._chain_handle(
                 gm.group(1) + gm.group(2), _genv, token_env)
+            # A width/intermediate chain as a whole value is not a
+            # handle type (3.2.1: TH014); fall through to the
+            # operand parser, which diagnoses it, instead of
+            # returning the pseudo-type 'Width'/'Height' that
+            # scalar contexts then treated as unknown (if (p.Width)
+            # was TH107, cast<int>(p.Width) TH104; compiler102
+            # residual B).  A method call on it still parses as a
+            # void call there, as before.
             if h is not None and h['kind'] not in (
-                    'intermediate', 'token_candidate'):
+                    'intermediate', 'token_candidate', 'width'):
                 return ('void' if gm.group(3) else h['static']), False
         result = or_expr() if toks else (None, False)
         if emit:
@@ -3443,11 +3509,20 @@ class Compiler:
             # reports (TH022 geometric, TH001 form) belong to
             # their own stages and are not re-emitted here.
             _v, _ty, _c, err = self._const_eval(toks)
-            if err in ('TH049', 'TH061', 'TH106') \
-                    and err not in errs:
+            if err in ('TH049', 'TH061', 'TH106') and err not in [
+                    e[0] if isinstance(e, tuple) else e
+                    for e in errs]:
                 errs.append(err)
-            for code in dict.fromkeys(errs):
-                self._sdiag(code, pos)
+            for e in dict.fromkeys(errs):
+                # an entry may carry its own position (the chain
+                # head for an inapplicable geometric member), so
+                # same-construct priorities that order by position
+                # (TH007 at the raw_pt head, context spans) keep
+                # their existing outcome
+                if isinstance(e, tuple):
+                    self._sdiag(e[0], e[1])
+                else:
+                    self._sdiag(e, pos)
         return result
 
     @staticmethod
@@ -4277,8 +4352,7 @@ class Compiler:
             return self._handle('TokenRef', 'TokenRef', None,
                                 f'Tokens.{m.group(1)}', 'token_candidate',
                                 token=m.group(1)), None
-        if expr in ('Tokens', 'VerticalPair', 'HorizontalBar', 'Contour') \
-                or re.fullmatch(r'Contour\[[^\]]+\](\.Extremes)?', expr):
+        if expr in ('Tokens', 'VerticalPair', 'HorizontalBar', 'Contour'):
             return self._handle(None, None, None, expr,
                                 'intermediate'), None
         m = re.fullmatch(
@@ -4301,30 +4375,55 @@ class Compiler:
                                  'HorizontalBar.Middle', 'pair',
                                  head='HorizontalBar.Middle')
             return self._apply_geo_members(h, members)
-        m = re.fullmatch(r'Contour\[(.+)\]\.Extremes\.(\w+)', expr)
+        # PointRef / EdgeRef heads with trailing members: a member
+        # access on a point/edge is inapplicable (3.6 table lists
+        # only methods for PointRef/EdgeRef), so the trailing
+        # members go through _apply_geo_members, which reports
+        # TH014 for any of them.  Without this the chain matched
+        # nothing here, so e.g. raw_pt(0).Width / Baseline.Width /
+        # Contour[i].Extremes.Top.Width were silently dropped in a
+        # declaration (a scalar decl was even accepted), surfaced
+        # as the extraction TH004 in other value contexts, and a
+        # call form such as Baseline.Width.ConstrainTo(...) reached
+        # generation as a width constraint (compiler102 residual B).
+        m = re.fullmatch(r'Contour\[(.+)\]((?:\.\w+)*)', expr)
         if m:
-            which = m.group(2)
-            if which not in ('Top', 'Bottom', 'Left', 'Right'):
+            members = [x for x in m.group(2).split('.') if x]
+            if not members or members == ['Extremes']:
+                return self._handle(None, None, None, expr,
+                                    'intermediate'), None
+            if len(members) < 2 or members[0] != 'Extremes' \
+                    or members[1] not in ('Top', 'Bottom', 'Left',
+                                          'Right'):
                 return None, 'TH014'
+            which = members[1]
             idx = self._const_index_value(m.group(1))
             head = f'Contour[{idx}].Extremes.{which}' \
-                if idx is not None else expr
-            return self._handle(
+                if idx is not None else \
+                f'Contour[{m.group(1)}].Extremes.{which}'
+            h = self._handle(
                 'PointRef', 'PointRef',
                 'Y' if which in ('Top', 'Bottom') else 'X',
-                head, 'point', head=head), None
-        if expr in ('Baseline', 'CapHeight'):
-            return self._handle('EdgeRef', 'EdgeRef', 'Y', expr,
-                                'edge', head=expr), None
-        m = re.fullmatch(r'raw_pt\((.+)\)', expr)
+                head, 'point', head=head)
+            return self._apply_geo_members(h, members[2:])
+        m = re.fullmatch(r'(Baseline|CapHeight)((?:\.\w+)*)', expr)
+        if m:
+            members = [x for x in m.group(2).split('.') if x]
+            h = self._handle('EdgeRef', 'EdgeRef', 'Y', m.group(1),
+                             'edge', head=m.group(1))
+            return self._apply_geo_members(h, members)
+        m = re.fullmatch(r'raw_pt\((.+)\)((?:\.\w+)*)', expr)
         if m:
             # raw_pt origin: no intrinsic axis (3.6.1 metadata rule);
             # the index is a ConstExpr int (may be negative / an
             # expression / Tokens.const), normalized for generation
             idx = self._const_index_value(m.group(1))
-            head = f'raw_pt({idx})' if idx is not None else expr
-            return self._handle('PointRef', 'PointRef', None, head,
-                                'point', head=head), None
+            head = f'raw_pt({idx})' if idx is not None else \
+                f'raw_pt({m.group(1)})'
+            members = [x for x in m.group(2).split('.') if x]
+            h = self._handle('PointRef', 'PointRef', None, head,
+                             'point', head=head)
+            return self._apply_geo_members(h, members)
         m = re.fullmatch(r'([A-Za-z_]\w*)((?:\.\w+)*)', expr)
         if m:
             name = m.group(1)
@@ -4826,7 +4925,14 @@ class Compiler:
                         h, err = self._chain_handle(
                             ''.join(x.text for x in rhs), env, token_env)
                         if err:
-                            emit(err, pos)
+                            # at the chain head, not the decl: a
+                            # raw_pt head without unsafe(RawPoints)
+                            # keeps its existing TH007 priority at
+                            # the same position (6.3)
+                            emit(err, next(
+                                (x.pos for x in rhs
+                                 if x.kind in ('ident', 'keyword')),
+                                pos))
                         elif h is None:
                             if decl_type in GEO_TYPES and not index_bad:
                                 emit('TH104', pos)
@@ -5232,10 +5338,49 @@ class Compiler:
                             self._var_type_at(t.text, t.pos) \
                                 in KNOWN_TYPES:
                         raise Bad('TH059')
+                    members = [mname]
                     while peek() and peek().text == '.':
-                        nxt(); nxt()
+                        nxt(); mm = nxt()
+                        if mm:
+                            members.append(mm.text)
                     if peek() and peek().text == '(':
                         eval_inner(arg_slices('(', ')'))
+                        return 0, None, False
+                    # A geometric alias member chain as a value:
+                    # a valid handle is a dynamic operand of its
+                    # static type (p.Outer == p.Outer in a tape
+                    # length is the comparison TH023, like the
+                    # bare alias p == p), and an inapplicable /
+                    # width / intermediate member (p.Width,
+                    # e.Width, a method name without a call) is
+                    # the internal error TH014, outranking the
+                    # constancy violation (3.4.3).  Returning an
+                    # unknown dynamic value turned both into
+                    # TH044 (compiler102 residual B).  A called
+                    # form keeps its existing handling above.
+                    _genv, _tenv = self._geo_env_at(t.pos)
+                    h, _err = self._chain_handle(
+                        t.text + ''.join('.' + x for x in members),
+                        _genv, _tenv)
+                    if h is None and _err is None:
+                        # tape-length validation runs before the
+                        # alias bindings exist; the scoped type
+                        # table (prebuilt, compiler101) still
+                        # fixes the alias's static type, and its
+                        # scope range keeps a forward/sibling
+                        # reference unresolved (TH044 boundary)
+                        _sty = self._var_type_at(t.text, t.pos)
+                        if _sty in GEO_TYPES:
+                            h, _err = self._apply_geo_members(
+                                self._handle(_sty, _sty, None,
+                                             t.text, 'edge'),
+                                members)
+                    if _err or (h is not None and h['kind'] in (
+                            'intermediate', 'width')):
+                        raise Bad('TH014')
+                    if h is not None and h['kind'] not in (
+                            'token_candidate',):
+                        return 0, h['static'], False
                     return 0, None, False
                 # Non-first-class identifiers used as a value are
                 # an internal error, not a dynamic reference: a
@@ -5464,7 +5609,7 @@ class Compiler:
         if err in ('TH022', 'TH005', 'TH051', 'TH049', 'TH106', 'TH061',
                    'TH001', 'TH104', 'TH023', 'TH038', 'TH024',
                    'TH059', 'TH016', 'TH057', 'TH058', 'TH065',
-                   'TH066'):
+                   'TH066', 'TH014'):
             self.diag(err, pos, glyph=glyph)
             return None
         if c and ty == 'int' and v == 0 and refparser.is_zero_polymorphic(

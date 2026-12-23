@@ -44,8 +44,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("498f574d2b6627fc1c334c6daa2a604a"
-               "7c1090a806e7266e234d8f2e6b2fc63b")
+SPEC_SHA256 = ("5e9330660fbc4ab7416988f14458d606"
+               "b0199ee4289b5fdaf1b27937d4ed9162")
 RANK_LO, RANK_HI = 9000, 9500  # slice is [9000, 9500)
 
 PLAIN_AFFIRMATIVE = [
