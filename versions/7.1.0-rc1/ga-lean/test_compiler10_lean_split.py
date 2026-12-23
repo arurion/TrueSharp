@@ -1115,8 +1115,14 @@ def main():
     # pair set mechanically identical, generated diff
     # is the spec-hash lines only).  Pins follow
     # measured values; no expectation is loosened.
+    # compiler105 spec edit (changelog 105) moved the
+    # spec hash (7dbafc27 -> 5a59ae94); generated
+    # tables regenerated and synced at integration
+    # (clauses 527 / amb 70, MUST lines 300, generated
+    # diff is the spec-hash lines only).  Pins follow
+    # measured values; no expectation is loosened.
     assert report["main_sha256"] == (
-        "1e2b55021a693079ddfe862f1dca31c08084b461ac9c8ed6abac2448d2dfbb3c")
+        "54e6a21f271d01b1ad0afa44f6e9af81d11aa66c904dd7ff40e40b26cd4abd3a")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

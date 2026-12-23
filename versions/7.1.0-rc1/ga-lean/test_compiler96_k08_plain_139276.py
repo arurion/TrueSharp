@@ -38,7 +38,7 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
-SPEC_SHA256 = "7dbafc27488485fba43b659ceefcb7eb2beaceef4ed0b781a8016eabda1f87ad"
+SPEC_SHA256 = "5a59ae94c3310f8d6cdfc94a9a0d8fa943dfeb89f9df8cd7a2f65d756bd990f5"
 LO, HI, TOTAL = 139, 276, 554
 EXPECTED_CATEGORIES = {"義務": 85, "定義": 46, "説明": 5, "判定不能": 2}
 EXPECTED_POLARITY = {"肯定": 76, "禁止的": 6, "複合": 3}

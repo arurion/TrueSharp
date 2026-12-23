@@ -6768,12 +6768,21 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
     cmap 反復) と生成経路 (modify/generate.py の
     cap_height_ref) の同形の未捕捉例外は、本系統の
     編集範囲外のため残FAILとして報告する。
+
+    compiler105: 非整数 (bool/float/str 等) の gid は
+    従来 bool/float がそのまま戻り値として受理され
+    (True・1.0 が返る)、str は比較で未捕捉 TypeError
+    となった。範囲外・負と合わせて仕様5.7.3-5 の既存
+    コード TH071 (新規診断なし。generate.extract_outline
+    ・config.glyphs の gid 判定と同形) とする。正常入力
+    の生成バイトは不変である。
     """
     order = font.getGlyphOrder()
     found: dict[str, int] = {}
     if gid is not None:
-        if not (0 <= gid < len(order)):
-            raise ModifyError(TH071, f"gid={gid} が範囲外")
+        if isinstance(gid, bool) or not isinstance(gid, int) \
+                or not (0 <= gid < len(order)):
+            raise ModifyError(TH071, f"gid={gid!r} が範囲外")
         found["gid"] = gid
     if name is not None:
         hits = [i for i, n in enumerate(order) if n == name]
@@ -6802,8 +6811,18 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
 
 
 def glyph_point_count(font: TTFont, gid: int) -> int:
-    """実頂点数。Phantom Points (末尾4点) を含めない (B07)。"""
-    name = font.getGlyphOrder()[gid]
+    """実頂点数。Phantom Points (末尾4点) を含めない (B07)。
+
+    compiler105: 範囲外・負・非整数 (bool/float/str/None 等)
+    の gid は、従来未捕捉 IndexError/TypeError や負添字に
+    よる末尾グリフの点数の黙った受理となったため、
+    extract_outline・resolve_glyph と同じ既存コード
+    TH071 (仕様5.7.3-5、新規診断なし) とする。"""
+    order = font.getGlyphOrder()
+    if isinstance(gid, bool) or not isinstance(gid, int) \
+            or not (0 <= gid < len(order)):
+        raise ModifyError(TH071, f"gid={gid!r} が範囲外")
+    name = order[gid]
     glyph = font["glyf"][name]
     if glyph.isComposite():
         return 0  # 複合グリフ自体は直接輪郭を持たない

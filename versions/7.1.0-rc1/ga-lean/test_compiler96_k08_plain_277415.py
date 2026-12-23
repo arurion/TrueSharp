@@ -33,8 +33,8 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
-SPEC_SHA256 = ("7dbafc27488485fba43b659ceefcb7eb2beacee"
-               "f4ed0b781a8016eabda1f87ad")
+SPEC_SHA256 = ("5a59ae94c3310f8d6cdfc94a9a0d8fa943dfeb8"
+               "9f9df8cd7a2f65d756bd990f5")
 LO, HI = 277, 415
 
 # (index, spec line, section, segment sha256[:16],

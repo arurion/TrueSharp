@@ -1817,3 +1817,38 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler104.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler105 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler105-draft.zip`
+- サイズ: 11,593,022バイト、エントリ1101件
+  （収録1100件＋`MANIFEST.sha256`）
+- SHA-256:
+  `a395c6bdc018ff1ef65c275aad25bf48f302b1fe6a0f70f05dd76d44a855dd17`
+- MANIFEST照合: 1100/1100一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler105.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百三弾（compiler105）の統合終了時点の作業場。
+  K05A 直接gid入口の範囲外・負・非整数gidの
+  `TH071` 停止（90/90、旧期待追随なし）、
+  K05B 添字形レシーバの幾何メソッド呼出文の
+  no-op素通りの `TH014` 等への是正
+  （88/88、旧期待追随なし）、
+  K08 df境界依存201ペアの所属確定＋全件再裁定
+  （C0／T0／D201／H0、閉じた）と共有なし3層の
+  再層分け定義確定＋最優先層裁定
+  （plain L1 630、曖昧層A 607、may/should L1–L3 827、
+  いずれもC0／T0／H0。確定矛盾・緊張0件は各裁定
+  範囲内のみ、義務矛盾不在未証明）。
+  統合回帰367スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler105.md`
+  のとおり残る。serif系TH067は緩和していない。

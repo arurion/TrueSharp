@@ -4574,7 +4574,9 @@ class Compiler:
         # as the extraction TH004 in other value contexts, and a
         # call form such as Baseline.Width.ConstrainTo(...) reached
         # generation as a width constraint (compiler102 residual B).
-        m = re.fullmatch(r'Contour\[(.+)\]((?:\.\w+)*)', expr)
+        m = re.fullmatch(
+            r'Contour\[((?:[^\[\]]|\[[^\]]*\])*)\]'
+            r'((?:\.\w+)*)', expr)
         if m:
             members = [x for x in m.group(2).split('.') if x]
             if not members or members == ['Extremes']:
@@ -4774,7 +4776,7 @@ class Compiler:
                     self._ctx_spans.append((pos, span_end, code))
 
             def process_call(recv_toks, method, arg_toks, pos,
-                             span_end):
+                             span_end, statement=False):
                 ctx = context()
                 recv = ''.join(t.text for t in recv_toks)
                 # context prohibition outranks applicability/index
@@ -4807,10 +4809,49 @@ class Compiler:
                     emit(err, pos)
                     return
                 if h is None:
-                    head = next((x.text for x in recv_toks
-                                 if x.kind in ('ident', 'keyword')),
-                                '')
-                    if head in self.fns:
+                    core = list(recv_toks)
+                    while len(core) >= 2 and \
+                            core[0].text == '(' and \
+                            core[-1].text == ')':
+                        depth = 0
+                        for q, x in enumerate(core):
+                            depth += (x.text == '(') - \
+                                (x.text == ')')
+                            if depth == 0 and q < len(core) - 1:
+                                break
+                        else:
+                            core = core[1:-1]
+                            continue
+                        break
+                    hi = 0
+                    while hi < len(core) and \
+                            core[hi].text == '(':
+                        hi += 1
+                    head = core[hi].text if hi < len(core) and \
+                        core[hi].kind in ('ident', 'keyword') \
+                        else ''
+                    # Subscript receiver (arr[0].AlignToGrid()):
+                    # parse_call used to not recognize the
+                    # receiver at all, so a statement-form
+                    # geometric method call on a tape element /
+                    # scalar / literal subscript was silently
+                    # dropped and generated as a no-op
+                    # (compiler105 residual B).  A subscript
+                    # result is never a selector type, so the
+                    # statement form is the inapplicable-method
+                    # TH014 of 3.6 (as for x.AlignToGrid() and
+                    # the when-arm form); value contexts keep
+                    # their existing TH059/TH066/TH004 from the
+                    # type stage, hence the statement gate.
+                    # Selector bases / raw_pt / bare Tokens keep
+                    # their existing TH004/TH007/TH010, and an
+                    # unknown head keeps TH010.
+                    subscript = any(x.text == '['
+                                    for x in recv_toks)
+                    call_result = hi + 1 < len(core) and \
+                        core[hi + 1].text == '('
+                    if head in self.fns and \
+                            not (call_result and subscript):
                         # A geometric method call on a function
                         # identifier is a value/reference use
                         # without a call, TH058 (5.5.3), not the
@@ -4824,6 +4865,20 @@ class Compiler:
                         emit('TH014', pos)
                     elif ctx == 'when':
                         emit('TH014', pos, span_end)
+                    elif subscript and statement and \
+                            head not in SELECTOR_BASES and \
+                            head != 'raw_pt' and \
+                            not (head == 'Tokens' and
+                                 (hi + 1 >= len(core) or
+                                  core[hi + 1].text != '.')) and \
+                            (not head or head in env or
+                             head in token_env or
+                             head in getattr(
+                                 self, '_all_tape_names', ()) or
+                             head in ('Tokens', 'ppem', 'true',
+                                      'false') or
+                             (call_result and head in self.fns)):
+                        emit('TH014', pos)
                     # unknown geometry-like chain: Checker TH004
                     return
                 if h['kind'] in ('intermediate', 'token_candidate'):
@@ -4974,7 +5029,14 @@ class Compiler:
                 plus .member segments, optionally parenthesized --
                 (chain).Method(...) / (chain).Member.Method(...)
                 is the same receiver in a when arm as in Phase 3
-                (K06), not a TH014 non-displacement action."""
+                (K06), not a TH014 non-displacement action.
+                Subscript segments are also consumed
+                (arr[0].Method(...), my_fn()[0].Method(...),
+                1[0].Method(...)) so process_call can diagnose
+                the non-selector receiver instead of the call
+                being silently dropped (compiler105 residual
+                B); a bare call-result receiver without a
+                subscript (my_fn().Method(...)) is unchanged."""
                 t = toks[q]
                 if q > 0 and toks[q - 1].text == '.':
                     return None
@@ -4984,7 +5046,8 @@ class Compiler:
                             toks[inner].text == '(':
                         inner += 1
                     if inner >= len(toks) or toks[inner].kind \
-                            not in ('ident', 'keyword'):
+                            not in ('ident', 'keyword') + \
+                            tuple(_LITERAL_KINDS):
                         return None
                     depth, j = 0, q
                     while j < len(toks):
@@ -4995,20 +5058,14 @@ class Compiler:
                             break
                     else:
                         return None
-                elif t.kind in ('ident', 'keyword'):
+                elif t.kind in ('ident', 'keyword') or \
+                        (t.kind in _LITERAL_KINDS and
+                         q + 1 < len(toks) and
+                         toks[q + 1].text == '['):
                     j = q + 1
                 else:
                     return None
-                if t.text == 'Contour' and j < len(toks) \
-                        and toks[j].text == '[':
-                    depth = 0
-                    while j < len(toks):
-                        depth += (toks[j].text == '[') \
-                            - (toks[j].text == ']')
-                        j += 1
-                        if depth == 0:
-                            break
-                elif t.text == 'raw_pt' and j < len(toks) \
+                if t.text == 'raw_pt' and j < len(toks) \
                         and toks[j].text == '(':
                     depth = 0
                     while j < len(toks):
@@ -5017,22 +5074,47 @@ class Compiler:
                         j += 1
                         if depth == 0:
                             break
-                recv_end = j
-                while j + 2 < len(toks) and toks[j].text == '.' \
-                        and toks[j + 1].kind in ('ident', 'keyword'):
-                    if toks[j + 1].text in GEO_METHODS and \
-                            toks[j + 2].text == '(':
-                        depth, k = 0, j + 2
+                while j < len(toks):
+                    if toks[j].text == '[':
+                        depth = 0
+                        while j < len(toks):
+                            depth += (toks[j].text == '[') \
+                                - (toks[j].text == ']')
+                            j += 1
+                            if depth == 0:
+                                break
+                        continue
+                    if toks[j].text == '(':
+                        # call segment only when a subscript
+                        # follows it (my_fn()[0].Method(...))
+                        depth, k = 0, j
                         while k < len(toks):
                             depth += (toks[k].text == '(') \
                                 - (toks[k].text == ')')
                             k += 1
                             if depth == 0:
                                 break
-                        return (toks[q:j], toks[j + 1].text,
-                                toks[j + 3:k - 1], k)
-                    j += 2
-                    recv_end = j
+                        if k < len(toks) and toks[k].text == '[':
+                            j = k
+                            continue
+                        return None
+                    if j + 2 < len(toks) and toks[j].text == '.' \
+                            and toks[j + 1].kind in \
+                            ('ident', 'keyword'):
+                        if toks[j + 1].text in GEO_METHODS and \
+                                toks[j + 2].text == '(':
+                            depth, k = 0, j + 2
+                            while k < len(toks):
+                                depth += (toks[k].text == '(') \
+                                    - (toks[k].text == ')')
+                                k += 1
+                                if depth == 0:
+                                    break
+                            return (toks[q:j], toks[j + 1].text,
+                                    toks[j + 3:k - 1], k)
+                        j += 2
+                        continue
+                    return None
                 return None
 
             i = 0
@@ -5197,7 +5279,10 @@ class Compiler:
                     span_end = body[end - 1].pos
                     if end < len(body) and body[end].text == ';':
                         span_end = body[end].pos
-                    process_call(recv, method, args, t.pos, span_end)
+                    process_call(
+                        recv, method, args, t.pos, span_end,
+                        statement=(i == 0 or body[i - 1].text in
+                                   (';', '{', '}', '=>')))
                     i = end
                     continue
                 # bare raw_pt statement / assignment
@@ -11869,6 +11954,19 @@ class Compiler:
                                     for c in chain[1:])):
                             self.diag(code, t.pos, glyph=glyph)
                             hit = True
+                    elif not hit and t.text in ops and \
+                            i >= 2 and seg[i - 1].text == '.' and \
+                            i + 1 < len(seg) and \
+                            seg[i + 1].text == '(' and \
+                            any(x.text == ']' for x in seg[:i - 1]):
+                        # subscript receiver (arr[0].AlignToGrid(),
+                        # arr[0].Width.ConstrainTo(...)): the
+                        # chain scan above requires ident '.' so
+                        # this geometric call escaped the context
+                        # prohibition entirely (compiler105
+                        # residual B)
+                        self.diag(code, t.pos, glyph=glyph)
+                        hit = True
                 if hit:
                     self._ctx_spans.append((lo, hi, code))
                     # track geo alias bindings for later bare uses

@@ -424,10 +424,23 @@ def extract_outline(font, gid: int):
     compiler104: 結果に必要な glyf の欠落・実体 None も
     未捕捉 KeyError・reader からの黙った復活でなく TH070
     とする。cmap 等の不要テーブルの欠落・実体 None と
-    WOFF 読込形の既存受理は維持する。"""
+    WOFF 読込形の既存受理は維持する。
+    compiler105: 範囲外・負・非整数 (bool/float/str/None 等)
+    の gid も、未捕捉 IndexError/TypeError や負添字による
+    末尾グリフの黙った受理でなく、仕様5.7.3-5 の既存
+    コード TH071 (GlyphMappingNotFound。新規診断なし。
+    resolve_glyph・config.glyphs の gid 範囲外判定と同形)
+    とする。範囲の分母は索引に使う導出グリフ順の長さで
+    あり (resolve_glyph と同一)、maxp 欠落・実体 None の
+    既存受理は維持する。診断優先順は生 post・glyf 欠落
+    TH070 が先で、グリフ順導出後に gid を判定する。
+    正常入力の生成バイトは不変である。"""
     _check_post_num_glyphs_raw(font)
     _require_table(font, "glyf")
-    name = _derived_glyph_order(font)[gid]
+    order = _derived_glyph_order(font)
+    if not _is_int(gid) or not (0 <= gid < len(order)):
+        raise GenerateError(mp.TH071, f"gid={gid!r} が範囲外")
+    name = order[gid]
     glyphs = getattr(font["glyf"], "glyphs", None)
     glyph = glyphs.get(name) if isinstance(glyphs, dict) else None
     if glyph is None:
