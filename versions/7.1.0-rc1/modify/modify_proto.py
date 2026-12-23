@@ -6166,6 +6166,233 @@ def _check_os2_table(font: TTFont) -> None:
     _check_os2_materialized(table)
 
 
+def _hhea_fail(tag: str, detail: str) -> None:
+    raise ModifyError(
+        TH070, f"{tag} テーブルが構造として読めない ({detail})")
+
+
+# hhea/vhea の欄構成 (固定長36B)。tableVersion は hhea が
+# 1.0 (0x00010000) のみ、vhea は 1.0 と 1.1 (0x00011000。
+# システムフォントの vhea 3件中2件が 1.1) を受理する。
+# metricDataFormat は現行形式を表す 0 のみである。予約欄は
+# hhea が reserved0〜3、vhea が reserved1〜4 で、非ゼロ値も
+# バイト保持で内容が定まるため型範囲内なら受理する。
+_HHEA_FIELDS = (
+    ("ascent", -32768, 32767, "int16"),
+    ("descent", -32768, 32767, "int16"),
+    ("lineGap", -32768, 32767, "int16"),
+    ("advanceWidthMax", 0, 0xFFFF, "uint16"),
+    ("minLeftSideBearing", -32768, 32767, "int16"),
+    ("minRightSideBearing", -32768, 32767, "int16"),
+    ("xMaxExtent", -32768, 32767, "int16"),
+    ("caretSlopeRise", -32768, 32767, "int16"),
+    ("caretSlopeRun", -32768, 32767, "int16"),
+    ("caretOffset", -32768, 32767, "int16"),
+    ("reserved0", -32768, 32767, "int16"),
+    ("reserved1", -32768, 32767, "int16"),
+    ("reserved2", -32768, 32767, "int16"),
+    ("reserved3", -32768, 32767, "int16"),
+)
+_VHEA_FIELDS = (
+    ("ascent", -32768, 32767, "int16"),
+    ("descent", -32768, 32767, "int16"),
+    ("lineGap", -32768, 32767, "int16"),
+    ("advanceHeightMax", 0, 0xFFFF, "uint16"),
+    ("minTopSideBearing", -32768, 32767, "int16"),
+    ("minBottomSideBearing", -32768, 32767, "int16"),
+    ("yMaxExtent", -32768, 32767, "int16"),
+    ("caretSlopeRise", -32768, 32767, "int16"),
+    ("caretSlopeRun", -32768, 32767, "int16"),
+    ("caretOffset", -32768, 32767, "int16"),
+    ("reserved1", -32768, 32767, "int16"),
+    ("reserved2", -32768, 32767, "int16"),
+    ("reserved3", -32768, 32767, "int16"),
+    ("reserved4", -32768, 32767, "int16"),
+)
+_METRICS_HEAD_SPECS = (
+    ("hhea", (0x00010000,), _HHEA_FIELDS, "numberOfHMetrics"),
+    ("vhea", (0x00010000, 0x00011000), _VHEA_FIELDS,
+     "numberOfVMetrics"),
+)
+
+
+def _check_metrics_head_raw(tag: str, versions, raw: bytes) -> None:
+    """生 hhea/vhea バイト列の構造を判定する (compiler100)。
+
+    長さ36Bでない形は compiler63 が open_input・
+    apply_modify で TH070 としていたが、plan_bases・
+    make_plan・generate_payload・program_from_source と
+    DefaultTable 保持形では素通りしていた。tableVersion と
+    metricDataFormat は欄構成・メトリクス形式を決める欄で
+    あり、固定値でない形は現行形式として他欄 (宣言位置・
+    集計欄) を解釈する前提が成り立たないため、生形式でも
+    実体化形と同じ境界で止める (head/maxp 版数・
+    glyphDataFormat の compiler70・71 と同形)。他の生欄は
+    欄幅内として読める形のみであり、予約欄の非ゼロ・
+    caret 傾き・ascent/descent の符号等の設計値はバイト
+    保持で内容が定まるため受理する。numberOfHMetrics /
+    numberOfVMetrics の宣言不正は compiler62 の生長からの
+    修復・TH070 に委ねる。
+    """
+    if len(raw) != 36:
+        raise ModifyError(
+            TH070,
+            f"{tag} テーブル長 {len(raw)}B が固定長36Bでなく"
+            "構造として読めない")
+    version = struct.unpack_from(">L", raw, 0)[0]
+    if version not in versions:
+        _hhea_fail(
+            tag,
+            f"tableVersion={version:#010x} が不正 "
+            f"({'・'.join(f'{v:#010x}' for v in versions)} "
+            "でなければならない)")
+    metric_format = struct.unpack_from(">h", raw, 32)[0]
+    if metric_format != 0:
+        _hhea_fail(
+            tag,
+            f"metricDataFormat={metric_format} が不正 "
+            "(0 でなければならない)")
+
+
+def _check_metrics_head_materialized(tag, versions, fields,
+                                     count_field, table) -> None:
+    """実体化済み hhea/vhea テーブルの構造を判定する
+    (compiler100)。"""
+    missing = object()
+
+    def check_int(field, low, high, kind):
+        value = getattr(table, field, missing)
+        if value is missing:
+            _hhea_fail(tag, f"{field} がない")
+        if isinstance(value, bool) or not isinstance(value, int) \
+                or not (low <= value <= high):
+            _hhea_fail(
+                tag, f"{field}={value!r} が {kind} 欄に収まらない")
+        return value
+
+    version = getattr(table, "tableVersion", missing)
+    if version is missing:
+        _hhea_fail(tag, "tableVersion がない")
+    if isinstance(version, bool) or not isinstance(version, int) \
+            or version not in versions:
+        _hhea_fail(
+            tag,
+            f"tableVersion={version!r} が不正 "
+            f"({'・'.join(f'{v:#010x}' for v in versions)} "
+            "でなければならない。int 1・float 1.0・bool は "
+            "1.0 へ黙って化ける)")
+    for field, low, high, kind in fields:
+        check_int(field, low, high, kind)
+    metric_format = check_int(
+        "metricDataFormat", -32768, 32767, "int16")
+    if metric_format != 0:
+        _hhea_fail(
+            tag,
+            f"metricDataFormat={metric_format} が不正 "
+            "(0 でなければならない)")
+    # 宣言値そのものの構造不正 (0・グリフ数超過・hmtx 生長
+    # 不足) は compiler62 の修復・TH070 の担当であり、ここ
+    # では型と欄幅だけを見る。bool・float・文字列・欠落は
+    # hmtx/vmtx が生形式のとき保存時に未捕捉例外か別宣言へ
+    # 化け (bool は1)、実体化済みのときも再計算で黙って
+    # 上書きされるため、head の再計算欄 (compiler74) と
+    # 同じ境界で止める。uint16 範囲内の 0・超過宣言は
+    # 修復受理を維持する。
+    check_int(count_field, 0, 0xFFFF, "uint16")
+
+
+def _check_hhea_table(font: TTFont) -> None:
+    """hhea/vhea テーブルの構造不正を TH070 で止める
+    (compiler100)。
+
+    残FAIL「hhea 他欄の実体化形不正」を、対称な vhea を
+    含めて是正する。実測 (是正前): 実体化済み形の
+    tableVersion の 0・2.0 版・int 1・float 1.0・bool
+    (いずれも 1.0 へ黙って化けるか不正版のまま出力)・
+    文字列・欠落、ascent/descent/lineGap・集計4欄・
+    caret 3欄・予約4欄の int16/uint16 範囲外・bool
+    (1 へ化ける)・float・文字列・欠落、metricDataFormat
+    の非ゼロ・型不正・欠落、numberOfHMetrics の bool
+    (hmtx 生形式では宣言1として解釈が変わる)・float・
+    文字列・欠落・uint16 範囲外、テーブル None・
+    DefaultTable の data 欠落/型不正/36Bでない保持形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存時に未捕捉例外 (struct.error・
+    TypeError・KeyError・AttributeError) か黙った正規化・
+    実態修復への紛れ込み・壊れた長さの出力となった。
+    集計欄は compiler57 の実態修復や metrics 明示時の
+    再計算で上書きされ得るが、計画・生成入口では再計算
+    されず素通りするため、head bbox 欄 (compiler74) と
+    同じく形の取り違えは止める。生形式でも長さ36Bでない
+    形は compiler63 が open_input・apply_modify のみで
+    止めており他入口では素通りし、tableVersion・
+    metricDataFormat の固定値でない形は全入口でバイト
+    保持のまま出力されていた。欠けた欄は他のテーブル
+    から一意に定まらず、落とせばメトリクス見出し実体が
+    消えるため、kern (compiler96)〜OS/2 (compiler99) と
+    同形に既存コード TH070 (新規診断なし) で部分変更前に
+    止める。
+
+    判定は open_input・plan_bases・make_plan・
+    apply_modify (modify_file は open_input 経由)・
+    generate_payload・program_from_source の全入口で、
+    OS/2 判定の後に行う。未実体化の lazy 入力は
+    hhea/vhea を実体化せず生バイト列だけを見る。
+    hhea/vhea 自体の欠落 (必須テーブル検査・対検査は
+    既存入口の担当であり、plan_bases・
+    program_from_source の既存受理は変えない)、予約欄の
+    非ゼロ値、caret 傾き・ascent/descent/lineGap の
+    符号等の設計値、集計欄の実態を包含しない宣言
+    (compiler57 の実態修復)、numberOfHMetrics /
+    numberOfVMetrics の uint16 範囲内の宣言不正
+    (compiler62 の修復)、vhea 版数 1.1、
+    extract_outline・cap_height_ref の対象限定受理は
+    維持する。正常入力バイトは不変である (システム
+    フォント1,845件は hhea 全件36B・tableVersion 1.0・
+    metricDataFormat 0・予約欄全ゼロ、vhea 3件も36B・
+    版数1.0/1.1・metricDataFormat 0)。
+    """
+    for tag, versions, fields, count_field in _METRICS_HEAD_SPECS:
+        tables = getattr(font, "tables", None)
+        table = None
+        explicit = False
+        if isinstance(tables, dict) and tag in tables:
+            table = tables[tag]
+            explicit = True
+        elif isinstance(font, dict) and tag in font:
+            table = font[tag]    # stub 辞書形
+            explicit = True
+        if explicit and table is None:
+            _hhea_fail(tag, "テーブル実体が None である")
+        if not explicit:
+            try:
+                present = tag in font
+            except Exception:
+                present = False
+            if not present:
+                continue
+            _table, raw = _table_state(font, tag)
+            if raw is None:
+                _hhea_fail(tag, "テーブルが読めない")
+            _check_metrics_head_raw(tag, versions, raw)
+            continue
+        # 生バイト列保持は DefaultTable そのものの場合だけ
+        # である (hhea/vhea クラスへ data 属性を置いた形は
+        # compile が欄を読むため生保持にならない)。
+        from fontTools.ttLib.tables.DefaultTable import DefaultTable
+        if type(table) is DefaultTable:
+            data = getattr(table, "__dict__", {}).get("data")
+            if data is None:
+                _hhea_fail(tag, "保持バイト列 data がない")
+            if not isinstance(data, (bytes, bytearray)):
+                _hhea_fail(tag, "保持バイト列 data がバイト列でない")
+            _check_metrics_head_raw(tag, versions, bytes(data))
+            continue
+        _check_metrics_head_materialized(
+            tag, versions, fields, count_field, table)
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -6274,6 +6501,11 @@ def open_input(path: str | Path,
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_os2_table(font)
+    # compiler100: hhea/vhea テーブルの構造不正も TH070
+    # (実体化形は保存時に未捕捉例外・黙った正規化となり、
+    # 生形式の長さ・版数・metricDataFormat 不正も他入口では
+    # 素通りしていた。lazy は生バイト列だけを見る)。
+    _check_hhea_table(font)
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
@@ -10208,6 +10440,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_os2_table(font)
+    # compiler100: hhea/vhea テーブルの構造不正も TH070
+    # (実体化形は保存時に未捕捉例外・黙った正規化となり、
+    # 生形式の長さ・版数・metricDataFormat 不正も他入口では
+    # 素通りしていた。lazy は生バイト列だけを見る)。
+    _check_hhea_table(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -10383,6 +10620,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_os2_table(font)
+    # compiler100: hhea/vhea テーブルの構造不正も TH070
+    # (実体化形は保存時に未捕捉例外・黙った正規化となり、
+    # 生形式の長さ・版数・metricDataFormat 不正も他入口では
+    # 素通りしていた。lazy は生バイト列だけを見る)。
+    _check_hhea_table(font)
     # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
@@ -10786,6 +11028,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 保存時に未捕捉例外・黙った正規化となる。lazy は
     # 生バイト列だけを見る)。
     _check_os2_table(font)
+    # compiler100: hhea/vhea テーブルの構造不正も TH070
+    # (実体化形は保存時に未捕捉例外・黙った正規化となり、
+    # 生形式の長さ・版数・metricDataFormat 不正も他入口では
+    # 素通りしていた。lazy は生バイト列だけを見る)。
+    _check_hhea_table(font)
     # compiler69: make_plan 後・make_plan を経ない直接呼び出し
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。

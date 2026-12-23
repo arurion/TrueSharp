@@ -13809,7 +13809,18 @@ class Compiler:
         stays unannotated: it is zero-polymorphic in comparisons
         (spec 2.6.1/3.4), and annotating it 'int' would make the
         validator reject e.g. px == 0 with TH038.  Untyped mode
-        (internal plan/generation) emits the legacy form unchanged."""
+        (internal plan/generation) emits the legacy form unchanged.
+        Typed mode also constant-folds the spec 2.6.1 unary-minus
+        exception directly: a '-' immediately before a literal whose
+        internal value is exactly 2147483648 (int / funits / frames /
+        px raw) becomes ('lit', -2147483648, type), because the
+        Modify Program form requires every lit to be a signed
+        32-bit integer and the source value is the minimum, not
+        the out-of-range positive intermediate (spec 2.6.1: negative
+        literals are parsed as unary minus and constant-folded).
+        Parenthesised or doubled forms do not fold here; they are
+        TH049 in the source diagnostics, which stop the Modify
+        source route before this AST is built."""
         _state = getattr(self, '_scalar_state', None)
         typed = bool(_state and _state.get('typed'))
         def lit(value, ty=None):
@@ -13905,7 +13916,18 @@ class Compiler:
         def unary():
             t = peek()
             if t and t.text in ('-', '+', '!', '~'):
-                nxt(); v = unary()
+                nxt()
+                if t.text == '-' and typed:
+                    nt = peek()
+                    if nt is not None and nt.kind in ('int',) + UNITS \
+                            and isinstance(nt.value, int) \
+                            and not isinstance(nt.value, bool) \
+                            and nt.value == 2147483648:
+                        nxt()
+                        return lit(-2147483648,
+                                   nt.kind if nt.kind in UNITS
+                                   else 'int')
+                v = unary()
                 if t.text == '+':
                     return v
                 if t.text == '~':

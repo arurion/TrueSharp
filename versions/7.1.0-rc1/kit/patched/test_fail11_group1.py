@@ -209,7 +209,12 @@ case('D06-callsite-no-caller-guard',
      r_div.bytecode['A'].hex())
 # canonical generated length / peak (spec 5.2): helper FDEF lengths
 # include the in-helper guard; fpgm total and resource peak match
-# the canonical accounting (opRelPeak / =4, % =5).
+# the canonical accounting (opRelPeak / =4, % =5, so the bare
+# expression relPeak is 2+4=6 / 2+5=7; the scalar declaration
+# below additionally pre-pushes the destination slot, spec
+# 5.5.1(1) PushConst32(slot_v); [RHS]; WS[]; with peak
+# d_cur + max(w(slot_v), 1 + relPeak(RHS)) = 7 / 8 at d_cur=0.
+# The earlier 6/7 expectation omitted that slot pre-push).
 _helpers, _info = H.build_fpgm()
 case('D06-canonical-helper-sizes',
      _info['signed_tdiv'][1] == 395 and _info['signed_mod'][1] == 390
@@ -224,7 +229,7 @@ case('D06-canonical-fpgm-len',
 r_only_div = compile_source(G('var b: int = 100 / ppem;'), {'A': RECT})
 r_only_mod = compile_source(G('var b: int = 100 % ppem;'), {'A': RECT})
 case('D06-canonical-peak',
-     r_only_div.resource['peak'] == 6 and r_only_mod.resource['peak'] == 7,
+     r_only_div.resource['peak'] == 7 and r_only_mod.resource['peak'] == 8,
      f"div_peak={r_only_div.resource['peak']} "
      f"mod_peak={r_only_mod.resource['peak']}")
 # measured helper peak (ftruncnt maxtop, empty-stack convention of

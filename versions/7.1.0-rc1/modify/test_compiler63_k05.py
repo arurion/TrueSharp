@@ -240,14 +240,26 @@ def main() -> int:
 
     # open_input を経ない直接 TTFont (lazy) でも apply_modify
     # 冒頭で止まる。
+    # compiler100 追随 (強化方向): 生 hhea 長不正は
+    # make_plan でも TH070 へ変わった (全入口同一境界。
+    # 詳細は test_compiler100_residual_a)。apply_modify
+    # 単体の境界は正常形で作った plan で引き続き確認する。
     with tempfile.TemporaryDirectory() as td:
         base = str(Path(td) / 'base.ttf')
         build_base(base)
-        truncate_table(base, 'hhea', 20)
-        font = TTFont(base, lazy=True, recalcBBoxes=False)
         cfg = mp.ModifyConfig()
         payload = mp.Payload()
-        plan = mp.make_plan(font, cfg, payload)
+        normal = TTFont(base, lazy=True, recalcBBoxes=False)
+        plan = mp.make_plan(normal, cfg, payload)
+        truncate_table(base, 'hhea', 20)
+        font = TTFont(base, lazy=True, recalcBBoxes=False)
+        try:
+            mp.make_plan(font, cfg, payload)
+            check('直接TTFont 切断hhea make_plan -> TH070', False,
+                  '(受理された)')
+        except mp.ModifyError as e:
+            check('直接TTFont 切断hhea make_plan -> TH070',
+                  e.code == mp.TH070, f"({e.code})")
         try:
             mp.apply_modify(font, cfg, payload, plan)
             check('直接TTFont 切断hhea -> TH070', False,
