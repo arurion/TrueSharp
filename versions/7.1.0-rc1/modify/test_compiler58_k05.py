@@ -295,10 +295,17 @@ def main() -> int:
     check('2x2 (compiler59で修復) -> 超えた辺だけ修復',
           headers['C'] == (-700, 50, 600, 1000),
           f"(C={headers['C']})")
-    for mode in ('anchor', 'cycle'):
-        headers, _head, _hhea = modify({'C': SHRUNK}, comp_mode=mode)
-        check(f'証明不能 {mode} -> ヘッダ保持 (残FAIL)',
-              headers['C'] == SHRUNK, f"(C={headers['C']})")
+    headers, _head, _hhea = modify({'C': SHRUNK}, comp_mode='anchor')
+    check('証明不能 anchor -> ヘッダ保持 (残FAIL)',
+          headers['C'] == SHRUNK, f"(C={headers['C']})")
+    # 循環複合は compiler87 で TH070 として止める。
+    try:
+        modify({'C': SHRUNK}, comp_mode='cycle')
+        code = None
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', type(e).__name__)
+    check('循環複合は TH070 (compiler87)', code == 'TH070',
+          f"({code})")
     # stub: 欠落コンポーネント・var複合・切断・非整数座標・
     # int16頭打ち・暗黙中点・連続オフカーブ。
     missing = StubGlyph()

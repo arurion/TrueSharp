@@ -260,10 +260,199 @@ class Generated:
 
 # --- 輪郭抽出 (曲線対応) -----------------------------------------------------
 
+def _check_post_num_glyphs_raw(font) -> None:
+    """reader に残る生 post の numGlyphs 宣言不整合を TH070 とする
+    (compiler87)。
+
+    compiler75 は未実体化の生 post 形式2.0 の numGlyphs 欄と
+    形式4.0 の長さを maxp.numGlyphs と照合するが、post を
+    先に実体化すると欄・余分索引の情報が落ち、形式2.0 の
+    大きい側 (4・99 等) と形式4.0 の長さ違いは正常形と
+    区別できないとして残FAILだった。ただし reader が残る
+    形では生 post の宣言長と先頭34Bがまだ読めるため、
+    実体化の有無で結果が変わる evasion として区別できる
+    (compiler81 が実体化済み glyf でも reader の宣言長を
+    使うのと同境界)。本判定はその形だけを既存コード
+    TH070 (新規診断なし、文面も compiler75 と同一) で
+    止める。reader が無い構築形、実体化後に formatType
+    自体を変えた形 (形式変換の編集と区別できない)、
+    生 post が読めない形は証明できないため判定しない
+    (残FAIL)。正常入力では生宣言が一致するため何もせず、
+    生成バイトは不変である。post を実体化しない
+    (reader の先頭だけを読む)。
+    """
+    try:
+        if "post" not in font:
+            return
+    except Exception:
+        return
+    if getattr(font, "flavor", None):
+        return    # WOFF 等は reader の生バイトが圧縮形で読めない
+    reader = getattr(font, "reader", None)
+    entry = getattr(reader, "tables", {}).get("post") \
+        if reader is not None else None
+    if entry is None:
+        return
+    length = getattr(entry, "length", None)
+    offset = getattr(entry, "offset", None)
+    if isinstance(length, bool) or not isinstance(length, int) \
+            or isinstance(offset, bool) \
+            or not isinstance(offset, int) \
+            or length < 32 or offset < 0:
+        return
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(offset)
+            prefix = reader.file.read(min(34, length))
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return
+    if len(prefix) != min(34, length):
+        return
+    raw_format = struct.unpack(">I", prefix[:4])[0]
+    if raw_format not in (0x00020000, 0x00040000):
+        return
+    tables = getattr(font, "tables", None)
+    post_table = tables.get("post") \
+        if isinstance(tables, dict) else None
+    if post_table is not None:
+        fmt = getattr(post_table, "formatType", None)
+        if fmt != raw_format / 65536:
+            return    # 形式変換の編集と区別できない (残FAIL)
+    num_glyphs = mp._declared_num_glyphs(font)
+    if num_glyphs is None or not (1 <= num_glyphs <= 65535):
+        return        # maxp の形自体は compiler75 の担当
+    if raw_format == 0x00020000:
+        if length < 34:
+            raise GenerateError(
+                mp.TH070,
+                f"post テーブル長 {length}B で形式2.0 の"
+                "numGlyphs 欄が切断され構造として読めない")
+        post_num = struct.unpack(">H", prefix[32:34])[0]
+        if post_num != num_glyphs:
+            raise GenerateError(
+                mp.TH070,
+                f"post.numGlyphs={post_num} が "
+                f"maxp.numGlyphs={num_glyphs} と一致せず"
+                "構造として読めない")
+    else:
+        expected = 32 + 2 * num_glyphs
+        if length != expected:
+            raise GenerateError(
+                mp.TH070,
+                f"post テーブル長 {length}B が形式4.0・"
+                f"maxp.numGlyphs={num_glyphs} から定まる"
+                f"{expected}B と一致せず"
+                "構造として読めない")
+
+
+def _glyph_contour_count_bad(glyph):
+    """輪郭数-2以下 (var複合・未定義) の値。無ければ None。
+
+    判定は compiler84 と同形で、未展開 data 先頭と
+    numberOfContours 属性のどちらかが -2以下なら止める。"""
+    data = getattr(glyph, "data", None)
+    if isinstance(data, (bytes, bytearray)) and len(data) >= 2:
+        count = struct.unpack_from(">h", data, 0)[0]
+        if count <= -2:
+            return count
+    value = getattr(glyph, "numberOfContours", None)
+    if isinstance(value, int) and not isinstance(value, bool) \
+            and value <= -2:
+        return value
+    return None
+
+
+def _check_one_glyph_contours(gid, name, glyph) -> None:
+    bad = _glyph_contour_count_bad(glyph)
+    if bad is not None:
+        where = f"gid={gid} の" if isinstance(gid, int) \
+            and gid >= 0 else ""
+        raise GenerateError(
+            mp.TH070,
+            f"{where}グリフ {name!r} の輪郭数 {bad} が "
+            "-2以下 (var複合・未定義) で対象外であり"
+            "構造として読めない")
+
+
+def _derived_glyph_order(font):
+    """導出したグリフ順。導出不能は未捕捉例外でなく TH070。"""
+    try:
+        order = font.getGlyphOrder()
+    except Exception as e:
+        raise GenerateError(
+            mp.TH070,
+            f"glyphOrder を導出できず構造として読めない: {e}"
+        ) from e
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        raise GenerateError(
+            mp.TH070,
+            "glyphOrder がグリフ名の列でなく構造として読めない")
+    return order
+
+
+def _check_derived_glyph_contours(font) -> None:
+    """導出後のグリフ順で輪郭数-2以下を TH070 とする
+    (compiler87)。
+
+    compiler84 は実体化済み glyf でグリフ順が証明できる
+    範囲 (キャッシュ・glyf/post 一時属性) だけを判定し、
+    順が証明できない実体化済み形は残FAILだった。実測では
+    post 形式3.0 で font/glyf の順を消し post.glyphOrder
+    =None (形式3.0 の正常な一時状態) とした形で、
+    program_from_source が輪郭数-2の H で未捕捉
+    NotImplementedError、-3の A・属性だけ-2の H では
+    受理となり、extract_outline・cap_height_ref も
+    未捕捉例外だった (generate_payload は計画段の再判定で
+    TH070 になっていた)。ソース・生成経路はこの後
+    getGlyphOrder() で順を必ず導出するため、導出後の順で
+    全グリフを判定すれば区別できる。余分な glyf 辞書項目
+    (順に無い名) は compiler84 の既存境界どおり対象外、
+    空・輪郭数0・単純・複合 (-1) は既存受理のままである。
+    導出順のグリフが辞書に無い形も同じく TH070 とする
+    (compiler75 の欠落判定と同形。余分項目で件数を
+    合わせた形の未捕捉 KeyError を防ぐ)。正常入力の
+    生成バイトは不変である。
+    """
+    try:
+        if "glyf" not in font:
+            return
+    except Exception:
+        return
+    order = _derived_glyph_order(font)
+    glyphs = getattr(font["glyf"], "glyphs", None)
+    if not isinstance(glyphs, dict):
+        raise GenerateError(
+            mp.TH070, "glyf.glyphs が辞書でなく構造として読めない")
+    for gid, name in enumerate(order):
+        glyph = glyphs.get(name)
+        if glyph is None:
+            raise GenerateError(
+                mp.TH070,
+                f"glyf にグリフ {name!r} がなく構造として読めない")
+        _check_one_glyph_contours(gid, name, glyph)
+
+
 def extract_outline(font, gid: int):
-    """(contours, flags) を返す。contours は座標列、flags は輪郭別 on-curve。"""
-    name = font.getGlyphOrder()[gid]
-    glyph = font["glyf"][name]
+    """(contours, flags) を返す。contours は座標列、flags は輪郭別 on-curve。
+
+    compiler87: 生 post の numGlyphs 不整合と、対象グリフの
+    輪郭数-2以下・辞書欠落は未捕捉例外でなく TH070 とする
+    (全グリフの判定は生成・ソース入口の
+    _check_derived_glyph_contours が担当する)。"""
+    _check_post_num_glyphs_raw(font)
+    name = _derived_glyph_order(font)[gid]
+    glyphs = getattr(font["glyf"], "glyphs", None)
+    glyph = glyphs.get(name) if isinstance(glyphs, dict) else None
+    if glyph is None:
+        raise GenerateError(
+            mp.TH070,
+            f"glyf にグリフ {name!r} がなく構造として読めない")
+    _check_one_glyph_contours(gid, name, glyph)
+    glyph = font["glyf"][name]    # 未展開グリフを展開する
     if glyph.isComposite():
         raise GenerateError(
             TH032, f"複合グリフ {name!r} への幾何操作は非対応 "
@@ -478,6 +667,10 @@ def cap_height_ref(font):
     else head.yMax.  Shared by generation here and, via
     source.py, by fullpath verification, so both use one band
     centre."""
+    # compiler87: 生 post の numGlyphs 不整合と H の
+    # 輪郭数-2以下・辞書欠落は、フォールバックで黙って
+    # 隠さず TH070 とする (extract_outline と同境界)。
+    _check_post_num_glyphs_raw(font)
     # compiler86: Unicode cmap を持たない形では
     # getBestCmap() が None を返す。H 不在として扱い、
     # 仕様5.7.4.2 の head.yMax フォールバックへ落とす
@@ -486,7 +679,20 @@ def cap_height_ref(font):
     cmap = font.getBestCmap() or {}
     name = cmap.get(0x48)
     if name is not None:
-        g = font["glyf"][name]
+        glyphs = getattr(font["glyf"], "glyphs", None)
+        g = glyphs.get(name) if isinstance(glyphs, dict) else None
+        if g is None:
+            raise GenerateError(
+                mp.TH070,
+                f"glyf にグリフ {name!r} がなく構造として読めない")
+        # gid はキャッシュ済み順で証明できる場合だけ付け、
+        # 本判定のためにグリフ順を新たに導出しない。
+        order = getattr(font, "glyphOrder", None)
+        _check_one_glyph_contours(
+            order.index(name)
+            if isinstance(order, (list, tuple))
+            and name in order else -1, name, g)
+        g = font["glyf"][name]    # 未展開グリフを展開する
         coords, _end, _flags = g.getCoordinates(font["glyf"])
         if len(coords):
             return max(int(y) for _x, y in coords)
@@ -9972,6 +10178,13 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # post.glyphOrder 一時属性の形も getGlyphOrder より
     # 前に TH070 とする。
     mp._check_glyph_order(font)
+    # compiler87: post 実体化後も reader に残る生 post の
+    # numGlyphs 宣言不整合と、導出後のグリフ順で証明できる
+    # 輪郭数-2以下は TH070 とする (実体化・順未証明の形で
+    # 結果が変わる evasion を止める。構築形・形式変換形は
+    # 証明できないため残FAIL)。
+    _check_post_num_glyphs_raw(font)
+    _check_derived_glyph_contours(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
     # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。

@@ -353,9 +353,9 @@ def main() -> int:
         {'C': empty_glyph(), 'B': composite(['C'] * 3)},
         None)
     modify_routes(
-        'Modify 循環複合は数えず全入口受理 (残FAIL)',
+        'Modify 循環複合は全入口 TH070 (compiler87)',
         {'A': composite(['B']), 'B': composite(['A'])},
-        None)
+        'TH070')
 
     # 境界ちょうどは宣言0から実態65535へ修復される (頭打ち
     # ではなく正確な計上)。

@@ -226,15 +226,15 @@ mpairs = main_pairs(297, 305)
 apairs = amb_pairs(297, 305)
 
 check("slice recomputed self-containedly: spec hash "
-      "0f8445f6... pinned (compiler77 changelog appended), "
+      "6dbae7fa... pinned (compiler77 changelog appended), "
       "clauses 527 / amb 70, modalities must326/"
       "mustNot182/may12/should6/shouldNot1, main 342 "
       "/ ambiguous 95 (437 total), every pair live "
       "opposite-modality, shares_no_token, different "
       "sections both present, distance 297..305",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "0f8445f6529a1abb9ff8a16e490f1c82f6ef79d6cf2e1880"
-         "309e71c69d81bc31"
+      == "6dbae7fa96feb6ccb665973ee6ea47aa59f1074e1c9f49b3"
+         "93cd6e436921416c"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

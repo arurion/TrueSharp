@@ -48,7 +48,7 @@ Baseline: adjudication at spec SHA-256
 parallel system A spec edit (changelog 73) had
 moved the spec hash to 7d661aa7..., and the
 compiler74 changelog 74 edit then moved it to
-0f8445f6529a1abb9ff8a16e490f1c82f6ef79d6cf2e1880309e71c69d81bc31
+6dbae7fa96feb6ccb665973ee6ea47aa59f1074e1c9f49b393cd6e436921416c
 (MUST lines 300 unchanged; pin follows the
 measured value); clause/segment counts,
 modality counts and all four slices' pair sets and
@@ -198,11 +198,11 @@ check("diff-240248/249258/259268/269278 slices main "
       "from each other; prior tier counts unchanged; "
       "clauses 527 / amb 70, modalities must326/"
       "mustNot182/may12/should6/shouldNot1, spec "
-      "SHA-256 0f8445f6... (changelog 85), MUST "
+      "SHA-256 6dbae7fa... (changelog 85), MUST "
       "lines 300",
       hashlib.sha256(spec_text.encode()).hexdigest()
-      == "0f8445f6529a1abb9ff8a16e490f1c82f6ef79d6cf2e"
-         "1880309e71c69d81bc31"
+      == "6dbae7fa96feb6ccb665973ee6ea47aa59f1074e1c9f"
+         "49b393cd6e436921416c"
       and sum(1 for line in spec_text.splitlines()
               if "MUST" in line) == 300
       and len(clauses) == 527 and len(amb) == 70

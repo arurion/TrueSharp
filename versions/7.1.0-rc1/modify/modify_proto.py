@@ -3282,6 +3282,516 @@ def _check_glyph_order(font: TTFont) -> None:
     _check_cmap_references(font, order)
 
 
+# compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで
+# 決まるため、検証済み生データの集合をキャッシュし入口ごとの
+# 再走査を避ける (loca 区間判定のキャッシュと同趣旨。複合の
+# 参照先はグリフ順に依存するためキャッシュしない)。
+_GLYPH_RAW_OK_CACHE: set[bytes] = set()
+
+
+def _check_glyph_structure(font: TTFont) -> None:
+    """壊れた展開済みグリフと平坦化不能な複合を TH070 で止める
+    (compiler87)。
+
+    compiler86 の残FAILは2クラスだった。第一に、形の壊れた
+    展開済みグリフ (非整数・bool・None・欠落の
+    numberOfContours、名前の読めない・欠落したコンポーネント、
+    endPts/coordinates/flags の型・件数不整合等) は計画段
+    (plan_bases / make_plan) を受理し、apply_modify 後段か
+    保存時に未捕捉例外 (TypeError / AttributeError /
+    struct.error / AssertionError 等) になるか、輪郭・座標・
+    コンポーネントが黙って落ちた壊れた出力になっていた。
+    実測 (是正前): numberOfContours='x' は計画受理・適用で
+    TypeError、1.0・None は保存で struct.error、True は
+    1 として黙って出力、グリフ実体が None・文字列・
+    object() の形は計画段自体が未捕捉 AttributeError、
+    endPts 件数違い・空・減少・座標数超過は保存で例外か
+    読戻し不能な出力、coordinates が list・None・文字列、
+    flags 欠落・件数違い、座標の NaN・inf・int16 デルタ超過、
+    bbox の非整数・欠落・int16 範囲外、components が
+    None・文字列・要素 None、コンポーネント名が
+    list・None・int・欠落・グリフ順に無い名、flags 非整数、
+    x/y・firstPt/secondPt・transform の型・範囲不正、
+    scale フラグだけあって transform が無い形 (scale が
+    黙って落ちる)、生データと展開済み属性の併存 (どちらが
+    正か定まらず一方は黙って落ちる)、輪郭数0に座標・
+    コンポーネントが付いた形 (黙って落ちる)
+    がいずれも素通りしていた。第二に、循環複合グリフ
+    (自己循環・相互循環・長さ3以上の循環、生・展開済み
+    とも) と欠落コンポーネント・範囲外 gid の複合は
+    平坦化できず maxp 実態・bbox 実態を証明できないまま
+    全入口で受理・出力されていた (循環は出力自体は
+    書けるため、頭打ち・未計上のまま壊れた意味論の
+    フォントが黙って生成されていた)。
+
+    平坦化不能形を止める根拠: 複合の展開後点数・輪郭数・
+    深さと bbox 実態は、参照グラフが有限 DAG で参照先が
+    全て存在して初めて定まる。循環・欠落では実態が定まらず、
+    宣言保持・頭打ち・部分計上のどれへ寄せても maxp・
+    bbox が実態を包含する保証が失われるため、修復せず
+    構造として読めない入力として既存コード TH070
+    (新規診断なし、仕様5.7.1.4節、compiler62〜86 と同扱い)
+    で全直接入口 (open_input・plan_bases・make_plan・
+    apply_modify、modify_file は open_input 経由) 共通に
+    部分変更前に止める。診断優先順は構造不正 TH070 群の
+    一部として TH063 (maxp 実態超過) より先である
+    (要素数65,536の循環・欠落形も TH070 が先に立つ)。
+    疑い直す条件: 循環・欠落を保持したまま平坦化実態を
+    証明する代替意味論 (例: 循環を空として扱う規範) が
+    仕様へ明記された場合、または実在フォントに循環・
+    欠落複合が正当な形として存在する実測が出た場合。
+
+    判定はグリフ順の全グリフについて、生データ形は
+    ヘッダ・endPts 単調非減少・命令列・フラグ/座標消費長・
+    コンポーネント列 (参照 gid 範囲・scale フラグの排他・
+    消費長・末尾ゼロパディングのみ) を、展開済み形は
+    numberOfContours の型、bbox 4欄の int16 整数性
+    (輪郭数0は欠落可、存在すれば同じ型)、単純形の
+    endPts 件数・単調非減少・coordinates (GlyphCoordinates・
+    有限・丸め後デルタ int16) と flags の件数一致、
+    複合形の components 非空列・参照名の実在・flags の
+    uint16 整数性・xy/アンカーの排他と型範囲・transform
+    の 2x2 有限 F2DOT14 範囲、輪郭数0・単純・複合で
+    使われない属性 (座標・コンポーネント等) が非空で
+    ないこと、program が読める命令列であることを見る。
+    最後に参照グラフの循環を検出する。一方、次は既存受理
+    として維持する: 空グリフ・輪郭数0 (手作業 program は保存されず
+    数えない既存境界・埋め込み命令保持形を含む)・単純・複合・菱形複合・
+    空コンポーネント参照、空輪郭
+    (endPts 同値。compiler85/86 の輪郭数境界形)、float 座標と float の x/y
+    (保存時丸めで意味が定まる)、transform だけあって
+    scale フラグが無い形 (保存時にフラグが定まる)、
+    tuple・array 形の endPts/flags、list・tuple 形の
+    flags、予約フラグビット (保持される)、アンカー点
+    番号の実在範囲 (平坦化点数との照合は残FAIL)、
+    グリフ順に無い余分な glyf 辞書項目、ちょうど
+    65,535点/輪郭/要素 (TH063 判定の担当)。正常入力の
+    生成バイトは不変である (システムの glyf フォント
+    全1,830,636グリフで endPts 減少0件・複合
+    予約フラグ0件を実測。循環・欠落の実在形は無い)。
+    """
+    if "glyf" not in font:
+        raise ModifyError(TH070, "必須テーブル glyf がない")
+    try:
+        order = font.getGlyphOrder()
+    except Exception:
+        # グリフ順が証明できない形は、順導出失敗の原因である
+        # post 形式等の既存 TH070 判定へ委ねる (診断文面と
+        # 優先順を変えない。compiler84 の境界と同形)。
+        return
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) or not name
+                   for name in order):
+        raise ModifyError(
+            TH070, "glyphOrder がグリフ名の列でなく"
+            "構造として読めない")
+    try:
+        glyf_table = font["glyf"]
+    except Exception as e:
+        raise ModifyError(
+            TH070,
+            f"glyf テーブルが読めず構造として読めない: {e}"
+        ) from e
+    glyphs = getattr(glyf_table, "glyphs", None)
+    if not isinstance(glyphs, dict):
+        raise ModifyError(
+            TH070, "glyf.glyphs が辞書でなく構造として読めない")
+    order_set = set(order)
+    missing = object()
+
+    def fail(gid, name, reason):
+        raise ModifyError(
+            TH070,
+            f"gid={gid} のグリフ {name!r} が構造として"
+            f"読めない ({reason})")
+
+    def is_int(value):
+        return isinstance(value, int) \
+            and not isinstance(value, bool)
+
+    def is_num(value):
+        return (isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value))
+
+    edges: dict[str, tuple] = {}
+
+    def check_raw(gid, name, raw):
+        """生グリフデータを検証し、複合なら参照名列を返す。"""
+        if not raw:
+            return None
+        if len(raw) < 10:
+            if any(raw):
+                fail(gid, name,
+                     f"ヘッダ長未満の非ゼロデータ {len(raw)}B")
+            return None
+        n_contours = struct.unpack_from(">h", raw, 0)[0]
+        if n_contours <= -2:
+            fail(gid, name,
+                 f"輪郭数 {n_contours} が -2以下 "
+                 "(var複合・未定義) で対象外")
+        if n_contours == -1:
+            comps = []
+            pos = 10
+            have_instructions = False
+            while True:
+                if pos + 4 > len(raw):
+                    fail(gid, name, "コンポーネント列が切断")
+                flags, comp_gid = struct.unpack_from(
+                    ">HH", raw, pos)
+                pos += 4
+                if comp_gid >= len(order):
+                    fail(gid, name,
+                         f"コンポーネント gid={comp_gid} が"
+                         f"グリフ数 {len(order)} の範囲外")
+                comps.append(order[comp_gid])
+                scale_bits = flags & (0x0008 | 0x0040 | 0x0080)
+                if scale_bits & (scale_bits - 1):
+                    fail(gid, name,
+                         "scale 系フラグが複数立っており"
+                         "消費長が一意に定まらない")
+                pos += 4 if flags & 0x0001 else 2
+                if flags & 0x0008:
+                    pos += 2
+                elif flags & 0x0040:
+                    pos += 4
+                elif flags & 0x0080:
+                    pos += 8
+                if pos > len(raw):
+                    fail(gid, name, "コンポーネント列が切断")
+                have_instructions = have_instructions or bool(
+                    flags & 0x0100)
+                if not flags & 0x0020:
+                    break
+            if have_instructions:
+                if pos + 2 > len(raw):
+                    fail(gid, name, "複合グリフの命令列が切断")
+                pos += 2 + struct.unpack_from(">H", raw, pos)[0]
+                if pos > len(raw):
+                    fail(gid, name, "複合グリフの命令列が切断")
+            if pos < len(raw) and any(raw[pos:]):
+                fail(gid, name,
+                     "グリフデータの後に非ゼロバイトが残る")
+            return tuple(comps)
+        # 単純・輪郭数0は内容だけで決まるため成功をキャッシュ。
+        key = bytes(raw)
+        if key in _GLYPH_RAW_OK_CACHE:
+            return None
+        if n_contours > 0:
+            pos = 10 + 2 * n_contours
+            if pos + 2 > len(raw):
+                fail(gid, name,
+                     "endPts・instructionLength が切断")
+            ends = struct.unpack_from(
+                f">{n_contours}H", raw, 10)
+            if any(ends[i] > ends[i + 1]
+                   for i in range(n_contours - 1)):
+                fail(gid, name,
+                     f"endPtsOfContours {list(ends)} が"
+                     "単調非減少でない")
+            n_points = ends[-1] + 1
+            pos += 2 + struct.unpack_from(">H", raw, pos)[0]
+            if pos > len(raw):
+                fail(gid, name, "命令列が切断")
+            flags = bytearray()
+            while len(flags) < n_points:
+                if pos >= len(raw):
+                    fail(gid, name, "フラグ列が切断")
+                flag = raw[pos]
+                pos += 1
+                if flag & 0x08:
+                    if pos >= len(raw):
+                        fail(gid, name, "フラグ列が切断")
+                    flags += bytes((flag,)) * (raw[pos] + 1)
+                    pos += 1
+                else:
+                    flags.append(flag)
+            if len(flags) != n_points:
+                fail(gid, name, "フラグが点数を超過")
+            pos += sum(flags.translate(_FLAG_COORD_LEN_TABLE))
+            if pos > len(raw):
+                fail(gid, name, "座標列が切断")
+        else:    # 輪郭数0
+            if len(raw) < 12:
+                fail(gid, name,
+                     "輪郭数0グリフに instructionLength がない")
+            pos = 12 + struct.unpack_from(">H", raw, 10)[0]
+            if pos > len(raw):
+                fail(gid, name, "輪郭数0グリフの命令列が切断")
+        if pos < len(raw) and any(raw[pos:]):
+            fail(gid, name,
+                 "グリフデータの後に非ゼロバイトが残る")
+        if len(_GLYPH_RAW_OK_CACHE) >= 16384:
+            _GLYPH_RAW_OK_CACHE.clear()
+        _GLYPH_RAW_OK_CACHE.add(key)
+        return None
+
+    def check_program(gid, name, glyph):
+        program = getattr(glyph, "program", missing)
+        if program is missing:
+            return None
+        get_bytecode = getattr(program, "getBytecode", None)
+        if not callable(get_bytecode):
+            fail(gid, name, "program が命令列として読めない")
+        try:
+            bytecode = get_bytecode()
+        except Exception:
+            fail(gid, name, "program が命令列として読めない")
+        if not isinstance(bytecode, (bytes, bytearray)):
+            fail(gid, name, "program が命令列として読めない")
+        return bytes(bytecode)
+
+    def unused_nonempty(glyph, attrs):
+        for attr in attrs:
+            value = getattr(glyph, attr, None)
+            if value is None:
+                continue
+            try:
+                if len(value):
+                    return attr
+            except Exception:
+                return attr
+        return None
+
+    for gid, name in enumerate(order):
+        if name not in glyphs:
+            fail(gid, name, "glyf 辞書にグリフがない")
+        glyph = glyphs[name]
+        glyph_dict = getattr(glyph, "__dict__", None)
+        if not isinstance(glyph_dict, dict):
+            fail(gid, name, "グリフ実体が読めない")
+        raw = glyph_dict.get("data")
+        if raw is not None:
+            if not isinstance(raw, (bytes, bytearray)):
+                fail(gid, name, "data がバイト列でない")
+            # 生データと展開済み属性の併存は、輪郭数・bbox が
+            # 生ヘッダと一致する範囲だけ許す (Glyph() 既定の
+            # numberOfContours=0 へ data を置く構築形等)。
+            # 座標・コンポーネント・program 等の併存や不一致は
+            # どちらが正か定まらず一方が黙って落ちるため止める。
+            hybrid = [key for key in glyph_dict
+                      if key not in ("data", "numberOfContours",
+                                     "xMin", "yMin", "xMax", "yMax")
+                      and not key.startswith("_ts_")]
+            if hybrid:
+                fail(gid, name,
+                     f"生データと展開済み属性 {hybrid[0]!r} が"
+                     "併存しどちらが正か定まらない")
+            if len(raw) >= 10:
+                header = struct.unpack_from(">hhhhh", raw, 0)
+            elif not any(raw):
+                header = (0, 0, 0, 0, 0)
+            else:
+                header = None
+            if header is not None:
+                for key, want in zip(
+                        ("numberOfContours", "xMin", "yMin",
+                         "xMax", "yMax"), header):
+                    if key in glyph_dict and (
+                            not is_int(glyph_dict[key])
+                            or glyph_dict[key] != want):
+                        fail(gid, name,
+                             f"生データと {key}="
+                             f"{glyph_dict[key]!r} が一致せず"
+                             "どちらが正か定まらない")
+            comps = check_raw(gid, name, raw)
+            if comps is not None:
+                edges[name] = comps
+            continue
+        # 展開済み形。
+        n_contours = getattr(glyph, "numberOfContours", missing)
+        if not is_int(n_contours):
+            fail(gid, name,
+                 f"numberOfContours={n_contours!r} が"
+                 "整数でない")
+        if n_contours <= -2:
+            fail(gid, name,
+                 f"輪郭数 {n_contours} が -2以下 "
+                 "(var複合・未定義) で対象外")
+        for field_name in ("xMin", "yMin", "xMax", "yMax"):
+            value = getattr(glyph, field_name, missing)
+            if value is missing:
+                if n_contours != 0:
+                    fail(gid, name, f"{field_name} がない")
+                continue
+            if not is_int(value) \
+                    or not (-32768 <= value <= 32767):
+                fail(gid, name,
+                     f"{field_name}={value!r} が int16 の"
+                     "整数でない")
+        bytecode = check_program(gid, name, glyph)
+        if n_contours == 0:
+            attr = unused_nonempty(
+                glyph, ("endPtsOfContours", "coordinates",
+                        "flags", "components"))
+            if attr is not None:
+                fail(gid, name,
+                     f"輪郭数0グリフに {attr} が付いており"
+                     "保存時に黙って落ちる")
+            continue
+        if n_contours > 0:
+            attr = unused_nonempty(glyph, ("components",))
+            if attr is not None:
+                fail(gid, name,
+                     "単純グリフに components が付いており"
+                     "保存時に黙って落ちる")
+            ends = getattr(glyph, "endPtsOfContours", missing)
+            coords = getattr(glyph, "coordinates", missing)
+            flags = getattr(glyph, "flags", missing)
+            if not isinstance(ends, (list, tuple, array)) \
+                    or len(ends) != n_contours \
+                    or any(not is_int(end) or end < 0
+                           for end in ends) \
+                    or any(ends[i] > ends[i + 1]
+                           for i in range(len(ends) - 1)):
+                fail(gid, name,
+                     f"endPtsOfContours={ends!r} が輪郭数 "
+                     f"{n_contours} と一致する単調増加な"
+                     "非負整数列でない")
+            if not isinstance(coords, GlyphCoordinates):
+                fail(gid, name,
+                     "coordinates が GlyphCoordinates でない")
+            n_points = ends[-1] + 1
+            if len(coords) != n_points:
+                fail(gid, name,
+                     f"coordinates 件数 {len(coords)} が "
+                     f"endPts 末尾から定まる点数 {n_points} と"
+                     "一致しない")
+            if not isinstance(
+                    flags, (bytes, bytearray, list, tuple, array)) \
+                    or len(flags) != n_points \
+                    or any(not is_int(flag)
+                           or not (0 <= flag <= 255)
+                           for flag in flags):
+                fail(gid, name,
+                     "flags が点数と一致するバイト列でない")
+            values = getattr(coords, "_a", None)
+            if not isinstance(values, array) \
+                    or len(values) != 2 * n_points:
+                values = array(
+                    "d", [v for pair in coords for v in pair])
+            prev_x = prev_y = 0
+            for i in range(n_points):
+                x, y = values[2 * i], values[2 * i + 1]
+                if not (math.isfinite(x) and math.isfinite(y)):
+                    fail(gid, name, "coordinates が有限でない")
+                rounded_x = math.floor(x + 0.5)
+                rounded_y = math.floor(y + 0.5)
+                if not (-32768 <= rounded_x - prev_x <= 32767
+                        and -32768 <= rounded_y - prev_y <= 32767):
+                    fail(gid, name,
+                         "coordinates のデルタが int16 に"
+                         "収まらない")
+                prev_x, prev_y = rounded_x, rounded_y
+            continue
+        # 複合形 (n_contours == -1)。
+        attr = unused_nonempty(
+            glyph, ("endPtsOfContours", "coordinates", "flags"))
+        if attr is not None:
+            fail(gid, name,
+                 f"複合グリフに {attr} が付いており"
+                 "保存時に黙って落ちる")
+        comps = getattr(glyph, "components", missing)
+        if not isinstance(comps, (list, tuple)) or not comps:
+            fail(gid, name,
+                 "components が空でない列でない")
+        comp_names = []
+        for comp in comps:
+            comp_name = getattr(comp, "glyphName", missing)
+            if not isinstance(comp_name, str) \
+                    or comp_name not in order_set:
+                fail(gid, name,
+                     f"コンポーネント参照 {comp_name!r} が"
+                     "グリフ順にない")
+            comp_names.append(comp_name)
+            comp_flags = getattr(comp, "flags", missing)
+            if not is_int(comp_flags) \
+                    or not (0 <= comp_flags <= 65535):
+                fail(gid, name,
+                     f"コンポーネント flags={comp_flags!r} が"
+                     "uint16 の整数でない")
+            has_xy = hasattr(comp, "x") or hasattr(comp, "y")
+            has_anchor = hasattr(comp, "firstPt") \
+                or hasattr(comp, "secondPt")
+            if has_xy and has_anchor:
+                fail(gid, name,
+                     "コンポーネントに xy とアンカー点が"
+                     "併存し一方が黙って落ちる")
+            if has_xy:
+                for axis in ("x", "y"):
+                    value = getattr(comp, axis, missing)
+                    if not is_num(value) or not (
+                            -32768 <= math.floor(value + 0.5)
+                            <= 32767):
+                        fail(gid, name,
+                             f"コンポーネント {axis}={value!r} が"
+                             "int16 に収まる有限数でない")
+            elif has_anchor:
+                for point in ("firstPt", "secondPt"):
+                    value = getattr(comp, point, missing)
+                    if not is_int(value) \
+                            or not (0 <= value <= 65535):
+                        fail(gid, name,
+                             f"コンポーネント {point}={value!r} が"
+                             "uint16 の整数でない")
+            else:
+                fail(gid, name,
+                     "コンポーネントに xy もアンカー点もない")
+            transform = getattr(comp, "transform", None)
+            if transform is None:
+                if comp_flags & (0x0008 | 0x0040 | 0x0080):
+                    fail(gid, name,
+                         "scale 系フラグがあるのに transform が"
+                         "なく scale が黙って落ちる")
+            else:
+                try:
+                    rows = [list(row) for row in transform]
+                except Exception:
+                    rows = []
+                if len(rows) != 2 \
+                        or any(len(row) != 2 for row in rows) \
+                        or any(not is_num(v) or not (-2 <= v < 2)
+                               for row in rows for v in row):
+                    fail(gid, name,
+                         f"コンポーネント transform={transform!r} "
+                         "が F2DOT14 範囲の 2x2 有限数行列でない")
+        edges[name] = tuple(comp_names)
+
+    # 参照グラフの循環検出 (反復 DFS、深い鎖でも再帰しない)。
+    state: dict[str, int] = {}    # 1=訪問中、2=完了
+    for root in order:
+        if root not in edges or state.get(root) == 2:
+            continue
+        stack = [(root, iter(edges[root]))]
+        state[root] = 1
+        path = [root]
+        while stack:
+            node, children = stack[-1]
+            advanced = False
+            for child in children:
+                child_state = state.get(child, 0)
+                if child_state == 1:
+                    cycle = path[path.index(child):] + [child]
+                    raise ModifyError(
+                        TH070,
+                        "複合グリフの参照が循環している: "
+                        + " -> ".join(repr(n) for n in cycle)
+                        + " (平坦化実態が定まらず構造として"
+                        "読めない)")
+                if child_state == 0 and child in edges:
+                    state[child] = 1
+                    stack.append((child, iter(edges[child])))
+                    path.append(child)
+                    advanced = True
+                    break
+                if child_state == 0:
+                    state[child] = 2
+            if not advanced:
+                state[node] = 2
+                stack.pop()
+                path.pop()
+
+
 def _check_materialized_metrics(font: TTFont,
                                 filled_gids=()) -> None:
     """実体化済み metrics 辞書の欠落・値不正を TH070 で止める
@@ -3495,6 +4005,13 @@ def open_input(path: str | Path,
     # 65,535 へ頭打ちにして黙って出力せず TH063 とする
     # (compiler85 の生成系入口と同一判定。構造不正の TH070
     # 群より後に判定し、既存の診断優先順は変えない)。
+    # compiler87: 壊れた展開済みグリフと循環・欠落複合も
+    # TH070 とする (平坦化実態が定まらない形を計画・適用の
+    # 後段へ進ませない。部分変更前に判定する。グリフ順の
+    # 導出は post/maxp の生検査より後にする: 導出失敗時の
+    # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
+    # の最後、実態超過 TH063 より先)。
+    _check_glyph_structure(font)
     _check_outline_maxp_overflow(font)
     return font
 
@@ -7367,6 +7884,13 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler86: 輪郭・点数系 maxp 6欄の実態超過も TH063 と
     # する (生成側が生成前に呼ぶ本経路でも、頭打ち maxp の
     # 出力へ進ませない。make_plan は本関数経由でも判定する)。
+    # compiler87: 壊れた展開済みグリフと循環・欠落複合も
+    # TH070 とする (平坦化実態が定まらない形を計画・適用の
+    # 後段へ進ませない。部分変更前に判定する。グリフ順の
+    # 導出は post/maxp の生検査より後にする: 導出失敗時の
+    # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
+    # の最後、実態超過 TH063 より先)。
+    _check_glyph_structure(font)
     _check_outline_maxp_overflow(font)
 
     # コンポーネント混在: ベースはコンポーネントごとに決める。
@@ -7515,6 +8039,13 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 修復が 65,535 で頭打ちにした maxp で受理されていた。
     # 入力自体の二進欄超過として Payload 側の TH069 より先に
     # 判定する (plan_bases でも同じ判定を行う)。
+    # compiler87: 壊れた展開済みグリフと循環・欠落複合も
+    # TH070 とする (平坦化実態が定まらない形を計画・適用の
+    # 後段へ進ませない。部分変更前に判定する。グリフ順の
+    # 導出は post/maxp の生検査より後にする: 導出失敗時の
+    # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
+    # の最後、実態超過 TH063 より先)。
+    _check_glyph_structure(font)
     _check_outline_maxp_overflow(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
     # (TH111 等)・プロファイル検証 (TH073/TH113) より先に判定する
@@ -7859,6 +8390,13 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler86: make_plan 後・make_plan を経ない直接呼び出し
     # でも輪郭・点数系 maxp 6欄の実態超過を部分変更前に
     # TH063 とする (計画後にグリフを差し替えた形も止める)。
+    # compiler87: 壊れた展開済みグリフと循環・欠落複合も
+    # TH070 とする (平坦化実態が定まらない形を計画・適用の
+    # 後段へ進ませない。部分変更前に判定する。グリフ順の
+    # 導出は post/maxp の生検査より後にする: 導出失敗時の
+    # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
+    # の最後、実態超過 TH063 より先)。
+    _check_glyph_structure(font)
     _check_outline_maxp_overflow(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、
     # 構造不正な numberOfHMetrics/numberOfVMetrics を修復または

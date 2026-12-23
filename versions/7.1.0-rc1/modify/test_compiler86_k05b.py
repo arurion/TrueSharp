@@ -290,8 +290,8 @@ def main() -> int:
         {'C': empty_glyph(), 'B': composite(['C'] * 65536)},
         'TH063')
     direct_routes(
-        '要素65536 (自己循環) は平坦化不能でも TH063',
-        {'B': composite(['B'] * 65536)}, 'TH063')
+        '要素65536 (自己循環) は TH070 が TH063 より先 (compiler87)',
+        {'B': composite(['B'] * 65536)}, 'TH070')
 
     # --- 実ファイル形: 境界ちょうど・空・循環・正常は受理 ---
     direct_routes(
@@ -315,9 +315,9 @@ def main() -> int:
         {'C': empty_glyph(), 'B': composite(['C'] * 3)},
         None, hash_prefix='a02e07ea1146a61a')
     direct_routes(
-        '循環複合は数えず全入口受理 (残FAIL)・バイト不変',
+        '循環複合は全入口 TH070 (compiler87)',
         {'A': composite(['B']), 'B': composite(['A'])},
-        None, hash_prefix='bf31359132f663fa')
+        'TH070')
     direct_routes(
         '正常形 空Payloadは全入口受理・バイト不変',
         {}, None, hash_prefix='c3195a2fe4364187')
@@ -361,32 +361,34 @@ def main() -> int:
         set_glyph('A', many_contours(65535)), None)
 
     def coords_glyph(n):
+        # compiler87: endPts と座標件数が食い違う形は構造不正
+        # TH070 のため、境界形は endPts を座標件数へ合わせる。
         g = simple_pts(4)
+        g.endPtsOfContours = [n - 1]
         g.coordinates = GlyphCoordinates([(100, 0)] * n)
         g.flags = bytearray([1] * n)
         return g
 
     constructed_routes(
-        '展開済み座標65536点 (endPtsは3) は TH063',
+        '展開済み座標65536点は TH063',
         set_glyph('A', coords_glyph(65536)), 'TH063')
     constructed_routes(
-        '展開済み座標65535点 (endPtsは3) は受理',
+        '展開済み座標65535点は受理',
         set_glyph('A', coords_glyph(65535)), None)
     constructed_routes(
-        '展開済み欠落コンポーネント65536要素は TH063',
-        set_glyph('B', composite(['ZZZ'] * 65536)), 'TH063')
+        '展開済み欠落コンポーネント65536要素は TH070 (compiler87)',
+        set_glyph('B', composite(['ZZZ'] * 65536)), 'TH070')
     constructed_routes(
-        '展開済み欠落コンポーネント3要素は受理 (残FAIL)',
-        set_glyph('B', composite(['ZZZ'] * 3)), None)
+        '展開済み欠落コンポーネント3要素は TH070 (compiler87)',
+        set_glyph('B', composite(['ZZZ'] * 3)), 'TH070')
     constructed_routes(
-        '展開済み名前が読めないコンポーネント65536要素は TH063',
-        set_glyph('B', composite([['x']] * 65536)), 'TH063')
-    # 名前が読めない小要素・非整数輪郭数は推測せず数えない
-    # (計画段は受理。apply 後段の既存未捕捉例外は範囲外)。
+        '展開済み名前が読めないコンポーネント65536要素は TH070 (compiler87)',
+        set_glyph('B', composite([['x']] * 65536)), 'TH070')
+    # 名前が読めない小要素・非整数輪郭数は compiler87 で
+    # 構造不正 TH070 として全入口で止める。
     constructed_routes(
-        '展開済み名前が読めないコンポーネント3要素は計画受理',
-        set_glyph('B', composite([['x']] * 3)), None,
-        routes=('plan_bases', 'make_plan'))
+        '展開済み名前が読めないコンポーネント3要素は TH070 (compiler87)',
+        set_glyph('B', composite([['x']] * 3)), 'TH070')
 
     def bad_contours(font):
         g = Glyph()
@@ -394,8 +396,8 @@ def main() -> int:
         font['glyf']['A'] = g
 
     constructed_routes(
-        '展開済み非整数 numberOfContours は計画受理 (数えない)',
-        bad_contours, None, routes=('plan_bases', 'make_plan'))
+        '展開済み非整数 numberOfContours は TH070 (compiler87)',
+        bad_contours, 'TH070')
 
     # --- 診断優先順: TH070 > TH063 > TH069 / TH073 ---
     def overflow_upem(font):

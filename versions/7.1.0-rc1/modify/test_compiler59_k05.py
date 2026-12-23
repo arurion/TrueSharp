@@ -368,14 +368,22 @@ def main() -> int:
             ('secondPt範囲外 (ファントム点含む)',
              [component('B'), component('H', anchor=(0, 99))]),
             ('空コンポーネントへのアンカー',
-             [component('B'), component('space', anchor=(0, 0))]),
-            ('循環 (アンカー経由)',
-             [component('B'), component('D', anchor=(0, 0))])):
-        extra = {'D': [component('C')]} if '循環' in label else {}
+             [component('B'), component('space', anchor=(0, 0))])):
         headers, _head, _hhea = modify(
-            {'C': SHRUNK}, comps={'C': cs, **extra})
+            {'C': SHRUNK}, comps={'C': cs})
         check(f'証明不能 {label} -> ヘッダ保持 (残FAIL)',
               headers['C'] == SHRUNK, f"(C={headers['C']})")
+    # 循環複合 (アンカー経由) は compiler87 で TH070 として止める。
+    try:
+        modify({'C': SHRUNK},
+               comps={'C': [component('B'),
+                            component('D', anchor=(0, 0))],
+                      'D': [component('C')]})
+        code = None
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, 'code', type(e).__name__)
+    check('循環複合 (アンカー経由) は TH070 (compiler87)',
+          code == 'TH070', f"({code})")
     # stub: 欠落・非整数座標・壊れた行列・平坦化上限。
     rect_stub = stub_simple(
         [(100, 0), (100, 1400), (900, 1400), (900, 0)],
