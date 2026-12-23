@@ -3366,6 +3366,14 @@ class Compiler:
                             # indexing a scalar / geometric handle
                             # (incl. alias) / TokenRef: TH066 (3.3)
                             errs.append('TH066')
+                        elif name in self.fns:
+                            # indexing a function identifier is a
+                            # value/reference use without a call,
+                            # TH058 (5.5.3), not the extraction
+                            # TH004 it fell through to as an
+                            # unknown chain head (compiler104
+                            # residual B)
+                            errs.append(('TH058', t.pos))
                         return None, False
                     if ity not in (None, 'int'):
                         errs.append('TH104')
@@ -3405,6 +3413,25 @@ class Compiler:
                                     (x.text == ')')
                                 if depth == 0:
                                     break
+                        return None, False
+                    if name in self.fns:
+                        # A member access on a function identifier
+                        # (my_fn.length / .foo / .AlignToGrid())
+                        # is a value/reference use without a call,
+                        # TH058 (5.5.3), like the bare name and
+                        # (my_fn).length.  Falling through to the
+                        # geometric chain left the head unknown:
+                        # .length was silently accepted and
+                        # generated as the int constant 0, other
+                        # members became the extraction TH004
+                        # (compiler104 residual B).  A same-name
+                        # tape/variable declaration is TH011 and
+                        # outranks this by phase; its .length /
+                        # TH059 handling above is unchanged.
+                        consume_members()
+                        if peek() and peek().text == '(':
+                            consume_call()
+                        errs.append(('TH058', t.pos))
                         return None, False
                     # geometric chain: consume members/call args
                     members = [member.text] if member else []
@@ -4783,7 +4810,16 @@ class Compiler:
                     head = next((x.text for x in recv_toks
                                  if x.kind in ('ident', 'keyword')),
                                 '')
-                    if head in scalar_names or \
+                    if head in self.fns:
+                        # A geometric method call on a function
+                        # identifier is a value/reference use
+                        # without a call, TH058 (5.5.3), not the
+                        # extraction TH004 of an unknown chain
+                        # head (compiler104 residual B).  The
+                        # compute/when/composite context
+                        # priorities above are unchanged.
+                        emit('TH058', pos)
+                    elif head in scalar_names or \
                             self._var_type_at(head, pos):
                         emit('TH014', pos)
                     elif ctx == 'when':
@@ -5470,6 +5506,12 @@ class Compiler:
                     if elem is None and self._var_type_at(
                             t.text, t.pos):
                         raise Bad('TH066')
+                    if elem is None and t.text in self.fns:
+                        # indexing a function identifier: TH058
+                        # internal error, outranking the
+                        # constancy violation (3.4.3), like the
+                        # bare name below (compiler104 residual B)
+                        raise Bad('TH058')
                     if len(slices) != 1:
                         raise Bad('TH001')
                     _v, ity, _c = eval_inner(slices)[0]
@@ -5481,6 +5523,18 @@ class Compiler:
                 if peek() and peek().text == '.':
                     nxt(); member = nxt()
                     mname = member.text if member else ''
+                    if t.text in self.fns and \
+                            self._tape_elem_type(t.text, t.pos) \
+                            is None:
+                        # A member access on a function
+                        # identifier is TH058 (5.5.3), an
+                        # internal error outranking TH044/TH041
+                        # (3.4.3).  Returning a dynamic int for
+                        # .length (the forward-global-tape
+                        # boundary below) turned tokens/tape-len
+                        # my_fn.length into TH044 (compiler104
+                        # residual B).
+                        raise Bad('TH058')
                     if mname == 'length':
                         # visible tape length is a ConstExpr
                         # (3.4.3 item 3): latest declaration whose

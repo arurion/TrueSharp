@@ -283,6 +283,48 @@ def _check_post_num_glyphs_raw(font) -> None:
         raise GenerateError(e.code, e.message) from None
 
 
+def _require_table(font, tag: str) -> None:
+    """対象限定入口が結果の決定に必要なテーブルの欠落・
+    実体 None を TH070 とする (compiler104)。
+
+    extract_outline・cap_height_ref は対象限定入口であり、
+    結果に不要なテーブルの欠落・実体 None は既存受理を
+    維持する (extract_outline の cmap 欠落、cap_height_ref
+    で H の輪郭が読める場合の head 欠落、任意テーブルの
+    実体 None、WOFF 読込形)。一方、結果の決定に必要な
+    テーブル (extract_outline の glyf、cap_height_ref の
+    cmap と、H が写る場合の glyf、head.yMax フォール
+    バック時の head) が欠落・実体 None の形は、従来
+    未捕捉 KeyError となり、reader が残る実体 None 形では
+    生バイト列から黙って復活して受理された (実体化の
+    有無で結果が変わる。compiler102・103 と同境界)。
+    欠けた内容は他のテーブルから一意に定まらず、H 不在・
+    空輪郭へのフォールバックで黙って隠さないため、全入口
+    の必須テーブル判定と同一文面の既存コード TH070
+    (新規診断なし) で、実体化で None が置き換わる前に
+    止める。lazy 未実体化 (reader に項目がある形) は
+    実体化せず受理し、stub 辞書形 (値 None が存在を表す
+    形) は既存境界を維持する。正常入力の生成バイトは
+    不変である。
+    """
+    tables = getattr(font, "tables", None)
+    if isinstance(tables, dict) and tag in tables \
+            and tables[tag] is None \
+            and not isinstance(font, dict):
+        raise GenerateError(
+            mp.TH070,
+            f"必須テーブル {tag} の実体が None で"
+            "構造として読めない")
+    try:
+        present = tag in font
+    except Exception:
+        # tables だけを持つ stub 形は tables の有無で見る
+        present = isinstance(tables, dict) and tag in tables
+    if not present:
+        raise GenerateError(
+            mp.TH070, f"必須テーブル {tag} がない")
+
+
 def _glyph_contour_count_bad(glyph):
     """輪郭数-2以下 (var複合・未定義) の値。無ければ None。
 
@@ -378,8 +420,13 @@ def extract_outline(font, gid: int):
     compiler87・88: 生 post の numGlyphs・形式別内容不整合と、対象グリフの
     輪郭数-2以下・辞書欠落は未捕捉例外でなく TH070 とする
     (全グリフの判定は生成・ソース入口の
-    _check_derived_glyph_contours が担当する)。"""
+    _check_derived_glyph_contours が担当する)。
+    compiler104: 結果に必要な glyf の欠落・実体 None も
+    未捕捉 KeyError・reader からの黙った復活でなく TH070
+    とする。cmap 等の不要テーブルの欠落・実体 None と
+    WOFF 読込形の既存受理は維持する。"""
     _check_post_num_glyphs_raw(font)
+    _require_table(font, "glyf")
     name = _derived_glyph_order(font)[gid]
     glyphs = getattr(font["glyf"], "glyphs", None)
     glyph = glyphs.get(name) if isinstance(glyphs, dict) else None
@@ -606,7 +653,14 @@ def cap_height_ref(font):
     # compiler87・88: 生 post の numGlyphs・形式別内容不整合と H の
     # 輪郭数-2以下・辞書欠落は、フォールバックで黙って
     # 隠さず TH070 とする (extract_outline と同境界)。
+    # compiler104: 結果に必要な cmap (H の有無の決定) と、
+    # H が写る場合の glyf、フォールバック時の head の
+    # 欠落・実体 None も未捕捉 KeyError・reader からの
+    # 黙った復活でなく TH070 とする。不要な場合 (H 不在時の
+    # glyf、H の輪郭が読める場合の head) の欠落・実体 None
+    # と WOFF 読込形の既存受理は維持する。
     _check_post_num_glyphs_raw(font)
+    _require_table(font, "cmap")
     # compiler86: Unicode cmap を持たない形では
     # getBestCmap() が None を返す。H 不在として扱い、
     # 仕様5.7.4.2 の head.yMax フォールバックへ落とす
@@ -615,6 +669,7 @@ def cap_height_ref(font):
     cmap = font.getBestCmap() or {}
     name = cmap.get(0x48)
     if name is not None:
+        _require_table(font, "glyf")
         glyphs = getattr(font["glyf"], "glyphs", None)
         g = glyphs.get(name) if isinstance(glyphs, dict) else None
         if g is None:
@@ -632,6 +687,7 @@ def cap_height_ref(font):
         coords, _end, _flags = g.getCoordinates(font["glyf"])
         if len(coords):
             return max(int(y) for _x, y in coords)
+    _require_table(font, "head")
     return int(font["head"].yMax)
 
 
