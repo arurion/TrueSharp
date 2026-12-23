@@ -1372,7 +1372,8 @@ class Compiler:
         self.glyphs = []       # (name, body_toks, decl_text, pos)
         self.entries = []      # (label, body_toks) prep/glyph/compute
         self.top_tapes = []
-        self.top_tape_decls = []  # (name, length, name_pos)
+        self.top_tape_decls = []  # (name, length, name_pos, elem)
+        self.top_tape_spans = []  # (span, tape_pos), scope revalidation
         # No flat name->type table: resolution is _var_type_at
         # (scoped decl, else prep/top global) (K05-3/K05-4).
         self._global_var_types = {}  # prep/top root scalar -> type
@@ -2049,6 +2050,94 @@ class Compiler:
             return 0
         return v
 
+    def _tape_length_reached(self, span, ctx, kind):
+        """True when _tape_validate's element/scope diagnosis
+        (spec 3.3: TH051 > TH022 > TH045 > TH054/TH103) does not
+        stop before the length expression, so name resolution
+        inside the length is the next diagnosis in line."""
+        elem = span['elem']
+        head = elem[0] if elem else None
+        if head is None:
+            return False
+        if head.text == 'tape':
+            k = 0
+            inner = elem[k + 2] if len(elem) > k + 2 \
+                and elem[k + 1].text == '<' else None
+            while inner is not None and inner.text == 'tape':
+                k += 2
+                inner = elem[k + 2] if len(elem) > k + 2 \
+                    and elem[k + 1].text == '<' else None
+            if inner is not None and inner.text not in KNOWN_TYPES \
+                    and inner.text not in GEO_TYPES:
+                return False
+        elif head.text not in KNOWN_TYPES and head.text not in GEO_TYPES:
+            return False
+        if head.text in GEO_TYPES and ctx in ('prep', 'fpgm', 'top'):
+            return False
+        if kind not in ('prep', 'glyph', 'compute', 'top'):
+            return False
+        if head.text in GEO_TYPES or head.text not in KNOWN_TYPES:
+            return False
+        return True
+
+    def _tape_length_name_scan(self, span, ctx, kind, visible):
+        """Name resolution inside a tape length expression
+        (spec 3.7 E16 item 6, 3.4.3): an undefined identifier
+        is an internal error and outranks the constancy
+        violation, so an undeclared / forward / exited-sibling
+        name in the length is TH010, as in every other
+        ConstExpr context (tokens/metrics/compose/...), not
+        TH044.  A visible name is left to the ConstExpr check
+        (dynamic operand TH044, fn value TH058, tape value
+        TH104, alias member TH014, operator error, ...); a
+        call head is left to TH057/TH065, Tokens.<name> to
+        TH005, and a geometric head (selector base / raw_pt)
+        keeps the context prohibition TH022 priority, so the
+        scan is skipped when one is present.  The caller gates
+        the duplicate-name TH011 priority."""
+        if not self._tape_length_reached(span, ctx, kind):
+            return
+        toks = span['length']
+        for q, t in enumerate(toks):
+            if t.text in SELECTOR_BASES or t.text == 'raw_pt':
+                if q == 0 or toks[q - 1].text != '.':
+                    return
+        q = 0
+        while q < len(toks):
+            t = toks[q]
+            if t.text == 'cast' and q + 1 < len(toks) \
+                    and toks[q + 1].text == '<':
+                # cast<T> type position (incl. cast<tape<...>>):
+                # TH051/TH104 are owned by the ConstExpr check
+                depth = 0
+                q += 1
+                while q < len(toks):
+                    depth += (toks[q].text == '<') \
+                        - (toks[q].text == '>') \
+                        - 2 * (toks[q].text == '>>')
+                    q += 1
+                    if depth == 0:
+                        break
+                continue
+            if t.kind != 'ident':
+                q += 1; continue
+            prev = toks[q - 1].text if q else ''
+            nxt = toks[q + 1].text if q + 1 < len(toks) else ''
+            if prev == '.':
+                q += 1; continue   # member / Tokens.<name>
+            if t.text == 'Tokens':
+                if nxt != '.':
+                    self._sdiag('TH010', t.pos)   # bare Tokens
+                q += 1; continue
+            if t.text in ('ppem', 'true', 'false'):
+                q += 1; continue
+            if visible(t.text):
+                q += 1; continue
+            if nxt == '(':
+                q += 1; continue   # call: TH057/TH065 elsewhere
+            self._sdiag('TH010', t.pos)
+            q += 1
+
     def _tape_decl(self, toks, i, top=False):
         """tape < type , N > name ;  -> next index or None (syntax)."""
         span = self._tape_span(toks, i)
@@ -2063,6 +2152,7 @@ class Compiler:
             self.top_tape_decls.append(
                 (span['name_tok'].text, n, span['name_tok'].pos,
                  span['elem'][0].text if span['elem'] else None))
+            self.top_tape_spans.append((span, toks[i].pos))
         return span['end']
 
     # ---------- strict block scope / shadowing (spec 3.7, 5.5.1) ----------
@@ -2298,12 +2388,91 @@ class Compiler:
             name: decls[-1][1]
             for name, decls in self._tape_length_decls.items()}
 
+    def _revalidate_top_tapes(self):
+        """Top-level tape declarations are parsed (and provisionally
+        length-checked) before token values and the scoped tape
+        registry exist, so a length naming Tokens.const or an
+        earlier tape's .length was over-rejected TH044, an
+        undeclared length name stayed TH044 instead of TH010,
+        and a duplicate / protected top-level tape name was not
+        diagnosed at all.  Re-run the length diagnosis here,
+        after design_stage, with the sequential prep/top
+        visibility of the declaration's textual position
+        (top-level tapes themselves are visible throughout);
+        the provisional parse-time length diagnosis at the tape
+        position is replaced, and the resolved length feeds
+        the tape registry refresh."""
+        spans = getattr(self, 'top_tape_spans', [])
+        if not spans:
+            return
+        # prep/top root declarations with positions, for the
+        # sequential visibility and collision checks
+        root_decls = []   # (name, name_pos)
+        for label, body in self.entries:
+            if label not in ('prep', 'top'):
+                continue
+            depth, paren = 0, 0
+            for i, t in enumerate(body):
+                if t.text == '{':
+                    depth += 1
+                elif t.text == '}':
+                    depth -= 1
+                elif t.text == '(':
+                    paren += 1
+                elif t.text == ')':
+                    paren -= 1
+                elif depth == 0 and paren == 0 \
+                        and t.text in ('var', 'val') \
+                        and i + 1 < len(body) \
+                        and body[i + 1].kind == 'ident':
+                    root_decls.append((body[i + 1].text,
+                                       body[i + 1].pos))
+                elif depth == 0 and paren == 0 and t.text == 'tape':
+                    span = self._tape_span(body, i)
+                    if span:
+                        root_decls.append(
+                            (span['name_tok'].text,
+                             span['name_tok'].pos))
+        root_names = {n for n, _ in root_decls}
+        top_names = [span['name_tok'].text for span, _ in spans]
+        length_codes = {
+            'TH049', 'TH106', 'TH061', 'TH051', 'TH005', 'TH104',
+            'TH023', 'TH038', 'TH024', 'TH059', 'TH016', 'TH057',
+            'TH058', 'TH065', 'TH066', 'TH022', 'TH014', 'TH044',
+            'TH031'}
+        earlier = set()
+        for idx, (span, tpos) in enumerate(spans):
+            name = span['name_tok'].text
+            if name in PROTECTED or name in earlier:
+                self._sdiag('TH011', span['name_tok'].pos)
+            collision = name in PROTECTED or name in self.fns \
+                or name in root_names \
+                or top_names.count(name) > 1
+            earlier.add(name)
+            self.diags = [d for d in self.diags
+                          if not (d.pos == tpos
+                                  and d.code in length_codes)]
+            if not collision:
+                def visible(n, tpos=tpos):
+                    return n in self.fns or n in top_names or any(
+                        rn == n and rpos < tpos
+                        for rn, rpos in root_decls)
+                self._tape_length_name_scan(
+                    span, 'top', 'top', visible)
+            n = self._tape_validate(span, 'top', 'top', tpos)
+            self.top_tapes[idx] = (name, n)
+            self.top_tape_decls[idx] = (
+                name, n, span['name_tok'].pos,
+                span['elem'][0].text if span['elem'] else None)
+        self._refresh_tape_decls()
+
     def scope_stage(self):
         # Top-level namespace: prep-direct + top-level decls share one
         # namespace with fpgm fn names (spec 5.5.1).  fn/glyph bodies
         # see all prep globals regardless of textual block order
         # (they execute after prep); prep itself is sequential.
         self._compute_globals()
+        self._revalidate_top_tapes()
         for name, fn in self.fns.items():
             if name in PROTECTED or name in self._globals:
                 self._sdiag('TH011', fn.pos)
@@ -2504,27 +2673,19 @@ class Compiler:
                     self._sdiag('TH001', t.pos)
                     i += 1; continue
                 name_tok = span['name_tok']
-                # name resolution inside the length expression is
-                # not omitted (3.7 E16 item 6): an ident.length
-                # whose tape was declared earlier but is not
-                # visible here (exited sibling block / another
-                # body) is a block-end reference, TH010.  A
-                # self/forward reference stays TH044 from the
-                # ConstExpr check, and a visible name is left to
-                # that check (dynamic operand TH044).
-                _len = span['length']
-                for _q, _lt in enumerate(_len):
-                    if _lt.kind != 'ident' or _q + 2 >= len(_len) \
-                            or _len[_q + 1].text != '.' \
-                            or _len[_q + 2].text != 'length' \
-                            or (_q and _len[_q - 1].text == '.'):
-                        continue
-                    if visible(_lt.text):
-                        continue
-                    _decls = getattr(self, '_tape_decl_positions',
-                                     {}).get(_lt.text, ())
-                    if any(_dpos < _lt.pos for _dpos in _decls):
-                        self._sdiag('TH010', _lt.pos)
+                # Name resolution inside the length expression
+                # is not omitted (3.7 E16 item 6): an undeclared,
+                # forward, self, or exited-sibling-block name is
+                # TH010, outranking the constancy violation
+                # TH044 (3.4.3 internal-error priority), as in
+                # the other ConstExpr contexts.  A duplicate /
+                # protected declaration name keeps its TH011
+                # priority over the length contents (3.7 item 2
+                # analogue), so the scan is gated on it.
+                if name_tok.text not in PROTECTED \
+                        and not visible(name_tok.text):
+                    self._tape_length_name_scan(
+                        span, ctx, frames[-1][1], visible)
                 self._tape_validate(span, ctx, frames[-1][1], t.pos)
                 if name_tok.text in PROTECTED or visible(name_tok.text):
                     self._sdiag('TH011', name_tok.pos)

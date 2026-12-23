@@ -10109,6 +10109,11 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # 実体化で None が置き換わる前に捕捉する。欠落を含む
     # 全判定は対判定の直後で行う)。
     mp._check_required_tables(font, entities_only=True)
+    # compiler103: 任意テーブルの実体 None も TH070 とする
+    # (従来は GSUB 等が受理され保存時に未捕捉例外、prep・
+    # DSIG 等は本経路で未捕捉 KeyError となった。実体化で
+    # None が置き換わる前に捕捉する)。
+    mp._check_table_entities(font)
     # compiler75 (統合): numGlyphs の形不正・実態不整合は
     # getGlyphOrder より前に TH070 とする (従来は形不正だけ
     # 未捕捉例外が残っていた)。

@@ -257,9 +257,9 @@ expect('r08-tape-range-big', 'prep { tape<int, 65535> t; }',
 expect('r08-tape-internal',
        'prep { tape<int, 2.funits * 2.funits> t; }', ['TH104'])
 expect('r08-tape-self-length', 'prep { tape<int, t.length> t; }',
-       ['TH044'])
+       ['TH010'])  # compiler103
 expect('r08-tape-forward-length',
-       'prep { tape<int, a.length> b; tape<int, 4> a; }', ['TH044'])
+       'prep { tape<int, a.length> b; tape<int, 4> a; }', ['TH010'])  # compiler103
 
 # ===== row 9: Contour[expr]
 CONT = 'Contour[%s].Extremes.Top.AlignToGrid(); '

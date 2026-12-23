@@ -281,7 +281,7 @@ expect('stab-select-unknown',
        ' interval = 1.frames; select = Foo; }' + G, ['TH001'])
 expect('unsafe-flag-unknown',
        'glyph("A") { unsafe(Foo) { var x = 1; }' + G, ['TH012'])
-expect('tape-len-cap', 'tape<int, Foo> t;', ['TH044'])
+expect('tape-len-cap', 'tape<int, Foo> t;', ['TH010'])  # compiler103: 未宣言名はTH010
 expect('type-annot-cap', 'prep { var y: Foo = 1; }', ['TH051'])
 expect('cast-cap', 'prep { var y = cast<Foo>(1); }', ['TH051'])
 expect('fn-param-type-cap',

@@ -693,6 +693,61 @@ def _check_required_tables(font: TTFont,
                 "構造として読めない")
 
 
+# 実体 None の文面・判定を既に持つテーブル (必須8件は
+# _check_required_tables、kern・gasp・name・OS/2・hhea/vhea は
+# compiler96〜100 の個別判定)。compiler103 の任意テーブル
+# 判定ではこれらを除き、既存文面を変えない。
+_TABLE_ENTITY_NONE_HANDLED = frozenset(REQUIRED_TABLES) | {
+    "kern", "gasp", "name", "OS/2", "hhea", "vhea"}
+
+
+def _check_table_entities(font: TTFont) -> None:
+    """任意テーブルの実体 None を TH070 で止める (compiler103)。
+
+    compiler102 が必須テーブルの実体 None を全入口化したが、
+    任意テーブル (DSIG・GDEF・GSUB・GPOS・prep・fpgm・
+    cvt・FFTM 等) の実体 None は残っていた。実測 (是正前、
+    3グリフ合成フォントの構築形と DejaVuSans の reader
+    残存形・lazy 形): GSUB・GPOS・GDEF・FFTM 等の None は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存時に未捕捉 AttributeError となった。
+    prep・fpgm・cvt の None は構築形で plan_bases・
+    make_plan・apply_modify・generate_payload が未捕捉
+    KeyError、reader 残存形・lazy 形では入口内で生バイト列
+    から黙って復活して受理された (実体化の有無で結果が
+    変わる)。DSIG の None は make_plan・apply_modify・
+    generate_payload が未捕捉 KeyError、plan_bases・
+    program_from_source は受理した。欠けた実体は他の
+    テーブルから一意に定まらず、落とせば保持テーブルが
+    黙って消えるため、必須テーブル (compiler102)・
+    kern〜hhea (compiler96〜100) と同じ既存コード TH070
+    (新規診断なし) で部分変更前に止める。
+
+    判定は open_input・plan_bases・make_plan・
+    apply_modify (modify_file は open_input 経由)・
+    generate_payload・program_from_source の全入口で、
+    実体化・DSIG 判定で None が置き換わる・未捕捉例外に
+    なる前に行う。必須テーブルと個別判定済みテーブルは
+    既存文面を維持するため本判定では除く (そちらの判定が
+    同じ入口群で TH070 とする)。lazy 未実体化 (tables に
+    項目が無い形)・stub 辞書形 (値 None が存在を表す形)・
+    extract_outline・cap_height_ref の対象限定受理は
+    維持する。正常入力バイトは不変である。
+    """
+    if isinstance(font, dict):
+        return    # stub 辞書形は値 None が存在を表す既存境界
+    tables = getattr(font, "tables", None)
+    if not isinstance(tables, dict):
+        return
+    for tag, table in list(tables.items()):
+        if table is None and tag not in _TABLE_ENTITY_NONE_HANDLED:
+            raise ModifyError(
+                TH070,
+                f"テーブル {tag} の実体が None で"
+                "構造として読めない")
+
+
 def _check_units_per_em(font: TTFont) -> int:
     """head.unitsPerEm の形・範囲の不正を TH070 で止める
     (compiler69)。
@@ -6586,6 +6641,9 @@ def open_input(path: str | Path,
                         "非対応")
             break
     _check_required_tables(font)
+    # compiler103: 任意テーブルの実体 None も TH070 とする
+    # (本経路は lazy のため通常は無操作)。
+    _check_table_entities(font)
     # compiler74: head 他欄の形・範囲と生 head 長の不正も
     # 全入口共通の判定 (head を実体化する後段の検査より先に
     # 行う。本経路でも従来は未捕捉例外・不正値出力だった)。
@@ -10525,6 +10583,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 例外となった。実体化で None が置き換わる前に捕捉する。
     # 欠落を含む全判定は対判定の直後で行う)。
     _check_required_tables(font, entities_only=True)
+    # compiler103: 任意テーブルの実体 None も TH070 とする
+    # (従来は GSUB 等が全入口を受理し保存時に未捕捉例外、
+    # prep 等は構築形で未捕捉 KeyError・reader 残存形で
+    # 黙って復活した。実体化前に捕捉する)。
+    _check_table_entities(font)
     # compiler74: head 他欄の形・範囲の不正も TH070 とする
     # (head を実体化する unitsPerEm 検査より先に行う)。
     _check_head_other_fields(font)
@@ -10704,6 +10767,12 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
 def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # compiler91: 容器宣言不整合も入力受付と同じく TH070。
     _check_container_declaration(font)
+    # compiler103: 任意テーブルの実体 None も TH070 とする
+    # (DSIG の None は直後の DSIG 判定で未捕捉 KeyError と
+    # なっていたため、その前に捕捉する。必須テーブルの
+    # 実体 None は他入口と同じく先に判定する)。
+    _check_required_tables(font, entities_only=True)
+    _check_table_entities(font)
     # 実署名 DSIG は入力受付 (open_input) と同じく TH070。直接
     # TTFont を渡す経路でも無効署名を保持出力しない (compiler25)。
     _check_dsig_font(font)
@@ -11122,6 +11191,12 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # せず (TH070、compiler25)、輪郭数0グリフへの命令を黙って
     # 落とさない (TH069)。変更を始める前に判定し、部分変更を
     # 残さない。keep の対象指定競合 (TH073) も同じ理由で先に判定する。
+    # compiler103: 任意テーブルの実体 None も部分変更前に
+    # TH070 とする (DSIG の None は DSIG 判定で未捕捉
+    # KeyError となっていたため、その前に捕捉する。必須
+    # テーブルの実体 None は他入口と同じく先に判定する)。
+    _check_required_tables(font, entities_only=True)
+    _check_table_entities(font)
     _check_dsig_font(font)
     # compiler66: make_plan 後・make_plan を経ない直接呼び出し
     # でも必須テーブル欠落を部分変更前に TH070 とする。

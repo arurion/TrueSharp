@@ -339,17 +339,17 @@ def main() -> int:
         expect(f'幾何void {name}; {code}', src, [code])
 
     # --- 残FAIL境界 (対象外、現状固定) ---
-    expect('残FAIL tape長 未宣言 zz==zz; TH044',
-           tapelen('', 'zz == zz'), ['TH044'])
-    expect('残FAIL tape長 前方参照 x px; TH044',
+    expect('compiler103是正 tape長 未宣言 zz==zz; TH010',
+           tapelen('', 'zz == zz'), ['TH010'])
+    expect('compiler103是正 tape長 前方参照 x px; TH010',
            tapelen('', 'x == 1').replace(
                'tape<int, x == 1> a;',
                'tape<int, x == 1> a; var x: px = 1.px;'),
-           ['TH044'])
-    expect('残FAIL tape長 兄弟ブロック x px; TH044',
+           ['TH010'])
+    expect('compiler103是正 tape長 兄弟ブロック x px; TH010',
            f'glyph("A") {{ compute '
            f'{{ if (ppem > 8) {{ var x: px = 1.px; }} '
-           f'tape<int, x == 1> a; }} {ALIGN} }}', ['TH044'])
+           f'tape<int, x == 1> a; }} {ALIGN} }}', ['TH010'])
 
     # --- 正常入力バイト不変 (是正前実測ハッシュ) ---
     for name, src, want in (

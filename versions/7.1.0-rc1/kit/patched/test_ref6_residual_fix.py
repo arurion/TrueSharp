@@ -86,13 +86,13 @@ expect('e14-prep-tape-in-metrics-ok',
        'prep { tape<int, 4> t; } ' + GA +
        ' metrics("A") { advance = 2000.funits + '
        'cast<funits>(t.length); }', [])
-expect('e14-self-tape-length-th044',
+expect('e14-self-tape-length-th010',
        'glyph("A") { ' + AL +
-       'compute { tape<int, t.length> t; } }', ['TH044'])
-expect('e14-forward-tape-length-th044',
+       'compute { tape<int, t.length> t; } }', ['TH010'])  # compiler103
+expect('e14-forward-tape-length-th010',
        'glyph("A") { ' + AL +
        'compute { tape<int, u.length> t; tape<int, 4> u; } }',
-       ['TH044'])
+       ['TH010'])  # compiler103
 
 # ===== E14-2 unannotated global var internal type error =====
 for name, decl in [

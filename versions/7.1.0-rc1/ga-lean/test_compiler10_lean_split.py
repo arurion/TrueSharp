@@ -1109,7 +1109,7 @@ def main():
     # is the spec-hash lines only).  Pins follow
     # measured values; no expectation is loosened.
     assert report["main_sha256"] == (
-        "a5432596215b8ac2c5397ee0c2c40e92c0e991f19bd206f8510a8059f2faab23")
+        "1a394ea3c69bc72907fae51236fe18a5cf86b2aeb94e4d2eba78cc724d62eb6a")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

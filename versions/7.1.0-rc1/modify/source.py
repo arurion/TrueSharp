@@ -681,6 +681,11 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # 実体化で None が置き換わる前に捕捉する。欠落を含む
     # 全判定は対判定の直後で行う)。
     mp._check_required_tables(font, entities_only=True)
+    # compiler103: 任意テーブルの実体 None も TH070 とする
+    # (従来は GSUB・DSIG 等が本経路を受理し、保存時に
+    # 未捕捉例外となった。実体化で None が置き換わる前に
+    # 捕捉する)。
+    mp._check_table_entities(font)
     # compiler74: 直接 TTFont の head 他欄の形・範囲の不正も
     # 同様に TH070 とする (head を実体化する unitsPerEm
     # 検査より先に行う)。
