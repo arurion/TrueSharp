@@ -672,6 +672,9 @@ def _entry_states(config, src: str) -> dict:
 
 
 def program_from_source(font, src: str, config=None) -> gen.Program:
+    # compiler91: flavor・sfntVersion 等の容器宣言不整合は
+    # 非対応容器の出力・未捕捉例外になるため TH070 とする。
+    mp._check_container_declaration(font)
     # compiler74: 直接 TTFont の head 他欄の形・範囲の不正も
     # 同様に TH070 とする (head を実体化する unitsPerEm
     # 検査より先に行う)。

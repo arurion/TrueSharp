@@ -1338,8 +1338,9 @@ class Compiler:
         # since compiler90 that proof also carries to a
         # following block every reaching path passes the
         # CLEAR block to reach (same structure path or
-        # entering if/else only, no plain call between;
-        # see _asm_depth_carryover).
+        # entering if/else only, and no plain call between
+        # other than to a transitively asm-free fn since
+        # compiler91; see _asm_depth_carryover).
         depth_map = entry_states.get('depth') or {}
         self.depth_exact = {
             ctx: bool(depth_map.get(
@@ -8059,7 +8060,8 @@ class Compiler:
         return capture['entry']
 
     @staticmethod
-    def _asm_depth_carryover(body, path, span, prev):
+    def _asm_depth_carryover(body, path, span, prev,
+                             neutral_fns=()):
         """Whether the preceding asm block proves the exact
         physical stack depth at this block's entry
         (compiler90).
@@ -8101,9 +8103,23 @@ class Compiler:
           (they do not execute in the Phase 3 stream);
         - the tokens between the blocks contain no plain
           call (an ident followed by '(' not preceded by
-          '.'): a callee may CLEAR or leak under
-          AllowStackGlitch, so its return depth is not the
-          caller's tracked residual.  Method calls
+          '.') other than a call to a transitively
+          asm-free fn (compiler91, neutral_fns: a declared
+          fn that neither contains asm nor calls, directly
+          or transitively, a fn that does -- the asm_fns
+          closure of stab_asm_stage).  Such a callee is
+          generated scalar code only, whose call/return
+          is depth-neutral on every returning path (the
+          same invariant the gap scalar statements rely
+          on; a non-returning path does not reach this
+          block), so the tracked residual survives it.
+          Any other plain call still breaks the proof: an
+          asm-containing or asm-calling callee may CLEAR
+          or leak under AllowStackGlitch, and a name that
+          is not a declared fn (a kept Modify fpgm fn, a
+          builtin, an undefined or shadowed name) has no
+          proven body here, so its return depth is not
+          the caller's tracked residual.  Method calls
           (geometry selectors, Phase 2 and depth-neutral),
           structure headers and scalar statements are
           depth-neutral on every fallthrough path, and
@@ -8136,7 +8152,8 @@ class Compiler:
             if tok.kind == 'ident' \
                     and i + 1 < len(gap) \
                     and gap[i + 1].text == '(' \
-                    and (i == 0 or gap[i - 1].text != '.'):
+                    and (i == 0 or gap[i - 1].text != '.') \
+                    and tok.text not in neutral_fns:
                 return False
         return True
 
@@ -8209,10 +8226,16 @@ class Compiler:
                 # block (compiler90; see _asm_depth_carryover),
                 # captured before _asm_block_entry records this
                 # block's structure entries in the same record.
+                # compiler91: a gap call to a transitively
+                # asm-free declared fn (not in the asm_fns
+                # closure) is depth-neutral and keeps the
+                # proof; every other plain call breaks it.
                 depth_exact_block = self.depth_exact.get(
                     ctx, False) or self._asm_depth_carryover(
                         body, path, span,
-                        self._asm_state.get(rkey))
+                        self._asm_state.get(rkey),
+                        neutral_fns=set(self.fns)
+                        - set(asm_fns))
                 # Loop/ZP entry state proven from the preceding
                 # block in this context (compiler30; formerly
                 # every block restarted at loop=1/ZP=[1,1,1]).

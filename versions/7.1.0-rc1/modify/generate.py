@@ -271,7 +271,10 @@ def _check_post_num_glyphs_raw(font) -> None:
     寄せるため委譲だけを行う (コード・文面は同一、既存
     TH070・新規診断なし)。reader が無い構築形、実体化後に
     formatType 自体を変えた形、WOFF 等の flavor 形、生 post が
-    読めない形は証明できないため判定しない (残FAIL)。
+    読めない形は本判定では証明できないため判定しない
+    (flavor・sfntVersion の容器宣言自体は compiler91 で
+    Modify 全入口が TH070 とし、extract_outline・
+    cap_height_ref の WOFF 既存受理だけが残る)。
     正常入力の生成バイトは不変で、post を実体化しない。
     """
     try:
@@ -10094,6 +10097,11 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
         raise GenerateError(
             mp.TH073, f"font {font!r} は TTFont でなければならない")
     _validate_config(config)
+    # compiler91: flavor・sfntVersion 等の容器宣言不整合は
+    # 非対応容器の出力・未捕捉例外になるため TH070 とする
+    # (extract_outline・cap_height_ref の WOFF 既存受理は
+    # 対象外で維持する)。
+    mp._check_container_declaration(font)
     # compiler75 (統合): numGlyphs の形不正・実態不整合は
     # getGlyphOrder より前に TH070 とする (従来は形不正だけ
     # 未捕捉例外が残っていた)。

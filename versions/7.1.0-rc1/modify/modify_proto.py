@@ -532,6 +532,93 @@ def _check_dsig_font(font: TTFont) -> None:
     _check_dsig_raw(font["DSIG"].compile(font))
 
 
+def _check_container_declaration(font: TTFont) -> None:
+    """容器宣言 (flavor・flavorData・sfntVersion) の不整合を
+    TH070 で止める (compiler91 系統A)。
+
+    ファイル経路 (open_input) は従来から WOFF/WOFF2・TTC・
+    CFF (OTTO)・未知 sfnt を TH070 としていたが、直接 TTFont
+    では容器宣言を検証していなかった。実測 (是正前、3グリフ
+    合成フォントを全テーブル実体化した構築形・読込後に宣言
+    だけ書き換えた形): flavor='woff'/'woff2' は plan_bases・
+    make_plan・apply_modify・generate_payload・
+    program_from_source の全入口を素通りし、保存すると
+    非対応容器 WOFF/WOFF2 の出力が黙って生成された。
+    flavor='xyz'・1・True は保存時に未捕捉 AssertionError、
+    flavor=''・False は黙って通常容器へ正規化された。
+    flavor=None でも flavorData が残る形 (WOFF 読込後に
+    flavor だけ消した形を含む) はメタデータ等が保存時に
+    黙って落ちた。sfntVersion='OTTO' は glyf テーブルを
+    持つまま CFF 容器として出力され再入力で TH070 になる
+    壊れた出力となり、'ttcf'・'XXXX'・None・属性欠落は
+    保存時に未捕捉例外となった。実 WOFF/WOFF2 ファイルを
+    読んで実体化した形は従来も loca 生判定の TH070 で
+    止まっていたが、診断が容器でなく loca の不整合を
+    指していた。
+
+    Modify の対応容器は通常 sfnt (SUPPORTED_SFNT) のみで
+    あり、flavor 付き容器への変換・メタデータの破棄・
+    sfntVersion の書き換えは入力の黙った変換になるため、
+    修復・変換して継続せず構造として読めない入力として
+    既存コード TH070 (新規診断なし、WOFF/WOFF2・TTC・
+    OTTO は open_input と同じ文面) で止める。判定は
+    open_input・plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口冒頭で、
+    部分変更前に行う (make_plan 後に書き換えられた形や
+    make_plan を経ない直接 apply_modify でも止める)。
+    一方、輪郭抽出・CapHeight 参照 (generate.extract_outline・
+    cap_height_ref) は WOFF 読込形の既存受理を維持する
+    ため本判定の対象外とし、そちらでは呼ばない。flavor と
+    flavorData の両方を消した WOFF 由来形や sfntVersion を
+    対応値へ書き換えた形は通常容器の構築形と区別できず
+    残FAILとする。正常入力 (flavor・flavorData とも None、
+    sfntVersion が SUPPORTED_SFNT) の生成バイトは不変で
+    ある。
+    """
+    missing = object()
+    flavor = getattr(font, "flavor", missing)
+    if flavor is missing:
+        raise ModifyError(
+            TH070, "flavor がなく容器宣言が読めず"
+            "構造として読めない")
+    if flavor in ("woff", "woff2"):
+        raise ModifyError(TH070, "WOFF/WOFF2 は非対応")
+    if flavor is not None:
+        raise ModifyError(
+            TH070,
+            f"flavor={flavor!r} が不正 "
+            "(None でなければならない。flavor 付き容器は"
+            "非対応)")
+    flavor_data = getattr(font, "flavorData", missing)
+    if flavor_data is missing:
+        raise ModifyError(
+            TH070, "flavorData がなく容器宣言が読めず"
+            "構造として読めない")
+    if flavor_data is not None:
+        raise ModifyError(
+            TH070,
+            "flavor=None なのに flavorData が残っており"
+            "保存時にメタデータ等が黙って落ちるため"
+            "構造として読めない")
+    sfnt_version = getattr(font, "sfntVersion", missing)
+    if sfnt_version is missing:
+        raise ModifyError(
+            TH070, "sfntVersion がなく容器宣言が読めず"
+            "構造として読めない")
+    if sfnt_version == "ttcf":
+        raise ModifyError(
+            TH070, "TTC (フォントコレクション) は非対応")
+    if sfnt_version == "OTTO":
+        raise ModifyError(TH070, "CFF 輪郭 (OTTO) は非対応")
+    if not isinstance(sfnt_version, str) \
+            or sfnt_version not in SUPPORTED_SFNT:
+        raise ModifyError(
+            TH070,
+            f"sfntVersion={sfnt_version!r} が不正 "
+            "(対応する sfnt バージョンでなければ"
+            "ならない)")
+
+
 def _check_required_tables(font: TTFont) -> None:
     """必須テーブル全般の欠落を TH070 で止める (compiler66)。
 
@@ -2569,7 +2656,10 @@ def _check_post_raw_reader(font: TTFont) -> None:
     compiler90 で _check_post_content が TH070 とする
     (実体化済み属性が正常形と一致する形と形式3.0 への
     変更形は区別できず残FAIL、既存受理維持)。WOFF 等の
-    flavor 形、生 post が読めない形も判定しない。
+    flavor 形、生 post が読めない形も本判定では判定しない
+    (flavor・sfntVersion の容器宣言自体は compiler91 で
+    _check_container_declaration が Modify 全入口で TH070
+    とし、抽出・CapHeight の WOFF 既存受理だけが残る)。
     正常入力では生宣言・内容が
     一致するため何もせず、生成バイトは不変である。post を
     実体化せず reader 位置も戻す。
@@ -4485,6 +4575,10 @@ def open_input(path: str | Path,
                       recalcTimestamp=False)  # head.created/modified 保持 (B13)
     except Exception as e:
         raise ModifyError(TH070, f"sfnt 構造が読めない: {e}") from e
+    # compiler91: 容器宣言 (flavor・flavorData・sfntVersion) も
+    # 全入口共通の判定 (本経路はファイル署名で判定済みのため
+    # 通常は無操作)。
+    _check_container_declaration(font)
     for tag in UNSUPPORTED_TAGS:
         if tag in font:
             raise ModifyError(TH070, f"{tag.strip()} テーブルを持つフォントは非対応")
@@ -8416,6 +8510,9 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     """資源量に依らないベース確定 (モード検証・BaseFDEF/BaseCVT/
     BaseStorage・stab スロット)。生成側が Storage 割当計画を
     BaseStorage オフセット付きで作るために、生成前に呼ぶ。"""
+    # compiler91: flavor・sfntVersion 等の容器宣言不整合は
+    # 非対応容器の出力・未捕捉例外になるため冒頭で TH070。
+    _check_container_declaration(font)
     modes = {c: config.component_mode(c)
              for c in ("fpgm", "prep", "cvt", "glyph_instr", "gasp")}
     for c, m in modes.items():
@@ -8557,6 +8654,8 @@ def _check_zero_contour_glyph_instr(font: TTFont, mode: str,
 
 
 def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
+    # compiler91: 容器宣言不整合も入力受付と同じく TH070。
+    _check_container_declaration(font)
     # 実署名 DSIG は入力受付 (open_input) と同じく TH070。直接
     # TTFont を渡す経路でも無効署名を保持出力しない (compiler25)。
     _check_dsig_font(font)
@@ -8916,6 +9015,9 @@ def _remove_zero_contour_preservation(glyph) -> None:
 def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
                  plan: Plan) -> None:
     """font を破壊的に変更する (入力ファイル自体は開き直しで保護される)。"""
+    # compiler91: make_plan 後・make_plan を経ない直接呼び出し
+    # でも容器宣言不整合を部分変更前に TH070 とする。
+    _check_container_declaration(font)
     modes = plan.modes
 
     # make_plan を経ない直接呼び出しでも、実署名 DSIG を保持出力

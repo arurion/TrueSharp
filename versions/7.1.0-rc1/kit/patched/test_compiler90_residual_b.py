@@ -152,15 +152,21 @@ def main() -> int:
               + ' ' + DEPTH_SHC), ['TH108'])
 
     # --- gap・直前ブロック境界 ---
-    expect('fn CLEAR; gap通常呼出; DEPTH は TH108',
-           'fpgm { fn g() -> int { return 1; } '
+    # compiler91 追随: gap の推移的 asm-free 呼出は深度
+    # 中立として引き継ぐようになった (閉じた対象そのもの。
+    # test_compiler91_residual_b.py で固定) ため、ここでは
+    # asm を含む被呼出先で証明を切る境界を維持する。
+    expect('fn CLEAR; gap asm含む通常呼出; DEPTH は TH108',
+           'fpgm { fn g() -> int { '
+           + asm('PUSHB[0] 0; POP[];') + ' return 1; } '
            'fn f() -> int { ' + CLEAR
            + ' var y: int = g(); ' + DEPTH_SHC
            + ' return 0; } } glyph("A") { compute '
            '{ var x: int = 1 + 2 + f(); } ' + ALIGN + ' }',
            ['TH108'])
-    expect('fn CLEAR; gap短絡呼出; DEPTH は TH108',
-           'fpgm { fn g() -> int { return 1; } '
+    expect('fn CLEAR; gap asm含む短絡呼出; DEPTH は TH108',
+           'fpgm { fn g() -> int { '
+           + asm('PUSHB[0] 0; POP[];') + ' return 1; } '
            'fn f() -> int { ' + CLEAR
            + ' var y: bool = true || g() == 1; ' + DEPTH_SHC
            + ' return 0; } } glyph("A") { compute '
