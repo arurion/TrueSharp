@@ -8334,10 +8334,42 @@ class Compiler:
         which proves the depth again), so the residual is
         the physical depth at the merge.  A chain with no
         final else (the all-false path reaches the merge
-        unproven), an arm with no proving block, a nested
-        `else { if ... }` form whose merge is not at this
-        block's path, and a merge out of a loop keep the
-        former verdict.
+        unproven), an arm with no proving block, and a
+        merge out of a loop keep the former verdict.
+
+        compiler94 makes the arm proof recursive, for a
+        nested merge: formerly
+        `if { asm { CLEAR[]; } } else { if { asm { CLEAR[]; } }`
+        `else { asm { CLEAR[]; } } }` followed by
+        `asm { DEPTH[]; SHC[0]; }` in a fn was TH108 although
+        every path reaching the outer merge ran a CLEAR (the
+        outer else arm held no direct proving block, only
+        the inner merge), and an else-if arm whose only
+        proof was such a nested merge was likewise excluded.
+        An arm now proves the exact depth at its exit when
+        either it meets the compiler92/93 direct condition,
+        or its body contains, directly in the arm, an
+        if/else statement (or else-if chain) whose every
+        arm recursively proves it, with no asm block in the
+        arm after that statement's merge and a neutral tail
+        from the merge to the arm end.  A statement directly
+        in the arm is reached on every fallthrough path
+        through the arm (a return/break/continue before it
+        does not reach the merge; a statement inside a
+        while/for or when/stab/compose structure is not
+        directly in the arm and does not count), and its
+        headers are evaluated before its arms prove the
+        depth again, so the residual is the physical depth
+        at the arm exit.  The merge carried over is the
+        statement directly under a common prefix of the
+        preceding block's path and this block's path, this
+        block entering only if/else structures from that
+        prefix, with a neutral gap from the statement's
+        merge to this block; entering a while/for, leaving
+        a loop, a statement with no final else, an arm with
+        no proving block or nested merge, and a non-neutral
+        call in an arm tail or the gap keep the former
+        verdict.
 
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
@@ -8371,80 +8403,176 @@ class Compiler:
 
         if enters_if_else(prev_path):
             return gap_neutral(body[prev_span[1]:span[0]])
-        # compiler92/93: both-branch / else-if chain merge
-        # (see docstring).
-        if not prev_path or prev_path[-1][0] != 'else' \
-                or residual is None:
+        # compiler92/93/94: both-branch / else-if chain /
+        # nested merge (see docstring).
+        if residual is None or not prev_path:
             return False
-        parent = prev_path[:-1]
-        if not enters_if_else(parent):
-            return False
-        # Walk the chain back from the final else: each
-        # link is a then branch whose closing brace sits
-        # immediately before its `else`, and an `else`
-        # immediately before the next `if` continues the
-        # chain to the preceding arm.  A plain if/else is
-        # the one-link case.  The arms are the then
-        # elements in source order plus the final else.
-        arms = []
-        else_element = prev_path[-1]
-        while True:
-            if_element = cls._asm_corresponding_if(
-                body, else_element)
-            if if_element is None:
-                return False
-            then_span = cls._asm_structure_span(
-                body, if_element)
-            if then_span is None \
-                    or then_span[1] != else_element[1]:
-                return False
-            arms.append((if_element, then_span))
-            if if_element[1] > 0 \
-                    and body[if_element[1] - 1].text == 'else':
-                else_element = ('else', if_element[1] - 1)
-                continue
-            break
-        arms.reverse()
-        else_span = cls._asm_structure_span(
-            body, prev_path[-1])
-        if else_span is None \
-                or not (else_span[0] < prev_span[0]
-                        and prev_span[1] <= else_span[1]):
-            return False
-        arms.append((prev_path[-1], else_span))
         history = [entry for entry
                    in prev.get('depth_blocks') or ()
                    if entry[0] is body]
-        for element, arm_span in arms:
-            arm_path = parent + (element,)
+
+        def statement_arms(element):
+            """(arms, merge_end) of the if/else statement or
+            else-if chain one of whose arm elements (a then
+            'if' or an 'else') is element, arms in source
+            order as (element, span) with the final else
+            last, or None when there is no final else or a
+            link does not parse.  A plain if/else is the
+            one-link case."""
+            el = element
+            while True:
+                if el[0] == 'else':
+                    if el[1] + 1 < len(body) \
+                            and body[el[1] + 1].text == 'if':
+                        el = ('if', el[1] + 1)
+                        continue
+                    else_element = el
+                    break
+                then_span = cls._asm_structure_span(body, el)
+                if then_span is None \
+                        or then_span[1] >= len(body) \
+                        or body[then_span[1]].text != 'else':
+                    return None
+                el = ('else', then_span[1])
+            arms = []
+            cur_else = else_element
+            while True:
+                if_element = cls._asm_corresponding_if(
+                    body, cur_else)
+                if if_element is None:
+                    return None
+                then_span = cls._asm_structure_span(
+                    body, if_element)
+                if then_span is None \
+                        or then_span[1] != cur_else[1]:
+                    return None
+                arms.append((if_element, then_span))
+                if if_element[1] > 0 \
+                        and body[if_element[1] - 1].text \
+                        == 'else':
+                    cur_else = ('else', if_element[1] - 1)
+                    continue
+                break
+            arms.reverse()
+            else_span = cls._asm_structure_span(
+                body, else_element)
+            if else_span is None:
+                return None
+            arms.append((else_element, else_span))
+            return arms, else_span[1]
+
+        arm_memo = {}
+
+        def prove_arm(arm_path, arm_span):
+            """Whether every fallthrough path through the
+            arm leaves the physical depth at the tracked
+            residual (compiler92/93 direct block, or a
+            nested merge directly in the arm, compiler94)."""
+            key = (arm_path, arm_span)
+            if key in arm_memo:
+                return arm_memo[key]
+            arm_memo[key] = False
+            result = False
             direct = [entry for entry in history
                       if entry[1] == arm_path]
-            if not direct:
-                return False
-            _b, _p, block_span, block_exit, block_final = \
-                max(direct, key=lambda entry: entry[2][0])
-            if not block_exit or block_final != residual \
-                    or not (arm_span[0] < block_span[0]
-                            and block_span[1] <= arm_span[1]):
-                return False
-            # No asm block after the proving one in the
-            # arm (a deeper one could move the depth on
-            # the paths that run it), and the final else
-            # proving block is the preceding block itself.
-            if any(entry[1][:len(arm_path)] == arm_path
-                   and entry[2][0] > block_span[0]
+            if direct:
+                _b, _p, block_span, block_exit, \
+                    block_final = max(
+                        direct,
+                        key=lambda entry: entry[2][0])
+                # No asm block after the proving one in
+                # the arm (a deeper one could move the
+                # depth on the paths that run it), and a
+                # neutral tail to the arm end.
+                if block_exit and block_final == residual \
+                        and arm_span[0] < block_span[0] \
+                        and block_span[1] <= arm_span[1] \
+                        and not any(
+                            entry[1][:len(arm_path)]
+                            == arm_path
+                            and entry[2][0] > block_span[0]
+                            for entry in history) \
+                        and gap_neutral(body[
+                            block_span[1]:arm_span[1] - 1]):
+                    result = True
+            if not result:
+                seen = set()
+                for entry in history:
+                    entry_path = entry[1]
+                    if len(entry_path) <= len(arm_path) \
+                            or entry_path[:len(arm_path)] \
+                            != arm_path:
+                        continue
+                    element = entry_path[len(arm_path)]
+                    if element[0] not in ('if', 'else'):
+                        continue
+                    stmt = statement_arms(element)
+                    if stmt is None:
+                        continue
+                    arms, merge_end = stmt
+                    if merge_end in seen:
+                        continue
+                    seen.add(merge_end)
+                    # The nested statement sits directly in
+                    # the arm, no asm block in the arm
+                    # follows its merge, and the tail from
+                    # the merge to the arm end is neutral.
+                    if not (arm_span[0] < arms[0][0][1]
+                            and merge_end
+                            <= arm_span[1] - 1):
+                        continue
+                    if any(entry[1][:len(arm_path)]
+                           == arm_path
+                           and entry[2][0] >= merge_end
+                           for entry in history):
+                        continue
+                    if not gap_neutral(body[
+                            merge_end:arm_span[1] - 1]):
+                        continue
+                    if all(prove_arm(
+                            arm_path + (el,), el_span)
+                            for el, el_span in arms):
+                        result = True
+                        break
+            arm_memo[key] = result
+            return result
+
+        # The merge carried over is the statement directly
+        # under a common prefix of the preceding block's
+        # path and this block's path (innermost first),
+        # this block entering only if/else structures from
+        # that prefix.  A merge out of a loop has a
+        # while/for as the first exited element and never
+        # matches.
+        for k in range(min(len(path), len(prev_path) - 1),
+                       -1, -1):
+            base = path[:k]
+            if prev_path[:k] != base \
+                    or not enters_if_else(base):
+                continue
+            element = prev_path[k]
+            if element[0] not in ('if', 'else'):
+                continue
+            stmt = statement_arms(element)
+            if stmt is None:
+                continue
+            arms, merge_end = stmt
+            if merge_end > span[0] \
+                    or not (arms[0][0][1] <= prev_span[0]
+                            and prev_span[1] <= merge_end):
+                continue
+            # No asm block between the merge and this block
+            # (it would be the preceding block instead) and
+            # a neutral gap, entered headers included.
+            if any(merge_end <= entry[2][0] < span[0]
                    for entry in history):
-                return False
-            if element == prev_path[-1]:
-                if block_span != prev_span:
-                    return False
-                if not gap_neutral(
-                        body[prev_span[1]:span[0]]):
-                    return False
-            elif not gap_neutral(
-                    body[block_span[1]:arm_span[1] - 1]):
-                return False
-        return True
+                continue
+            if not gap_neutral(body[merge_end:span[0]]):
+                continue
+            if all(prove_arm(base + (el,), el_span)
+                   for el, el_span in arms):
+                return True
+        return False
 
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
@@ -8521,11 +8649,12 @@ class Compiler:
                 # asm-free declared fn (not in the asm_fns
                 # closure) is depth-neutral and keeps the
                 # proof; every other plain call breaks it.
-                # compiler92/93: an if/else merge (or an
+                # compiler92/93/94: an if/else merge (or an
                 # else-if chain) whose every arm ends in an
-                # exact balanced block at this residual also
-                # keeps it (the block history in the record
-                # proves the then arms).
+                # exact balanced block at this residual, or
+                # in a nested merge that recursively proves
+                # it, also keeps it (the block history in
+                # the record proves the then arms).
                 depth_exact_block = self.depth_exact.get(
                     ctx, False) or self._asm_depth_carryover(
                         body, path, span,

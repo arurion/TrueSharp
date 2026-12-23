@@ -155,8 +155,10 @@ def main() -> int:
            fn('if (true) { var a: int = 1; } '
               f'else if (true) {{ {CLEAR} }} '
               f'else {{ {CLEAR} }} ' + DEPTH_SHC), ['TH108'])
-    expect('fn 入れ子両枝CLEARのみ; 外側合流DEPTH は TH108',
-           fn(f'if (true) {{ if (true) {{ {CLEAR} }} '
+    # 入れ子合流のみ腕は compiler94 で受理へ移ったため、
+    # 内側スカラー枝の境界へ寄せる (期待緩和ではない)。
+    expect('fn 入れ子内側スカラー; 外側合流DEPTH は TH108',
+           fn('if (true) { if (true) { var a: int = 1; } '
               f'else {{ {CLEAR} }} }} else {{ {CLEAR} }} '
               + DEPTH_SHC), ['TH108'])
     expect('fn 両枝CLEAR; gap asm呼出; DEPTH は TH108',

@@ -713,7 +713,7 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # 輪郭数-2以下は TH070 とする (generate_payload と
     # 同一判定。順未証明形の未捕捉例外・受理を止める。
     # 構築形・形式変換形のうち宣言形式で表せない形は
-    # compiler90 で _check_post_content が TH070 とし、
+    # compiler90・94 で _check_post_content が TH070 とし、
     # 実体化済み属性が正常形と一致する形だけ残FAIL)。
     gen._check_post_num_glyphs_raw(font)
     gen._check_derived_glyph_contours(font)

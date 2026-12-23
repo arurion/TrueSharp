@@ -27,8 +27,10 @@ fallthrough を合流し、連鎖前から後段の腕へ入る形と
 入口が未知で、合流後 ZP 未知のため DEPTH 輪郭参照は
 深度証明が通っても TH109 になっていた)。
 最終 else 無し (全偽経路が未証明で合流へ到達)、証明
-ブロックの無い腕、入れ子 `else { if ... }` 形、while/for
+ブロックの無い腕、while/for
 へ入る形・ループを出る合流、gap/腕尾の asm 呼出は
+(入れ子 `else { if ... }` 形は compiler94 で受理へ移り、
+下の2件は内側スカラー枝の境界へ追随した)
 従来どおり区間 [追跡深度, 未証明] で既存診断 TH108/
 TH025/TH109/TH105/TH115 (新規診断なし) のまま。範囲外
 参照 (DEPTH+1 輪郭1、DEPTH+8 点8) も既存診断のまま
@@ -209,12 +211,15 @@ def main() -> int:
     expect('fn else-if最終else無し; DEPTH は TH108',
            fn(f'if (true) {{ {CLEAR} }} else if (true) '
               f'{{ {CLEAR} }} ' + DEPTH_SHC), ['TH108'])
-    expect('fn 入れ子else形全枝CLEAR; DEPTH は TH108 (残FAIL)',
+    # 入れ子 else 形・入れ子合流のみ腕は compiler94 で
+    # 受理へ移ったため、内側スカラー枝の境界へ寄せる。
+    expect('fn 入れ子else形内側スカラー; DEPTH は TH108',
            fn(f'if (true) {{ {CLEAR} }} else {{ '
-              f'if (true) {{ {CLEAR} }} else {{ {CLEAR} }} }} '
+              'if (true) { var a: int = 1; } '
+              f'else {{ {CLEAR} }} }} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn else-if入れ子合流のみ腕; DEPTH は TH108',
-           fn(f'if (true) {{ if (true) {{ {CLEAR} }} '
+    expect('fn else-if入れ子合流内側スカラー腕; DEPTH は TH108',
+           fn('if (true) { if (true) { var a: int = 1; } '
               f'else {{ {CLEAR} }} }} else if (true) '
               f'{{ {CLEAR} }} else {{ {CLEAR} }} '
               + DEPTH_SHC), ['TH108'])

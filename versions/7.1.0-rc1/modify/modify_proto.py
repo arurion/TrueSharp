@@ -2234,6 +2234,408 @@ def _simulate_ps_name_mapping(ps_names):
     return internal
 
 
+def _cmap_note_min_code(min_codes, code: int, gid: int) -> None:
+    """gid へ対応する最小コードを記録する (gid0 は除く)。
+
+    cmap の展開は gid0 への対応を捨てる (_make_map) ため、
+    再導出でも gid0 の対応は名前を決めない。範囲外 gid は
+    呼び出し側の構造検証で証明不能として扱う。
+    """
+    if gid and gid < len(min_codes):
+        current = min_codes[gid]
+        if current is None or code < current:
+            min_codes[gid] = code
+
+
+def _cmap_min_codes_raw_subtable(chunk: bytes, num_glyphs: int,
+                                 min_codes) -> bool:
+    """生 cmap サブテーブル1件の最小コードを集める。
+
+    構造が証明できない形は False を返し、診断は compiler80
+    の cmap 検査へ委ねる (ここでは TH070 を出さない)。
+    形式14 (UVS) は cmap 辞書を持たず再導出へ寄与しない。
+    """
+    try:
+        _check_cmap_raw_subtable(chunk, num_glyphs, "cmap")
+    except ModifyError:
+        return False
+    fmt = struct.unpack(">H", chunk[:2])[0]
+    if fmt in (12, 13):
+        length = struct.unpack(">I", chunk[4:8])[0]
+    elif fmt == 14:
+        length = struct.unpack(">I", chunk[2:6])[0]
+    else:
+        length = struct.unpack(">H", chunk[2:4])[0]
+    chunk = chunk[:length]
+    if fmt == 0:
+        for code, gid in enumerate(chunk[6:]):
+            _cmap_note_min_code(min_codes, code, gid)
+    elif fmt == 2:
+        keys = struct.unpack(">256H", chunk[6:518])
+        count = max(keys) // 8 + 1
+        sub_headers = []
+        for i in range(count):
+            sub_headers.append(struct.unpack(
+                ">HHhH", chunk[518 + 8 * i:526 + 8 * i]))
+        for first_byte in range(256):
+            index = keys[first_byte] // 8
+            first, entries, delta, range_offset = \
+                sub_headers[index]
+            if not entries:
+                continue
+            start = 518 + 8 * index + 6 + range_offset
+            words = struct.unpack(
+                f">{entries}H",
+                chunk[start:start + 2 * entries])
+            if index == 0:
+                if first <= first_byte < first + entries:
+                    word = words[first_byte - first]
+                    if word:
+                        _cmap_note_min_code(
+                            min_codes, first_byte,
+                            (word + delta) & 0xFFFF)
+            else:
+                for offset, word in enumerate(words):
+                    if word:
+                        _cmap_note_min_code(
+                            min_codes,
+                            first_byte * 256 + first + offset,
+                            (word + delta) & 0xFFFF)
+    elif fmt == 4:
+        seg_count = struct.unpack(">H", chunk[6:8])[0] // 2
+        end_codes = struct.unpack(
+            f">{seg_count}H", chunk[14:14 + 2 * seg_count])
+        start_codes = struct.unpack(
+            f">{seg_count}H",
+            chunk[16 + 2 * seg_count:16 + 4 * seg_count])
+        deltas = struct.unpack(
+            f">{seg_count}h",
+            chunk[16 + 4 * seg_count:16 + 6 * seg_count])
+        range_offsets = struct.unpack(
+            f">{seg_count}H",
+            chunk[16 + 6 * seg_count:16 + 8 * seg_count])
+        glyph_array = chunk[16 + 8 * seg_count:]
+        words = struct.unpack(
+            f">{len(glyph_array) // 2}H", glyph_array) \
+            if glyph_array else ()
+        for i in range(seg_count):
+            start, end = start_codes[i], end_codes[i]
+            delta, range_offset = deltas[i], range_offsets[i]
+            if not range_offset:
+                for code in range(start, end + 1):
+                    _cmap_note_min_code(
+                        min_codes, code,
+                        (code + delta) & 0xFFFF)
+            else:
+                first_index = range_offset // 2 + i - seg_count
+                for offset in range(end - start + 1):
+                    word = words[first_index + offset]
+                    if word:
+                        _cmap_note_min_code(
+                            min_codes, start + offset,
+                            (word + delta) & 0xFFFF)
+    elif fmt == 6:
+        first, entries = struct.unpack(">HH", chunk[6:10])
+        words = struct.unpack(
+            f">{entries}H", chunk[10:10 + 2 * entries])
+        for offset, gid in enumerate(words):
+            _cmap_note_min_code(min_codes, first + offset, gid)
+    elif fmt == 12:
+        n_groups = struct.unpack(">I", chunk[12:16])[0]
+        for i in range(n_groups):
+            start, end, gid = struct.unpack(
+                ">III", chunk[16 + 12 * i:28 + 12 * i])
+            # 範囲外 gid を含む群は構造検証で弾かれている
+            # ため、ここで辿る gid は num_glyphs 未満である。
+            for offset in range(end - start + 1):
+                _cmap_note_min_code(
+                    min_codes, start + offset, gid + offset)
+    elif fmt == 13:
+        n_groups = struct.unpack(">I", chunk[12:16])[0]
+        for i in range(n_groups):
+            start, _end, gid = struct.unpack(
+                ">III", chunk[16 + 12 * i:28 + 12 * i])
+            _cmap_note_min_code(min_codes, start, gid)
+    return True
+
+
+def _cmap_min_codes_raw(raw, num_glyphs: int, min_codes) -> bool:
+    """生 cmap 全体の Unicode 対応の最小コードを集める。
+
+    記録・サブテーブル構造が証明できない形は False を返し、
+    診断は compiler80 の cmap 検査へ委ねる。非 Unicode
+    サブテーブルも構造だけは検証し、再導出へは寄与させ
+    ない (fontTools の buildReversed と同一境界)。
+    """
+    if not isinstance(raw, (bytes, bytearray)):
+        return False
+    raw = bytes(raw)
+    if len(raw) < 4:
+        return False
+    _version, n_tables = struct.unpack(">HH", raw[:4])
+    if 4 + 8 * n_tables > len(raw):
+        return False
+    for i in range(n_tables):
+        platform, encoding, offset = struct.unpack(
+            ">HHI", raw[4 + 8 * i:12 + 8 * i])
+        if offset < 4 + 8 * n_tables or offset >= len(raw):
+            return False
+        chunk = raw[offset:]
+        if platform == 0 or (platform == 3
+                             and encoding in (0, 1, 10)):
+            if not _cmap_min_codes_raw_subtable(
+                    chunk, num_glyphs, min_codes):
+                return False
+        else:
+            try:
+                _check_cmap_raw_subtable(
+                    chunk, num_glyphs, "cmap")
+            except ModifyError:
+                return False
+    return True
+
+
+def _cmap_min_codes_materialized(table, order, min_codes) -> bool:
+    """実体化済み cmap の Unicode 対応の最小コードを集める。
+
+    形が compiler80 の受理形と一致しない場合は False を
+    返し、診断はそちらへ委ねる。属性は __dict__ から直接
+    読む (getattr は遅延展開を起こしバイト保持を壊す)。
+    """
+    missing = object()
+    num_glyphs = len(order)
+    order_index = {name: gid for gid, name in enumerate(order)}
+    table_dict = getattr(table, "__dict__", None)
+    if not isinstance(table_dict, dict):
+        return False
+    if not isinstance(table, table__c_m_a_p):
+        raw = table_dict.get("data", missing)
+        if "tables" not in table_dict \
+                and isinstance(raw, (bytes, bytearray)):
+            return _cmap_min_codes_raw(raw, num_glyphs, min_codes)
+        return False
+    if "data" in table_dict:
+        return False
+    version = table_dict.get("tableVersion", missing)
+    if isinstance(version, bool) \
+            or not isinstance(version, int) \
+            or not (0 <= version <= 0xFFFF):
+        return False
+    subtables = table_dict.get("tables", missing)
+    if not isinstance(subtables, list):
+        return False
+    shared: dict[int, int] = {}
+    for subtable in subtables:
+        sub_dict = getattr(subtable, "__dict__", None)
+        if not isinstance(sub_dict, dict):
+            return False
+        fmt = sub_dict.get("format", missing)
+        if isinstance(fmt, bool) or not isinstance(fmt, int) \
+                or fmt not in _CMAP_FORMATS:
+            return False
+        if not isinstance(subtable, cmap_classes[fmt]):
+            return False
+        platform = sub_dict.get("platformID", missing)
+        encoding = sub_dict.get("platEncID", missing)
+        for value in (platform, encoding):
+            if isinstance(value, bool) \
+                    or not isinstance(value, int) \
+                    or not (0 <= value <= 0xFFFF):
+                return False
+        language = sub_dict.get("language", missing)
+        max_language = 0xFFFFFFFF if fmt in (12, 13) else 0xFFFF
+        if not (fmt == 14 and language is None) and (
+                isinstance(language, bool)
+                or not isinstance(language, int)
+                or not (0 <= language <= max_language)):
+            return False
+        is_unicode = platform == 0 or (
+            platform == 3 and encoding in (0, 1, 10))
+        data = sub_dict.get("data", missing)
+        if data is missing:
+            return False
+        if data:
+            if not isinstance(data, (bytes, bytearray)) \
+                    or "cmap" in sub_dict \
+                    or "uvsDict" in sub_dict:
+                return False
+            length = sub_dict.get("length", missing)
+            if isinstance(length, bool) \
+                    or not isinstance(length, int) \
+                    or length != _CMAP_HEADER_LEN[fmt] + len(data):
+                return False
+            if fmt in (12, 13):
+                reserved = sub_dict.get("reserved", missing)
+                n_groups = sub_dict.get("nGroups", missing)
+                if isinstance(reserved, bool) \
+                        or not isinstance(reserved, int) \
+                        or not (0 <= reserved <= 0xFFFF) \
+                        or isinstance(n_groups, bool) \
+                        or not isinstance(n_groups, int) \
+                        or n_groups < 0:
+                    return False
+                chunk = struct.pack(
+                    ">HHIII", fmt, reserved, length, language,
+                    n_groups) + bytes(data)
+            elif fmt == 14:
+                n_records = sub_dict.get(
+                    "numVarSelectorRecords", missing)
+                if isinstance(n_records, bool) \
+                        or not isinstance(n_records, int) \
+                        or not (0 <= n_records <= 0xFFFFFFFF):
+                    return False
+                chunk = struct.pack(
+                    ">HII", fmt, length, n_records) + bytes(data)
+            elif fmt == 0:
+                chunk = struct.pack(
+                    ">HHH", 0, 262, language) + bytes(data)
+            else:
+                chunk = struct.pack(
+                    ">HHH", fmt, length, language) + bytes(data)
+            if is_unicode and fmt != 14:
+                if not _cmap_min_codes_raw_subtable(
+                        chunk, num_glyphs, min_codes):
+                    return False
+            else:
+                try:
+                    _check_cmap_raw_subtable(
+                        chunk, num_glyphs, "cmap")
+                except ModifyError:
+                    return False
+            continue
+        if data is not None and data != b"":
+            return False
+        cmap = sub_dict.get("cmap", missing)
+        if not isinstance(cmap, dict):
+            return False
+        if fmt == 14:
+            if cmap:
+                return False
+            uvs_dict = sub_dict.get("uvsDict", missing)
+            if not isinstance(uvs_dict, dict):
+                return False
+            for selector, entries in uvs_dict.items():
+                if isinstance(selector, bool) \
+                        or not isinstance(selector, int) \
+                        or not (0 <= selector <= 0x10FFFF) \
+                        or not isinstance(entries, (list, tuple)):
+                    return False
+                for entry in entries:
+                    if not isinstance(entry, (list, tuple)) \
+                            or len(entry) != 2:
+                        return False
+                    uv, name = entry
+                    if isinstance(uv, bool) \
+                            or not isinstance(uv, int) \
+                            or not (0 <= uv <= 0x10FFFF) \
+                            or (name is not None
+                                and name not in order_index):
+                        return False
+            continue
+        if id(cmap) in shared and shared[id(cmap)] != fmt:
+            return False
+        shared[id(cmap)] = fmt
+        max_key = _CMAP_MAX_KEY[fmt]
+        min_key = max_key_seen = None
+        for code, name in cmap.items():
+            if isinstance(code, bool) \
+                    or not isinstance(code, int) \
+                    or not (0 <= code <= max_key) \
+                    or not isinstance(name, str) \
+                    or name not in order_index:
+                return False
+            min_key = code if min_key is None \
+                else min(min_key, code)
+            max_key_seen = code if max_key_seen is None \
+                else max(max_key_seen, code)
+            if is_unicode:
+                _cmap_note_min_code(
+                    min_codes, code, order_index[name])
+        if fmt == 6 and min_key is not None \
+                and max_key_seen - min_key + 1 > 0xFFFF:
+            return False
+    return True
+
+
+def _post3_derived_order(font, order):
+    """形式3.0 の保存・再読込で再導出されるグリフ名列。
+
+    fontTools の _getGlyphNamesFromCmap と同一規則 (gid0 は
+    .notdef、Unicode cmap の最小コードから AGL 名・
+    uniXXXX・uXXXXX、対応の無いグリフは glyphNNNNN、
+    同名の後方は .alt 連番) で、cmap を実体化せずに
+    証明する。cmap が無い・読めない・形が証明できない
+    場合は None を返し、診断は必須テーブル・cmap 検査へ
+    委ねる。
+    """
+    num_glyphs = len(order)
+    min_codes: list = [None] * num_glyphs
+    tables = getattr(font, "tables", None)
+    cmap_table = tables.get("cmap") \
+        if isinstance(tables, dict) else None
+    if cmap_table is None and isinstance(font, dict):
+        cmap_table = font.get("cmap")
+    if cmap_table is None:
+        try:
+            present = "cmap" in font
+        except Exception:
+            present = False
+        if not present:
+            return None
+        _table, raw = _table_state(font, "cmap")
+        if raw is None or not _cmap_min_codes_raw(
+                raw, num_glyphs, min_codes):
+            return None
+    elif not _cmap_min_codes_materialized(
+            cmap_table, order, min_codes):
+        return None
+    derived = []
+    use_counts: dict[str, int] = {}
+    for gid in range(num_glyphs):
+        code = min_codes[gid]
+        if code is None:
+            derived.append(
+                ".notdef" if gid == 0 else f"glyph{gid:05d}")
+            continue
+        if code in _agl.UV2AGL:
+            name = _agl.UV2AGL[code]
+        elif code <= 0xFFFF:
+            name = f"uni{code:04X}"
+        else:
+            name = f"u{code:X}"
+        count = use_counts.get(name, 0) + 1
+        use_counts[name] = count
+        if count > 1:
+            name = f"{name}.alt{count - 1}"
+        derived.append(name)
+    return derived
+
+
+def _check_post_format3_names(font, order) -> None:
+    """形式3.0 の内部名が再導出名と一致するか判定する。
+
+    グリフ順が証明できない形 (順未導出・件数不一致) と
+    cmap から再導出を証明できない形は判定せず、既存の
+    glyphOrder・cmap・必須テーブル検査へ委ねる。
+    """
+    num_glyphs = _declared_num_glyphs(font)
+    if order is None or num_glyphs is None \
+            or not (1 <= num_glyphs <= 65535) \
+            or len(order) != num_glyphs:
+        return
+    derived = _post3_derived_order(font, order)
+    if derived is None:
+        return
+    for gid, (name, expected) in enumerate(zip(order, derived)):
+        if name != expected:
+            raise ModifyError(
+                TH070,
+                f"post 形式3.0 のグリフ順 gid={gid} の名 "
+                f"{name!r} が cmap から再導出される名 "
+                f"{expected!r} と一致せず保存時にグリフ名が"
+                "黙って化けるため構造として読めない")
+
+
 def _check_post_content(font: TTFont) -> None:
     """post 形式別内容の切断・構造不正を TH070 で止める
     (compiler76)。
@@ -2328,16 +2730,38 @@ def _check_post_content(font: TTFont) -> None:
     mapping キーがグリフ順に含まれること・PostScript 名
     重複の再読込結果がグリフ順と一致すること・末尾の
     追加名が使われていること・使われる名前索引が
-    65,535以下であることである。一方、名前を持たない
-    形式3.0 の内部名 (形式の意味どおり捨てられる)、
-    mapping による付け替え自体 (PostScript 名が重複
-    しない形)、末尾でない未使用追加名・重複追加名
-    (保存・再読込で保持される)、重複 PostScript 名の
-    #連番形、グリフ順が証明できない stub 形は既存受理
-    として維持する。生 post の欄・内容そのものが落ちた
-    構築形 (末尾余分・numGlyphs 欄の不整合等で実体化済み
-    属性が正常形と一致する形) と形式3.0 への変更形は
-    区別できないため残FAILとして維持する。
+    65,535以下であることである。一方、mapping による
+    付け替え自体 (PostScript 名が重複しない形)、末尾で
+    ない未使用追加名・重複追加名 (保存・再読込で保持
+    される)、重複 PostScript 名の #連番形、グリフ順が
+    証明できない stub 形は既存受理として維持する。生
+    post の欄・内容そのものが落ちた構築形 (末尾余分・
+    numGlyphs 欄の不整合等で実体化済み属性が正常形と
+    一致する形) は区別できないため残FAILとして維持する。
+
+    compiler94: 名前を持たない形式3.0 の内部名不整合も
+    同じ TH070 とする。実測 (是正前、3グリフ合成
+    フォントの構築形・reader 残存の形式変更形・生形式
+    3.0 へ手で置いたキャッシュ形とも全入口受理): 内部名
+    foo・H/A 入替え・.notdef 以外の gid0 名・cmap 最小
+    コードと合わない名 (Alpha のみ対応する H 等)・
+    Unicode 対応の無いグリフのカスタム名は、保存・
+    再読込で cmap から再導出される名 (H・A・.notdef・
+    Alpha・glyphNNNNN 等) へ黙って化けた。判定は、
+    証明済みグリフ順 (キャッシュ、無ければ
+    post.glyphOrder 一時属性) が、Unicode cmap の最小
+    コードから fontTools と同一規則で再導出される名列
+    (AGL 名・uniXXXX・uXXXXX、対応なしは glyphNNNNN、
+    gid0 は .notdef、同名の後方は .alt 連番。gid0 への
+    対応と形式14 UVS は再導出へ寄与しない) と一致する
+    ことである。cmap は実体化せず、生・未展開・辞書の
+    各形から最小コードだけを集める。順が未導出の正常な
+    一時状態 (post.glyphOrder=None・生形式3.0 で
+    キャッシュ無し) は再導出名そのものになるため受理し、
+    再導出名と一致する内部名の形式3.0 への変更形は
+    正規の形式3.0 と区別できず名前も保持されるため
+    既存受理として維持する。cmap の形・参照先が証明
+    できない形は compiler80 の cmap 検査へ委ねる。
     """
     if "post" not in font:
         raise ModifyError(TH070, "必須テーブル post がない")
@@ -2365,6 +2789,19 @@ def _check_post_content(font: TTFont) -> None:
                         f"post 形式1.0 は標準名258件までしか"
                         f"表せず maxp.numGlyphs={num_glyphs} と"
                         "一致せず構造として読めない")
+            elif fixed == 0x00030000:
+                # compiler94: 生形式3.0 でも手で置かれた
+                # キャッシュ順が再導出名と食い違う形は
+                # 保存時に名が化ける。キャッシュが無い形は
+                # 再導出名そのものになるため判定しない。
+                order = getattr(font, "glyphOrder", None)
+                if not isinstance(order, (list, tuple)) \
+                        or any(not isinstance(name, str)
+                               or not name for name in order) \
+                        or len(set(order)) != len(order):
+                    order = None
+                _check_post_format3_names(
+                    font, list(order) if order else None)
             return
         if fixed != 0x00020000:
             # 形式4.0 の長さは compiler75、読めない形式は
@@ -2506,8 +2943,16 @@ def _check_post_content(font: TTFont) -> None:
                         f"保存・再読込で {reloaded!r} へ黙って"
                         "化けるため構造として読めない")
         return
+    if fmt == 3.0:
+        # compiler94: 形式3.0 は名前を持たず、内部名が
+        # cmap からの再導出名と食い違う構築形・形式変更形
+        # は保存・再読込で名が黙って化ける。順未導出
+        # (post.glyphOrder=None) は再導出名そのものになる。
+        _check_post_format3_names(
+            font, _materialized_glyph_order(font, table))
+        return
     if fmt != 2.0:
-        return            # 形式3.0 は名前を持たない (既存受理)
+        return
 
     def check_name(field, name):
         if not isinstance(name, str) or not name \
@@ -2656,9 +3101,10 @@ def _check_post_raw_reader(font: TTFont) -> None:
     reader が無い構築形、実体化後に formatType 自体を変えた形
     は本判定では証明できないため判定しないが、宣言形式で
     表せないことが実体化済み属性から証明できる形は
-    compiler90 で _check_post_content が TH070 とする
-    (実体化済み属性が正常形と一致する形と形式3.0 への
-    変更形は区別できず残FAIL、既存受理維持)。WOFF 等の
+    compiler90・94 で _check_post_content が TH070 とする
+    (実体化済み属性が正常形と一致する形と、再導出名と
+    一致する内部名の形式3.0 への変更形は区別できず
+    既存受理維持)。WOFF 等の
     flavor 形、生 post が読めない形も本判定では判定しない
     (flavor・sfntVersion の容器宣言自体は compiler91 で
     _check_container_declaration が Modify 全入口で TH070
@@ -3638,13 +4084,13 @@ def _check_glyph_order(font: TTFont) -> None:
     使われず出力不変)、tuple・list 派生形、空白・記号・
     latin-1 非ASCII・255文字の名、mapping で付け替え
     られた256文字以上・latin-1 外の内部名 (形式2.0 の
-    保存は mapping 先の名を書く)、形式3.0 の長い・
-    latin-1 外の内部名 (その形式では名を書かず形式の
-    意味どおりに捨てられる。形式1.0・4.0 で宣言形式へ
-    往復できない名は compiler90 で TH070)、lazy 入力へ手で
-    置いたキャッシュの長い名 (post 未実体化では生 post
-    が保持され保存で落ちないため、mapping を知る術も
-    無く判定しない)。判定は open_input・make_plan・
+    保存は mapping 先の名を書く)、lazy 入力へ手で置いた
+    キャッシュの長い名 (形式2.0 の生 post 未実体化では
+    生 post が保持され保存で落ちないため、mapping を
+    知る術も無く判定しない。形式3.0 で再導出名と
+    食い違う内部名は compiler94 で _check_post_content
+    が TH070 とし本検査では重ねない)。判定は
+    open_input・make_plan・
     apply_modify・plan_bases (generate_payload 経由)・
     program_from_source の全入口で、glyphOrder を導出
     する metrics 検査や glyf を読む段より前に行い、

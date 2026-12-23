@@ -10123,7 +10123,7 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # numGlyphs 宣言・形式別内容不整合と、導出後のグリフ順で証明できる
     # 輪郭数-2以下は TH070 とする (実体化・順未証明の形で
     # 結果が変わる evasion を止める。構築形・形式変換形の
-    # うち宣言形式で表せない形は compiler90 で
+    # うち宣言形式で表せない形は compiler90・94 で
     # _check_post_content が TH070 とし、実体化済み属性が
     # 正常形と一致する形だけ残FAIL)。
     _check_post_num_glyphs_raw(font)

@@ -27,9 +27,10 @@ latin-1 であることを TH070 で止めることである。生 post
 '#連番' + mapping で一意化して導出される)、形式3.0 の
 post.glyphOrder=None (正常な一時状態)、キャッシュ済み
 での post.glyphOrder 残存、tuple、空白・記号・latin-1
-非ASCII・255文字の名、mapping 付け替え済みの長い内部名、
-形式3.0 の長い内部名は既存受理として維持する (形式1.0・
-4.0 で宣言形式へ往復できない名は compiler90 で TH070 へ
+非ASCII・255文字の名、mapping 付け替え済みの長い内部名は
+既存受理として維持する (形式1.0・4.0 で宣言形式へ往復
+できない名は compiler90 で、形式3.0 で cmap からの
+再導出名と食い違う長い内部名は compiler94 で TH070 へ
 追随した)。
 判定は全入口で glyphOrder 導出より前に行い、make_plan 後
 破壊・make_plan 迂回でも部分変更前に止める。lazy 入力は
@@ -390,11 +391,6 @@ def main() -> int:
                         setattr(f, 'glyphOrder',
                                 ['.notdef', 'H', 'あ'])),
              ['.notdef', 'H', 'A']),
-            ('post形式3.0 256文字内部名',
-             lambda f: (setattr(f['post'], 'formatType', 3.0),
-                        setattr(f, 'glyphOrder',
-                                ['.notdef', 'H', 'x' * 256])),
-             ['.notdef', 'H', 'A']),
             ('キャッシュ済み post.glyphOrder残存',
              lambda f: setattr(f['post'], 'glyphOrder', ['x']),
              ['.notdef', 'H', 'A'])):
@@ -405,6 +401,18 @@ def main() -> int:
             check(f'glyphOrder {label} -> 受理・出力保持',
                   got.getGlyphOrder() == expected,
                   f"({got.getGlyphOrder()})")
+    # compiler94 追随: 形式3.0 の256文字内部名は cmap から
+    # 再導出される名と食い違い保存時に黙って化けるため
+    # TH070 になった (旧期待は受理・A へ化けて保持)。
+    with tempfile.TemporaryDirectory() as td:
+        font = direct_font(td)
+        font['post'].formatType = 3.0
+        font.glyphOrder = ['.notdef', 'H', 'x' * 256]
+        expect_th070('post形式3.0 256文字内部名 '
+                     '-> make_plan TH070',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'post 形式3.0', '再導出')
     # 形式3.0 の一時属性 None は正常な一時状態。
     with tempfile.TemporaryDirectory() as td:
         font = direct_font(td, cache=False)
