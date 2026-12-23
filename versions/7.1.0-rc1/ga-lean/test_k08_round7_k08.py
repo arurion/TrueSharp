@@ -512,7 +512,7 @@ check("synthetic channels: generic/surface/specific disjoint "
       f"spec={sa['pairs']}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:52000]  # widened compiler57, compiler80 (header grew; widened compiler84, not-a-proof phrase at 46064; widened compiler86; widened compiler89, not-a-proof phrase at 48879)
+head = main[:56000]  # widened compiler57, compiler80 (header grew; widened compiler84, not-a-proof phrase at 46064; widened compiler86; widened compiler89, not-a-proof phrase at 48879); widened compiler93, not-a-proof phrase at 52761
 # Round7 integration: header disclosure moved from "must be
 # regenerated at integration" to the regenerated state
 # (final-spec SHA, no new pairs, re-synced). The disclosure

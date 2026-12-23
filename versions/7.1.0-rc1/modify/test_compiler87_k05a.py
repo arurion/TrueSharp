@@ -25,9 +25,11 @@ reader に残る生 post の numGlyphs 宣言 (形式2.0 の欄・
 なし)。extract_outline・cap_height_ref は対象グリフだけを
 判定する。reader が無い構築形、実体化後に formatType
 自体を変えた形は正常形・形式変換の編集と区別できない
-ため受理のまま残FAILとする。余分な glyf 辞書項目、空・
-輪郭数0・単純・複合 (-1)、正常入力の生成バイトは不変
-(合成入力 673015a6643118e7…、DejaVuSans Modify Align
+ため受理のまま残FAILとする。空・輪郭数0・単純・複合
+(-1)、正常入力の生成バイトは不変 (余分な glyf 辞書
+項目は当時既存受理だったが compiler93 で TH070 と
+なり、下の期待も追随した。
+合成入力 673015a6643118e7…、DejaVuSans Modify Align
 a44655de8212… は compiler83〜86 と一致)。直接 Payload
 経路 (make_plan 等) は modify_proto 系の範囲であり本弾
 では触れていない。失敗は FAIL 明示・非0終了。GA・凍結・
@@ -371,20 +373,24 @@ def main() -> int:
                 f'-> {entry_label} TH070',
                 lambda font=font, entry=entry: entry(font),
                 "グリフ 'H' がなく")
-    # 既存受理: 余分項目の-2、正常な順未証明形。
+    # 余分項目の-2 は compiler93 で TH070、正常な順未証明形は受理。
     def add_extra(font):
         font['glyf'].glyphs['extra'] = SimpleNamespace(
             numberOfContours=-2)
     with tempfile.TemporaryDirectory() as td:
         font = post3_font(td, add_extra)
-        check('順未証明 余分項目 輪郭数-2 -> program 受理',
-              srcmod.program_from_source(font, GLYPH_SRC)
-              is not None)
+        expect_th070('順未証明 余分項目 輪郭数-2 -> program '
+                     'TH070 (compiler93)',
+                     lambda: srcmod.program_from_source(
+                         font, GLYPH_SRC),
+                     'glyf.glyphs', "'extra'")
     with tempfile.TemporaryDirectory() as td:
         font = post3_font(td, add_extra)
-        check('順未証明 余分項目 輪郭数-2 -> generate 受理',
-              gen.generate_payload(font, mp.ModifyConfig(),
-                                   gen.Program()) is not None)
+        expect_th070('順未証明 余分項目 輪郭数-2 -> generate '
+                     'TH070 (compiler93)',
+                     lambda: gen.generate_payload(
+                         font, mp.ModifyConfig(), gen.Program()),
+                     'glyf.glyphs', "'extra'")
     for entry_label, entry in ENTRIES:
         with tempfile.TemporaryDirectory() as td:
             font = post3_font(td)

@@ -345,7 +345,8 @@ def _check_derived_glyph_contours(font) -> None:
     TH070 になっていた)。ソース・生成経路はこの後
     getGlyphOrder() で順を必ず導出するため、導出後の順で
     全グリフを判定すれば区別できる。余分な glyf 辞書項目
-    (順に無い名) は compiler84 の既存境界どおり対象外、
+    (順に無い名) の輪郭数は対象外だが、項目自体は
+    compiler93 で _check_glyf_glyph_order が TH070 とし、
     空・輪郭数0・単純・複合 (-1) は既存受理のままである。
     導出順のグリフが辞書に無い形も同じく TH070 とする
     (compiler75 の欠落判定と同形。余分項目で件数を
@@ -10127,9 +10128,9 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # 正常形と一致する形だけ残FAIL)。
     _check_post_num_glyphs_raw(font)
     _check_derived_glyph_contours(font)
-    # compiler92: glyf.glyphOrder 一時属性の不整合も
-    # TH070 とする (保存時に輪郭が化ける・消える・
-    # 未捕捉例外となる形。構造診断の後)。
+    # compiler92/93: glyf.glyphOrder 一時属性の不整合と
+    # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
+    # 化ける・消える・未捕捉例外となる形。構造診断の後)。
     mp._check_glyf_glyph_order(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で

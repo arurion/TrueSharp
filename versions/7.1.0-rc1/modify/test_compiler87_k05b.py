@@ -24,10 +24,10 @@ apply_modify / modify_file) 共通に部分変更前に止めること
 循環・欠落形も TH070)。正常入力バイトは不変
 (compiler86 のハッシュで固定)。
 
-残FAIL: 予約フラグビット・scale 0 等の保持される形、
-グリフ順に無い余分な glyf 辞書項目は既存受理のまま
-である (アンカー点番号の実在範囲は compiler88 で
-TH070 として是正)。
+残FAIL: 予約フラグビット・scale 0 等の保持される形
+(アンカー点番号の実在範囲は compiler88、グリフ順に
+無い余分な glyf 辞書項目は compiler93 で TH070 として
+是正)。
 失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations

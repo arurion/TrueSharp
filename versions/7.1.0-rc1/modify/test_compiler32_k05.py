@@ -354,14 +354,17 @@ def main() -> int:
              f'glyph("A") {{ {S2} compute {{ var cnt: int = 1; '
              f'while (cnt < 3) {{ break; }} }} {SHP2} '
              f'{ALIGN} }}', []),
-            # compiler78: else-if 枝 asm の入口未モデルで
-            # 合流後 ZP 未知・RP 未知のため TH109 (旧期待
-            # 受理は未知ゾーン/未知 RP 間接参照の残FAIL)。
-            ('elseif_asm全枝SLOOP2_SHP2_TH109',
+            # compiler78 追記更新 (compiler93): else-if 枝
+            # asm の入口未モデルで合流後 ZP 未知・RP 未知の
+            # ため TH109 だった形は、compiler93 の入口状態
+            # 連鎖モデルで全腕を辿って合流するようになり
+            # 受理になる (閉じた対象そのもの、期待緩和では
+            # ない。SHP1 リーク・枝不一致の TH115 は維持)。
+            ('elseif_asm全枝SLOOP2_SHP2_受理',
              f'glyph("A") {{ compute {{ var cnt: int = 1; '
              f'if (cnt == 1) {{ {S2} }} else if (cnt == 2) '
              f'{{ {S2} }} else {{ {S2} }} }} {SHP2} '
-             f'{ALIGN} }}', ['TH109']),
+             f'{ALIGN} }}', []),
             ('elseif_asm全枝SLOOP2_SHP1リークTH115',
              f'glyph("A") {{ compute {{ var cnt: int = 1; '
              f'if (cnt == 1) {{ {S2} }} else if (cnt == 2) '

@@ -717,9 +717,9 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # 実体化済み属性が正常形と一致する形だけ残FAIL)。
     gen._check_post_num_glyphs_raw(font)
     gen._check_derived_glyph_contours(font)
-    # compiler92: glyf.glyphOrder 一時属性の不整合も
-    # TH070 とする (保存時に輪郭が化ける・消える・
-    # 未捕捉例外となる形。構造診断の後)。
+    # compiler92/93: glyf.glyphOrder 一時属性の不整合と
+    # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
+    # 化ける・消える・未捕捉例外となる形。構造診断の後)。
     mp._check_glyf_glyph_order(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は TH063 と

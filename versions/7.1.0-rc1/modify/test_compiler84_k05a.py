@@ -40,10 +40,11 @@ plan_bases・generate_payload・program_from_source)
 区間ヘッダと、実体化済み glyf でグリフ順が証明できる
 範囲のグリフ実体 (numberOfContours 属性・未展開 data
 先頭) である。空グリフ・輪郭数0・単純・複合 (-1)・
-余分な辞書項目・lazy 正常入力は既存受理のまま、
-正常入力バイトは不変である。旧期待追随は
-test_compiler82_k05a の stub var複合受理1件のみで、
-期待緩和ではない。
+lazy 正常入力は既存受理のまま、正常入力バイトは
+不変である (余分な glyf 辞書項目は当時既存受理
+だったが compiler93 で TH070 となり、下の期待も
+追随した)。旧期待追随は test_compiler82_k05a の stub
+var複合受理1件のみで、期待緩和ではない。
 
 残FAIL: 実体化済み post での numGlyphs 欄不整合
 (正常形と区別できない形。compiler89 で reader 残存形は
@@ -441,10 +442,10 @@ def main() -> int:
         font = constructed(td)
         extra = SimpleNamespace(numberOfContours=-2)
         font['glyf'].glyphs['extra'] = extra
-        got = full_roundtrip(td, font)
-        check('余分な glyf 辞書項目 (輪郭数-2) '
-              '-> 受理 (既存境界)',
-              list(got['loca'].locations) == LOCA)
+        expect_th070('余分な glyf 辞書項目 (輪郭数-2) '
+                     '-> TH070 (compiler93)',
+                     lambda: full_roundtrip(td, font),
+                     'glyf.glyphs', "'extra'")
     with tempfile.TemporaryDirectory() as td:
         base = str(Path(td) / 'base.ttf')
         build_base(base)

@@ -24,9 +24,10 @@ TH063 より前に呼び、実体化済み glyf の glyphOrder 属性が
 TH070 (新規診断なし) で部分変更前に止めることである。
 属性が無い形・一致する tuple 形・setGlyphOrder で順を
 変えた形 (fontTools が glyf 側も同期する)・未実体化の
-lazy 入力・グリフ順に無い余分な glyf 辞書項目・
-extract_outline・cap_height_ref の対象限定受理は既存
-受理として維持する。正常入力の生成バイトは不変
+lazy 入力・extract_outline・cap_height_ref の対象限定
+受理は既存受理として維持する (グリフ順に無い余分な
+glyf 辞書項目は当時既存受理だったが compiler93 で
+TH070 となり、下の期待も追随した)。正常入力の生成バイトは不変
 (合成入力 673015a6643118e7…、DejaVuSans Modify Align
 a44655de8212… は compiler83〜91 と一致)。システムの
 glyf フォント1,844件は全件 glyf.glyphOrder が証明済み順
@@ -215,10 +216,18 @@ def main() -> int:
          lambda f: delattr(f['glyf'], 'glyphOrder')),
         ('setGlyphOrder 同順',
          lambda f: f.setGlyphOrder(['.notdef', 'H', 'A'])),
-        ('余分な glyf 辞書項目 (既存境界)',
-         lambda f: f['glyf'].glyphs.__setitem__(
-             'X', f['glyf'].glyphs['H'])),
     )
+    # 余分な glyf 辞書項目は compiler93 で TH070。
+    for entry_label, entry in direct_entries:
+        with tempfile.TemporaryDirectory() as td:
+            font = make_font(
+                td, lambda f: f['glyf'].glyphs.__setitem__(
+                    'X', f['glyf'].glyphs['H']))
+            expect_th070(
+                f'余分な glyf 辞書項目 構築形 -> {entry_label} '
+                'TH070 (compiler93)',
+                lambda font=font, entry=entry: entry(font),
+                'glyf.glyphs', "'X'")
     for label, mutate in normal_forms:
         for entry_label, entry in direct_entries:
             with tempfile.TemporaryDirectory() as td:

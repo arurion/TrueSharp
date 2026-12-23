@@ -37,10 +37,11 @@ loca.locations 件数と indexToLocFormat・numGlyphs の
 glyphOrder 件数と実体化済み glyf 辞書の欠落なしを
 TH070 で止めることである。保存時に再計算されて結果が
 定まる形でもキャッシュ状態で結果が変わる形は
-compiler68〜74 と同じ境界で止める。一方、グリフ順に
-無い余分な glyf 辞書項目、post 形式1.0・3.0・形式4.0
-厳密長の既存受理、単独 .notdef フォントは従来どおり
-受理する。判定は open_input・make_plan・apply_modify・
+compiler68〜74 と同じ境界で止める。一方、post 形式
+1.0・3.0・形式4.0厳密長の既存受理、単独 .notdef
+フォントは従来どおり受理する (グリフ順に無い余分な
+glyf 辞書項目は当時既存受理だったが compiler93 で
+TH070 となり、下の期待も追随した)。判定は open_input・make_plan・apply_modify・
 plan_bases (generate_payload 経由)・program_from_source
 の全入口で、glyphOrder を導出する段より前に行い、
 make_plan 後破壊・make_plan 迂回でも部分変更前に
@@ -439,19 +440,18 @@ def main() -> int:
             check(f'post{label} -> 受理',
                   got['maxp'].numGlyphs == 3
                   and len(got.getGlyphOrder()) == 3)
-    # グリフ順に無い余分な glyf 辞書項目は対象外 (受理)。
+    # グリフ順に無い余分な glyf 辞書項目は compiler93 で
+    # TH070 (保存時にグリフが黙って消えるため)。
     with tempfile.TemporaryDirectory() as td:
         base = str(Path(td) / 'base.ttf')
         build_base(base)
         font = TTFont(base, recalcBBoxes=False)
         _order = font.getGlyphOrder()
         font['glyf'].glyphs['X'] = font['glyf'].glyphs['H']
-        try:
-            mp.make_plan(font, mp.ModifyConfig(), mp.Payload())
-            check('余分なglyf辞書項目 -> 受理', True)
-        except Exception as e:
-            check('余分なglyf辞書項目 -> 受理', False,
-                  f'({type(e).__name__}: {e})')
+        expect_th070('余分なglyf辞書項目 -> TH070 (compiler93)',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'glyf.glyphs', "'X'")
     # 正常入力の modify_source は従来どおり。
     with tempfile.TemporaryDirectory() as td:
         base = str(Path(td) / 'base.ttf')

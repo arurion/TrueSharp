@@ -7566,6 +7566,30 @@ class Compiler:
             return None
         return ('if', k)
 
+    @classmethod
+    def _asm_chain_arms(cls, body, if_element):
+        """Then elements of the else-if chain ending at
+        if_element, head first (compiler93), or None when
+        a link does not parse (each then branch's closing
+        brace immediately before its `else`, that `else`
+        immediately before the next `if`).  A plain if is
+        the one-arm case."""
+        arms = [if_element]
+        element = if_element
+        while element[1] > 0 \
+                and body[element[1] - 1].text == 'else':
+            prev_if = cls._asm_corresponding_if(
+                body, ('else', element[1] - 1))
+            if prev_if is None:
+                return None
+            sp = cls._asm_structure_span(body, prev_if)
+            if sp is None or sp[1] != element[1] - 1:
+                return None
+            arms.append(prev_if)
+            element = prev_if
+        arms.reverse()
+        return arms
+
     def _asm_block_entry(self, rkey, body, path, span, asm_fns):
         """Proven loop/ZP/round entry state for one asm block,
         from the preceding block in the same context
@@ -7613,6 +7637,22 @@ class Compiler:
           when there is no else (skip path), componentwise; a
           branch that only breaks/returns contributes no
           fallthrough to the merge;
+        - an else-if chain (compiler93): the path model
+          flattens it, so leaving a then arm for the next
+          arm (or for the final else after one asm-free
+          arm) records that arm's fallthrough and re-enters
+          from the arm's recorded entry state, letting the
+          entered loop apply the next header; leaving the
+          final else, or a then arm for a block after the
+          chain, joins the fallthrough of every earlier arm
+          as well (an arm whose fallthrough was never
+          recorded -- it held no asm block before this one
+          -- joins as unknown).  Formerly entering the next
+          arm returned unknown and the merge joined only
+          the last pair, so a chain whose arms all CLEAR
+          still left ZP unknown at the merge and the
+          DEPTH contour reference there was TH109 even
+          with the exact-depth proof;
         - leaving a while/for evaluates the whole loop from
           the recorded head state (_asm_loop_exits: cond at
           head and exit, update after fallthrough/continue
@@ -7692,7 +7732,28 @@ class Compiler:
             if sp is not None and sp[1] == entered[0][1]:
                 else_target = exited[0]
         merge_list = exited[1:] if else_target else exited
-        for element in reversed(merge_list):
+
+        def earlier_chain_arms(if_element):
+            """Then elements of the else-if arms before
+            if_element in its chain (compiler93), or None
+            when the chain does not parse back."""
+            arms = self._asm_chain_arms(body, if_element)
+            return arms[:-1] if arms is not None else None
+
+        def join_earlier_arms(st, if_element):
+            arms = earlier_chain_arms(if_element) \
+                if if_element is not None else None
+            if arms is None:
+                return self._asm_join_maybe(
+                    st, self._ASM_STATE_UNKNOWN)
+            for arm in arms:
+                st = self._asm_join_maybe(
+                    st, rec['then_exit'].get(
+                        arm, self._ASM_STATE_UNKNOWN))
+            return st
+
+        for merge_pos, element in enumerate(
+                reversed(merge_list)):
             sp = self._asm_structure_span(body, element)
             if sp is None:
                 return self._ASM_STATE_UNKNOWN
@@ -7700,9 +7761,33 @@ class Compiler:
             kind = element[0]
             if kind == 'if' and end < len(body) \
                     and body[end].text == 'else':
+                # compiler93: leaving a then arm for the
+                # next else-if arm (or for the final else
+                # after one asm-free arm) records this
+                # arm's fallthrough and re-enters from its
+                # recorded entry; the entered loop applies
+                # the next header (and, for the final else,
+                # records the skipped arm's fallthrough).
+                next_if = ('if', end + 1) \
+                    if end + 1 < len(body) \
+                    and body[end + 1].text == 'if' else None
+                if next_if is not None and entered \
+                        and merge_pos == len(merge_list) - 1 \
+                        and (entered[0] == next_if
+                             or (entered[0][0] == 'else'
+                                 and self
+                                 ._asm_corresponding_if(
+                                     body, entered[0])
+                                 == next_if)):
+                    rec['then_exit'][element] = gap_fall(
+                        end - 1, state)
+                    state = rec['entry'].get(
+                        element, self._ASM_STATE_UNKNOWN)
+                    cursor = end + 1
+                    continue
                 # Else branch exists but holds no asm block
-                # before this one (else-if / nested-in-else
-                # forms have the entered structure inside the
+                # before this one (nested-in-else forms
+                # have the entered structure inside the
                 # else span and stay unknown).
                 else_sp = self._asm_structure_span(
                     body, ('else', end))
@@ -7716,8 +7801,9 @@ class Compiler:
                     body[else_sp[0] + 1:else_sp[1] - 1],
                     entry_state, asm_fns,
                     depth_exact=depth_exact)['fall']
-                state = self._asm_join_maybe(
-                    then_fall, else_fall)
+                state = join_earlier_arms(
+                    self._asm_join_maybe(
+                        then_fall, else_fall), element)
                 if state is None:
                     state = self._ASM_STATE_UNKNOWN
                 cursor = else_sp[1]
@@ -7729,8 +7815,9 @@ class Compiler:
                     if_element, self._ASM_STATE_UNKNOWN) \
                     if if_element is not None \
                     else self._ASM_STATE_UNKNOWN
-                state = self._asm_join_maybe(
-                    then_fall, else_fall)
+                state = join_earlier_arms(
+                    self._asm_join_maybe(
+                        then_fall, else_fall), if_element)
                 if state is None:
                     state = self._ASM_STATE_UNKNOWN
                 cursor = end
@@ -7764,6 +7851,37 @@ class Compiler:
             state = rec['entry'].get(
                 else_target, self._ASM_STATE_UNKNOWN)
             cursor = sp[1]
+
+        def chain_entry(arms, record_last_then_exit):
+            """Entry state of the last arm of an else-if
+            chain entered from before its head (compiler93):
+            the gap to the head, then each header in order
+            (a later arm's path evaluated every earlier
+            header, never an earlier arm's body).  Each
+            arm's entry is recorded, and the fallthrough of
+            every arm before the last (and of the last too
+            when entering the final else) is recorded over
+            its body tokens, so the merge can join every
+            arm.  None when an arm does not parse."""
+            st = self._asm_gap_transition(
+                body[cursor:arms[0][1]], state, asm_fns,
+                depth_exact=depth_exact)
+            for arm in arms:
+                arm_sp = self._asm_structure_span(body, arm)
+                if arm_sp is None:
+                    return None
+                entry_state, _head = header_entry(
+                    arm, arm_sp[0], st)
+                rec['entry'][arm] = entry_state
+                if arm != arms[-1] or record_last_then_exit:
+                    rec['then_exit'][arm] = \
+                        self._asm_seq_exits(
+                            body[arm_sp[0] + 1:arm_sp[1] - 1],
+                            entry_state, asm_fns,
+                            depth_exact=depth_exact)['fall']
+                st = entry_state
+            return st
+
         for depth, element in enumerate(entered):
             sp = self._asm_structure_span(body, element)
             if sp is None:
@@ -7780,6 +7898,18 @@ class Compiler:
                     body, element)
                 if if_element is None:
                     return self._ASM_STATE_UNKNOWN
+                arms = self._asm_chain_arms(body, if_element)
+                if arms is not None and len(arms) > 1 \
+                        and cursor <= arms[0][1]:
+                    # First asm block is in the final else
+                    # of an else-if chain (compiler93).
+                    st = chain_entry(arms, True)
+                    if st is None:
+                        return self._ASM_STATE_UNKNOWN
+                    rec['entry'][element] = st
+                    state = st
+                    cursor = brace + 1
+                    continue
                 if_sp = self._asm_structure_span(body, if_element)
                 if if_sp is None:
                     return self._ASM_STATE_UNKNOWN
@@ -7810,6 +7940,21 @@ class Compiler:
                 state = self._ASM_STATE_UNKNOWN
                 cursor = brace + 1
                 continue
+            if element[0] == 'if':
+                arms = self._asm_chain_arms(body, element)
+                if arms is not None and len(arms) > 1 \
+                        and cursor <= arms[0][1]:
+                    # Entering a later else-if arm from
+                    # before the chain head (compiler93):
+                    # the gap tokens up to this arm include
+                    # the earlier arms' bodies, which this
+                    # path never executed.
+                    st = chain_entry(arms, False)
+                    if st is None:
+                        return self._ASM_STATE_UNKNOWN
+                    state = st
+                    cursor = brace + 1
+                    continue
             before = self._asm_gap_transition(
                 body[cursor:element[1]], state, asm_fns,
                 depth_exact=depth_exact)
@@ -7869,7 +8014,10 @@ class Compiler:
         compose statement in a prefix/suffix segment is the
         identity transition, compiler36).  Prefix segments
         compose from the loop body head to the block (entering
-        if/else headers included); suffix segments compose
+        if/else headers included; a later else-if arm's
+        prefix crosses the chain head and every earlier
+        header, never an earlier arm's body, compiler93);
+        suffix segments compose
         from the block back to the loop body end.  Each segment
         is a complete token sequence, so break/continue in a
         segment belongs to this loop or to a loop nested
@@ -7895,22 +8043,29 @@ class Compiler:
             if esp is None:
                 return None
             ebrace, _eend = esp
-            if el[0] == 'if':
-                prefix.append(('seq', body[cursor:el[1]]))
-                prefix.append(('expr', body[el[1] + 1:ebrace]))
-                cursor = ebrace + 1
-            elif el[0] == 'else':
-                if_element = self._asm_corresponding_if(body, el)
+            if el[0] in ('if', 'else'):
+                # compiler93: a later else-if arm (or the
+                # final else) is reached through the chain
+                # head and every earlier header, not through
+                # an earlier arm's body, which the former
+                # prefix included as a stray-else fragment
+                # and unknowned.
+                if_element = el if el[0] == 'if' else \
+                    self._asm_corresponding_if(body, el)
                 if if_element is None:
                     return None
-                if_sp = self._asm_structure_span(
-                    body, if_element)
-                if if_sp is None:
+                arms = self._asm_chain_arms(body, if_element)
+                if arms is None or cursor > arms[0][1]:
                     return None
                 prefix.append(
-                    ('seq', body[cursor:if_element[1]]))
-                prefix.append(
-                    ('expr', body[if_element[1] + 1:if_sp[0]]))
+                    ('seq', body[cursor:arms[0][1]]))
+                for arm in arms:
+                    arm_sp = self._asm_structure_span(
+                        body, arm)
+                    if arm_sp is None:
+                        return None
+                    prefix.append(('expr',
+                                   body[arm[1] + 1:arm_sp[0]]))
                 cursor = ebrace + 1
             else:
                 return None
@@ -8151,10 +8306,38 @@ class Compiler:
         neutrality).  Calls before a branch's proving
         block, the if header included, do not matter: the
         proving block's CLEAR / exact entry is after them.
-        A branch with no asm block, an else-if chain (the
-        path model flattens it, so the outer then path
-        would bypass the inner pair's proof), and a merge
-        out of a loop keep the former verdict.
+        A branch with no asm block and a merge out of a
+        loop keep the former verdict.
+
+        compiler93 extends the merge to an else-if chain
+        whose every arm proves the exact depth.  The path
+        model flattens a chain (each `else if` then branch
+        sits at the outer path, not inside an else), so
+        compiler92 excluded it: the inner pair's proof
+        alone is bypassed by the outer then path.  The
+        chain is instead walked back link by link from
+        the final else (each then branch's closing brace
+        immediately before its `else`, each `else`
+        immediately before the next `if`), and every arm
+        -- each then branch and the final else -- must
+        meet the compiler92 conditions: its last asm
+        block sits directly in the arm with an exact
+        balanced exit at the same tracked residual, no
+        asm block follows it in the arm, and the arm tail
+        after it (the final else tail plus the merge gap,
+        for the last arm) contains no plain call other
+        than a transitively asm-free one.  Every path
+        reaching the merge then ran exactly one arm's
+        proving block after every header it evaluated
+        (a later arm's header is evaluated only on paths
+        that then run that arm or a later one, each of
+        which proves the depth again), so the residual is
+        the physical depth at the merge.  A chain with no
+        final else (the all-false path reaches the merge
+        unproven), an arm with no proving block, a nested
+        `else { if ... }` form whose merge is not at this
+        block's path, and a merge out of a loop keep the
+        former verdict.
 
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
@@ -8188,65 +8371,80 @@ class Compiler:
 
         if enters_if_else(prev_path):
             return gap_neutral(body[prev_span[1]:span[0]])
-        # compiler92: both-branch merge (see docstring).
+        # compiler92/93: both-branch / else-if chain merge
+        # (see docstring).
         if not prev_path or prev_path[-1][0] != 'else' \
                 or residual is None:
             return False
         parent = prev_path[:-1]
         if not enters_if_else(parent):
             return False
+        # Walk the chain back from the final else: each
+        # link is a then branch whose closing brace sits
+        # immediately before its `else`, and an `else`
+        # immediately before the next `if` continues the
+        # chain to the preceding arm.  A plain if/else is
+        # the one-link case.  The arms are the then
+        # elements in source order plus the final else.
+        arms = []
         else_element = prev_path[-1]
-        if_element = cls._asm_corresponding_if(
-            body, else_element)
-        if if_element is None or (if_element[1] > 0
-                                  and body[if_element[1] - 1]
-                                  .text == 'else'):
-            # An else-if chain flattens in the path model:
-            # this pair's merge is also reached from the
-            # outer then branch, which neither proving
-            # block covers.
-            return False
-        then_span = cls._asm_structure_span(body, if_element)
-        else_span = cls._asm_structure_span(body, else_element)
-        if then_span is None or else_span is None \
-                or then_span[1] != else_element[1] \
+        while True:
+            if_element = cls._asm_corresponding_if(
+                body, else_element)
+            if if_element is None:
+                return False
+            then_span = cls._asm_structure_span(
+                body, if_element)
+            if then_span is None \
+                    or then_span[1] != else_element[1]:
+                return False
+            arms.append((if_element, then_span))
+            if if_element[1] > 0 \
+                    and body[if_element[1] - 1].text == 'else':
+                else_element = ('else', if_element[1] - 1)
+                continue
+            break
+        arms.reverse()
+        else_span = cls._asm_structure_span(
+            body, prev_path[-1])
+        if else_span is None \
                 or not (else_span[0] < prev_span[0]
                         and prev_span[1] <= else_span[1]):
             return False
+        arms.append((prev_path[-1], else_span))
         history = [entry for entry
                    in prev.get('depth_blocks') or ()
                    if entry[0] is body]
-        then_path = parent + (if_element,)
-        then_blocks = [entry for entry in history
-                       if entry[1] == then_path]
-        if not then_blocks:
-            return False
-        _b, _p, then_block_span, then_exit, then_final = \
-            max(then_blocks, key=lambda entry: entry[2][0])
-        if not then_exit or then_final != residual \
-                or not (then_span[0] < then_block_span[0]
-                        and then_block_span[1] <= then_span[1]):
-            return False
-        # No asm block after the proving one in either
-        # branch (a deeper one could move the depth on the
-        # paths that run it), and the else proving block is
-        # the preceding block itself, at this residual.
-        if any(entry[1][:len(then_path)] == then_path
-               and entry[2][0] > then_block_span[0]
-               for entry in history):
-            return False
-        else_blocks = [entry for entry in history
-                       if entry[1] == prev_path]
-        if not else_blocks:
-            return False
-        _b, _p, else_block_span, else_exit, else_final = \
-            max(else_blocks, key=lambda entry: entry[2][0])
-        if else_block_span != prev_span or not else_exit \
-                or else_final != residual:
-            return False
-        return gap_neutral(
-            body[then_block_span[1]:then_span[1] - 1]) \
-            and gap_neutral(body[prev_span[1]:span[0]])
+        for element, arm_span in arms:
+            arm_path = parent + (element,)
+            direct = [entry for entry in history
+                      if entry[1] == arm_path]
+            if not direct:
+                return False
+            _b, _p, block_span, block_exit, block_final = \
+                max(direct, key=lambda entry: entry[2][0])
+            if not block_exit or block_final != residual \
+                    or not (arm_span[0] < block_span[0]
+                            and block_span[1] <= arm_span[1]):
+                return False
+            # No asm block after the proving one in the
+            # arm (a deeper one could move the depth on
+            # the paths that run it), and the final else
+            # proving block is the preceding block itself.
+            if any(entry[1][:len(arm_path)] == arm_path
+                   and entry[2][0] > block_span[0]
+                   for entry in history):
+                return False
+            if element == prev_path[-1]:
+                if block_span != prev_span:
+                    return False
+                if not gap_neutral(
+                        body[prev_span[1]:span[0]]):
+                    return False
+            elif not gap_neutral(
+                    body[block_span[1]:arm_span[1] - 1]):
+                return False
+        return True
 
     def stab_asm_stage(self, result):
         # asm permission + encoding validation everywhere
@@ -8323,10 +8521,11 @@ class Compiler:
                 # asm-free declared fn (not in the asm_fns
                 # closure) is depth-neutral and keeps the
                 # proof; every other plain call breaks it.
-                # compiler92: an if/else merge whose both
-                # branches end in an exact balanced block at
-                # this residual also keeps it (the block
-                # history in the record proves the then side).
+                # compiler92/93: an if/else merge (or an
+                # else-if chain) whose every arm ends in an
+                # exact balanced block at this residual also
+                # keeps it (the block history in the record
+                # proves the then arms).
                 depth_exact_block = self.depth_exact.get(
                     ctx, False) or self._asm_depth_carryover(
                         body, path, span,

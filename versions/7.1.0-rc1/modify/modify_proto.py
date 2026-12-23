@@ -1532,8 +1532,10 @@ def _check_num_glyphs(font: TTFont) -> None:
     キャッシュ済みでの numGlyphs ずれ、glyf 展開後の
     loca.locations ずれ) でも、キャッシュ状態で結果が
     変わる形は compiler68〜74 と同じ境界で止める。一方、
-    グリフ順に無い余分な glyf 辞書項目は保存時に無視
-    されるため対象外とし (metrics の余分項目と同扱い)、
+    グリフ順に無い余分な glyf 辞書項目は当時保存時に無視
+    されるため対象外としたが、compiler93 で黙って落ちる
+    グリフ実体の消失として TH070 に含めた
+    (metrics の余分項目は既存境界のまま)、
     post 形式1.0・3.0 の余分バイト、post 形式2.0 の
     名前索引列・追加名の切断は対象外として残FAILに残す。
     実体化済み post は numGlyphs 欄を保持しないため、
@@ -1623,10 +1625,10 @@ def _check_num_glyphs(font: TTFont) -> None:
     グリフ順が証明できる範囲のグリフ実体
     (numberOfContours 属性・未展開 data 先頭のどちらか
     が -2以下) である。空グリフ・輪郭数0・単純・複合
-    (-1)・グリフ順に無い余分な辞書項目・lazy 正常入力
-    は既存受理のまま、正常入力の生成バイトは不変で
-    ある。グリフ順が証明できない実体化済み形の輪郭数
-    は残FAILとする。
+    (-1)・lazy 正常入力は既存受理のまま、正常入力の
+    生成バイトは不変である (グリフ順に無い余分な辞書
+    項目は compiler93 で TH070)。グリフ順が証明できない
+    実体化済み形の輪郭数は残FAILとする。
     """
     for tag in ("head", "maxp", "loca"):
         if tag not in font:
@@ -1824,8 +1826,9 @@ def _check_num_glyphs(font: TTFont) -> None:
         # ヘッダは _check_loca_intervals が判定済みだが、
         # 実体化後に書き換えられた形・構築形はここで見る。
         # グリフ順はキャッシュ・glyf/post の一時属性で
-        # 証明できる範囲だけ判定し、余分な辞書項目は
-        # 対象外とする (既存境界)。
+        # 証明できる範囲だけ判定する。余分な辞書項目の
+        # 輪郭数は見ないが、項目自体は compiler93 の
+        # _check_glyf_glyph_order が TH070 とする。
         glyph_order = order
         if glyph_order is None:
             glyph_order = getattr(glyf_table, "glyphOrder", None)
@@ -3808,10 +3811,32 @@ def _check_glyf_glyph_order(font: TTFont) -> None:
     同期する)、未実体化の lazy 入力 (展開時に証明済み順
     と同一に置かれるため判定で実体化しない)、グリフ順が
     証明できない stub 形 (順導出失敗の原因である既存
-    TH070 判定へ委ねる)、グリフ順に無い余分な glyf 辞書
-    項目 (保存時に落ちる既存境界)、輪郭抽出・CapHeight
+    TH070 判定へ委ねる)、輪郭抽出・CapHeight
     参照 (extract_outline・cap_height_ref) の対象限定
     受理。正常入力の生成バイトは不変である。
+
+    compiler93 で、グリフ順に無い余分な glyf 辞書項目
+    そのものも同じ判定に含めた。実測 (是正前): 別輪郭の
+    余分グリフ 'EXTRA' を辞書へ足した構築形・reader
+    残存形は全入口を受理し、保存・再読込でそのグリフが
+    黙って消えた (numGlyphs・グリフ順は3のまま)。値が
+    None・輪郭数-2・非文字列キー・glyf.glyphOrder 属性
+    無しの形も同様に素通りして落ちた。余分項目を
+    グリフ順へ繰り入れる修復は numGlyphs・post・loca・
+    metrics 等のどれをどう変えるか一意に定まらず、黙って
+    落とせばグリフ実体が消えるため、属性不整合と同形に
+    既存 TH070 (新規診断なし) で部分変更前に止める。
+    判定は実体化済み glyf の辞書キーが証明済みグリフ順
+    の集合に含まれることであり、glyf.glyphOrder 属性の
+    有無によらない。未実体化の lazy 入力 (展開時に辞書は
+    グリフ順から作られ余分項目は生じない)、グリフ順が
+    証明できない stub 形 (既存 TH070 判定へ委ねる)、
+    glyphs が辞書でない・属性が無い形 (欠落・辞書形の
+    既存 TH070 判定へ委ねる)、metrics の余分項目
+    (compiler67/68 の既存境界)、extract_outline・
+    cap_height_ref の対象限定受理は維持する。診断優先順
+    は glyf.glyphOrder 不整合・輪郭数-2等の既存構造診断
+    の後、実態超過 TH063 より先である。
     """
     tables = getattr(font, "tables", None)
     glyf_table = tables.get("glyf") \
@@ -3822,8 +3847,6 @@ def _check_glyf_glyph_order(font: TTFont) -> None:
         return            # 未実体化は展開時に同一に置かれる
     missing = object()
     glyf_order = getattr(glyf_table, "glyphOrder", missing)
-    if glyf_order is missing:
-        return            # 保存時に証明済み順で補われる
     order = getattr(font, "glyphOrder", missing)
     if order is missing:
         try:
@@ -3833,14 +3856,16 @@ def _check_glyf_glyph_order(font: TTFont) -> None:
     if not isinstance(order, (list, tuple)) \
             or any(not isinstance(name, str) for name in order):
         return            # 順そのものの形は compiler78 へ
-    if not isinstance(glyf_order, (list, tuple)) \
+    if glyf_order is not missing and (
+            not isinstance(glyf_order, (list, tuple))
             or any(not isinstance(name, str)
-                   for name in glyf_order):
+                   for name in glyf_order)):
         raise ModifyError(
             TH070,
             "glyf.glyphOrder がグリフ名の列でなく保存時に"
             "未捕捉例外となるため構造として読めない")
-    if list(glyf_order) != list(order):
+    if glyf_order is not missing \
+            and list(glyf_order) != list(order):
         for gid, (got, want) in enumerate(
                 zip(glyf_order, order)):
             if got != want:
@@ -3854,6 +3879,26 @@ def _check_glyf_glyph_order(font: TTFont) -> None:
             f"glyf.glyphOrder が glyphOrder と一致せず "
             f"({detail}) 保存時に輪郭が黙って化けるか"
             "消えるため構造として読めない")
+    # compiler93: グリフ順に無い余分な glyf 辞書項目も
+    # TH070 とする (保存時にグリフ実体が黙って落ちる)。
+    glyphs = getattr(glyf_table, "glyphs", missing)
+    if glyphs is missing or not isinstance(glyphs, dict):
+        return            # 欠落・辞書形は既存判定へ委ねる
+    order_set = set(order)
+    extra_count = 0
+    extra_first = missing
+    for name in glyphs:
+        if name not in order_set:
+            extra_count += 1
+            if extra_first is missing:
+                extra_first = name
+    if extra_count:
+        raise ModifyError(
+            TH070,
+            f"glyf.glyphs にグリフ順に無い余分な項目が"
+            f"{extra_count}件あり (先頭 {extra_first!r}) "
+            "保存時にグリフが黙って消えるため構造として"
+            "読めない")
 
 
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで
@@ -3980,8 +4025,9 @@ def _check_glyph_structure(font: TTFont) -> None:
     ROUND_XY_TO_GRID・効かない形の SCALED/UNSCALED
     両立て (アンカー形・transform 無し) 等、構造と
     実態証明を壊さない保持形、
-    グリフ順に無い余分な glyf 辞書項目、ちょうど
-    65,535点/輪郭/要素 (TH063 判定の担当)。正常入力の
+    ちょうど65,535点/輪郭/要素 (TH063 判定の担当。
+    グリフ順に無い余分な glyf 辞書項目は compiler93 で
+    _check_glyf_glyph_order が TH070 とする)。正常入力の
     生成バイトは不変である (システムの glyf フォント
     1,844件・全1,830,636グリフ・複合要素1,160,574件・
     単純点52,933,281点で、アンカー使用0件・複合/点
@@ -4759,9 +4805,10 @@ def open_input(path: str | Path,
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
-    # compiler92: glyf.glyphOrder 一時属性の不整合も
-    # TH070 とする (保存時に輪郭が化ける・消える・
-    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    # compiler92/93: glyf.glyphOrder 一時属性の不整合と
+    # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
+    # 化ける・消える・未捕捉例外となる形。構造診断の後、
+    # TH063 より先)。
     _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
     return font
@@ -8649,9 +8696,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
-    # compiler92: glyf.glyphOrder 一時属性の不整合も
-    # TH070 とする (保存時に輪郭が化ける・消える・
-    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    # compiler92/93: glyf.glyphOrder 一時属性の不整合と
+    # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
+    # 化ける・消える・未捕捉例外となる形。構造診断の後、
+    # TH063 より先)。
     _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
 
@@ -8814,9 +8862,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
-    # compiler92: glyf.glyphOrder 一時属性の不整合も
-    # TH070 とする (保存時に輪郭が化ける・消える・
-    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    # compiler92/93: glyf.glyphOrder 一時属性の不整合と
+    # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
+    # 化ける・消える・未捕捉例外となる形。構造診断の後、
+    # TH063 より先)。
     _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
     # TH069 は型検査・静的意味解析フェーズの診断であり、資源算定
@@ -9176,9 +9225,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # 部分実体化が後段の既存 TH070 診断を壊すため。TH070 群
     # の最後、実態超過 TH063 より先)。
     _check_glyph_structure(font)
-    # compiler92: glyf.glyphOrder 一時属性の不整合も
-    # TH070 とする (保存時に輪郭が化ける・消える・
-    # 未捕捉例外となる形。構造診断の後、TH063 より先)。
+    # compiler92/93: glyf.glyphOrder 一時属性の不整合と
+    # 余分な glyf 辞書項目も TH070 とする (保存時に輪郭が
+    # 化ける・消える・未捕捉例外となる形。構造診断の後、
+    # TH063 より先)。
     _check_glyf_glyph_order(font)
     _check_outline_maxp_overflow(font)
     # compiler62/63/64/65: open_input を経ない直接 TTFont でも、

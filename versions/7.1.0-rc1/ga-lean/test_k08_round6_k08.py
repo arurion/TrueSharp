@@ -214,7 +214,7 @@ check("synthetic code-less pair eligible + class 1; "
 # --- main header disclosure + generator/sync checks ------------
 # Header window widened in round 7: the round-7 disclosure
 # paragraph pushed the not-a-proof sentence past 6000 chars.
-head = main[:52000]  # widened compiler57, compiler80 (header grew; widened compiler84, not-a-proof phrase at 46064; widened compiler86; widened compiler89, not-a-proof phrase at 48879)
+head = main[:56000]  # widened compiler57, compiler80 (header grew; widened compiler84, not-a-proof phrase at 46064; widened compiler86; widened compiler89, not-a-proof phrase at 48879); widened compiler93, not-a-proof phrase at 52761
 check("main header: round6 code-less candidates + residual + "
       "not a proof",
       "code-less" in head and "UNADJUDICATED" in head

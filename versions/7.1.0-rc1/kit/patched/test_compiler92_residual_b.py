@@ -22,8 +22,10 @@ then 枝の最後の asm ブロックが枝直下にあって正確値・
 後尾と合流後 gap に推移的 asm-free でない通常呼出が
 無い場合にだけ、合流で DEPTH 正確値を引き継ぐことで
 ある。else-if 連鎖は経路モデルが平坦化し外側 then 経路
-が内側の組の証明を迂回するため対象外 (実測: 外側 then
-がスカラーのみの else-if 両枝 CLEAR 形も TH108 のまま)。
+が内側の組の証明を迂回するため本弾では対象外だったが、
+compiler93 で全枝証明形は受理されるようになったため、
+境界は中間枝スカラー形へ寄せた (外側 then がスカラーの
+みの else-if 両枝 CLEAR 形も TH108 のまま)。
 片枝のみ・枝内後続 asm ブロック・while/for へ入る形・
 ループを出る合流・合流前 asm 呼出は従来どおり区間
 [追跡深度, 未証明] で既存診断 TH108/TH025/TH109/
@@ -142,9 +144,12 @@ def main() -> int:
     expect('fn elseのみCLEAR; DEPTH は TH108',
            fn('if (true) { var a: int = 1; } '
               f'else {{ {CLEAR} }} ' + DEPTH_SHC), ['TH108'])
-    expect('fn else-if全枝CLEAR; DEPTH は TH108 (残FAIL)',
-           fn(f'if (true) {{ {CLEAR} }} else if (true) {{ '
-              f'{CLEAR} }} else {{ {CLEAR} }} ' + DEPTH_SHC),
+    # compiler93 で全枝 CLEAR 形は受理されるため、境界は
+    # 中間枝スカラー形へ寄せた (期待緩和ではない)。
+    expect('fn else-if中間枝スカラー; DEPTH は TH108',
+           fn(f'if (true) {{ {CLEAR} }} '
+              'else if (true) { var a: int = 1; } '
+              f'else {{ {CLEAR} }} ' + DEPTH_SHC),
            ['TH108'])
     expect('fn else-if外側thenスカラー; DEPTH は TH108',
            fn('if (true) { var a: int = 1; } '

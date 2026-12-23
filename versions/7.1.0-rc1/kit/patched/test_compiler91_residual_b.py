@@ -166,13 +166,15 @@ def main() -> int:
            fn(CLEAR + ' var y: int = g(); var i: int = 0; '
               'while (i < 2) { ' + DEPTH_SHC
               + ' i = i + 1; }'), ['TH108'])
-    # compiler92 で両枝 CLEAR 後の合流は受理されるように
-    # なったため、境界は else-if 連鎖 (残FAIL) へ寄せた
-    # (期待緩和ではない。両枝形の受理は
-    # test_compiler92_residual_b.py で固定)。
-    expect('fn else-if全枝CLEAR; 後DEPTH は TH108 (残FAIL)',
-           fn('if (true) { ' + CLEAR + ' } else if (true) { '
-              + CLEAR + ' } else { ' + CLEAR + ' } '
+    # compiler92 で両枝 CLEAR 後の合流、compiler93 で
+    # else-if 全枝 CLEAR 後の合流は受理されるように
+    # なったため、境界は else-if 中間枝スカラーへ寄せた
+    # (期待緩和ではない。全枝形の受理は
+    # test_compiler93_residual_b.py で固定)。
+    expect('fn else-if中間枝スカラー; 後DEPTH は TH108',
+           fn('if (true) { ' + CLEAR
+              + ' } else if (true) { var a: int = 1; } '
+              'else { ' + CLEAR + ' } '
               + DEPTH_SHC), ['TH108'])
     expect('fn CLEAR; gap asm-free; DEPTH+1輪郭1 は TH108',
            fn(CLEAR + ' var y: int = g(); '

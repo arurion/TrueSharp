@@ -32,8 +32,10 @@ make_plan 後破壊・make_plan 迂回でも部分変更前に
 (展開済み実フォントでは元の4B整列等で区間が compile
 長より長い形が通常。末尾過長・輪郭数0ヘッダ相当区間・
 padding 設定と異なるパディング配分も含む)。複合
-グリフ、余分な glyf 辞書項目、tuple・array 形、lazy
-正常入力も維持する。apply_modify は構築形に限り
+グリフ、tuple・array 形、lazy 正常入力も維持する
+(余分な glyf 辞書項目は当時既存受理だったが
+compiler93 で TH070 となり、下の期待も追随した)。
+apply_modify は構築形に限り
 適用後に loca を保存時の実態へ同期するため適用後の
 再計画・再適用も維持し、保存バイトは不変である。
 
@@ -383,9 +385,10 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as td:
         font = constructed(td, LOCA)
         font['glyf'].glyphs['extra'] = font['glyf'].glyphs['H']
-        got = full_roundtrip(td, font)
-        check('構築形 余分なglyf辞書項目 -> 受理 (既存境界)',
-              list(got['loca'].locations) == LOCA)
+        expect_th070('構築形 余分なglyf辞書項目 -> TH070 '
+                     '(compiler93)',
+                     lambda: full_roundtrip(td, font),
+                     'glyf.glyphs', "'extra'")
     # 適用後の再計画・再適用 (loca 同期)。
     with tempfile.TemporaryDirectory() as td:
         font = constructed(td, LOCA)
