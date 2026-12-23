@@ -46,7 +46,10 @@ test_compiler82_k05a の stub var複合受理1件のみで、
 期待緩和ではない。
 
 残FAIL: 実体化済み post での numGlyphs 欄不整合
-(正常形と区別できない形)、Unicode cmap を持たない
+(正常形と区別できない形。compiler89 で reader 残存形は
+直接 Payload 経路でも TH070 となり、旧境界期待4件を
+計上強化方向へ追随した。reader が無い構築形は残FAIL)、
+Unicode cmap を持たない
 形、グリフ順が証明できない実体化済み形の輪郭数、
 パディング配分の範囲内で境界をずらした形、区間が
 偶然有効な別グリフとして読める形、必須テーブル内容
@@ -178,7 +181,8 @@ def contours(font):
 
 def main() -> int:
     # --- 候補境界: 実体化済み post numGlyphs 欄不整合 ---
-    # 大きい側は実体化で情報が失われ正常形と区別できない。
+    # 大きい側は実体化済み属性では正常形と区別できないが、
+    # compiler89 で reader 残存形は生 post 判定で止まる。
     for label, post_num, indices, extra in (
             ('4', 4, [0, 43, 36, 37], b''),
             ('99', 99, [0, 43, 36] + [37] * 96, b''),
@@ -193,12 +197,20 @@ def main() -> int:
             materialized = (list(post.glyphOrder),
                             list(post.extraNames),
                             dict(post.mapping))
-            plan = mp.make_plan(font, mp.ModifyConfig(),
-                                mp.Payload())
+            # compiler89: reader 残存形は生 post で区別できる
+            # ため直接入口も TH070 (旧境界期待の計上強化追随。
+            # 実体化済み属性だけでは正常形と一致する点は不変)。
+            try:
+                mp.make_plan(font, mp.ModifyConfig(),
+                             mp.Payload())
+                rejected = False
+            except mp.ModifyError as e:
+                rejected = e.code == mp.TH070 \
+                    and 'post.numGlyphs=' in e.message
             check(f'候補 post numGlyphs={label} 実体化後 '
-                  '-> 正常形と区別できず受理 (残FAIL境界)',
+                  '-> reader残存形は TH070 (compiler89)',
                   materialized == (['.notdef', 'H', 'A'], [], {})
-                  and plan is not None)
+                  and rejected)
     # 小さい側の形式2.0 は既存 TH070。
     with tempfile.TemporaryDirectory() as td:
         path = patched_font(td, {'post': lambda raw:
@@ -210,19 +222,27 @@ def main() -> int:
                      lambda: mp.make_plan(
                          font, mp.ModifyConfig(), mp.Payload()),
                      'post.mapping')
-    # 形式4.0 の長さ違いも実体化後は無名グリフと区別不能。
+    # 形式4.0 の長さ違いも実体化済み属性では無名グリフと
+    # 区別不能だが、reader 残存形は compiler89 で止まる。
     with tempfile.TemporaryDirectory() as td:
         path = patched_font(td, {'post': lambda raw:
             struct.pack('>I', 0x00040000) + raw[4:32]
             + struct.pack('>HH', 0xFFFF, 0x48)})
         font = TTFont(path, recalcBBoxes=False)
         _post = font['post']
-        plan = mp.make_plan(font, mp.ModifyConfig(), mp.Payload())
+        order = font.getGlyphOrder()
+        # compiler89: reader 残存形は生 post 長で区別できる
+        # ため直接入口も TH070 (旧境界期待の計上強化追随)。
+        try:
+            mp.make_plan(font, mp.ModifyConfig(), mp.Payload())
+            rejected = False
+        except mp.ModifyError as e:
+            rejected = e.code == mp.TH070 \
+                and '形式4.0' in e.message
         check('候補 post形式4.0 索引2件 実体化後 '
-              '-> 無名グリフと区別できず受理 (残FAIL境界)',
-              font.getGlyphOrder()
-              == ['glyph00000', 'H', 'glyph00002']
-              and plan is not None)
+              '-> reader残存形は TH070 (compiler89)',
+              order == ['glyph00000', 'H', 'glyph00002']
+              and rejected)
 
     # --- 生 glyf 輪郭数-2以下 ---
     for nc in (-2, -3, -4, -32768):

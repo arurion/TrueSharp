@@ -11545,28 +11545,29 @@ class Compiler:
         return plan, th116
 
 
-    def _maxp_outline_overflow(self):
-        """TH063 when an outline maxp field cannot hold the actual
-        count (spec 5.2, compiler85).
+    def _outline_count_helpers(self):
+        """(declared, components, base, flatten) for outline counts.
 
-        maxPoints / maxContours (simple glyphs, auto .notdef
-        included), maxCompositePoints / maxCompositeContours
-        (flattened composite totals), maxComponentElements and
-        maxComponentDepth are uint16 fields; a count over 65,535
-        (spec example: three 30,000-point glyphs composed into
-        90,000 flattened points) is TH063 BinaryFieldOverflow,
-        computed by saturating memoized DAG summation so diamond
-        composites do not expand exponentially.  Formerly such a
-        program was accepted and the synthesized maxp simply did
-        not cover the declared outline (composite fields stayed
-        0).  An empty glyph counts 0 points / 0 contours.  A
-        component whose outline this stage cannot prove (missing
-        outline item, a Modify input glyph that maps to no direct
-        contours, an undeclared name) makes only that flattened
-        total unproven and is not guessed here; the Modify
-        generation route checks the input font's actual counts
-        itself (generate._check_outline_maxp_overflow).  Counts at
-        or below 65,535 keep the existing bytes."""
+        flatten(name) is the saturating memoized DAG sum of
+        (points, contours, depth) over compose components
+        (compiler85), or None when a component outline cannot
+        be proven here.  Shared by the maxp overflow check and
+        by the asm point/contour reference proof (compiler89):
+        a composite glyph's glyph zone holds its flattened
+        outline points plus the four phantom points, and its
+        contours are the flattened contours, so a reference
+        proven inside those counts is proven, exactly as for a
+        simple glyph.  Formerly the asm proof used only direct
+        contours, so every glyph-zone point/contour reference
+        in a composite glyph (standalone compose, or a Modify
+        glyph whose compose matches the input composite, whose
+        components' direct contours are in the contours map)
+        was unproven and stopped as TH025/TH108 even at point
+        0 / contour 0.  A component that maps to no direct
+        contours in Modify (empty and composite alike), a
+        missing outline, an undeclared name, or a cycle still
+        makes the flattened total unproven (None) and keeps
+        the existing diagnostic."""
         cap = 65536
         declared = {}
         for gi, (name, body, _text, pos) in enumerate(self.glyphs):
@@ -11677,6 +11678,33 @@ class Compiler:
                 frame[4] = min(cap, frame[4] + sub[1])
                 frame[5] = max(frame[5], sub[2])
             return flat[root]
+
+        return declared, components, base, flatten
+
+    def _maxp_outline_overflow(self):
+        """TH063 when an outline maxp field cannot hold the actual
+        count (spec 5.2, compiler85).
+
+        maxPoints / maxContours (simple glyphs, auto .notdef
+        included), maxCompositePoints / maxCompositeContours
+        (flattened composite totals), maxComponentElements and
+        maxComponentDepth are uint16 fields; a count over 65,535
+        (spec example: three 30,000-point glyphs composed into
+        90,000 flattened points) is TH063 BinaryFieldOverflow,
+        computed by saturating memoized DAG summation so diamond
+        composites do not expand exponentially.  Formerly such a
+        program was accepted and the synthesized maxp simply did
+        not cover the declared outline (composite fields stayed
+        0).  An empty glyph counts 0 points / 0 contours.  A
+        component whose outline this stage cannot prove (missing
+        outline item, a Modify input glyph that maps to no direct
+        contours, an undeclared name) makes only that flattened
+        total unproven and is not guessed here; the Modify
+        generation route checks the input font's actual counts
+        itself (generate._check_outline_maxp_overflow).  Counts at
+        or below 65,535 keep the existing bytes."""
+        _declared, components, _base, flatten = \
+            self._outline_count_helpers()
 
         for gi, (name, body, _text, pos) in enumerate(self.glyphs):
             comps = components(body)
@@ -12484,6 +12512,36 @@ class Compiler:
         if zone0_bad and twilight <= 65535:
             pos, gi = min(zone0_bad)
             self.diag('TH109', pos, glyph=gi)
+        # Proven (points, contours) of a declared glyph for
+        # the asm reference proofs below (compiler89): a
+        # composite (compose) glyph's counts are its
+        # flattened component totals, not its direct
+        # contours (which Modify maps to none and the RECT
+        # default would misstate); a simple glyph's are its
+        # direct contours.  None when unproven (missing
+        # outline, empty direct contours, or a component
+        # whose outline cannot be proven here).
+        _count_helpers = None
+
+        def glyph_outline_counts(gi):
+            nonlocal _count_helpers
+            if gi is None or gi >= len(self.glyphs):
+                return None
+            name, body = self.glyphs[gi][0], self.glyphs[gi][1]
+            if _count_helpers is None:
+                _count_helpers = self._outline_count_helpers()
+            _declared, components, _base, flatten = \
+                _count_helpers
+            if components(body):
+                result = flatten(name)
+                return result[:2] if result is not None else None
+            if self._outline_missing(gi, name):
+                return None
+            contours = self._contours_for(gi, name)
+            if not contours:
+                return None
+            return (sum(len(c) for c in contours), len(contours))
+
         # SHC contour numbers (compiler80): the popped
         # contour must be proven inside the range of the
         # zone ZP2 points at in every execution context
@@ -12493,19 +12551,16 @@ class Compiler:
         # [0, contour_count), where the count is the
         # declared glyph's (the RECT default is one
         # contour; a Modify glyph's count comes from the
-        # input font) and prep admits no glyph contour,
-        # zone 1 there having no outline.  An unproven
-        # ZP2 must satisfy both zones, so only contour 0
-        # in a glyph with at least one contour passes.
-        # A glyph whose contours are empty here is an
-        # empty or composite glyph (Modify maps both to
-        # no direct contours, and its expanded contour
-        # count is not known to this stage) or a missing
-        # outline; its count is unproven, so a glyph-zone
-        # SHC there is not proven either (in practice the
-        # geometry/profile phase has already stopped such
-        # a glyph's side effects as TH069/TH071, which
-        # outrank this resource diagnostic).  A negative
+        # input font; a composite glyph's count is its
+        # flattened component total, compiler89) and prep
+        # admits no glyph contour, zone 1 there having no
+        # outline.  An unproven ZP2 must satisfy both
+        # zones, so only contour 0 in a glyph with at
+        # least one contour passes.  A glyph with no
+        # proven count (empty, missing outline, or a
+        # component whose outline cannot be proven here)
+        # is unproven, so a glyph-zone SHC there is not
+        # proven either.  A negative
         # or lower-unproven contour, or one with no
         # proven upper bound, is unproven in every
         # context.  A function is judged against every
@@ -12519,13 +12574,8 @@ class Compiler:
         # stab_asm_stage and is not recorded here).
         if self._asm_contour_refs:
             def glyph_count(gi):
-                if gi is None or gi >= len(self.glyphs):
-                    return None
-                name = self.glyphs[gi][0]
-                if self._outline_missing(gi, name):
-                    return None
-                contours = self._contours_for(gi, name)
-                return len(contours) if contours else None
+                counts = glyph_outline_counts(gi)
+                return counts[1] if counts is not None else None
             fn_counts = {}
             queue = []
             glyph_entry = 0
@@ -12587,20 +12637,17 @@ class Compiler:
         # The glyph zone holds the outline points plus the
         # four phantom points, so the declared glyph (the
         # RECT default is four outline points; a Modify
-        # glyph's count comes from the input font) admits
+        # glyph's count comes from the input font; a
+        # composite glyph's count is its flattened
+        # component total, compiler89) admits
         # [0, outline points + 4), and prep admits no
         # glyph-zone point, no glyph being loaded there.
         # An unproven zone must satisfy both zones, so it
         # additionally fits the twilight range above.  A
-        # glyph whose contours are empty here is an empty
-        # or composite glyph (Modify maps both to no direct
-        # contours, and its expanded point count is not
-        # known to this stage) or a missing outline; its
-        # count is unproven, so a glyph-zone point there
-        # is not proven either (in practice the geometry/
-        # profile phase has already stopped such a glyph's
-        # side effects as TH069/TH071, which outrank this
-        # resource diagnostic).  A negative or
+        # glyph with no proven count (empty, missing
+        # outline, or a component whose outline cannot be
+        # proven here) is unproven, so a glyph-zone point
+        # there is not proven either.  A negative or
         # lower-unproven point, or one with no proven upper
         # bound, is unproven in every context.  A function
         # is judged against every entry context that can
@@ -12617,15 +12664,9 @@ class Compiler:
         # recorded here).
         if self._asm_point_refs:
             def glyph_point_limit(gi):
-                if gi is None or gi >= len(self.glyphs):
-                    return None
-                name = self.glyphs[gi][0]
-                if self._outline_missing(gi, name):
-                    return None
-                contours = self._contours_for(gi, name)
-                if not contours:
-                    return None
-                return sum(len(c) for c in contours) + 3
+                counts = glyph_outline_counts(gi)
+                return counts[0] + 3 if counts is not None \
+                    else None
             fn_limits = {}
             queue = []
             glyph_entry = 0

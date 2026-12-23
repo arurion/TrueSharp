@@ -45,7 +45,10 @@ plan_bases) は当初 modify_proto.py の範囲で本検査を通らず
 期待も TH063 へ更新。詳細は test_compiler86_k05b)。
 循環・欠落・切断・var 複合の平坦化は証明できないため
 数えない。複合グリフの asm 点参照を展開後点数で証明
-して通す形は未実施で TH025 のまま (安全側過剰拒否)。
+して通す形は compiler89 で実施され、有効参照は受理される
+ようになった (本テストの旧残FAIL期待2件も受理へ追随。
+過剰拒否の解消であり期待緩和ではない。範囲外参照の
+TH025/TH108 は test_compiler89_residual_b で固定)。
 失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations
@@ -293,17 +296,17 @@ def main() -> int:
         'compute { var x: int = 1; } }',
         {'B': []}, ['TH028'])
     standalone(
-        'Standalone 複合 asm 点参照は TH025 のまま (過剰拒否)',
+        'Standalone 複合 asm 点参照は受理 (compiler89 展開後証明)',
         f'glyph("A") {{ {ALIGN} }} glyph("B") {{ '
         'compose("A" @(0,0)); unsafe(AllowStackGlitch) '
         '{ asm { PUSHB[0] 0; MDAP[0]; } } }',
-        {'A': RECT, 'B': []}, ['TH025'])
+        {'A': RECT, 'B': []}, None)
     standalone(
-        'Standalone 複合 asm 輪郭参照は TH108 のまま',
+        'Standalone 複合 asm 輪郭参照は受理 (compiler89 展開後証明)',
         f'glyph("A") {{ {ALIGN} }} glyph("B") {{ '
         'compose("A" @(0,0)); unsafe(AllowStackGlitch) '
         '{ asm { PUSHB[0] 0; SHC[0]; } } }',
-        {'A': RECT, 'B': []}, ['TH108'])
+        {'A': RECT, 'B': []}, None)
     standalone(
         'Standalone 空 asm 点参照は TH069 のまま',
         f'glyph("A") {{ {ALIGN} }} glyph("C") {{ '

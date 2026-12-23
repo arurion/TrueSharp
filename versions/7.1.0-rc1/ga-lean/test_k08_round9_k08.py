@@ -341,7 +341,7 @@ check("synthetic: promoted prohibitions counted, changelog "
       f"amb={[a['amb_name'] for a in synth_amb]}")
 
 # --- main header disclosure + generator/sync checks ------------
-head = main[:48000]  # widened compiler57, compiler80 (header grew; widened compiler84, not-a-proof phrase at 46064; widened compiler86)
+head = main[:52000]  # widened compiler57, compiler80 (header grew; widened compiler84, not-a-proof phrase at 46064; widened compiler86; widened compiler89, not-a-proof phrase at 48879)
 check("main header: round9 promotion + amb layer + residual "
       "UNADJUDICATED + regenerate at integration, not a proof",
       "Round 9 (K08)" in head

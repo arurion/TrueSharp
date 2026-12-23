@@ -10,8 +10,8 @@ non-historical ambiguous segment x live
 opposite-modality clause; shares_no_token; both
 section indices present and different; line distance
 279..287) on the current spec (SHA-256
-d18b5cb4872c81a9f2b95c048c9718fb9e2ae9149b7c2db1
-3d28c637e1d334fa, clauses 527, ambiguous segments
+582a10d43f4eb293006c6328efa0c84447e644a0ef8c1c0a
+95120f47ede3120b, clauses 527, ambiguous segments
 70, modalities must326/mustNot182/may12/should6/
 shouldNot1, compiler74 changelog appended; pair set unchanged): main 350 /
 ambiguous 123.  This is the first quarter of the
@@ -232,15 +232,15 @@ mpairs = main_pairs(279, 287)
 apairs = amb_pairs(279, 287)
 
 check("slice recomputed self-containedly: spec hash "
-      "d18b5cb4... pinned (compiler77 changelog appended), "
+      "582a10d4... pinned (compiler77 changelog appended), "
       "clauses 527 / amb 70, modalities must326/"
       "mustNot182/may12/should6/shouldNot1, main 350 "
       "/ ambiguous 123 (473 total), every pair live "
       "opposite-modality, shares_no_token, different "
       "sections both present, distance 279..287",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "d18b5cb4872c81a9f2b95c048c9718fb9e2ae9149b7c2db1"
-         "3d28c637e1d334fa"
+      == "582a10d43f4eb293006c6328efa0c84447e644a0ef8c1c0a"
+         "95120f47ede3120b"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

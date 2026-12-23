@@ -1451,7 +1451,9 @@ def _check_num_glyphs(font: TTFont) -> None:
     実体化済み post は numGlyphs 欄を保持しないため、
     その形での欄不整合は
     証明できず残FAILとする (生バイト列が読める形では
-    判定する)。判定は open_input・make_plan・
+    判定する。compiler89 で reader 残存形は直接 Payload
+    経路でも _check_post_raw_reader が判定するようになった。
+    reader が無い構築形は残FAILのまま)。判定は open_input・make_plan・
     apply_modify・plan_bases (generate_payload 経由)・
     program_from_source の全入口で、glyphOrder を導出する
     metrics 検査や glyf を読む段より前に行い、make_plan
@@ -2319,6 +2321,190 @@ def _check_post_content(font: TTFont) -> None:
                 f"post.mapping のキー {key!r} が不正 "
                 "(空でない文字列でなければならない)")
         check_name("post.mapping", value)
+
+
+def _check_post_raw_reader(font: TTFont) -> None:
+    """reader に残る生 post の宣言・内容不整合を TH070 とする
+    (compiler89。判定本体は compiler87・88 の
+    generate._check_post_num_glyphs_raw と同一境界)。
+
+    compiler72・75・76 は未実体化の生 post の formatType・
+    固定ヘッダ長、形式2.0 の numGlyphs 欄・形式4.0 の長さ、
+    形式別内容 (形式1.0・3.0 の固定長、形式2.0 の名前索引列・
+    追加名・末尾余分バイト) を判定するが、post を先に
+    実体化すると欄・余分バイトの情報が落ちる。compiler87・88
+    はソース・生成経路 (program_from_source・
+    generate_payload・extract_outline・cap_height_ref) で
+    reader に残る生 post を読んでこの evasion を止めたが、
+    直接 Payload 経路 (plan_bases・make_plan・apply_modify)
+    はその判定を通らず残FAILだった。実測 (是正前、3グリフ
+    合成フォントで post 実体化済み・reader 残存形): 形式2.0
+    numGlyphs=4、形式2.0 末尾余分1B・未使用追加名、形式1.0・
+    3.0 長さ33B、形式4.0 長さ違い (4件分) は plan_bases・
+    make_plan・apply_modify (make_plan 迂回) を全て受理し、
+    保存まで通ってグリフ順3件のまま黙って正規化された
+    (未実体化では既存 TH070)。小さい側の形式2.0 numGlyphs=2
+    や追加名切断・空名・標準名重なりは実体化済み属性側の
+    既存判定で TH070 であった。
+
+    reader が残る形では生 post 全体がまだ読めるため、実体化の
+    有無で結果が変わる形として区別できる。本判定はその形を
+    既存コード TH070 (新規診断なし、文面も compiler72・75・76
+    と同一) で、open_input・plan_bases・make_plan・
+    apply_modify の部分変更前に止める。generate 側の同名判定は
+    本関数へ委譲し、ソース・生成経路と同一境界を保つ。
+    reader が無い構築形、実体化後に formatType 自体を変えた形
+    (形式変換の編集と区別できない)、WOFF 等の flavor 形、
+    生 post が読めない形は証明できないため判定しない
+    (残FAIL、既存受理維持)。正常入力では生宣言・内容が
+    一致するため何もせず、生成バイトは不変である。post を
+    実体化せず reader 位置も戻す。
+    """
+    try:
+        if "post" not in font:
+            return
+    except Exception:
+        return
+    if getattr(font, "flavor", None):
+        return    # WOFF 等は reader の生バイトが圧縮形で読めない
+    reader = getattr(font, "reader", None)
+    entry = getattr(reader, "tables", {}).get("post") \
+        if reader is not None else None
+    if entry is None:
+        return
+    length = getattr(entry, "length", None)
+    offset = getattr(entry, "offset", None)
+    if isinstance(length, bool) or not isinstance(length, int) \
+            or isinstance(offset, bool) \
+            or not isinstance(offset, int) \
+            or length < 0 or offset < 0:
+        return
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(offset)
+            prefix = reader.file.read(min(34, length))
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return
+    if len(prefix) != min(34, length):
+        return
+    raw_format = struct.unpack(">I", prefix[:4])[0] \
+        if length >= 4 else None
+    tables = getattr(font, "tables", None)
+    post_table = tables.get("post") \
+        if isinstance(tables, dict) else None
+    if post_table is not None and raw_format is not None:
+        fmt = getattr(post_table, "formatType", None)
+        if fmt != raw_format / 65536:
+            return    # 形式変換の編集と区別できない (残FAIL)
+    if length < 32:
+        raise ModifyError(
+            TH070,
+            f"post テーブル長 {length}B が固定ヘッダ長"
+            "32B未満で構造として読めない")
+    if raw_format not in (0x00010000, 0x00020000, 0x00030000,
+                          0x00040000):
+        raise ModifyError(
+            TH070,
+            f"post.formatType={raw_format / 65536!r} が不正 "
+            "(1.0・2.0・3.0・4.0 のいずれかでなければ"
+            "ならない)")
+    num_glyphs = _declared_num_glyphs(font)
+    if num_glyphs is not None \
+            and not (1 <= num_glyphs <= 65535):
+        num_glyphs = None    # maxp の形自体は compiler75 の担当
+    if raw_format in (0x00010000, 0x00030000):
+        if length != 32:
+            raise ModifyError(
+                TH070,
+                f"post テーブル長 {length}B が形式"
+                f"{raw_format / 65536:.1f} の固定長32Bでなく"
+                "末尾余分バイトが保存時に黙って破棄され"
+                "構造として読めない")
+        if raw_format == 0x00010000 and num_glyphs is not None \
+                and num_glyphs > 258:
+            raise ModifyError(
+                TH070,
+                f"post 形式1.0 は標準名258件までしか表せず "
+                f"maxp.numGlyphs={num_glyphs} と一致せず"
+                "構造として読めない")
+        return
+    if raw_format == 0x00040000:
+        if num_glyphs is not None:
+            expected = 32 + 2 * num_glyphs
+            if length != expected:
+                raise ModifyError(
+                    TH070,
+                    f"post テーブル長 {length}B が形式4.0・"
+                    f"maxp.numGlyphs={num_glyphs} から定まる"
+                    f"{expected}B と一致せず"
+                    "構造として読めない")
+        return
+    # 形式2.0: numGlyphs 欄・名前索引列・追加名・末尾余分。
+    if length < 34:
+        raise ModifyError(
+            TH070,
+            f"post テーブル長 {length}B で形式2.0 の"
+            "numGlyphs 欄が切断され構造として読めない")
+    post_num = struct.unpack(">H", prefix[32:34])[0]
+    if num_glyphs is not None and post_num != num_glyphs:
+        raise ModifyError(
+            TH070,
+            f"post.numGlyphs={post_num} が "
+            f"maxp.numGlyphs={num_glyphs} と一致せず"
+            "構造として読めない")
+    index_end = 34 + 2 * post_num
+    if length < index_end:
+        raise ModifyError(
+            TH070,
+            f"post テーブル長 {length}B が形式2.0 の"
+            f"名前索引列 {post_num} 件分 ({index_end}B) に"
+            "不足し切断され構造として読めない")
+    try:
+        pos = reader.file.tell()
+        try:
+            reader.file.seek(offset)
+            raw = reader.file.read(length)
+        finally:
+            reader.file.seek(pos)
+    except Exception:
+        return
+    if len(raw) != length:
+        return        # 生 post が読めない形は証明できない
+    indices = struct.unpack(
+        f">{post_num}H", raw[34:index_end]) if post_num else ()
+    max_index = max(indices) if indices else 0
+    need = max(0, max_index - 257)
+    pos = index_end
+    for _ in range(need):
+        if pos >= len(raw) or pos + 1 + raw[pos] > len(raw):
+            raise ModifyError(
+                TH070,
+                f"post 形式2.0 の追加名が切断され構造として"
+                f"読めない (名前索引最大 {max_index} に対し"
+                f"追加名 {need} 件が必要)")
+        name_len = raw[pos]
+        name = raw[pos + 1:pos + 1 + name_len].decode("latin-1")
+        pos += 1 + name_len
+        if not name:
+            raise ModifyError(
+                TH070,
+                "post 形式2.0 の追加名が空でグリフ名が"
+                "黙って化けるため構造として読めない")
+        if name in _POST_STANDARD_NAMES:
+            raise ModifyError(
+                TH070,
+                f"post 形式2.0 の追加名 {name!r} が標準名と"
+                "重なり保存時に黙って正規化され構造として"
+                "読めない")
+    if pos != len(raw):
+        raise ModifyError(
+            TH070,
+            f"post テーブルに形式2.0 の内容の末尾余分"
+            f"バイト {len(raw) - pos}B があり保存時に"
+            "黙って破棄され構造として読めない")
 
 
 def _check_reverse_glyph_order(font: TTFont, order,
@@ -4123,6 +4309,10 @@ def open_input(path: str | Path,
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler89: 実体化済みでも reader に残る生 post の欄・
+    # 形式別内容不整合も TH070 とする (直接 Payload 経路の
+    # evasion をソース・生成経路と同一境界で止める)。
+    _check_post_raw_reader(font)
     # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
     # TH070 とする (本経路は lazy のため生欄は型範囲内)。
     _check_post_header_fields(font)
@@ -8026,6 +8216,10 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler89: 実体化済みでも reader に残る生 post の欄・
+    # 形式別内容不整合も TH070 とする (直接 Payload 経路の
+    # evasion をソース・生成経路と同一境界で止める)。
+    _check_post_raw_reader(font)
     # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_header_fields(font)
@@ -8169,6 +8363,10 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler89: 実体化済みでも reader に残る生 post の欄・
+    # 形式別内容不整合も TH070 とする (直接 Payload 経路の
+    # evasion をソース・生成経路と同一境界で止める)。
+    _check_post_raw_reader(font)
     # compiler77: post ヘッダ他欄8欄の形・範囲の不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_header_fields(font)
@@ -8524,6 +8722,10 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # compiler76: post 形式別内容の切断・構造不正も
     # TH070 とする (グリフ順を導出する段より先に行う)。
     _check_post_content(font)
+    # compiler89: 実体化済みでも reader に残る生 post の欄・
+    # 形式別内容不整合も TH070 とする (直接 Payload 経路の
+    # evasion をソース・生成経路と同一境界で止める)。
+    _check_post_raw_reader(font)
     # compiler77: make_plan 後・make_plan を経ない直接呼び出し
     # でも post ヘッダ他欄8欄の形・範囲の不正を部分変更前に
     # TH070 とする。

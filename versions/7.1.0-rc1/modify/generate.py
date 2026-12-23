@@ -262,185 +262,23 @@ class Generated:
 
 def _check_post_num_glyphs_raw(font) -> None:
     """reader に残る生 post の宣言・内容不整合を TH070 とする
-    (compiler87、compiler88 で内容まで拡張)。
+    (compiler87、compiler88 で内容まで拡張、compiler89 で
+    判定本体を modify_proto._check_post_raw_reader へ移し
+    直接 Payload 経路と同一境界にした)。
 
-    compiler75 は未実体化の生 post 形式2.0 の numGlyphs 欄と
-    形式4.0 の長さを maxp.numGlyphs と照合し、compiler76 は
-    未実体化の形式別内容 (形式1.0・3.0 の固定長、形式2.0 の
-    名前索引列・追加名・末尾余分バイト) を、compiler72 は
-    formatType と固定ヘッダ長を判定するが、post を先に
-    実体化すると欄・余分バイトの情報が落ちる。実測
-    (compiler88 是正前): 形式2.0 の末尾余分1B・未使用追加名・
-    追加名+末尾余分、形式1.0・3.0 の長さ33B は、未実体化
-    では既存 TH070 だが実体化済み・reader 残存形では
-    program_from_source・generate_payload・extract_outline・
-    cap_height_ref が受理した (compiler87 の numGlyphs 欄と
-    同じ evasion)。extract_outline・cap_height_ref は
-    未実体化でも形式別内容を判定しておらず、追加名切断・
-    空名・標準名重なり等を受理し、名前索引列切断・
-    固定ヘッダ切断・不正 formatType では cap_height_ref が
-    未捕捉例外となった。reader が残る形では生 post 全体が
-    まだ読めるため、実体化の有無で結果が変わる形として
-    区別できる (compiler81 が実体化済み glyf でも reader の
-    宣言長を使うのと同境界)。本判定はその形だけを既存
-    コード TH070 (新規診断なし、文面も compiler72・75・76
-    と同一) で止める。reader が無い構築形、実体化後に
-    formatType 自体を変えた形 (形式変換の編集と区別
-    できない)、WOFF 等の flavor 形、生 post が読めない形は
-    証明できないため判定しない (残FAIL)。直接 Payload
-    経路 (modify_proto.make_plan・apply_modify・plan_bases)
-    は本判定を通らず、実体化済み post の欄・内容不整合を
-    受理するままである (modify_proto 系の範囲であり、
-    source・generate 系の編集では閉じられないため残FAIL
-    として明記する)。正常入力では生宣言・内容が一致する
-    ため何もせず、生成バイトは不変である。post を
-    実体化しない (reader の生バイトだけを読む)。
+    実測・境界の詳細は modify_proto._check_post_raw_reader の
+    docstring 参照。ここでは生成段の診断型 GenerateError へ
+    寄せるため委譲だけを行う (コード・文面は同一、既存
+    TH070・新規診断なし)。reader が無い構築形、実体化後に
+    formatType 自体を変えた形、WOFF 等の flavor 形、生 post が
+    読めない形は証明できないため判定しない (残FAIL)。
+    正常入力の生成バイトは不変で、post を実体化しない。
     """
     try:
-        if "post" not in font:
-            return
-    except Exception:
-        return
-    if getattr(font, "flavor", None):
-        return    # WOFF 等は reader の生バイトが圧縮形で読めない
-    reader = getattr(font, "reader", None)
-    entry = getattr(reader, "tables", {}).get("post") \
-        if reader is not None else None
-    if entry is None:
-        return
-    length = getattr(entry, "length", None)
-    offset = getattr(entry, "offset", None)
-    if isinstance(length, bool) or not isinstance(length, int) \
-            or isinstance(offset, bool) \
-            or not isinstance(offset, int) \
-            or length < 0 or offset < 0:
-        return
-    try:
-        pos = reader.file.tell()
-        try:
-            reader.file.seek(offset)
-            prefix = reader.file.read(min(34, length))
-        finally:
-            reader.file.seek(pos)
-    except Exception:
-        return
-    if len(prefix) != min(34, length):
-        return
-    raw_format = struct.unpack(">I", prefix[:4])[0] \
-        if length >= 4 else None
-    tables = getattr(font, "tables", None)
-    post_table = tables.get("post") \
-        if isinstance(tables, dict) else None
-    if post_table is not None and raw_format is not None:
-        fmt = getattr(post_table, "formatType", None)
-        if fmt != raw_format / 65536:
-            return    # 形式変換の編集と区別できない (残FAIL)
-    if length < 32:
-        raise GenerateError(
-            mp.TH070,
-            f"post テーブル長 {length}B が固定ヘッダ長"
-            "32B未満で構造として読めない")
-    if raw_format not in (0x00010000, 0x00020000, 0x00030000,
-                          0x00040000):
-        raise GenerateError(
-            mp.TH070,
-            f"post.formatType={raw_format / 65536!r} が不正 "
-            "(1.0・2.0・3.0・4.0 のいずれかでなければ"
-            "ならない)")
-    num_glyphs = mp._declared_num_glyphs(font)
-    if num_glyphs is not None \
-            and not (1 <= num_glyphs <= 65535):
-        num_glyphs = None    # maxp の形自体は compiler75 の担当
-    if raw_format in (0x00010000, 0x00030000):
-        if length != 32:
-            raise GenerateError(
-                mp.TH070,
-                f"post テーブル長 {length}B が形式"
-                f"{raw_format / 65536:.1f} の固定長32Bでなく"
-                "末尾余分バイトが保存時に黙って破棄され"
-                "構造として読めない")
-        if raw_format == 0x00010000 and num_glyphs is not None \
-                and num_glyphs > 258:
-            raise GenerateError(
-                mp.TH070,
-                f"post 形式1.0 は標準名258件までしか表せず "
-                f"maxp.numGlyphs={num_glyphs} と一致せず"
-                "構造として読めない")
-        return
-    if raw_format == 0x00040000:
-        if num_glyphs is not None:
-            expected = 32 + 2 * num_glyphs
-            if length != expected:
-                raise GenerateError(
-                    mp.TH070,
-                    f"post テーブル長 {length}B が形式4.0・"
-                    f"maxp.numGlyphs={num_glyphs} から定まる"
-                    f"{expected}B と一致せず"
-                    "構造として読めない")
-        return
-    # 形式2.0: numGlyphs 欄・名前索引列・追加名・末尾余分。
-    if length < 34:
-        raise GenerateError(
-            mp.TH070,
-            f"post テーブル長 {length}B で形式2.0 の"
-            "numGlyphs 欄が切断され構造として読めない")
-    post_num = struct.unpack(">H", prefix[32:34])[0]
-    if num_glyphs is not None and post_num != num_glyphs:
-        raise GenerateError(
-            mp.TH070,
-            f"post.numGlyphs={post_num} が "
-            f"maxp.numGlyphs={num_glyphs} と一致せず"
-            "構造として読めない")
-    index_end = 34 + 2 * post_num
-    if length < index_end:
-        raise GenerateError(
-            mp.TH070,
-            f"post テーブル長 {length}B が形式2.0 の"
-            f"名前索引列 {post_num} 件分 ({index_end}B) に"
-            "不足し切断され構造として読めない")
-    try:
-        pos = reader.file.tell()
-        try:
-            reader.file.seek(offset)
-            raw = reader.file.read(length)
-        finally:
-            reader.file.seek(pos)
-    except Exception:
-        return
-    if len(raw) != length:
-        return        # 生 post が読めない形は証明できない
-    indices = struct.unpack(
-        f">{post_num}H", raw[34:index_end]) if post_num else ()
-    max_index = max(indices) if indices else 0
-    need = max(0, max_index - 257)
-    pos = index_end
-    for _ in range(need):
-        if pos >= len(raw) or pos + 1 + raw[pos] > len(raw):
-            raise GenerateError(
-                mp.TH070,
-                f"post 形式2.0 の追加名が切断され構造として"
-                f"読めない (名前索引最大 {max_index} に対し"
-                f"追加名 {need} 件が必要)")
-        name_len = raw[pos]
-        name = raw[pos + 1:pos + 1 + name_len].decode("latin-1")
-        pos += 1 + name_len
-        if not name:
-            raise GenerateError(
-                mp.TH070,
-                "post 形式2.0 の追加名が空でグリフ名が"
-                "黙って化けるため構造として読めない")
-        if name in mp._POST_STANDARD_NAMES:
-            raise GenerateError(
-                mp.TH070,
-                f"post 形式2.0 の追加名 {name!r} が標準名と"
-                "重なり保存時に黙って正規化され構造として"
-                "読めない")
-    if pos != len(raw):
-        raise GenerateError(
-            mp.TH070,
-            f"post テーブルに形式2.0 の内容の末尾余分"
-            f"バイト {len(raw) - pos}B があり保存時に"
-            "黙って破棄され構造として読めない")
+        mp._check_post_raw_reader(font)
+    except mp.ModifyError as e:
+        raise GenerateError(e.code, e.message) from None
+
 
 def _glyph_contour_count_bad(glyph):
     """輪郭数-2以下 (var複合・未定義) の値。無ければ None。
