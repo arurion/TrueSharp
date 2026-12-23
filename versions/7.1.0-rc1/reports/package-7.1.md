@@ -1556,3 +1556,38 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler97.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler98 draft梱包記録（2026-12-23、ZIP外）
+
+- 作業用draft ZIP:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler98-draft.zip`
+- サイズ: 10,684,483バイト、エントリ1003件
+  （収録1002件＋`MANIFEST.sha256`）
+- SHA-256:
+  `dec921bc262a511020cde7da83bbb4c56fb36f94daff55598f9b2f461eab3e89`
+- MANIFEST照合: 1002/1002一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler98.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第九十六弾（compiler98）の統合終了時点の作業場。
+  K05A 保持テーブル `name` の構造不正の
+  `TH070` 停止
+  （153/153、旧期待追随なし、必須テーブル構造不正の
+  残りは残FAIL維持）、
+  K05B 均衡ブロックの入口証明・exit腕内直前ブロックへの
+  `DEPTH` 正確値証明の引き継ぎ
+  （78/78、旧期待追随4件は閉じた対象そのもの）、
+  K08素のマーカーなし義務380件の対向ペアリング
+  共有あり12,133ペアの順位2000–3999裁定
+  （C0／D2,000／保留0、前弾判定保留1件はTH023／Dへ裁定、
+  確定矛盾0件は本2,000ペア内のみ、義務矛盾不在未証明）。
+  統合回帰323スイート全exit 0（初回ピン断片追随漏れ
+  122件は実測追随後に再実行して全exit 0）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler98.md`
+  のとおり残る。serif系TH067は緩和していない。

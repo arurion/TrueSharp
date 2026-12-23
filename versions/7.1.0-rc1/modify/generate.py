@@ -10143,6 +10143,9 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # compiler97: gasp テーブルの構造不正も TH070 とする
     # (保存時に未捕捉例外・重複範囲の黙った消失となる)。
     mp._check_gasp_table(font)
+    # compiler98: name テーブルの構造不正も TH070 とする
+    # (再読込でのレコード消失・保存時未捕捉例外となる)。
+    mp._check_name_table(font)
     # compiler85: 輪郭・点数系 maxp 6欄の実態 (複合の展開後
     # 点数・輪郭数を含む) が uint16 を超える入力は、適用段で
     # 65,535 へ頭打ちにして黙って出力せず TH063 で止める。

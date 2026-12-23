@@ -290,8 +290,8 @@ def main() -> int:
            fn(f'if (true) {{ {CLEAR} }} '
               f'else if (true) {{ {CLEAR} }} '
               + DEPTH_SHC), ['TH108'])
-    expect('fn 合流前CLEAR スカラー腕入れ子no-else BAL; TH108 (残FAIL)',
-           fn(f'{CLEAR} if (true) {{ {BAL} }} '
+    expect('fn 合流前証明なし BAL/スカラー腕入れ子no-else BAL; TH108',
+           fn(f'if (true) {{ {BAL} }} '
               f'else {{ {SCALAR} if (true) {{ {BAL} }} }} '
               + DEPTH_SHC), ['TH108'])
     expect('fn 合流前CLEAR BAL/スカラー; gap asm呼出; TH108',

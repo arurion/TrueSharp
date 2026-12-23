@@ -5681,6 +5681,254 @@ def _check_gasp_table(font: TTFont) -> None:
     _check_gasp_materialized(table)
 
 
+def _name_fail(detail: str) -> None:
+    raise ModifyError(
+        TH070, f"name テーブルが構造として読めない ({detail})")
+
+
+def _check_name_raw(raw: bytes) -> None:
+    """生 name バイト列の構造を判定する (compiler98)。
+
+    fontTools の展開規則を鏡写しにし、展開で未捕捉例外に
+    なるヘッダ切断と、展開時に黙って読み飛ばされる
+    レコード (レコード列の切断・文字列範囲がテーブル長を
+    超える形)、format 1 の langTag 列の切断・文字列範囲
+    超過、未知 format だけを止める。重複レコード・並び順
+    逆・stringOffset の隙間やレコード列との重なり・末尾
+    バイト (実フォント33件に末尾1B) は、宣言どおりに
+    読め内容が定まるため既存受理として維持する。
+    レコード0件で stringOffset がテーブル長を超える形も、
+    読む文字列が無く空テーブルとして意味が定まるため
+    維持する。
+    """
+    if len(raw) < 6:
+        _name_fail(f"長さ {len(raw)}B でヘッダに満たない")
+    format_, count, string_offset = struct.unpack(">HHH", raw[:6])
+    if format_ not in (0, 1):
+        _name_fail(f"format {format_} が不正 "
+                   "(0 または 1 でなければならない)")
+    records_end = 6 + 12 * count
+    if records_end > len(raw):
+        _name_fail(
+            f"count {count}件に対して長さ {len(raw)}B が合わない "
+            "(レコード列が切断し、再読込でレコードが黙って"
+            "落ちる)")
+    for index in range(count):
+        platform_id, _enc, _lang, name_id, length, offset = \
+            struct.unpack(
+                ">HHHHHH", raw[6 + 12 * index:18 + 12 * index])
+        if string_offset + offset + length > len(raw):
+            _name_fail(
+                f"レコード{index} (platformID={platform_id}, "
+                f"nameID={name_id}) の文字列範囲 "
+                f"offset={offset} length={length} が "
+                f"stringOffset={string_offset} からテーブル長 "
+                f"{len(raw)}B を超え、再読込で黙って落ちる")
+    if format_ == 1:
+        if records_end + 2 > len(raw):
+            _name_fail(
+                "format 1 の langTagCount が切断し、"
+                "langTag 列が読めない")
+        lang_tag_count = struct.unpack(
+            ">H", raw[records_end:records_end + 2])[0]
+        if records_end + 2 + 4 * lang_tag_count > len(raw):
+            _name_fail(
+                f"langTagCount {lang_tag_count}件に対して長さ "
+                f"{len(raw)}B が合わない (langTag 列が切断する)")
+        for index in range(lang_tag_count):
+            length, offset = struct.unpack(
+                ">HH",
+                raw[records_end + 2 + 4 * index:
+                    records_end + 6 + 4 * index])
+            if string_offset + offset + length > len(raw):
+                _name_fail(
+                    f"langTag{index} の文字列範囲 "
+                    f"offset={offset} length={length} が "
+                    f"stringOffset={string_offset} からテーブル長 "
+                    f"{len(raw)}B を超える")
+
+
+def _check_name_materialized(table) -> None:
+    """実体化済み name テーブルの構造を判定する
+    (compiler98)。"""
+    missing = object()
+    format_ = getattr(table, "format", missing)
+    # 実体化済み name に format 欄は無く、compile は常に
+    # format 0 で書く。format 1 等を名乗る形は langTag を
+    # 保持できず黙って format 0 へ正規化されるため止める
+    # (format 0 の明示は出力と一致するため受理する)。
+    if format_ is not missing and (
+            isinstance(format_, bool)
+            or not isinstance(format_, int)
+            or format_ != 0):
+        _name_fail(
+            f"format={format_!r} が不正 (実体化済み name は "
+            "format 0 としてのみ保存され、format 1 の "
+            "langTag 等は保持できない)")
+    names = getattr(table, "names", missing)
+    if names is missing:
+        return        # compile が空テーブルとして書く既存受理
+    if not isinstance(names, list):
+        _name_fail("names がレコードのリストでない")
+    if 6 + 12 * len(names) > 0xFFFF:
+        _name_fail(
+            f"レコード {len(names)}件で stringOffset "
+            f"{6 + 12 * len(names)} が uint16 欄に収まらない")
+    entries = []
+    for index, record in enumerate(names):
+        fields = {}
+        for field in ("platformID", "platEncID", "langID",
+                      "nameID"):
+            value = getattr(record, field, missing)
+            if value is missing:
+                _name_fail(f"レコード{index} に {field} がない")
+            if isinstance(value, bool) \
+                    or not isinstance(value, int) \
+                    or not (0 <= value <= 0xFFFF):
+                _name_fail(
+                    f"レコード{index} の {field}={value!r} が "
+                    "uint16 欄に収まらない")
+            fields[field] = value
+        string = getattr(record, "string", missing)
+        if string is missing:
+            _name_fail(f"レコード{index} に string がない")
+        if isinstance(string, (bytes, bytearray)):
+            encoded = bytes(string)
+        elif isinstance(string, str):
+            # compile はレコードの符号化で string を符号化する。
+            # 表せない文字列は保存時に未捕捉例外となる。
+            to_bytes = getattr(record, "toBytes", None)
+            try:
+                if callable(to_bytes):
+                    encoded = to_bytes()
+                else:
+                    from fontTools.ttLib.tables._n_a_m_e import (
+                        getEncoding)
+                    encoded = string.encode(getEncoding(
+                        fields["platformID"], fields["platEncID"],
+                        fields["langID"], "ascii"))
+            except Exception as e:
+                _name_fail(
+                    f"レコード{index} の string が "
+                    f"platformID={fields['platformID']} "
+                    f"platEncID={fields['platEncID']} の符号化で"
+                    f"表せない ({type(e).__name__})")
+            if not isinstance(encoded, (bytes, bytearray)):
+                _name_fail(
+                    f"レコード{index} の string の符号化結果が"
+                    "バイト列でない")
+            encoded = bytes(encoded)
+        else:
+            # int は bytes(int) のゼロ列へ黙って化ける等、
+            # バイト列でも文字列でもない形は意味が定まらない。
+            _name_fail(
+                f"レコード{index} の string={string!r} が"
+                "バイト列でも文字列でもない")
+        if len(encoded) > 0xFFFF:
+            _name_fail(
+                f"レコード{index} の文字列長 {len(encoded)}B が "
+                "uint16 欄に収まらない")
+        entries.append((fields["platformID"], fields["platEncID"],
+                        fields["langID"], fields["nameID"],
+                        encoded, index))
+    # compile の整列と文字列重複除去を鏡写しにし、各文字列の
+    # 開始 offset が uint16 欄に収まることを確かめる
+    # (末尾が 65,535 を超えること自体は欄に書かれないため
+    # 受理する。呼出側の names の並びは変えない)。
+    entries.sort(key=lambda entry: entry[:5])
+    seen = set()
+    cursor = 0
+    for _plat, _enc, _lang, _name_id, encoded, index in entries:
+        if encoded in seen:
+            continue
+        if cursor > 0xFFFF:
+            _name_fail(
+                f"レコード{index} の文字列 offset {cursor} が "
+                "uint16 欄に収まらない "
+                "(重複除去後の累積位置)")
+        seen.add(encoded)
+        cursor += len(encoded)
+
+
+def _check_name_table(font: TTFont) -> None:
+    """name テーブルの構造不正を TH070 で止める
+    (compiler98)。
+
+    残FAIL「name/OS/2 等の他保持テーブル内容の構造不正」
+    のうち name を是正する。実測 (是正前): 生 name の
+    空・ヘッダ切断・format 2・count 宣言過大・文字列範囲
+    がテーブル長を超える形・format 1 の langTag 列切断/
+    範囲超過は open_input を受理し modify_file でバイト
+    保持されたまま出力され、再読込では未捕捉 struct.error
+    となるか該当レコードが黙って落ちた。実体化済み形でも
+    names の None・文字列・辞書・tuple、レコードの
+    None・辞書、platformID/platEncID/langID/nameID の
+    uint16 範囲外・bool/float/文字列・欠落、string の
+    None・int (ゼロ列へ化ける)・欠落・符号化で表せない
+    文字列・65,535B 超過、レコード件数による
+    stringOffset 超過、重複除去後の文字列 offset 超過、
+    format 1 等の名乗りは plan_bases・make_plan・
+    apply_modify・generate_payload・program_from_source の
+    全入口を受理し、保存時に未捕捉例外か黙った正規化と
+    なった。欠けたレコード・文字列は他のテーブルから
+    一意に定まらず、落とせば名前実体が消えるため、
+    kern (compiler96)・gasp (compiler97) と同形に既存
+    コード TH070 (新規診断なし) で部分変更前に止める。
+    OS/2 は今回対象外とし残FAILとして維持する (生形式の
+    切断・宣言不一致のバイト保持、実体化形の欄範囲外・
+    型不正)。
+
+    判定は open_input・plan_bases・make_plan・
+    apply_modify (modify_file は open_input 経由)・
+    generate_payload・program_from_source の全入口で、
+    gasp 判定の後に行う。未実体化の lazy 入力は name を
+    実体化せず生バイト列だけを見るため、正常な format 1
+    (langTag 含む) はバイト保持のまま受理する。重複
+    レコード・並び順逆・stringOffset の隙間/重なり・
+    末尾バイト・レコード0件・実体化形の names 欠落
+    (空テーブル)・format 0 明示・文字列としての string
+    (符号化で表せる形)・extract_outline・cap_height_ref
+    の対象限定受理は維持する。正常入力バイトは不変で
+    ある。
+    """
+    tables = getattr(font, "tables", None)
+    table = None
+    explicit = False
+    if isinstance(tables, dict) and "name" in tables:
+        table = tables["name"]
+        explicit = True
+    elif isinstance(font, dict) and "name" in font:
+        table = font["name"]    # stub 辞書形
+        explicit = True
+    if explicit and table is None:
+        _name_fail("テーブル実体が None である")
+    if not explicit:
+        try:
+            present = "name" in font
+        except Exception:
+            present = False
+        if not present:
+            return
+        _table, raw = _table_state(font, "name")
+        if raw is None:
+            _name_fail("テーブルが読めない")
+        _check_name_raw(raw)
+        return
+    # 生バイト列保持は DefaultTable そのものの場合だけである
+    # (name クラスへ data 属性を置いた形は compile が
+    # names を読むため生保持にならない)。
+    from fontTools.ttLib.tables.DefaultTable import DefaultTable
+    if type(table) is DefaultTable:
+        data = getattr(table, "__dict__", {}).get("data")
+        if data is None:
+            _name_fail("保持バイト列 data がない")
+        if not isinstance(data, (bytes, bytearray)):
+            _name_fail("保持バイト列 data がバイト列でない")
+        _check_name_raw(bytes(data))
+        return
+    _check_name_materialized(table)
+
+
 def open_input(path: str | Path,
                allow_checksum_mismatch: bool = False) -> TTFont:
     data = Path(path).read_bytes()
@@ -5779,6 +6027,11 @@ def open_input(path: str | Path,
     # (modify_file の実体化段で未捕捉例外・重複範囲の
     # 黙った消失となる。lazy は生バイト列だけを見る)。
     _check_gasp_table(font)
+    # compiler98: name テーブルの構造不正も TH070
+    # (生形式は再読込でレコードが黙って落ち、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_name_table(font)
     # compiler69: unitsPerEm の形・範囲も全入口共通の判定
     # (本経路は従来から範囲外を TH070 としていた)。
     _check_units_per_em(font)
@@ -9703,6 +9956,11 @@ def plan_bases(font: TTFont, config: ModifyConfig,
     # (modify_file の実体化段で未捕捉例外・重複範囲の
     # 黙った消失となる。lazy は生バイト列だけを見る)。
     _check_gasp_table(font)
+    # compiler98: name テーブルの構造不正も TH070
+    # (生形式は再読込でレコードが黙って落ち、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_name_table(font)
     # compiler69: generate_payload 経由の直接 TTFont でも
     # head.unitsPerEm の形・範囲の不正を TH070 とする
     # (従来は Plan.upem へそのまま入り生成を素通りした)。
@@ -9868,6 +10126,11 @@ def make_plan(font: TTFont, config: ModifyConfig, payload: Payload) -> Plan:
     # (modify_file の実体化段で未捕捉例外・重複範囲の
     # 黙った消失となる。lazy は生バイト列だけを見る)。
     _check_gasp_table(font)
+    # compiler98: name テーブルの構造不正も TH070
+    # (生形式は再読込でレコードが黙って落ち、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_name_table(font)
     # compiler69: head.unitsPerEm の形・範囲の不正も入力受付と
     # 同じく TH070。直接 TTFont の範囲外は範囲外のまま出力され、
     # 非整数・属性欠落は保存時・計画段で未捕捉例外となっていた。
@@ -10261,6 +10524,11 @@ def apply_modify(font: TTFont, config: ModifyConfig, payload: Payload,
     # (modify_file の実体化段で未捕捉例外・重複範囲の
     # 黙った消失となる。lazy は生バイト列だけを見る)。
     _check_gasp_table(font)
+    # compiler98: name テーブルの構造不正も TH070
+    # (生形式は再読込でレコードが黙って落ち、実体化形は
+    # 保存時に未捕捉例外・黙った正規化となる。lazy は
+    # 生バイト列だけを見る)。
+    _check_name_table(font)
     # compiler69: make_plan 後・make_plan を経ない直接呼び出し
     # でも head.unitsPerEm の形・範囲の不正を部分変更前に
     # TH070 とする。

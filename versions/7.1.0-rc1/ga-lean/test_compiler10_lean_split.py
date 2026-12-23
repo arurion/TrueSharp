@@ -1087,15 +1087,15 @@ def main():
     # outside the new tiers is the spec-hash lines
     # only).  Pins follow measured values; no
     # expectation is loosened.
-    # compiler97 spec edit (changelog 97) moved the
-    # spec hash (c4f93326 -> 760cb5bb); generated
+    # compiler98 spec edit (changelog 98) moved the
+    # spec hash (760cb5bb -> 097952b5); generated
     # tables regenerated and synced at integration
     # (clauses 527 / amb 70, MUST lines 300 and every
     # pair set mechanically identical, generated diff
     # is the spec-hash lines only).  Pins follow
     # measured values; no expectation is loosened.
     assert report["main_sha256"] == (
-        "ba7036800f60f870b7a8dcdc47901a788593bf6292142c97961311388cd3900e")
+        "869509a34459f7006f791e592fb1fbed0d05ce83f71fc13b4c76b8408462a5e1")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

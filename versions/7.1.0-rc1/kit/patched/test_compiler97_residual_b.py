@@ -227,8 +227,8 @@ def main() -> int:
            fn(f'if (true) {{ {BAL} }} '
               'else { return 1; } ' + DEPTH_SHC),
            ['TH108'])
-    expect('fn CLEAR/BAL+return直前出口未証明; TH108 (残FAIL)',
-           fn(f'if (true) {{ {CLEAR} }} '
+    expect('fn スカラー/BAL+return入口証明なし; TH108',
+           fn(f'if (true) {{ {SCALAR} }} '
               f'else {{ {BAL} return 1; }} '
               + DEPTH_SHC), ['TH108'])
     expect('fn 連鎖CLEAR/return最終else無しskip; TH108',
@@ -324,8 +324,8 @@ def main() -> int:
               f'if (true) {{ break; }} '
               f'else {{ {CLEAR} }} '
               f'{DEPTH_SHC} i = i + 1; }}'), ['TH109'])
-    expect('fn 合流前CLEAR スカラー腕入れ子no-else BAL; TH108 (残FAIL)',
-           fn(f'{CLEAR} if (true) {{ {BAL} }} '
+    expect('fn 合流前証明なし BAL/スカラー腕入れ子no-else BAL; TH108',
+           fn(f'if (true) {{ {BAL} }} '
               f'else {{ {SCALAR} if (true) {{ {BAL} }} }} '
               + DEPTH_SHC), ['TH108'])
     expect('fn 合流前CLEAR BALループ後DEPTH; TH108 (残FAIL)',

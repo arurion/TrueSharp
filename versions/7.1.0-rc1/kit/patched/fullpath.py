@@ -8476,12 +8476,62 @@ class Compiler:
         sibling arm proves nothing, and a merge carried
         out of a loop keep the former verdict.
 
+        compiler98 records each block's balanced effect
+        (known, no underflow, net 0) in the history and
+        counts it where the entry is proven, and lets
+        the merge proof run when the preceding block
+        sits inside the statement but its own exit was
+        not proven: formerly `asm { CLEAR[]; }`
+        `if { asm { PUSHB[0] 9; POP[]; } }`
+        `else { asm { PUSHB[0] 9; POP[]; } }` followed
+        by `asm { DEPTH[]; SHC[0]; }` in a fn was TH108
+        although the pre-merge CLEAR proved both arm
+        entries and a balanced block preserves the
+        depth (likewise a scalar arm holding a nested
+        no-else balanced block, a nested balanced /
+        balanced merge, or a scalar prefix before a
+        direct balanced block, where the balanced
+        block's entry proof was lost because a sibling
+        arm's block intervenes in source order), and
+        `if { asm { CLEAR[]; } }`
+        `else { asm { PUSHB[0] 9; POP[]; } return 1; }`
+        followed by the DEPTH block was TH108 although
+        compiler97 counts the exit arm, because the
+        preceding block is the balanced block inside
+        that arm and the proof never ran.  An arm now
+        also proves the exact depth when its entry is
+        proven (headers neutral, as compiler95), its
+        last direct asm block is balanced at the same
+        tracked residual, no asm block precedes it in
+        the arm, the prefix before it and the tail
+        after it are neutral, and no asm block follows
+        it in the arm; a balanced direct block likewise
+        establishes the entry proof of a nested
+        statement when the enclosing entry is proven
+        and the prefix before the block is neutral and
+        asm-free.  The merge proof no longer requires
+        the preceding block's own exit to be proven
+        when that block lies inside the statement:
+        every arm must still prove the merge (a direct
+        exact or entry-proven balanced block, a nested
+        merge, a proven-entry scalar arm, or a
+        non-fallthrough arm), so the preceding block's
+        effect reaches the merge only through an arm
+        that proves it, and a leaking block keeps its
+        own TH115.  The direct same-path carry still
+        requires the preceding block's proven exit, so
+        an unproven balanced block before a statement
+        or inside an arm, a balanced block after an
+        asm-calling header / prefix / tail, two
+        balanced blocks in one arm, a while/for merge,
+        and a proof from an enclosing structure's entry
+        alone keep the former verdict.
+
         Anything else keeps the compiler84 interval
         [tracked depth, unproven] and its existing
         diagnostics (TH108/TH025/TH109/TH105/TH115).
         """
-        if not prev or prev.get('body') is not body \
-                or not prev.get('depth_exit'):
+        if not prev or prev.get('body') is not body:
             return False
         prev_path = prev.get('path') or ()
         prev_span = prev.get('span')
@@ -8506,12 +8556,19 @@ class Compiler:
                 and all(kind in ('if', 'else')
                         for kind, _i in path[len(base):])
 
-        if enters_if_else(prev_path):
+        # The direct carry still requires the preceding
+        # block's own proven exit (compiler98: an
+        # unproven balanced block carries only through
+        # the merge proof below, where every arm must
+        # prove the merge).
+        if prev.get('depth_exit') \
+                and enters_if_else(prev_path):
             return gap_neutral(body[prev_span[1]:span[0]])
-        # compiler92/93/94/95/96/97: both-branch / else-if
-        # chain / nested merge / pre-merge proof into a
-        # scalar arm or skip path / preceding-merge entry
-        # proof / non-fallthrough arm (see docstring).
+        # compiler92/93/94/95/96/97/98: both-branch /
+        # else-if chain / nested merge / pre-merge proof
+        # into a scalar arm or skip path / preceding-merge
+        # entry proof / non-fallthrough arm / balanced
+        # effect with a proven entry (see docstring).
         if residual is None or not prev_path:
             return False
         history = [entry for entry
@@ -8621,8 +8678,11 @@ class Compiler:
             directly under parent_path whose merge
             recursively proves it, with no asm block
             between that merge and position and a neutral
-            gap.  A proof from an enclosing structure's
-            entry alone does not count."""
+            gap; or (compiler98) a direct balanced block
+            preserving the proven enclosing entry over a
+            neutral asm-free prefix.  A proof from an
+            enclosing structure's entry alone does not
+            count."""
             if parent_entry \
                     and not any(
                         region_start <= entry[2][0] < position
@@ -8634,12 +8694,27 @@ class Compiler:
                 if entry[1] != parent_path:
                     continue
                 _b, _p, block_span, block_exit, \
-                    block_final = entry
-                if not block_exit \
-                        or block_final != residual \
+                    block_final, block_balanced = entry
+                if block_final != residual \
                         or not (region_start <= block_span[0]
                                 and block_span[1]
                                 <= position):
+                    continue
+                # compiler98: a balanced block whose own
+                # exit was not recorded exact still
+                # preserves a proven enclosing entry when
+                # the prefix before it is neutral and
+                # asm-free (its entry proof was lost only
+                # because a sibling arm's block intervenes
+                # in source order).
+                if not block_exit and not (
+                        parent_entry and block_balanced
+                        and not any(
+                            region_start <= other[2][0]
+                            < block_span[0]
+                            for other in history)
+                        and gap_neutral(body[
+                            region_start:block_span[0]])):
                     continue
                 if any(block_span[0] < other[2][0] < position
                        for other in history):
@@ -8734,8 +8809,10 @@ class Compiler:
             residual (compiler92/93 direct block, a nested
             merge directly in the arm, compiler94, a
             proven entry preserved by an asm-free neutral
-            arm, compiler95, or an arm with no fallthrough
-            path at all, compiler97)."""
+            arm, compiler95, an arm with no fallthrough
+            path at all, compiler97, or a proven entry
+            preserved by a balanced direct block,
+            compiler98)."""
             key = (arm_path, arm_span, entry_proven)
             if key in arm_memo:
                 return arm_memo[key]
@@ -8764,14 +8841,21 @@ class Compiler:
                       if entry[1] == arm_path]
             if not result and direct:
                 _b, _p, block_span, block_exit, \
-                    block_final = max(
+                    block_final, block_balanced = max(
                         direct,
                         key=lambda entry: entry[2][0])
                 # No asm block after the proving one in
                 # the arm (a deeper one could move the
                 # depth on the paths that run it), and a
                 # neutral tail to the arm end.
-                if block_exit and block_final == residual \
+                # compiler98: a balanced block also proves
+                # the arm when the arm entry is proven, no
+                # asm block precedes it in the arm, and
+                # the prefix before it is neutral (the
+                # block preserves the proven entry depth
+                # even though its own exit was not
+                # recorded exact).
+                if block_final == residual \
                         and arm_span[0] < block_span[0] \
                         and block_span[1] <= arm_span[1] \
                         and not any(
@@ -8780,7 +8864,19 @@ class Compiler:
                             and entry[2][0] > block_span[0]
                             for entry in history) \
                         and gap_neutral(body[
-                            block_span[1]:arm_span[1] - 1]):
+                            block_span[1]:arm_span[1] - 1]) \
+                        and (block_exit or (
+                            entry_proven and block_balanced
+                            and not any(
+                                entry[1][:len(arm_path)]
+                                == arm_path
+                                and arm_span[0]
+                                < entry[2][0]
+                                < block_span[0]
+                                for entry in history)
+                            and gap_neutral(body[
+                                arm_span[0] + 1:
+                                block_span[0]]))):
                     result = True
             if not result:
                 seen = set()
@@ -8958,7 +9054,8 @@ class Compiler:
                                path=path, span=span, body=body,
                                depth_exit=False)
                     rec.setdefault('depth_blocks', []).append(
-                        (body, path, span, False, None))
+                        (body, path, span, False, None,
+                         False))
                     continue
                 # Exact entry depth carried from the preceding
                 # block (compiler90; see _asm_depth_carryover),
@@ -9090,10 +9187,16 @@ class Compiler:
                                and not under and net == 0))
                 # compiler92: per-block history for the
                 # both-branch merge proof (body, path, span,
-                # exact balanced exit, final tracked depth).
+                # exact balanced exit, final tracked depth;
+                # compiler98 adds the balanced effect --
+                # known, no underflow, net 0 -- so a block
+                # whose entry proof is only recovered at
+                # the merge still counts there).
                 rec.setdefault('depth_blocks', []).append(
                     (body, path, span, rec['depth_exit'],
-                     final_depth))
+                     final_depth,
+                     bool(known and not under
+                          and net == 0)))
                 self._asm_residual[rkey] = final_depth
                 self._asm_timeline.setdefault(rkey, []).append(
                     (pos, final_depth))

@@ -223,8 +223,8 @@ def main() -> int:
            fn(f'{CLEAR} if (true) {{ if (true) {{ {BAL} }} '
               f'else {{ {SCALAR} }} {DEPTH_SHC} }} '
               'else { var b: int = 2; }'), ['TH108'])
-    expect('fn 合流前CLEAR スカラー腕入れ子no-else BAL; TH108 (残FAIL)',
-           fn(f'{CLEAR} if (true) {{ {BAL} }} '
+    expect('fn 合流前証明なし BAL/スカラー腕入れ子no-else BAL; TH108',
+           fn(f'if (true) {{ {BAL} }} '
               f'else {{ {SCALAR} if (true) {{ {BAL} }} }} '
               + DEPTH_SHC), ['TH108'])
     expect('fn 合流間gap未定義呼出; TH057',
