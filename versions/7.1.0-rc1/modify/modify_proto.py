@@ -4100,10 +4100,11 @@ def _check_cmap_references(font: TTFont, order) -> None:
     非Unicodeサブテーブルのみ) も本判定では止めない。
     cmap バイト保持と gid/name 指定は正当であり
     (compiler85系統A実測)、unicode 指定だけが
-    resolve_glyph で TH071 となる。ソース・生成経路の
-    getBestCmap() None 反復・参照の未捕捉例外は
-    modify/source.py・modify/generate.py 側の残FAILで
-    ある。
+    resolve_glyph で TH071 となる。対象限定入口
+    (cap_height_ref・resolve_glyph の unicode 指定・
+    source._name_to_cp) の cmap 実体構造不正は
+    compiler107 で _best_unicode_cmap が、結果の決定に
+    必要な範囲だけを同じ TH070 で止める。
     """
     tables = getattr(font, "tables", None)
     if isinstance(tables, dict) and tables.get("cmap") is not None:
@@ -6752,6 +6753,154 @@ def open_input(path: str | Path,
 
 # --- グリフ対応付け (B03) ---------------------------------------------------
 
+# fontTools TTFont.getBestCmap の既定の優先順 (HarfBuzz と同じ)。
+_CMAP_PREFERENCES = ((3, 10), (0, 6), (0, 4), (3, 1),
+                     (0, 3), (0, 2), (0, 1), (0, 0))
+
+
+def _best_unicode_cmap(font):
+    """最良の Unicode cmap 辞書。無ければ None (compiler107)。
+
+    対象限定入口 (generate.cap_height_ref・resolve_glyph の
+    unicode 指定・source._name_to_cp) が結果の決定に必要な
+    cmap 実体構造だけを、既存コード TH070 (新規診断なし。
+    全入口の _check_cmap_references と同境界・ほぼ同文面) で
+    止める。実測 (是正前): cmap.tables が None・str・int・
+    [None] の形は getBestCmap() が未捕捉 TypeError/
+    AttributeError、tables={}・選択されるサブテーブルの
+    cmap=None/[] 等の falsy な非辞書・platformID/platEncID
+    が文字列/None の形は Unicode cmap 不在として黙って
+    フォールバック (cap_height_ref の head.yMax) や
+    TH071 へ落ち、cmap 実体 None は reader 残存形で生
+    バイト列から黙って復活して受理され、cmap 欠落・
+    cmap 実体が str/int/list/dict の形・選択サブテーブル
+    の未展開 data 破損・lazy 生 cmap の記録破損は未捕捉
+    例外となった (実体化の有無で結果が変わる形を含む。
+    compiler104・106 と同境界)。
+
+    要求するのは、cmap の存在・実体 None でないこと、
+    サブテーブル列であること、最良サブテーブルの選択を
+    証明する全サブテーブルの platformID/platEncID
+    (uint16 の整数。読めない形は優先 Unicode サブ
+    テーブルを隠し得る)、選択されたサブテーブルの cmap
+    が辞書であることだけである。結果に不要なものは
+    既存受理を維持する: 空のサブテーブル列・Mac/symbol・
+    形式14のみ等の Unicode cmap 不在 (None を返す。
+    compiler85・86 の境界)、選択されないサブテーブル
+    (低優先・Mac・形式14) の cmap 内容の欠落・None・
+    破損、対象外コードの参照先・キー形、形式・版数・
+    language 等の選択と無関係な欄、tables の tuple 形。
+    DefaultTable の生バイト列形 (全入口が受理する構築形)
+    は展開して読み、読めなければ TH070 とする。lazy
+    未実体化は通常どおり実体化して読むが、明示的に
+    置かれた実体 None は復活させずに止める。正常入力の
+    生成バイトは不変である。
+    """
+    tables = getattr(font, "tables", None)
+    if isinstance(tables, dict) and "cmap" in tables \
+            and tables["cmap"] is None \
+            and not isinstance(font, dict):
+        raise ModifyError(
+            TH070,
+            "必須テーブル cmap の実体が None で"
+            "構造として読めない")
+    try:
+        present = "cmap" in font
+    except Exception:
+        # tables だけを持つ stub 形は tables の有無で見る
+        present = isinstance(tables, dict) and "cmap" in tables
+    if not present:
+        raise ModifyError(TH070, "必須テーブル cmap がない")
+    if isinstance(tables, dict) and tables.get("cmap") is not None:
+        table = tables["cmap"]
+    elif isinstance(font, dict):
+        table = font.get("cmap")
+        if table is None:
+            raise ModifyError(
+                TH070, "cmap テーブルが構造として読めない")
+    else:
+        try:
+            table = font["cmap"]    # lazy 未実体化を実体化する
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                "cmap テーブルが読めず構造として読めない") from e
+        if table is None:
+            raise ModifyError(
+                TH070,
+                "必須テーブル cmap の実体が None で"
+                "構造として読めない")
+    table_dict = getattr(table, "__dict__", None)
+    if not isinstance(table_dict, dict):
+        raise ModifyError(
+            TH070, "cmap テーブルが構造として読めない")
+    if isinstance(table, table__c_m_a_p) \
+            or "tables" in table_dict:
+        subtables = table_dict.get("tables")
+        if not isinstance(subtables, (list, tuple)):
+            raise ModifyError(
+                TH070,
+                "cmap.tables が列でなく構造として読めない")
+    else:
+        raw = table_dict.get("data")
+        if not isinstance(raw, (bytes, bytearray)):
+            raise ModifyError(
+                TH070,
+                "cmap テーブルがサブテーブル列でも生バイト列"
+                "でもなく構造として読めない")
+        decompiled = table__c_m_a_p()
+        try:
+            decompiled.decompile(bytes(raw), font)
+        except Exception as e:
+            raise ModifyError(
+                TH070,
+                "cmap テーブルが読めず構造として読めない") from e
+        subtables = decompiled.__dict__.get("tables")
+        if not isinstance(subtables, (list, tuple)):
+            raise ModifyError(
+                TH070,
+                "cmap.tables が列でなく構造として読めない")
+    # 選択の証明には全サブテーブルの platform 欄が要る
+    # (読めないサブテーブルが優先 Unicode 形を隠し得る)。
+    candidates = []
+    missing = object()
+    for index, subtable in enumerate(subtables):
+        key = []
+        for field in ("platformID", "platEncID"):
+            try:
+                value = getattr(subtable, field)
+            except Exception:
+                value = missing
+            if isinstance(value, bool) \
+                    or not isinstance(value, int) \
+                    or not (0 <= value <= 0xFFFF):
+                raise ModifyError(
+                    TH070,
+                    f"cmap サブテーブル{index} の {field}="
+                    f"{'なし' if value is missing else repr(value)}"
+                    " が不正で構造として読めない")
+            key.append(value)
+        candidates.append((tuple(key), index, subtable))
+    for preference in _CMAP_PREFERENCES:
+        for key, index, subtable in candidates:
+            if key != preference:
+                continue
+            try:
+                cmap = getattr(subtable, "cmap")
+            except Exception as e:
+                raise ModifyError(
+                    TH070,
+                    f"cmap サブテーブル{index} の cmap が辞書で"
+                    "なく構造として読めない") from e
+            if not isinstance(cmap, dict):
+                raise ModifyError(
+                    TH070,
+                    f"cmap サブテーブル{index} の cmap が辞書で"
+                    "なく構造として読めない")
+            return cmap
+    return None
+
+
 def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
     """gid・name・unicode の併記一致を確かめて gid を返す (B03)。
 
@@ -6764,10 +6913,7 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
     系統A実測)。一方 unicode 指定は未収録符号位置と
     同じく TH071 とする (仕様5.7.3-4)。是正前は
     getBestCmap() が None を返し未捕捉 AttributeError
-    となっていた。ソース経路 (modify/source.py の
-    cmap 反復) と生成経路 (modify/generate.py の
-    cap_height_ref) の同形の未捕捉例外は、本系統の
-    編集範囲外のため残FAILとして報告する。
+    となっていた。
 
     compiler105: 非整数 (bool/float/str 等) の gid は
     従来 bool/float がそのまま戻り値として受理され
@@ -6776,8 +6922,33 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
     コード TH071 (新規診断なし。generate.extract_outline
     ・config.glyphs の gid 判定と同形) とする。正常入力
     の生成バイトは不変である。
+
+    compiler107: unicode 指定で結果の決定に必要な cmap
+    実体構造 (cmap.tables=None・tables={}・選択サブ
+    テーブルの cmap=None・platform 欄不正・cmap 欠落・
+    実体 None の reader からの黙った復活・対象コードの
+    参照先欠落等) は _best_unicode_cmap の境界で既存
+    コード TH070 とし、Unicode cmap 不在・未収録符号
+    位置の TH071 とは区別する。gid/name のみの指定は
+    cmap を要求せず既存受理を維持する (グリフ順導出が
+    cmap を要する形で導出できない場合は TH070)。
+    非整数・範囲外の unicode_cp も gid と同形に TH071
+    とする (従来 float は受理され、str は未捕捉
+    ValueError となった)。正常入力の生成バイトは
+    不変である。
     """
-    order = font.getGlyphOrder()
+    try:
+        order = font.getGlyphOrder()
+    except Exception as e:
+        raise ModifyError(
+            TH070,
+            f"glyphOrder を導出できず構造として読めない: {e}"
+        ) from e
+    if not isinstance(order, (list, tuple)) \
+            or any(not isinstance(name, str) for name in order):
+        raise ModifyError(
+            TH070,
+            "glyphOrder がグリフ名の列でなく構造として読めない")
     found: dict[str, int] = {}
     if gid is not None:
         if isinstance(gid, bool) or not isinstance(gid, int) \
@@ -6792,15 +6963,26 @@ def resolve_glyph(font: TTFont, gid=None, name=None, unicode_cp=None) -> int:
             raise ModifyError(TH072, f"グリフ名 {name!r} が曖昧 ({len(hits)} 件)")
         found["name"] = hits[0]
     if unicode_cp is not None:
-        cmap = font.getBestCmap()
+        if isinstance(unicode_cp, bool) \
+                or not isinstance(unicode_cp, int) \
+                or not (0 <= unicode_cp <= 0x10FFFF):
+            raise ModifyError(
+                TH071, f"unicode_cp={unicode_cp!r} が範囲外")
+        cmap = _best_unicode_cmap(font)
         if cmap is None:
             raise ModifyError(
                 TH071,
                 f"Unicode cmap を持たず U+{unicode_cp:04X} が "
                 "cmap にない")
-        gname = cmap.get(unicode_cp)
-        if gname is None:
+        if unicode_cp not in cmap:
             raise ModifyError(TH071, f"U+{unicode_cp:04X} が cmap にない")
+        gname = cmap[unicode_cp]
+        if not isinstance(gname, str) or gname not in order:
+            raise ModifyError(
+                TH070,
+                f"cmap の参照先グリフ名 {gname!r} "
+                f"(コード {unicode_cp:#x}) が glyphOrder になく"
+                "構造として読めない")
         found["unicode"] = order.index(gname)
     if not found:
         raise ModifyError(TH071, "グリフ指定が空")

@@ -163,14 +163,45 @@ def _font_contours(font):
 def _name_to_cp(font, name):
     # compiler86: Unicode cmap を持たない形 (空 cmap・
     # Mac/symbol 等の非Unicodeサブテーブルのみ・形式14
-    # のみ) では getBestCmap() が None を返す。空の
-    # Unicode 辞書形と同一に空辞書として扱う (一律停止
-    # しない。保持経路と gid/name 指定は正当な既存受理で、
-    # unicode 指定の TH071 は resolve_glyph 側で判定する)。
-    cmap = font.getBestCmap() or {}
+    # のみ) は空の Unicode 辞書形と同一に空辞書として
+    # 扱う (一律停止しない。保持経路と gid/name 指定は
+    # 正当な既存受理で、unicode 指定の TH071 は
+    # resolve_glyph 側で判定する)。
+    # compiler107: 逆引きの決定に必要な cmap 実体構造
+    # (cmap.tables=None・tables={}・選択サブテーブルの
+    # cmap=None・platform 欄不正・cmap 欠落・実体 None
+    # の復活等) は未捕捉例外や単文字フォールバックへの
+    # 黙った落下でなく、_best_unicode_cmap の境界で
+    # 既存コード TH070 とする。逆引きは全項目を走査する
+    # ため、一致が無く参照先が文字列でない項目があると
+    # 不在を証明できず (壊れた項目が対象名だった可能性を
+    # 排除できない) TH070 とする。一致した項目のキーが
+    # 符号位置として読めない形も TH070 とする。一致が
+    # 読める形では対象外項目の破損は既存受理を維持する。
+    try:
+        cmap = mp._best_unicode_cmap(font) or {}
+    except mp.ModifyError as e:
+        raise gen.GenerateError(e.code, e.message) from None
+    broken = None
     for cp, gname in cmap.items():
+        if not isinstance(gname, str):
+            if broken is None:
+                broken = (cp, gname)
+            continue
         if gname == name:
+            if isinstance(cp, bool) or not isinstance(cp, int) \
+                    or not (0 <= cp <= 0x10FFFF):
+                raise gen.GenerateError(
+                    mp.TH070,
+                    f"cmap のキー {cp!r} が不正で構造として"
+                    "読めない")
             return cp
+    if broken is not None:
+        raise gen.GenerateError(
+            mp.TH070,
+            f"cmap の参照先グリフ名 {broken[1]!r} "
+            f"(コード {broken[0]!r}) が glyphOrder になく"
+            "構造として読めない")
     if len(name) == 1:
         return ord(name)
     raise gen.GenerateError(mp.TH071, f"グリフ名 {name!r} に対応する Unicode がない")
@@ -450,7 +481,17 @@ def _check_asm_relocatable(src: str, base_storage=None):
 
 
 def _resolve_gid(font, name):
-    order = font.getGlyphOrder()
+    # compiler107: グリフ順導出が cmap 等の構造不正で
+    # できない形は未捕捉例外でなく TH070 とする
+    # (resolve_glyph・generate._derived_glyph_order と
+    # 同境界)。順が読める形では cmap を要求しない。
+    try:
+        order = font.getGlyphOrder()
+    except Exception as e:
+        raise gen.GenerateError(
+            mp.TH070,
+            f"glyphOrder を導出できず構造として読めない: {e}"
+        ) from e
     if name == '.notdef':
         return 0
     if name in order:
@@ -776,7 +817,10 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # compiler86: Unicode cmap が無い形の None は空辞書と
     # 同一に扱う (_name_to_cp と同じ境界。cmap 文字の
     # 既知集合・エイリアスが空になるだけで、post 名での
-    # 解決と保持経路の既存受理は維持する)。
+    # 解決と保持経路の既存受理は維持する)。本経路は全入口
+    # であり cmap 実体構造は _check_glyph_order 経由の
+    # _check_cmap_references で判定済みのため、ここでは
+    # getBestCmap() をそのまま使える (compiler107)。
     cmap = font.getBestCmap() or {}
     known = set(font.getGlyphOrder())
     known |= {chr(cp) for cp in cmap}

@@ -4776,7 +4776,9 @@ class Compiler:
                     self._ctx_spans.append((pos, span_end, code))
 
             def process_call(recv_toks, method, arg_toks, pos,
-                             span_end, statement=False):
+                             span_end, statement=False,
+                             operand=False):
+                diag_mark = len(self.diags)
                 ctx = context()
                 recv = ''.join(t.text for t in recv_toks)
                 # context prohibition outranks applicability/index
@@ -4861,6 +4863,23 @@ class Compiler:
                     # call result (vp.Outer().AlignToGrid();,
                     # Tokens.W()...).  Statement form is TH014;
                     # value contexts keep TH059/TH104/TH107.
+                    # The same receivers as an operator operand
+                    # of an expression statement
+                    # (!fv().AlignToGrid();, x + 1.AlignToGrid();,
+                    # !arr[0]...;, !(1)...;, compiler107
+                    # residual B) also slipped through: the
+                    # statement gate above did not fire and the
+                    # type stage does not see a void geometric
+                    # call used as an operand.  ExprStmt (5.1)
+                    # allows only a top-level user call or
+                    # geometric call, so an operand geometric
+                    # call on a non-selector receiver is the
+                    # same inapplicable-method TH014 (a non-void
+                    # call result keeps TH059, a bare tape name
+                    # keeps TH104); value contexts (assignment,
+                    # declaration RHS, condition, argument,
+                    # return, for-header) are not operand form
+                    # and keep their existing codes.
                     subscript = any(x.text == '['
                                     for x in recv_toks)
                     call_result = hi + 1 < len(core) and \
@@ -4892,7 +4911,7 @@ class Compiler:
                         if core[hi + 2:hi + 3] and \
                                 core[hi + 2].text != ')':
                             argc += 1
-                        if statement and (
+                        if (statement or operand) and (
                                 subscript or
                                 (self.fn_ret.get(head) is None and
                                  argc == len(
@@ -4901,6 +4920,16 @@ class Compiler:
                             # compiler105 TH014 regardless of the
                             # return type
                             emit('TH014', pos)
+                        elif operand and \
+                                self.fn_ret.get(head) is not None \
+                                and argc == len(
+                                    self.fns[head].params):
+                            # !my_fn().AlignToGrid(); -- the
+                            # non-void call result keeps the
+                            # statement form's TH059; the type
+                            # stage only sees it in value
+                            # contexts, not as a statement operand
+                            emit('TH059', pos)
                     elif head in self.fns and \
                             not (call_result and subscript):
                         # A geometric method call on a function
@@ -4922,7 +4951,7 @@ class Compiler:
                         emit('TH014', pos)
                     elif ctx == 'when':
                         emit('TH014', pos, span_end)
-                    elif subscript and statement and \
+                    elif subscript and (statement or operand) and \
                             head not in SELECTOR_BASES and \
                             head != 'raw_pt' and \
                             not (head == 'Tokens' and
@@ -4936,7 +4965,8 @@ class Compiler:
                                       'false') or
                              (call_result and head in self.fns)):
                         emit('TH014', pos)
-                    elif statement and (paren or member_call) and \
+                    elif (statement or operand) and \
+                            (paren or member_call) and \
                             head not in SELECTOR_BASES and \
                             head != 'raw_pt' and \
                             not (len(core) == 1 and head in
@@ -4957,6 +4987,28 @@ class Compiler:
                         # bases / raw_pt keep TH004/TH007, and
                         # an unknown head keeps TH010/TH004.
                         emit('TH014', pos)
+                    elif operand and \
+                            head not in SELECTOR_BASES and \
+                            head != 'raw_pt' and \
+                            (not head or head in env or
+                             head in token_env or
+                             head in getattr(
+                                 self, '_all_tape_names', ()) or
+                             head in ('Tokens', 'ppem', 'true',
+                                      'false', 'cast')):
+                        # Bare non-selector receiver as a
+                        # statement operand: !true...; /
+                        # x + 1...; / -1...; / !ppem...; /
+                        # !arr.length...; / !Tokens.W...;
+                        # (the bare statement form keeps the
+                        # Checker's TH004 / TH014).  A bare
+                        # tape name is a tape value use, TH104
+                        # as for (arr).AlignToGrid();.
+                        if len(core) == 1 and head in getattr(
+                                self, '_all_tape_names', ()):
+                            emit('TH104', pos)
+                        else:
+                            emit('TH014', pos)
                     # unknown geometry-like chain: Checker TH004
                     return
                 if h['kind'] in ('intermediate', 'token_candidate'):
@@ -5087,6 +5139,21 @@ class Compiler:
                             and ty != 'px':
                         emit('TH104', pos)
 
+                if operand and method in (
+                        'AlignToGrid', 'Touch', 'ConstrainTo') \
+                        and len(self.diags) == diag_mark:
+                    # !vp.AlignToGrid(); / x + vp.Touch(); --
+                    # a geometric call on a valid selector used
+                    # as an operator operand of an expression
+                    # statement: ExprStmt (5.1) allows only a
+                    # top-level geometric call, so this is
+                    # TH027 as for vp.AlignToGrid() == true;
+                    # and !true;.  Shift/ShiftX/ShiftY and
+                    # InterpolateBetween operand forms already
+                    # keep TH014, and an argument diagnostic
+                    # above (TH016/TH104) stands instead.
+                    emit('TH027', pos)
+
             def scan_calls(toks):
                 """Process geo method calls inside a token segment
                 (declaration RHS, arguments)."""
@@ -5144,7 +5211,17 @@ class Compiler:
                 elif t.kind in ('ident', 'keyword') or \
                         (t.kind in _LITERAL_KINDS and
                          q + 1 < len(toks) and
-                         toks[q + 1].text == '['):
+                         (toks[q + 1].text == '[' or
+                          (toks[q + 1].text == '.' and
+                           q + 3 < len(toks) and
+                           toks[q + 2].text in GEO_METHODS and
+                           toks[q + 3].text == '('))):
+                    # literal receiver 1.AlignToGrid() /
+                    # 1.px.AlignToGrid() (compiler107): the
+                    # bare statement form keeps TH004, the
+                    # operand form is diagnosed in
+                    # process_call; a unit literal 1.px alone
+                    # has no following geometric method
                     j = q + 1
                 else:
                     return None
@@ -5365,10 +5442,55 @@ class Compiler:
                     span_end = body[end - 1].pos
                     if end < len(body) and body[end].text == ';':
                         span_end = body[end].pos
+                    # Operand form (compiler107): the geometric
+                    # call is an operator operand of an
+                    # expression statement (!fv().Align...();,
+                    # x + 1.Align...();, (!vp.Align...());).
+                    # The segment since the last ; { } => must
+                    # be a plain expression prefix (no
+                    # assignment, declaration, control/return
+                    # head, or enclosing call parenthesis --
+                    # those are value contexts with their own
+                    # codes), the segment must not start inside
+                    # parentheses (for-header), and the call
+                    # must end the statement (a following
+                    # operator already keeps TH027/TH014).
+                    seg_start = i
+                    while seg_start > 0 and body[seg_start - 1].text \
+                            not in (';', '{', '}', '=>'):
+                        seg_start -= 1
+                    prefix = body[seg_start:i]
+                    suffix = end
+                    while suffix < len(body) and \
+                            body[suffix].text == ')':
+                        suffix += 1
+                    depth_at_seg = sum(
+                        (x.text in '([') - (x.text in ')]')
+                        for x in body[:seg_start])
+                    operand = bool(prefix) and \
+                        depth_at_seg == 0 and \
+                        suffix < len(body) and \
+                        body[suffix].text == ';' and \
+                        prefix[0].text not in (
+                            'if', 'else', 'while', 'for',
+                            'return', 'val', 'var', 'when',
+                            'stab', 'unsafe', 'compute',
+                            'compose', 'asm', 'tape', 'fn') and \
+                        not any(x.text in (
+                            '=', '+=', '-=', '*=', '/=', '%=',
+                            '<<=', '>>=', '&=', '|=', '^=')
+                            for x in prefix) and \
+                        not any(
+                            prefix[q].text == '(' and q > 0 and
+                            (prefix[q - 1].kind in
+                             ('ident', 'keyword') or
+                             prefix[q - 1].text in (')', ']'))
+                            for q in range(len(prefix)))
                     process_call(
                         recv, method, args, t.pos, span_end,
                         statement=(i == 0 or body[i - 1].text in
-                                   (';', '{', '}', '=>')))
+                                   (';', '{', '}', '=>')),
+                        operand=operand)
                     i = end
                     continue
                 # bare raw_pt statement / assignment
@@ -12032,12 +12154,26 @@ class Compiler:
                 (compiler106).  A non-void call result keeps
                 TH059, an unknown callee TH057, a variable
                 call TH065, and an unknown parenthesized head
-                TH010/TH004."""
-                if any(x.text == ']' for x in seg[:i - 1]):
-                    return True
-                if i < 2 or seg[i - 2].text != ')':
+                TH010/TH004.  The receiver may end in
+                .Width/.Height (fv().Width.ConstrainTo(...),
+                !(1).Width.ConstrainTo(...)) or be a literal
+                (1.AlignToGrid(), x + 1.AlignToGrid();
+                compiler107): looking only at the token before
+                .Method missed both, in operand and statement
+                form alike."""
+                if i < 2:
                     return False
-                depth, p = 0, i - 2
+                r = i - 2
+                if seg[r].text in ('Width', 'Height') and \
+                        r >= 2 and seg[r - 1].text == '.':
+                    r -= 2
+                if seg[r].kind in _LITERAL_KINDS:
+                    return True
+                if any(x.text == ']' for x in seg[:r + 1]):
+                    return True
+                if seg[r].text != ')':
+                    return False
+                depth, p = 0, r
                 while p >= 0:
                     depth += (seg[p].text == ')') \
                         - (seg[p].text == '(')
@@ -12075,13 +12211,74 @@ class Compiler:
                         x.text in known or
                         (q > start and seg[q - 1].text == '.')
                         for q, x in enumerate(seg)
-                        if start <= q < i - 1 and
+                        if start <= q < r + 1 and
                         x.kind in ('ident', 'keyword'))
                 if start + 1 == p:
                     head = seg[start].text
                     return head in self.fns and \
                         self.fn_ret.get(head) is None
                 return seg[start].text in known
+
+            def operand_prefix_ok(seg, start):
+                # Geometric call receiver at seg[start] used as
+                # an operator operand of an expression
+                # statement (compiler107), not in a value
+                # context (assignment / declaration / control
+                # header / return keep their existing codes).
+                return start > 0 and seg[start - 1].text in (
+                    '!', '-', '~', '+', '*', '/', '%', '&&',
+                    '||', '<', '>', '<=', '>=', '==', '!=',
+                    '&', '|', '^', '<<', '>>', '(') and \
+                    not any(x.text in (
+                        '=', '+=', '-=', '*=', '/=', '%=',
+                        '<<=', '>>=', '&=', '|=', '^=', 'val',
+                        'var', 'return', 'if', 'while', 'for')
+                        for x in seg[:start])
+
+            def call_ends_segment(seg, open_idx):
+                depth, k = 0, open_idx
+                while k < len(seg):
+                    depth += (seg[k].text == '(') - \
+                        (seg[k].text == ')')
+                    k += 1
+                    if depth == 0:
+                        break
+                while k < len(seg) and seg[k].text == ')':
+                    k += 1
+                return k < len(seg) and seg[k].text == ';'
+
+            def nonvoid_operand(seg, i):
+                # !my_fn().AlignToGrid(); in prep/fn/composite:
+                # the non-void call result keeps TH059 (as in
+                # statement form), but the type stage does not
+                # see it as a statement operand (compiler107).
+                r = i - 2
+                if r >= 2 and seg[r].text in ('Width', 'Height') \
+                        and seg[r - 1].text == '.':
+                    r -= 2
+                if r < 1 or seg[r].text != ')':
+                    return False
+                depth, p = 0, r
+                while p >= 0:
+                    depth += (seg[p].text == ')') - \
+                        (seg[p].text == '(')
+                    if depth == 0:
+                        break
+                    p -= 1
+                if p < 1 or seg[p - 1].text not in self.fns or \
+                        self.fn_ret.get(seg[p - 1].text) is None:
+                    return False
+                argc, depth = 0, 0
+                for x in seg[p + 1:r]:
+                    depth += (x.text in '([{') - (x.text in ')]}')
+                    if depth == 0 and x.text == ',':
+                        argc += 1
+                if p + 1 < r:
+                    argc += 1
+                return argc == len(
+                    self.fns[seg[p - 1].text].params) and \
+                    operand_prefix_ok(seg, p - 1) and \
+                    call_ends_segment(seg, i + 1)
 
             # when/stab placement itself is prohibited here
             for i, t in enumerate(body):
@@ -12128,6 +12325,37 @@ class Compiler:
                                     for c in chain[1:])):
                             self.diag(code, t.pos, glyph=glyph)
                             hit = True
+                    elif not hit and t.text == 'Tokens' and \
+                            operand_prefix_ok(seg, i) and \
+                            i + 2 < len(seg) and \
+                            seg[i + 1].text == '.':
+                        # !Tokens.W.AlignToGrid(); /
+                        # x + Tokens.W.Width.ConstrainTo(...);
+                        # in prep/fn/composite (compiler107):
+                        # the chain scan excludes Tokens (a
+                        # Tokens.W value use is legal here), so
+                        # the operand geometric call escaped the
+                        # context prohibition.  The bare
+                        # statement form Tokens.W.AlignToGrid();
+                        # in prep/fn remains a residual FAIL.
+                        chain = [t.text]; j = i
+                        while j + 2 < len(seg) and \
+                                seg[j + 1].text == '.' and \
+                                seg[j + 2].kind in \
+                                ('ident', 'keyword'):
+                            chain.append(seg[j + 2].text); j += 2
+                        if chain[-1] in ops and \
+                                j + 1 < len(seg) and \
+                                seg[j + 1].text == '(' and \
+                                call_ends_segment(seg, j + 1):
+                            self.diag(code, t.pos, glyph=glyph)
+                            hit = True
+                    elif not hit and t.text in ops and \
+                            i >= 2 and seg[i - 1].text == '.' and \
+                            i + 1 < len(seg) and \
+                            seg[i + 1].text == '(' and \
+                            nonvoid_operand(seg, i):
+                        self.diag('TH059', t.pos, glyph=glyph)
                     elif not hit and t.text in ops and \
                             i >= 2 and seg[i - 1].text == '.' and \
                             i + 1 < len(seg) and \

@@ -53,7 +53,7 @@ omission/duplication.  Result in this range only:
 C 0, T 0, D 800, H 0.  L5 remainder 627 pairs remain
 unadjudicated; absence of obligation contradictions is NOT
 proven.  No GA / freeze / completion declaration.
-Spec SHA-256 10711250ade7603407b3efbd7ced8d5fcad54f2a66126c96c635a815677c9dbe.
+Spec SHA-256 201e7a0d82fa8029b6b0ffddd2be2634e66da3e640834a4c24207c79e7e291ac.
 """
 
 import collections
@@ -65,7 +65,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = "10711250ade7603407b3efbd7ced8d5fcad54f2a66126c96c635a815677c9dbe"
+SPEC_SHA256 = "201e7a0d82fa8029b6b0ffddd2be2634e66da3e640834a4c24207c79e7e291ac"
 
 # Short gloss per adjudicated mustNot clause (180 distinct,
 # i.e. every live mustNot clause).

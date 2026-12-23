@@ -674,13 +674,28 @@ def cap_height_ref(font):
     # と WOFF 読込形の既存受理は維持する。
     _check_post_num_glyphs_raw(font)
     _require_table(font, "cmap")
-    # compiler86: Unicode cmap を持たない形では
-    # getBestCmap() が None を返す。H 不在として扱い、
+    # compiler86: Unicode cmap を持たない形 (空 cmap・
+    # Mac/symbol・形式14のみ) では H 不在として扱い、
     # 仕様5.7.4.2 の head.yMax フォールバックへ落とす
     # (gid/name 指定の幾何opsは正当な既存受理であり、
     # 一律停止しない)。
-    cmap = font.getBestCmap() or {}
+    # compiler107: H の有無の決定に必要な cmap 実体構造
+    # (cmap.tables=None・tables={}・選択サブテーブルの
+    # cmap=None・platform 欄不正等) は、未捕捉例外や
+    # H 不在フォールバックへの黙った落下でなく、
+    # _best_unicode_cmap の境界で既存コード TH070 と
+    # する。選択されないサブテーブルや対象外コードの
+    # 破損など結果に不要なものの既存受理は維持する。
+    try:
+        cmap = mp._best_unicode_cmap(font) or {}
+    except mp.ModifyError as e:
+        raise GenerateError(e.code, e.message) from None
     name = cmap.get(0x48)
+    if 0x48 in cmap and not isinstance(name, str):
+        raise GenerateError(
+            mp.TH070,
+            f"cmap の参照先グリフ名 {name!r} (コード 0x48) が "
+            "glyphOrder になく構造として読めない")
     if name is not None:
         _require_table(font, "glyf")
         glyphs = getattr(font["glyf"], "glyphs", None)
