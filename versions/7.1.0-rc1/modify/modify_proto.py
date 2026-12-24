@@ -1063,6 +1063,165 @@ def _check_table_compile(tag: str, table, default_table) -> None:
                 "バイト列でなく構造として読めない")
 
 
+def _check_cmap_subtable_compile(font: TTFont) -> None:
+    """cmap サブテーブルの compile・補助メソッド上書きを
+    TH070 で止める (compiler115)。
+
+    compiler112〜114 残FAIL「テーブル内部部品の compile
+    上書き」のうち、必須テーブル cmap のサブテーブルを
+    是正する。実測 (是正前、3グリフ合成フォントの展開済み
+    構築形): 形式4サブテーブルの compile インスタンス影
+    (別対応を返す)・compile を上書きするサブクラスは
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、判定で走査した cmap 辞書と保存内容が乖離した
+    (保存ハッシュが正常形と不一致)。戻り値が str・例外を
+    投げる compile 影も全入口受理・保存時未捕捉例外と
+    なった。生データ形の decompile・ensureDecompiled 影
+    (別対応を設定) も全入口受理・保存内容乖離となった
+    (保存段が cmap 属性取得で遅延展開を起こすため)。
+    判定で対象の compile 等を呼ぶと任意コード実行と
+    副作用が起き、1回の戻り値では次回一致も証明できない
+    ため、呼ばずに fontTools の正規クラスそのものの
+    振る舞い (上書きなし) であることだけを確かめる。
+    実在フォントのサブテーブル実体は全て正規クラス
+    そのものであるため (システムフォントで実測)、
+    誤拒否なしに閉じられる。
+
+    境界: 実体化済み cmap (table__c_m_a_p) の全サブ
+    テーブルについて、形式と正規クラスが一致する形
+    (不一致・形式不正・tables が列でない形は既存の
+    cmap 判定の文面・優先順を保つためここでは除く) に
+    ついて、属性取得 (__getattribute__) の上書きと、
+    compile・decompile・decompileHeader・
+    ensureDecompiled・isUnicode・__lt__・__getattr__
+    (形式2は setIDDelta、形式12/13は _computeGIDs・
+    _IsInSameRun と _format_step も) のインスタンス影が
+    ないこと、クラスの各メソッドが正規クラスが継承する
+    もの (同一オブジェクト) で関数の出自が所有クラスと
+    一致すること (正規クラス自体への差し替えも止める)
+    を、既存コード TH070 (新規診断なし) で確かめる。
+    対象は保存段 (cmap テーブル compile の並べ替え・
+    遅延展開・サブテーブル compile) と判定経路
+    (グリフ順導出の buildReversed 経由 isUnicode 等) が
+    実際に呼ぶものに限る。判定は _check_table_entities
+    内で cmap テーブル判定の直後に全入口 (open_input・
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) で行い、
+    部分変更前に止める。未実体化の lazy 入力は cmap を
+    実体化せず判定を省く (ファイル由来のサブテーブルに
+    Python 上書きは生じない)。DefaultTable 生バイト列形・
+    上書きのないサブクラス・同一関数のクラス再代入・
+    stub 形・対象限定入口 (extract_outline・
+    cap_height_ref・glyph_point_count 等) の既存受理は
+    維持する。cmap テーブル自体の補助メソッド
+    (getcmap・getBestCmap・buildReversed・
+    ensureDecompiled 等) の上書き、cmap 以外のテーブル
+    内部部品 (GSUB 配下・kern サブテーブル・座標
+    オブジェクト・コンポーネント等) の compile 上書き、
+    判定・保存経路で呼ばれないサブテーブルメソッド
+    (toXML・fromXML・getEncoding・isSymbol・
+    _writeCodes) の上書き、tables 列・cmap 辞書の
+    サブクラス上書き、出自まで偽る差し替え等の判定材料
+    自体を偽るものは残FAILとする。正常入力バイトは
+    不変である。
+    """
+    if not isinstance(font, TTFont):
+        return            # stub 形は既存境界を維持する
+    tables = getattr(font, "tables", None)
+    if not isinstance(tables, dict):
+        return
+    cmap_table = tables.get("cmap")
+    if not isinstance(cmap_table, table__c_m_a_p):
+        return            # 未実体化・欠落・生バイト列形は既存判定へ
+    try:
+        table_fields = object.__getattribute__(
+            cmap_table, "__dict__")
+    except AttributeError:
+        return            # 欠落は既存判定へ委ねる
+    if not isinstance(table_fields, dict):
+        return
+    subtables = dict.get(table_fields, "tables")
+    if not isinstance(subtables, list):
+        return            # 列でない形は既存判定へ委ねる
+    # 列サブクラスの __iter__ 等を判定で呼ばない。
+    for index in range(list.__len__(subtables)):
+        subtable = list.__getitem__(subtables, index)
+        try:
+            fields = object.__getattribute__(subtable, "__dict__")
+        except AttributeError:
+            continue      # 形不正は既存判定へ委ねる
+        if not isinstance(fields, dict):
+            continue
+        fmt = dict.get(fields, "format")
+        if isinstance(fmt, bool) or not isinstance(fmt, int) \
+                or fmt not in cmap_classes:
+            continue      # 形式不正は既存判定へ委ねる
+        canonical = cmap_classes[fmt]
+        if not isinstance(subtable, canonical):
+            continue      # 形式とクラスの不一致は既存判定へ
+        label = f"cmap サブテーブル{index} 形式{fmt}"
+        # 属性取得の上書きは、判定で読んだ対応と保存時に
+        # compile が読む内容・compile 自体の解決を乖離させ
+        # 得る (compiler112 のテーブルと同境界)。
+        if type(subtable).__getattribute__ \
+                is not object.__getattribute__ \
+                or dict.__contains__(fields, "__getattribute__"):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+        methods = ["compile", "decompile", "decompileHeader",
+                   "ensureDecompiled", "isUnicode", "__lt__",
+                   "__getattr__"]
+        if fmt == 2:
+            methods.append("setIDDelta")
+        elif fmt in (12, 13):
+            methods.extend(("_computeGIDs", "_IsInSameRun"))
+        for method in methods:
+            if dict.__contains__(fields, method):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされており"
+                    "保存内容が定まらない")
+            expected_owner = next(
+                cls for cls in canonical.__mro__
+                if method in vars(cls))
+            expected = vars(expected_owner)[method]
+            actual_owner = next(
+                (cls for cls in type(subtable).__mro__
+                 if method in vars(cls)), None)
+            if actual_owner is None \
+                    or vars(actual_owner)[method] is not expected \
+                    or getattr(expected, "__module__", None) \
+                    != expected_owner.__module__ \
+                    or getattr(expected, "__qualname__", None) \
+                    != expected_owner.__qualname__ + "." + method:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされており"
+                    "保存内容が定まらない")
+        if fmt in (12, 13):
+            # _format_step は compile の刻みを決めるクラス
+            # 属性であり、影・差し替えは保存内容を化けさせる。
+            if dict.__contains__(fields, "_format_step"):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の _format_step が上書きされており"
+                    "保存内容が定まらない")
+            step_owner = next(
+                (cls for cls in type(subtable).__mro__
+                 if "_format_step" in vars(cls)), None)
+            step = vars(step_owner)["_format_step"] \
+                if step_owner is not None else None
+            if type(step) is not int \
+                    or step != (1 if fmt == 12 else 0):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の _format_step が上書きされており"
+                    "保存内容が定まらない")
+
+
 def _check_table_entities(font: TTFont) -> None:
     """任意テーブルの実体 None を TH070 で止める (compiler103)。
 
@@ -1218,6 +1377,19 @@ def _check_table_entities(font: TTFont) -> None:
     呼ばない。テーブル内部部品の compile 上書き、判定・
     保存経路で呼ばれないグリフメソッドの上書き、出自まで
     偽る差し替えは残FAILとする。
+
+    compiler115: その残FAILのうち、cmap サブテーブルの
+    compile と保存・判定経路が内部で呼ぶ補助メソッド
+    (decompile・ensureDecompiled・isUnicode・__lt__ 等、
+    形式別の setIDDelta・_computeGIDs・_IsInSameRun・
+    _format_step を含む) の上書きを
+    _check_cmap_subtable_compile で同じ境界に寄せた
+    (詳細は同関数)。実測 (是正前) では全入口受理・保存
+    内容乖離か保存時未捕捉例外となった。判定では対象を
+    呼ばない。cmap テーブル自体の補助メソッド上書き、
+    cmap 以外のテーブル内部部品の compile 上書き、判定・
+    保存経路で呼ばれないメソッドの上書き、出自まで偽る
+    差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -1258,6 +1430,12 @@ def _check_table_entities(font: TTFont) -> None:
         # data の形まで判定する (prep/fpgm は compiler111
         # と同じ文面・境界で、ここでも止まる)。
         _check_table_compile(tag, table, DefaultTable)
+        if tag == "cmap":
+            # compiler115: cmap サブテーブルの compile・
+            # 補助メソッド上書きも TH070 とする。判定では
+            # 対象の compile 等を呼ばない (判定本体は
+            # _check_cmap_subtable_compile)。
+            _check_cmap_subtable_compile(font)
         if tag == "glyf":
             # compiler113・114: グリフ実体の compile・
             # 補助メソッド上書き・構築形も TH070 とする。

@@ -432,6 +432,33 @@ def _post_name(name):
     return '_'.join(parts)
 
 
+def _generated_post_name(raw):
+    """Stored post name fullfont.make derives from a raw declared
+    name (compiler115).  This mirrors fullfont's _post_safe with
+    the codepoint _synthesize_tables passes (ord(raw) for a
+    single character, else None); it is not the spec 5.2.7
+    normalization above.  A multi-character name containing a
+    non-latin-1 character folds each non-ASCII character to
+    _XXXX (e.g. the two-kana name folds to _3042_3044, where
+    the spec form is uni3042_uni3044), and a latin-1 name is
+    stored as written.  The stored form itself is unchanged
+    (normal-input bytes stay put); _glyph_decl_stage only
+    rejects declarations whose stored names would collide and
+    be silently renamed with a .2 suffix by fullfont.make."""
+    try:
+        raw.encode('latin-1')
+        if len(raw) <= 63:
+            return raw
+    except (UnicodeEncodeError, AttributeError):
+        pass
+    if len(raw) == 1:
+        c = ord(raw)
+        return f'uni{c:04X}' if c <= 0xFFFF else f'u{c:05X}'
+    folded = ''.join(
+        ch if ord(ch) < 128 else '_%04X' % ord(ch) for ch in raw)
+    return folded[:63] or 'glyph'
+
+
 _AGL_CACHE = None
 
 
@@ -1822,9 +1849,10 @@ class Compiler:
         skip: unknown unsafe flags (TH012, spec 5.6.1), compose
         existence/cycles (TH028/TH026, spec 5.5.6), duplicate
         Unicode mapping (TH040, spec 5.2.5), glyph-name length
-        (TH043, spec 5.2.7) and post-normalized name collisions
-        (TH050, spec 5.2.7).  Phase/position ordering is left to
-        order_diagnostics."""
+        (TH043, spec 5.2.7), post-normalized name collisions
+        (TH050, spec 5.2.7) and generated post-name collisions
+        (TH050, compiler115).  Phase/position ordering is left
+        to order_diagnostics."""
         # TH012: every unsafe(...) flag list, glyph-level or block.
         for i, t in enumerate(toks):
             if t.text != 'unsafe' or i + 1 >= len(toks) \
@@ -1843,20 +1871,65 @@ class Compiler:
         # normalized post names coincide; an exactly repeated
         # raw name is already TH050 in the structural parse, so
         # it is not diagnosed twice here.  The auto-synthesized
-        # .notdef is not seeded: declaring ".notdef" itself
-        # stays legal, only a second declaration normalizing to
-        # the same post name collides.
+        # .notdef is not seeded for the spec form: declaring
+        # ".notdef" itself stays legal, only a second
+        # declaration normalizing to the same post name
+        # collides.
+        #
+        # Generated-name collisions (compiler115): the stored
+        # post name fullfont.make derives (_generated_post_name)
+        # can collide where the spec forms differ -- e.g. a
+        # two-kana name folds to _3042_3044, so declaring it
+        # beside a literal "_3042_3044" was accepted and the
+        # later glyph was silently renamed _3042_3044.2 in the
+        # output font; likewise ".notdef" (stored .notdef.2,
+        # beside the auto-synthesized .notdef) beside a literal
+        # ".notdef.2" renamed one of them again.  Simulate
+        # fullfont's de-duplication (seeded with the auto
+        # .notdef) and diagnose a declaration that would be
+        # renamed, with the existing TH050 at the same position
+        # and phase as a spec post collision.  The established
+        # ".notdef" -> .notdef.2 storage itself stays legal;
+        # it is diagnosed only when .notdef.2 is already taken
+        # and it would be renamed further.  A declaration
+        # already diagnosed for its length (TH043) neither
+        # seeds nor triggers this check, so an empty name
+        # beside "glyph" keeps TH043 rather than colliding
+        # with fullfont's internal fallback name.  Modify
+        # (known_glyph_names given) is excluded: there a
+        # declaration aliases an existing glyph and the
+        # standalone synthesis is not the output, so the
+        # known-name comparison stays a separate residual.
         by_cp = {}
         by_post = {}
+        gen_used = {'.notdef'}
+        seen_raw = set()
         for name, _body, _text, pos in self.glyphs:
             decoded = _decode_glyph_name(name)
             post = _post_name(decoded)
-            if not decoded or len(decoded.encode()) > 63 \
-                    or len(post.encode()) > 63:
+            length_bad = not decoded \
+                or len(decoded.encode()) > 63 \
+                or len(post.encode()) > 63
+            if length_bad:
                 self.diag('TH043', pos)
-            if post in by_post and by_post[post] != name:
+            post_collision = post in by_post \
+                and by_post[post] != name
+            if post_collision:
                 self.diag('TH050', pos)
             by_post.setdefault(post, name)
+            if not self.known_glyph_names and not length_bad:
+                base = _generated_post_name(name)
+                final, suffix = base, 1
+                while final in gen_used:
+                    suffix += 1
+                    final = f'{base}.{suffix}'
+                if final != base and name not in seen_raw \
+                        and not post_collision \
+                        and not (name == '.notdef'
+                                 and final == '.notdef.2'):
+                    self.diag('TH050', pos)
+                gen_used.add(final)
+            seen_raw.add(name)
             if decoded == '.notdef':
                 continue
             cp = _unicode_of_glyph(decoded)
