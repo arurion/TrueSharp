@@ -1151,8 +1151,14 @@ def main():
     # (clauses 527 / amb 70, MUST lines 300, generated
     # diff is the spec-hash lines only).  Pins follow
     # measured values; no expectation is loosened.
+    # compiler114 spec edit (changelog 114) moved the
+    # spec hash (e0de0fb6 -> b9b89d45); generated
+    # tables regenerated and synced at integration
+    # (clauses 527 / amb 70, MUST lines 300, generated
+    # diff is the spec-hash lines only).  Pins follow
+    # measured values; no expectation is loosened.
     assert report["main_sha256"] == (
-        "b2490c041e0ecb2dc78650e7867c856458adc026f0bb8d8e461bd423727b7fd8")
+        "ef3ad9f9802f94b7139025d27503a4b0cadf4f8d7517013d852919dcdf248043")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

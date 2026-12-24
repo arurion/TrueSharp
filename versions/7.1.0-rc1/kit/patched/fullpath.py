@@ -1821,8 +1821,9 @@ class Compiler:
         """Declaration-level checks the structural parse used to
         skip: unknown unsafe flags (TH012, spec 5.6.1), compose
         existence/cycles (TH028/TH026, spec 5.5.6), duplicate
-        Unicode mapping (TH040, spec 5.2.5) and glyph-name length
-        (TH043, spec 5.2.7).  Phase/position ordering is left to
+        Unicode mapping (TH040, spec 5.2.5), glyph-name length
+        (TH043, spec 5.2.7) and post-normalized name collisions
+        (TH050, spec 5.2.7).  Phase/position ordering is left to
         order_diagnostics."""
         # TH012: every unsafe(...) flag list, glyph-level or block.
         for i, t in enumerate(toks):
@@ -1835,13 +1836,27 @@ class Compiler:
                         and toks[j].text not in UNSAFE_FLAGS:
                     self.diag('TH012', toks[j].pos)
                 j += 1
-        # TH040 / TH043 per declared glyph, in declaration order.
+        # TH040 / TH043 / post-name TH050 per declared glyph, in
+        # declaration order.  A post collision is two differently
+        # written declarations (e.g. "あ" and "uni3042", or an
+        # escape spelling of the same decoded name) whose
+        # normalized post names coincide; an exactly repeated
+        # raw name is already TH050 in the structural parse, so
+        # it is not diagnosed twice here.  The auto-synthesized
+        # .notdef is not seeded: declaring ".notdef" itself
+        # stays legal, only a second declaration normalizing to
+        # the same post name collides.
         by_cp = {}
+        by_post = {}
         for name, _body, _text, pos in self.glyphs:
             decoded = _decode_glyph_name(name)
+            post = _post_name(decoded)
             if not decoded or len(decoded.encode()) > 63 \
-                    or len(_post_name(decoded).encode()) > 63:
+                    or len(post.encode()) > 63:
                 self.diag('TH043', pos)
+            if post in by_post and by_post[post] != name:
+                self.diag('TH050', pos)
+            by_post.setdefault(post, name)
             if decoded == '.notdef':
                 continue
             cp = _unicode_of_glyph(decoded)

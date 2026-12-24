@@ -1207,6 +1207,17 @@ def _check_table_entities(font: TTFont) -> None:
     上書き、タグと対応しない正規クラスの配置、正規クラス
     自体への差し替えで出自まで偽る形等の判定材料自体を
     偽るものは残FAILとする。
+
+    compiler113: グリフ実体の compile 上書き・構築形を
+    _check_glyph_compile で同じ境界に寄せた (詳細は同関数)。
+    compiler114: compile・保存・判定経路が内部で呼ぶ
+    グリフ補助メソッド14件 (expand・isComposite・
+    recalcBounds・compileDeltasGreedy 等) の上書きも同関数で
+    止める。実測 (是正前) では全入口受理・保存内容乖離か、
+    入口内・保存時の未捕捉例外となった。判定では対象を
+    呼ばない。テーブル内部部品の compile 上書き、判定・
+    保存経路で呼ばれないグリフメソッドの上書き、出自まで
+    偽る差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -1248,10 +1259,11 @@ def _check_table_entities(font: TTFont) -> None:
         # と同じ文面・境界で、ここでも止まる)。
         _check_table_compile(tag, table, DefaultTable)
         if tag == "glyf":
-            # compiler113: グリフ実体の compile 上書き・
-            # 構築形も TH070 とする。loca 区間判定が
-            # compile 長を測る前に判定し、対象の compile
-            # を呼ばない (判定本体は _check_glyph_compile)。
+            # compiler113・114: グリフ実体の compile・
+            # 補助メソッド上書き・構築形も TH070 とする。
+            # loca 区間判定が compile 長を測る前に判定し、
+            # 対象の compile・補助メソッドを呼ばない
+            # (判定本体は _check_glyph_compile)。
             _check_glyph_compile(font)
         # compiler110: prep/fpgm/cvt は program/values の
         # 形まで判定する (生保持・compile 構築形・汎用
@@ -5003,8 +5015,8 @@ def _is_internal_glyph_compile(glyph, fields, name, shadow):
 
 
 def _check_glyph_compile(font: TTFont) -> None:
-    """グリフ実体の compile 上書きを TH070 で止める
-    (compiler113)。
+    """グリフ実体の compile・補助メソッド上書きを TH070 で
+    止める (compiler113・114)。
 
     compiler112 残FAILのうちグリフ実体の compile 上書きを
     是正する。実測 (是正前、3グリフ合成フォントの展開済み
@@ -5051,6 +5063,37 @@ def _check_glyph_compile(font: TTFont) -> None:
     isComposite 等) の上書き、テーブル内部部品の compile
     上書き、出自・識別子まで偽る差し替え等の判定材料自体を
     偽るものは残FAILとする。正常入力バイトは不変である。
+
+    compiler114: その残FAILのうち、compile・保存・判定経路が
+    内部で呼ぶグリフ補助メソッドの上書きを同じ境界で止める。
+    対象は expand・decompileComponents・
+    decompileVarComponents・decompileCoordinates・
+    decompileCoordinatesRaw・isComposite・isVarComposite・
+    recalcBounds・tryRecalcBoundsComposite・getCoordinates・
+    compileVarComponents・compileDeltasGreedy・getMaxpValues・
+    getCompositeMaxpValues の14件である。実測 (是正前、
+    3グリフ合成フォントの展開済み構築形): recalcBounds 影
+    (bounds 改変)・compileDeltasGreedy 影 (別バイト列)・
+    getCoordinates 影 (別座標)・getMaxpValues 影は全入口
+    (plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) を受理し保存
+    内容が走査内容と乖離し、isVarComposite 影は全入口受理・
+    保存時未捕捉 AttributeError、isComposite・expand の影
+    (別戻り・例外) は4入口で未捕捉例外、
+    program_from_source では受理・保存時未捕捉例外となった。
+    サブクラス上書き・Glyph 自体への差し替えも同じである。
+    判定では対象の補助メソッドを呼ばず (compile と同じ理由)、
+    インスタンス影がないこととクラスのメソッドが Glyph の
+    もの (同一オブジェクト) で出自が一致することだけを
+    確かめる。内部影は compile 系3件だけであり補助メソッド
+    の内部設置はないため、補助メソッドの影は例外なく止める。
+    戻り値がたまたま正しい上書きも止まるが、実在フォントの
+    グリフ実体は全て Glyph そのものであるため (compiler113
+    実測)、誤拒否なしに閉じられる。判定・保存経路で呼ば
+    れないメソッド (getComponentNames・compact・trim・
+    removeHinting・draw・drawPoints・toXML・fromXML・
+    compileDeltasOptimal) の上書き、テーブル内部部品の
+    compile 上書き、出自まで偽る差し替えは残FAILとする。
     """
     if not isinstance(font, TTFont):
         return            # stub 形は既存境界を維持する
@@ -5121,8 +5164,25 @@ def _check_glyph_compile(font: TTFont) -> None:
                 TH070,
                 f"グリフ {name!r} の実体がグリフでなく"
                 "構造として読めない")
+        # compiler114: compile 系3件に加え、compile・保存・
+        # 判定経路が内部で呼ぶ補助メソッド14件も同じ境界で
+        # 判定する (内部影は compile 系だけであり、
+        # _is_internal_glyph_compile は補助メソッドの影を
+        # 認めない)。判定ではいずれも呼ばない。
         for method in ("compile", "compileCoordinates",
-                       "compileComponents"):
+                       "compileComponents",
+                       "expand", "decompileComponents",
+                       "decompileVarComponents",
+                       "decompileCoordinates",
+                       "decompileCoordinatesRaw",
+                       "isComposite", "isVarComposite",
+                       "recalcBounds",
+                       "tryRecalcBoundsComposite",
+                       "getCoordinates",
+                       "compileVarComponents",
+                       "compileDeltasGreedy",
+                       "getMaxpValues",
+                       "getCompositeMaxpValues"):
             if dict.__contains__(fields, method) \
                     and not _is_internal_glyph_compile(
                         glyph, fields, method,
