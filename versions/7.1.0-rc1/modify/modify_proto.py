@@ -39,6 +39,11 @@ from fontTools.ttLib.tables._k_e_r_n import (
     KernTable_format_0, KernTable_format_unkown, table__k_e_r_n)
 from fontTools.ttLib.tables._n_a_m_e import (
     NameRecord, table__n_a_m_e)
+from fontTools.ttLib.tables.otBase import (
+    BaseTable, BaseTTXConverter, OTTableReader,
+    ValueRecord as _LayoutValueRecord)
+from fontTools.ttLib.tables.otConverters import (
+    _LazyList, _MissingItem)
 
 # --- 診断 -----------------------------------------------------------------
 
@@ -1760,6 +1765,564 @@ def _check_name_record_compile(font: TTFont) -> None:
                     break
 
 
+def _check_layout_table_internals(tag: str, table) -> None:
+    """GSUB・GPOS・GDEF 配下の内部部品の compile 上書き・
+    構築形を TH070 で止める (compiler123 系統A)。
+
+    compiler112〜122 残FAIL「cmap・kern・name・複合
+    コンポーネント・単純グリフ座標列以外のテーブル内部
+    部品の compile 上書き」のうち、レイアウトテーブル
+    GSUB・GPOS・GDEF の配下 (otTables の木) を是正する。
+    テーブル compile は配下の各部品の compile を再帰的に
+    呼び、部品は ensureDecompiled・preWrite・
+    getConverters・writeFormat を経て欄を書く。実測
+    (是正前、3グリフ合成フォントへ SingleSubst
+    ルックアップを持つ GSUB を付けた展開済み構築形):
+    サブテーブルの compile インスタンス影 (mapping を
+    書き換える)・compile を上書きするサブクラスは
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存・再読込で置換先が A から H へ化けた。
+    例外を投げる compile 影 (サブテーブル・Lookup・
+    GSUB 本体・GPOS LookupList・GDEF ClassDef)、
+    compile を持つ duck 構築形、preWrite・
+    getConverters・ensureDecompiled・writeFormat の影、
+    mapping・LookupList・テーブル自体の table の
+    プロパティ、属性取得の上書き、converters の
+    インスタンス影・サブクラス差し替え、SubTable 列の
+    __iter__ 上書き、mapping 辞書の items 上書きも
+    全入口受理・保存内容乖離か保存時未捕捉例外となった。
+    判定で対象のメソッド・記述子を呼ぶと任意コード実行
+    と副作用が起き、1回の戻り値では次回一致も証明
+    できないため、呼ばずに fontTools の正規クラス
+    そのものの振る舞い (上書きなし) であることだけを
+    確かめる。実在フォントの配下部品は全て otTables の
+    正規クラスそのものであるため (システムフォントで
+    実測、報告参照)、誤拒否なしに閉じられる。
+
+    境界: 実体化済み GSUB・GPOS・GDEF
+    (BaseTTXConverter) の table 配下の木を、辞書・列の
+    素の値だけを見て (記述子・上書きメソッドは呼ばず、
+    lazy な reader 部品は実体化せず) 走査する。各部品に
+    ついて、実体が BaseTable であること (素の値・列・
+    辞書でない構築形は止める)、属性取得
+    (__getattribute__/__getattr__) の上書きと辞書
+    差し替えがないこと、保存段が呼ぶ compile・
+    ensureDecompiled・getConverters・writeFormat・
+    __getattr__ と、正規クラスが持つ preWrite・補助
+    メソッド (_getClassRanges・getEntryFormat 等) の
+    インスタンス影がなくクラスの各メソッドが正規
+    クラスが継承するもの (同一オブジェクト) で関数の
+    出自が所有クラスと一致すること (正規クラス自体への
+    差し替えも止める)、正規クラスにない preWrite の
+    追加がないこと、converters・convertersByName の
+    影・差し替えがないこと、LookupType のクラス値が
+    正規クラスと一致すること、compile・preWrite・判定が
+    読む欄 (converter 欄と mapping・glyphs・classDefs
+    等の高水準欄、reader・font・table・Format) の
+    クラス記述子と、辞書にない欄の素のクラス属性が
+    ないことを、既存コード TH070 (新規診断なし) で
+    確かめる。reader を持つ lazy 部品は、展開段が呼ぶ
+    decompile・readFormat・postRead (追加含む) も同じ
+    境界とし、reader が OTTableReader そのもの・font が
+    TTFont であることまで確かめる。BaseTable でない
+    ValueRecord は、保存段が getattr で読む欄の記述子・
+    クラス属性だけの欄と属性取得の上書きがないことを
+    確かめ、device 欄の部品も走査する。木の中の列・辞書は、
+    保存段が呼ぶ __iter__・__len__・__getitem__ (辞書は
+    items・keys・values・get・__contains__ も) の
+    上書き・影と属性取得の上書きがないことを確かめる。
+    本判定を迂回するテーブル自体の table 記述子も同じ
+    文面で止める。判定は _check_table_entities 内で
+    テーブル compile 判定の直後に全入口 (open_input・
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) で行い、
+    部分変更前に止める。未実体化の lazy 入力は
+    GSUB 等を実体化せず判定を省き、reader 部品の配下と
+    _LazyList の未実体化要素は展開しない (ファイル由来の
+    部品に Python 上書きは生じない。_LazyList は正規
+    クラスそのもの・実体化材料の形・実体化済み要素だけを
+    確かめる)。DefaultTable 生バイト列形・table 欠落
+    (compiler112 の既存受理)・上書きのないサブクラス・
+    同一関数のクラス再代入・素のクラス属性の table・
+    共有部品・余分属性・stub 形・対象限定入口
+    (extract_outline・cap_height_ref 等) の既存受理は
+    維持する。判定・保存経路で呼ばれないメソッド
+    (toXML・fromXML・populateDefaults、reader のない
+    部品の decompile・postRead 等) の上書き、部品位置の
+    None・str 等の構造不正、タグ・欄と対応しない正規
+    クラスの配置、str・int 等のサブクラス上書き、
+    正規クラス自体の converters 差し替え、出自まで
+    偽る差し替え等の判定材料自体を偽るもの、GSUB・
+    GPOS・GDEF 以外の内部部品は残FAILとする。正常入力
+    バイトは不変である。
+    """
+    if not isinstance(table, BaseTTXConverter):
+        return            # 生バイト列形は既存判定へ委ねる
+    try:
+        table_fields = object.__getattribute__(table, "__dict__")
+    except AttributeError:
+        return            # 形不正は既存判定へ委ねる
+    if not isinstance(table_fields, dict):
+        return
+    # table は compile が読む欄であり、クラス記述子は
+    # 本判定の対象自体を迂回させ、判定で読んだ木と保存時に
+    # 読む木を乖離させ得る。記述子は呼ばない。欠落は
+    # compiler112 の既存受理 (上書きのないサブクラス形) の
+    # ため除く。素のクラス属性の table は compile も
+    # getattr で読むため判定対象として走査する。
+    if dict.__contains__(table_fields, "table"):
+        root = dict.get(table_fields, "table")
+    else:
+        root = None
+        for cls in type(table).__mro__:
+            if "table" in vars(cls):
+                value = vars(cls)["table"]
+                if hasattr(value, "__get__"):
+                    raise ModifyError(
+                        TH070,
+                        f"テーブル {tag} の table が上書きされて"
+                        "おり保存内容が定まらない")
+                root = value
+                break
+        else:
+            return        # table 欠落は既存受理を維持する
+    if not isinstance(root, BaseTable):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の table の実体が対応する"
+            "内部部品でなく構造として読めない")
+    # preWrite・postRead が読み書きする高水準欄と、保存・
+    # 展開段が読む特殊欄。記述子・クラス属性だけの欄は
+    # 判定で読む値 (辞書) と保存時に読む値を乖離させる。
+    high_level = {
+        "mapping", "glyphs", "classDefs", "alternates",
+        "ligatures", "clips", "Format", "reader", "font",
+        "table", "converters", "convertersByName",
+        "LookupType", "DontShare", "sortCoverageLast",
+        "preWrite", "postRead"}
+    helpers = ("_getClassRanges", "getEntryFormat", "groups",
+               "makeSequence_")
+    seen: set[int] = set()
+    # 型単位の判定 (メソッド同一性・出自・記述子・欄集合) は
+    # 1回の判定の中で再利用する。展開済み GPOS は部品が
+    # 1万件を超えるため、部品ごとに同じ型判定を繰り返さない。
+    type_cache: dict = {}
+
+    def node_verdict(cls):
+        verdict = type_cache.get(cls)
+        if verdict is not None:
+            return verdict
+        canonical = next(
+            (c for c in cls.__mro__
+             if c.__module__.startswith(
+                 "fontTools.ttLib.tables.")), None)
+        if canonical is None or canonical.__name__ in (
+                "BaseTable", "FormatSwitchingBaseTable",
+                "UInt8FormatSwitchingBaseTable"):
+            verdict = (False,)
+            type_cache[cls] = verdict
+            return verdict
+        bad = None            # 型単位で上書きと判定する名前
+        shadow_base = {"converters", "convertersByName"}
+        shadow_reader = set()
+        methods = ["compile", "ensureDecompiled",
+                   "getConverters", "writeFormat", "__getattr__"]
+        for method in ("preWrite",) + helpers:
+            if any(method in vars(c) for c in canonical.__mro__):
+                methods.append(method)
+            else:
+                # 正規クラスにない preWrite 等の追加は compile
+                # の hasattr 判定で呼ばれ得る。
+                shadow_base.add(method)
+                if bad is None and any(
+                        method in vars(c) for c in cls.__mro__
+                        if not c.__module__.startswith(
+                            "fontTools.ttLib.tables.")):
+                    bad = method
+        reader_methods = ["decompile", "readFormat"]
+        if any("postRead" in vars(c) for c in canonical.__mro__):
+            reader_methods.append("postRead")
+        else:
+            shadow_reader.add("postRead")
+        for method in methods + reader_methods:
+            shadow = shadow_base if method in methods \
+                else shadow_reader
+            shadow.add(method)
+            if bad is not None:
+                continue
+            expected_owner = next(
+                c for c in canonical.__mro__ if method in vars(c))
+            expected = vars(expected_owner)[method]
+            actual_owner = next(
+                (c for c in cls.__mro__ if method in vars(c)),
+                None)
+            func = expected.__func__ if isinstance(
+                expected, (staticmethod, classmethod)) else expected
+            if actual_owner is None \
+                    or vars(actual_owner)[method] is not expected \
+                    or getattr(func, "__module__", None) \
+                    != expected_owner.__module__ \
+                    or getattr(func, "__qualname__", None) \
+                    != expected_owner.__qualname__ + "." + method:
+                # reader 専用メソッドの上書きは reader 部品で
+                # のみ止めるため、bad には入れず別に持つ。
+                if method in methods:
+                    bad = method
+        reader_bad = None
+        if "postRead" not in reader_methods and any(
+                "postRead" in vars(c) for c in cls.__mro__
+                if not c.__module__.startswith(
+                    "fontTools.ttLib.tables.")):
+            # 正規クラスにない postRead の追加は、reader
+            # 部品の decompile で呼ばれ欄の定まり方を変える。
+            reader_bad = "postRead"
+        for method in reader_methods:
+            expected_owner = next(
+                (c for c in canonical.__mro__
+                 if method in vars(c)), None)
+            if expected_owner is None:
+                continue
+            expected = vars(expected_owner)[method]
+            actual_owner = next(
+                (c for c in cls.__mro__ if method in vars(c)),
+                None)
+            func = expected.__func__ if isinstance(
+                expected, (staticmethod, classmethod)) else expected
+            if reader_bad is None and (
+                    actual_owner is None
+                    or vars(actual_owner)[method] is not expected
+                    or getattr(func, "__module__", None)
+                    != expected_owner.__module__
+                    or getattr(func, "__qualname__", None)
+                    != expected_owner.__qualname__ + "." + method):
+                reader_bad = method
+                break
+        # converters は getConverters がそのまま返し、書く欄の
+        # 集合と順序を決める。
+        relevant = set(high_level)
+        for name in ("converters", "convertersByName"):
+            expected_owner = next(
+                c for c in canonical.__mro__ if name in vars(c))
+            actual_owner = next(
+                (c for c in cls.__mro__ if name in vars(c)), None)
+            if bad is None and (actual_owner is None or vars(
+                    actual_owner)[name] is not vars(
+                    expected_owner)[name]):
+                bad = name
+        converters = vars(next(
+            c for c in canonical.__mro__
+            if "converters" in vars(c)))["converters"]
+        conv_lists = converters.values() if isinstance(
+            converters, dict) else (converters,)
+        for conv_list in conv_lists:
+            if not isinstance(conv_list, (list, tuple)):
+                continue
+            for conv in conv_list:
+                conv_fields = getattr(conv, "__dict__", None)
+                if isinstance(conv_fields, dict):
+                    conv_name = dict.get(conv_fields, "name")
+                    if isinstance(conv_name, str):
+                        relevant.add(conv_name)
+        # LookupType は compile がクラス属性として読み、
+        # ルックアップ種別として書く。
+        if bad is None and any(
+                "LookupType" in vars(c)
+                for c in canonical.__mro__):
+            expected = next(
+                vars(c)["LookupType"] for c in canonical.__mro__
+                if "LookupType" in vars(c))
+            actual = next(
+                (vars(c)["LookupType"] for c in cls.__mro__
+                 if "LookupType" in vars(c)), None)
+            if type(actual) is not int or actual != expected:
+                bad = "LookupType"
+        plain_fields = []
+        for name in relevant:
+            for c in cls.__mro__:
+                if name not in vars(c):
+                    continue
+                if c.__module__.startswith(
+                        "fontTools.ttLib.tables."):
+                    break    # 正規クラスの欄・記述子
+                value = vars(c)[name]
+                if hasattr(value, "__get__") and not isinstance(
+                        value, types.FunctionType):
+                    if bad is None:
+                        bad = name
+                elif name not in (
+                        "converters", "convertersByName",
+                        "LookupType", "DontShare",
+                        "sortCoverageLast"):
+                    # compile は辞書の複製から欄を読むため、
+                    # クラス属性だけの欄は判定で読む木と保存
+                    # 内容が乖離する (辞書にある場合は除く)。
+                    plain_fields.append(name)
+                break
+        child_keys = relevant - {
+            "reader", "font", "table", "converters",
+            "convertersByName", "LookupType", "DontShare",
+            "sortCoverageLast", "preWrite", "postRead"}
+        verdict = (True, bad, reader_bad,
+                   frozenset(shadow_base),
+                   frozenset(shadow_reader),
+                   tuple(plain_fields), frozenset(child_keys),
+                   cls.__getattribute__
+                   is object.__getattribute__)
+        type_cache[cls] = verdict
+        return verdict
+
+    stack = [(root, f"テーブル {tag} 配下 table")]
+    while stack:
+        obj, path = stack.pop()
+        if id(obj) in seen:
+            continue      # 共有部品・循環は1回だけ判定する
+        seen.add(id(obj))
+        if isinstance(obj, BaseTable):
+            try:
+                fields = object.__getattribute__(obj, "__dict__")
+            except AttributeError:
+                fields = None
+            if type(fields) is not dict:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の実体が対応する内部部品でなく"
+                    "構造として読めない")
+            verdict = node_verdict(type(obj))
+            if not verdict[0]:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の実体が対応する内部部品でなく"
+                    "構造として読めない")
+            (_ok, bad, reader_bad, shadow_base, shadow_reader,
+             plain_fields, child_keys, attr_ok) = verdict
+            if dict.__contains__(fields, "__getattribute__") \
+                    or dict.__contains__(fields, "__getattr__") \
+                    or not attr_ok:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の属性取得が上書きされており"
+                    "保存内容が定まらない")
+            reader = dict.get(fields, "reader")
+            shadow = shadow_base | shadow_reader \
+                if reader is not None else shadow_base
+            shadowed = shadow.intersection(fields)
+            if shadowed:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の {sorted(shadowed)[0]} が上書き"
+                    "されており保存内容が定まらない")
+            if bad is not None:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の {bad} が上書きされており"
+                    "保存内容が定まらない")
+            if reader is not None:
+                # lazy 部品は保存段の ensureDecompiled が
+                # decompile を呼び、readFormat・postRead を
+                # 経て欄が定まる。
+                if reader_bad is not None:
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の {reader_bad} が上書きされて"
+                        "おり保存内容が定まらない")
+                if type(reader) is not OTTableReader \
+                        or not isinstance(
+                            dict.get(fields, "font"), TTFont):
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の実体が対応する内部部品でなく"
+                        "構造として読めない")
+            for name in plain_fields:
+                if not dict.__contains__(fields, name):
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の {name} が上書きされており"
+                        "保存内容が定まらない")
+            # 子は辞書の素の値だけを走査する。対象は
+            # converter 欄と高水準欄で、reader・font は展開
+            # 材料、余分属性・呼ばれないメソッドの影は保存段が
+            # 読まないため辿らない (既存受理を維持する)。
+            children = [
+                (value, f"{path}.{key}")
+                for key, value in dict.items(fields)
+                if key in child_keys and value is not None
+                and type(value) not in (
+                    int, float, str, bytes, bytearray)]
+            stack.extend(reversed(children))
+        elif isinstance(obj, _LayoutValueRecord):
+            # ValueRecord は BaseTable でなく、保存段は欄を
+            # getattr で読んで書く (device 欄は部品 compile)。
+            try:
+                fields = object.__getattribute__(obj, "__dict__")
+            except AttributeError:
+                fields = None
+            if type(fields) is not dict:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の実体が対応する内部部品でなく"
+                    "構造として読めない")
+            if dict.__contains__(fields, "__getattribute__") \
+                    or dict.__contains__(fields, "__getattr__") \
+                    or type(obj).__getattribute__ \
+                    is not object.__getattribute__ \
+                    or any("__getattr__" in vars(cls)
+                           for cls in type(obj).__mro__
+                           if cls is not object):
+                raise ModifyError(
+                    TH070,
+                    f"{path} の属性取得が上書きされており"
+                    "保存内容が定まらない")
+            value_fields = (
+                "XPlacement", "YPlacement", "XAdvance",
+                "YAdvance", "XPlaDevice", "YPlaDevice",
+                "XAdvDevice", "YAdvDevice")
+            for name in value_fields if type(
+                    obj) is not _LayoutValueRecord else ():
+                for cls in type(obj).__mro__:
+                    if name not in vars(cls):
+                        continue
+                    if cls.__module__.startswith(
+                            "fontTools.ttLib.tables."):
+                        break
+                    if hasattr(vars(cls)[name], "__get__") \
+                            or not dict.__contains__(fields, name):
+                        raise ModifyError(
+                            TH070,
+                            f"{path} の {name} が上書きされて"
+                            "おり保存内容が定まらない")
+                    break
+            children = [
+                (value, f"{path}.{key}")
+                for key, value in dict.items(fields)
+                if key in value_fields and value is not None
+                and type(value) not in (
+                    int, float, str, bytes, bytearray)]
+            stack.extend(reversed(children))
+        elif type(obj) is _LazyList:
+            # lazy 入力の繰り返し欄は _LazyList で、要素は
+            # 保存段の走査で初めて実体化する。判定では要素を
+            # 実体化せず、実体化済みの要素だけを走査する。
+            try:
+                fields = object.__getattribute__(obj, "__dict__")
+            except AttributeError:
+                fields = None
+            if type(fields) is not dict \
+                    or type(dict.get(fields, "data")) is not list:
+                raise ModifyError(
+                    TH070,
+                    f"{path} の実体が対応する内部部品でなく"
+                    "構造として読めない")
+            for name in ("__getitem__", "__iter__", "__len__",
+                         "__getattribute__", "__getattr__"):
+                if dict.__contains__(fields, name):
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の {name} が上書きされており"
+                        "保存内容が定まらない")
+            data = dict.get(fields, "data")
+            children = []
+            has_missing = False
+            for index in range(list.__len__(data)):
+                value = list.__getitem__(data, index)
+                if type(value) is _MissingItem:
+                    has_missing = True
+                elif value is not None and type(value) not in (
+                        int, float, str, bytes, bytearray):
+                    children.append((value, f"{path}[{index}]"))
+            if has_missing:
+                conv = dict.get(fields, "conv")
+                conv_fields = getattr(conv, "__dict__", None)
+                if type(dict.get(fields, "reader")) \
+                        is not OTTableReader \
+                        or not isinstance(
+                            dict.get(fields, "font"), TTFont) \
+                        or not type(conv).__module__.startswith(
+                            "fontTools.ttLib.tables.") \
+                        or (isinstance(conv_fields, dict)
+                            and dict.__contains__(
+                                conv_fields, "read")) \
+                        or type(dict.get(fields, "pos")) is not int \
+                        or type(dict.get(
+                            fields, "recordSize")) is not int:
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の実体が対応する内部部品でなく"
+                        "構造として読めない")
+            stack.extend(reversed(children))
+        elif isinstance(obj, (list, tuple, dict)):
+            base = type(obj) if type(obj) in (
+                list, tuple, dict) else next(
+                cls for cls in type(obj).__mro__
+                if cls in (list, tuple, dict))
+            if type(obj) is base:
+                pass            # 正規の列・辞書そのもの
+            elif type(obj).__getattribute__ \
+                    is not base.__getattribute__ \
+                    or any("__getattr__" in vars(cls)
+                           for cls in type(obj).__mro__
+                           if cls not in (list, tuple, dict,
+                                          object)):
+                raise ModifyError(
+                    TH070,
+                    f"{path} の属性取得が上書きされており"
+                    "保存内容が定まらない")
+            methods = () if type(obj) is base else (
+                ("__iter__", "__len__", "__getitem__")
+                + (("items", "keys", "values", "get",
+                    "__contains__") if base is dict else ()))
+            try:
+                obj_fields = object.__getattribute__(
+                    obj, "__dict__")
+            except AttributeError:
+                obj_fields = None
+            for method in methods:
+                if isinstance(obj_fields, dict) \
+                        and dict.__contains__(obj_fields, method):
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の {method} が上書きされて"
+                        "おり保存内容が定まらない")
+                actual_owner = next(
+                    (cls for cls in type(obj).__mro__
+                     if method in vars(cls)), None)
+                if actual_owner is None or vars(
+                        actual_owner)[method] is not vars(
+                        base)[method]:
+                    raise ModifyError(
+                        TH070,
+                        f"{path} の {method} が上書きされて"
+                        "おり保存内容が定まらない")
+            if base is dict:
+                children = []
+                for key in dict.__iter__(obj):
+                    if key is not None and type(key) not in (
+                            int, float, str, bytes, bytearray):
+                        children.append((key, f"{path} のキー"))
+                    value = dict.__getitem__(obj, key)
+                    if value is not None and type(value) not in (
+                            int, float, str, bytes, bytearray):
+                        children.append(
+                            (value, f"{path}[{key!r}]"))
+                stack.extend(reversed(children))
+            else:
+                getitem = base.__getitem__
+                children = [
+                    (value, f"{path}[{index}]")
+                    for index in range(base.__len__(obj))
+                    if (value := getitem(obj, index)) is not None
+                    and type(value) not in (
+                        int, float, str, bytes, bytearray)]
+                stack.extend(reversed(children))
+        elif obj is None or isinstance(
+                obj, (int, float, str, bytes, bytearray)):
+            continue      # 素の値は保存段がそのまま書く
+        else:
+            raise ModifyError(
+                TH070,
+                f"{path} の実体が対応する内部部品でなく"
+                "構造として読めない")
+
 def _check_table_entities(font: TTFont) -> None:
     """任意テーブルの実体 None を TH070 で止める (compiler103)。
 
@@ -1981,6 +2544,17 @@ def _check_table_entities(font: TTFont) -> None:
     テーブル内部部品の compile 上書き、判定・保存経路で
     呼ばれないメソッドの上書き、出自まで偽る差し替えは
     残FAILとする。
+
+    compiler123 系統A: その残FAILのうち、GSUB・GPOS・
+    GDEF 配下の内部部品 (otTables の木) の compile・
+    preWrite 等の上書き・構築形・欄記述子・列/辞書の
+    上書きを _check_layout_table_internals で同じ境界に
+    寄せた (詳細は同関数)。実測 (是正前) では全入口
+    受理され、保存内容乖離か保存時未捕捉例外となった。
+    判定では対象を呼ばず、lazy な reader 部品は実体化
+    しない。他のテーブル内部部品の compile 上書き、
+    判定・保存経路で呼ばれないメソッドの上書き、出自
+    まで偽る差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -2021,6 +2595,13 @@ def _check_table_entities(font: TTFont) -> None:
         # data の形まで判定する (prep/fpgm は compiler111
         # と同じ文面・境界で、ここでも止まる)。
         _check_table_compile(tag, table, DefaultTable)
+        if tag in ("GSUB", "GPOS", "GDEF"):
+            # compiler123 系統A: 配下の内部部品の compile・
+            # preWrite 等の上書き・構築形も TH070 とする。
+            # 判定では対象のメソッド・記述子を呼ばず、lazy な
+            # reader 部品は実体化しない (判定本体は
+            # _check_layout_table_internals)。
+            _check_layout_table_internals(tag, table)
         if tag == "cmap":
             # compiler117: cmap テーブル自体の補助メソッド・
             # tables/tableVersion 記述子の上書きも TH070 と
@@ -6060,16 +6641,17 @@ def _check_glyph_coordinates_compile(name, glyph, fields) -> None:
     if is_int(n_contours):
         ends_kind, ends = plain(fields, glyph,
                                 "endPtsOfContours")
-        if ends_kind in ("dict", "class") and type(ends) in (
-                list, tuple, array):
-            getitem = (list.__getitem__ if type(ends) is list
-                       else tuple.__getitem__
-                       if type(ends) is tuple
-                       else array.__getitem__)
-            length = (list.__len__ if type(ends) is list
-                      else tuple.__len__
-                      if type(ends) is tuple
-                      else array.__len__)
+        # compiler123: 列サブクラスでも基底クラスの素の値で
+        # 点数を読む (上書きメソッドは呼ばない。列自体の
+        # 上書き判定は _check_glyph_contour_sequences_compile
+        # が担い、ここで委ねると座標列判定が迂回される)。
+        ends_base = next(
+            (cls for cls in type(ends).__mro__
+             if cls in (list, tuple, array)), None) \
+            if ends_kind in ("dict", "class") else None
+        if ends_base is not None:
+            getitem = ends_base.__getitem__
+            length = ends_base.__len__
             values = [getitem(ends, i)
                       for i in range(length(ends))]
             if len(values) == n_contours and all(
@@ -6264,6 +6846,119 @@ def _check_glyph_coordinates_compile(name, glyph, fields) -> None:
             TH070,
             f"{label} の _a が float64 配列でなく"
             "構造として読めない")
+
+
+def _check_glyph_contour_sequences_compile(
+        name, glyph, fields) -> None:
+    """単純グリフの endPtsOfContours・flags 列の上書き等を
+    止める (compiler123 系統D。判定本体の説明は
+    _check_glyph_compile)。GSUB 配下 (系統A 担当) とは
+    重ならないグリフ内部部品である。"""
+    # 素の値 (辞書・クラス属性) だけを見て、記述子は呼ばない。
+    def plain(obj_fields, obj, field):
+        if isinstance(obj_fields, dict) \
+                and dict.__contains__(obj_fields, field):
+            return "dict", dict.get(obj_fields, field)
+        for cls in type(obj).__mro__:
+            if field in vars(cls):
+                value = vars(cls)[field]
+                if hasattr(value, "__get__"):
+                    return "descriptor", None
+                return "class", value
+        return "missing", None
+
+    def is_int(value):
+        return isinstance(value, int) \
+            and not isinstance(value, bool)
+
+    if dict.get(fields, "data") is not None:
+        return            # 生データ形は既存判定へ委ねる
+    n_kind, n_contours = plain(fields, glyph,
+                               "numberOfContours")
+    if n_kind != "descriptor" and not (
+            is_int(n_contours) and n_contours > 0):
+        return            # 単純でない・形不正は既存判定へ
+    # 保存・判定経路が列へ呼ぶのは反復・添字・件数・真理値
+    # である (compileCoordinates の array 化と
+    # compileDeltasGreedy の zip、構造判定の走査・添字、
+    # 平坦化・bbox の添字・件数・真理値)。呼ばれない
+    # メソッド (__contains__・__reversed__・append 等) の
+    # 上書きとインスタンス影 (特殊メソッドは型で解決され
+    # 影は呼ばれない) は既存受理を維持する。
+    for field, allowed in (
+            ("endPtsOfContours", (list, tuple, array)),
+            ("flags", (bytes, bytearray, list, tuple,
+                       array))):
+        kind, value = plain(fields, glyph, field)
+        if kind == "descriptor":
+            # 状態依存の記述子は、判定で読んだ列と保存時に
+            # compile が読む列を乖離させ、本判定の対象自体も
+            # 迂回させる (coordinates 記述子と同境界)。
+            raise ModifyError(
+                TH070,
+                f"グリフ {name!r} の {field} が上書きされて"
+                "おり保存内容が定まらない")
+        if kind == "missing" \
+                or not isinstance(value, allowed):
+            continue      # 欠落・形不正は既存判定へ委ねる
+        base = next(
+            (cls for cls in type(value).__mro__
+             if cls in allowed), None)
+        if base is None:
+            continue      # 実体が列でない形は既存判定へ
+        if type(value) is not base:
+            for method in ("__iter__", "__getitem__",
+                           "__len__"):
+                owner = next(
+                    (cls for cls in type(value).__mro__
+                     if method in vars(cls)), None)
+                if owner is None or vars(owner)[method] \
+                        is not vars(base)[method]:
+                    raise ModifyError(
+                        TH070,
+                        f"グリフ {name!r} の {field} の "
+                        f"{method} が上書きされており"
+                        "保存内容が定まらない")
+            # 基底列に __bool__ はなく真理値は件数で定まる。
+            # 追加された __bool__ は真理値だけを変え得る。
+            for cls in type(value).__mro__:
+                if cls is base:
+                    break
+                if "__bool__" in vars(cls):
+                    raise ModifyError(
+                        TH070,
+                        f"グリフ {name!r} の {field} の "
+                        "__bool__ が上書きされており"
+                        "保存内容が定まらない")
+        # list・tuple の要素は int サブクラスであり得る。
+        # 判定・保存が要素へ呼ぶ演算 (比較・ビット演算・
+        # 加算・__index__) の上書きは、走査した値と保存
+        # 内容を乖離させる。bytes・bytearray・array の要素
+        # は素の int であり、上書きのない int サブクラス・
+        # 非整数要素は既存判定・既存受理へ委ねる。
+        if base in (list, tuple):
+            getitem = base.__getitem__
+            for i in range(base.__len__(value)):
+                elem = getitem(value, i)
+                if type(elem) is int or not is_int(elem):
+                    continue
+                for method in (
+                        "__index__", "__or__", "__ror__",
+                        "__and__", "__rand__", "__eq__",
+                        "__ne__", "__lt__", "__le__",
+                        "__gt__", "__ge__", "__add__",
+                        "__radd__"):
+                    owner = next(
+                        (cls for cls in type(elem).__mro__
+                         if method in vars(cls)), None)
+                    if owner is not None and \
+                            vars(owner)[method] is not \
+                            vars(int).get(method):
+                        raise ModifyError(
+                            TH070,
+                            f"グリフ {name!r} の {field} の"
+                            "要素が上書きされており"
+                            "保存内容が定まらない")
 
 
 def _check_glyph_compile(font: TTFont) -> None:
@@ -6472,6 +7167,66 @@ def _check_glyph_compile(font: TTFont) -> None:
     配下等の他のテーブル内部部品の compile 上書き、
     出自まで偽る差し替え等の判定材料自体を偽るものは
     残FAILとする。正常入力バイトは不変である。
+
+    compiler123 系統D: その残FAILのうち、単純グリフの
+    endPtsOfContours・flags 列のサブクラス上書きと
+    グリフ自体の同欄記述子・列要素 (int サブクラス) の
+    演算上書きを _check_glyph_contour_sequences_compile
+    で同じ境界に寄せる (GSUB 配下は系統Aの担当であり
+    重ならない)。グリフ compile は compileCoordinates
+    経由で endPts を反復して書き flags を
+    compileDeltasGreedy で反復し、判定は両列の件数・
+    反復・添字を走査する。実測 (是正前、単純グリフ H
+    を持つ3グリフ合成フォントの展開済み構築形):
+    状態依存の __iter__ を持つ endPts・flags 列
+    サブクラスと状態依存の endPts・flags 記述子は
+    全入口 (plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) を受理し、
+    判定で走査した endPts=[3]・flags=[1,1,1,1] と保存
+    内容が乖離した (保存・再読込で endPts=[1] へ化けて
+    座標が壊れる／flags が全て off-curve へ化ける形を
+    確認)。__getitem__・__len__・__bool__ の上書き、
+    flags 要素の __or__ 上書きも受理され保存内容が
+    乖離した。判定で対象のメソッド・記述子を呼ぶと
+    任意コード実行と副作用が起き、1回の戻り値では
+    次回一致も証明できないため、呼ばずに列の反復・
+    添字・件数が基底列 (list・tuple・array・bytes・
+    bytearray) そのものの振る舞いであることだけを
+    確かめる。実在フォントの endPts は全て list、
+    flags は全て bytearray、要素は全て素の int である
+    ため (システムフォントで実測)、誤拒否なしに
+    閉じられる。あわせて座標列判定が endPts 列
+    サブクラスを「読めない形」として委ね座標列判定
+    自体を迂回していた形も、基底クラスの素の値で
+    点数を読むよう寄せる (上書きメソッドは呼ばない)。
+
+    境界: 輪郭数正 (素の値。輪郭数自体が記述子の形も
+    対象が読める範囲で含む) のグリフの
+    endPtsOfContours・flags について、グリフ自体の
+    同欄記述子がないこと、列サブクラスの __iter__・
+    __getitem__・__len__ が基底列のもの (同一
+    オブジェクト) で __bool__ の追加がないこと、
+    list・tuple 要素の int サブクラスが判定・保存の
+    呼ぶ演算 (__index__・__or__・__ror__・__and__・
+    __rand__・__eq__・__ne__・__lt__・__le__・__gt__・
+    __ge__・__add__・__radd__) を上書きしていない
+    ことを、既存コード TH070 (新規診断なし) で
+    確かめる。生データ形・複合・輪郭数0・var複合
+    (輪郭数-2以下)・欠落・列でない形・要素の形不正は
+    既存判定へ委ねる。未実体化の lazy 入力は glyf を
+    実体化せず判定を省く。上書きのない列サブクラス・
+    同一メソッドの再代入・素のクラス属性の列・
+    tuple・array 形の endPts、bytes・list・tuple・
+    array 形の flags、上書きのない int サブクラス
+    要素、呼ばれないメソッド (__contains__・
+    __reversed__・append 等) の上書きと列への
+    インスタンス影、stub 形・対象限定入口
+    (extract_outline・cap_height_ref 等) の既存受理は
+    維持する。GSUB 配下等の他のテーブル内部部品の
+    compile 上書き、components 列・transform 列等の
+    他の列サブクラス上書き、出自・__class__ まで偽る
+    差し替え等の判定材料自体を偽るものは残FAILと
+    する。正常入力バイトは不変である。
     """
     if not isinstance(font, TTFont):
         return            # stub 形は既存境界を維持する
@@ -6596,6 +7351,13 @@ def _check_glyph_compile(font: TTFont) -> None:
         # _check_glyph_coordinates_compile)。判定では対象の
         # メソッド・記述子を呼ばない。
         _check_glyph_coordinates_compile(name, glyph, fields)
+        # compiler123 系統D: 単純グリフの endPtsOfContours・
+        # flags 列のサブクラス上書き・同欄記述子・要素演算
+        # 上書きも同じ境界で判定する (判定本体は
+        # _check_glyph_contour_sequences_compile)。判定では
+        # 対象のメソッド・記述子を呼ばない。
+        _check_glyph_contour_sequences_compile(
+            name, glyph, fields)
 
 
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで

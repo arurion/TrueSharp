@@ -174,7 +174,7 @@ def main() -> int:
             ('メンバー参照 void.Foo; (残FAIL振分け)',
              extra('Baseline.AlignToGrid().Foo;'), 'TH027'),
             ('メンバー参照 fv().Foo; (残FAIL振分け)',
-             extra('fv().Foo;', FN), 'TH004'),
+             extra('fv().Foo;', FN), 'TH027'),
             ('セレクタ.Foo;',
              extra('Baseline.Foo;'), 'TH014')):
         expect(f'不変 {name} => {code}', src, [code])

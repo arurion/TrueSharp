@@ -7,8 +7,12 @@ flag, bad choice/type, missing value/source, extra positional)
 printed usage text to stderr even when --format json was given,
 so a machine consumer got no JSON for exactly the exit-2 class
 (gemini-verification-2026-12-24.md pending item C4).  The fix
-honors an explicit CLI --format json at parse time; text mode,
---help/--version, and config-file format stay as they were.
+honors an explicit CLI --format json at parse time; text mode
+and --help/--version stay as they were.  compiler123 then
+extended this to a config-file format = "json" (the residual
+recorded here), so the one config-file expectation below was
+followed to JSON in integration -- that is the correction
+target itself, not an expectation relaxation.
 Not a GA/freeze/completion declaration.
 """
 from __future__ import annotations
@@ -137,13 +141,21 @@ def main():
     check("json + --version stays text exit0",
           rc == 0 and out.startswith("TrueSharp ") and err == "")
 
-    # --- config-file format does not shape parse errors (residual) ---
+    # --- config-file format shapes parse errors (compiler123) ---
+    # Expectation followed in compiler123 integration: this was
+    # the recorded residual itself, not an expectation relaxation.
     with tempfile.TemporaryDirectory() as td:
         cfg = Path(td) / "truesharp.toml"
         cfg.write_text('format = "json"\n')
-        check_text_usage("config format=json + unknown flag stays text",
-                         [HELLO, "--config", str(cfg), "--bogus"],
-                         "unrecognized arguments: --bogus")
+        rc, out, err = run([HELLO, "--config", str(cfg), "--bogus"])
+        doc = json_doc(out) or {}
+        check("config format=json + unknown flag is json (compiler123)",
+              rc == 2 and doc.get("ok") is False
+              and doc.get("diagnostics") == []
+              and doc.get("config") == str(cfg.resolve())
+              and "unrecognized arguments: --bogus" in (doc.get("error") or "")
+              and err == "",
+              f"rc={rc} out={out.strip()[:160]!r} err={err.strip()[:80]!r}")
 
         # --- normal input: bytes and summaries unchanged ---
         out1, out2 = Path(td) / "a.ttf", Path(td) / "b.ttf"

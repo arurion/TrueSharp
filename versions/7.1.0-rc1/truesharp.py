@@ -255,63 +255,180 @@ def _selector_band(text: str):
             f"selector-band must be an integer or 'none', got {text!r}")
 
 
-def _argv_requests_json(argv) -> bool:
-    """Whether argv's last --format (before --) asks for json.
+_NEGATIVE_NUMBER = re.compile(r"^-\d+$|^-\d*\.\d+$")
+
+
+def _scan_argv(argv, parser) -> dict:
+    """Best-effort mirror of argparse's view of raw argv.
 
     argparse reports usage errors (unknown flag, bad choice,
     missing value/source, ...) before main() can shape them, so
-    the requested format has to be read off the raw argv.  Only
-    an explicit CLI --format counts: a config-file format is not
-    read yet at parse time and must not shape parse errors (the
-    same boundary main() already applies to config errors).
-    Abbreviated long options count, because argparse accepts
-    them (--form json parses as --format json).
+    the format in effect has to be read off the raw argv: the
+    last CLI --format if one was attempted, else the config
+    selection (--config / --no-config / discovery source).
+    Abbreviated long options count when they resolve uniquely,
+    because argparse accepts them (--form json parses as
+    --format json; --c is ambiguous and resolves to nothing).
+    Option values are consumed the way argparse consumes them
+    (attached, "=", or the next token unless it looks like an
+    option; "-" and negative numbers are values), so a value
+    that happens to look like a path is not mistaken for the
+    source.  Unknown options consume nothing, matching how
+    argparse leaves the following token positional.  Tokens
+    after "--" are positional.  The whole argv is scanned even
+    past the token argparse will reject, as compiler122 did
+    for --format (an unknown flag before --format json still
+    gets a JSON error).
     """
-    fmt = None
+    long_opts = {}
+    short_opts = {}
+    for action in parser._actions:
+        takes_value = action.nargs != 0
+        for opt in action.option_strings:
+            if opt.startswith("--"):
+                long_opts[opt[2:]] = takes_value
+            elif opt.startswith("-") and len(opt) == 2:
+                short_opts[opt[1]] = takes_value
+
+    def resolve_long(name):
+        if name in long_opts:
+            return name
+        matches = [key for key in long_opts if key.startswith(name)]
+        return matches[0] if len(matches) == 1 else None
+
+    def option_like(tok):
+        return tok.startswith("-") and tok != "-" \
+            and not _NEGATIVE_NUMBER.match(tok)
+
+    scan = {"format_seen": False, "format": None,
+            "config_seen": False, "config": None,
+            "no_config": False, "source": None}
     i = 0
+    positional_only = False
     while i < len(argv):
         tok = argv[i]
-        if tok == "--":
-            break
-        if tok.startswith("--") and len(tok) > 2:
-            name, eq, val = tok[2:].partition("=")
-            if name and "format".startswith(name):
-                if eq:
-                    fmt = val
-                elif i + 1 < len(argv):
-                    fmt = argv[i + 1]
-                    i += 1
-                else:
-                    fmt = None
         i += 1
-    return fmt == "json"
+        if positional_only or not option_like(tok):
+            if scan["source"] is None:
+                scan["source"] = tok
+            continue
+        if tok == "--":
+            positional_only = True
+            continue
+        if tok.startswith("--"):
+            name, eq, val = tok[2:].partition("=")
+            resolved = resolve_long(name) if name else None
+            if resolved is None:
+                continue
+            value = None
+            if long_opts[resolved]:
+                if eq:
+                    value = val
+                elif i < len(argv) and not option_like(argv[i]):
+                    value = argv[i]
+                    i += 1
+            if resolved == "format":
+                scan["format_seen"] = True
+                scan["format"] = value
+            elif resolved == "config":
+                scan["config_seen"] = True
+                scan["config"] = value
+            elif resolved == "no-config":
+                scan["no_config"] = True
+            continue
+        # Short-option cluster: -q, -oFILE, -o FILE, -qoFILE.
+        cluster = tok[1:]
+        for j, ch in enumerate(cluster):
+            if ch not in short_opts:
+                break
+            if not short_opts[ch]:
+                continue
+            rest = cluster[j + 1:]
+            if rest.startswith("="):
+                rest = rest[1:]
+            if not rest and i < len(argv) \
+                    and not option_like(argv[i]):
+                i += 1  # the option's value, not the source
+            break
+    return scan
+
+
+def _parse_error_shape(argv, parser) -> tuple[bool, str | None]:
+    """(emit JSON?, config path for the summary) for a parse error.
+
+    The format in effect follows the usual precedence (CLI >
+    config > text default), with one boundary: only a config
+    file that loads and validates in full may shape the error.
+    An invalid config's own format is not in effect -- main()
+    likewise shapes config-load errors by a CLI --format only,
+    and partially trusting an invalid file (unknown key yes,
+    TOML syntax error no) would split that class arbitrarily.
+    A missing explicit --config, --no-config (alone or combined
+    with --config, itself a usage error), and a CLI --format
+    attempt of any value therefore keep the stock usage text,
+    byte-for-byte.  This runs only when argparse actually
+    reports an error, so normal runs and --help/--version never
+    read a config file they would not otherwise read.
+    """
+    scan = _scan_argv(argv, parser)
+    if scan["format_seen"]:
+        return scan["format"] == "json", None
+    if scan["no_config"]:
+        return False, None
+    try:
+        if scan["config_seen"]:
+            if not scan["config"]:
+                return False, None
+            cfg_path = Path(scan["config"])
+            if not cfg_path.is_file():
+                return False, None
+        else:
+            starts = [Path.cwd()]
+            if scan["source"] and scan["source"] != "-":
+                starts.append(Path(scan["source"]).resolve().parent)
+            cfg_path = cli_config.discover(*starts)
+            if cfg_path is None:
+                return False, None
+        cfg = cli_config.load(cfg_path)
+        if cfg["top"].get("format") == "json":
+            return True, str(cfg_path.resolve())
+    except Exception:
+        # Shaping must never replace the usage error (exit 2)
+        # with an internal error: an unreadable/invalid config
+        # simply does not shape it, and the real config error
+        # surfaces on the next, parseable invocation.
+        return False, None
+    return False, None
 
 
 class _Parser(argparse.ArgumentParser):
-    """ArgumentParser whose usage errors honor --format json.
+    """ArgumentParser whose usage errors honor the format in effect.
 
     Post-parse usage errors already emit the JSON summary with an
     "error" field (docs/cli-reference.md: --format json is one
     object on stdout, error carries the usage-error reason), but
     argparse-level errors used to print usage to stderr even
-    when --format json was given, so a machine consumer got no
-    JSON at all for exactly the exit-2 class.  Text mode keeps
-    the stock usage output byte-for-byte; --help/--version are
-    not errors and stay text.
+    when json was in effect, so a machine consumer got no JSON
+    at all for exactly the exit-2 class.  compiler122 fixed the
+    CLI --format json case; compiler123 extends it to a valid
+    config file's format = "json" (explicit --config or
+    discovered), which post-parse errors already honored.
+    Text mode keeps the stock usage output byte-for-byte;
+    --help/--version are not errors and stay text.
     """
 
-    _json_errors = False
+    _argv: tuple = ()
 
     def parse_known_args(self, args=None, namespace=None):
-        argv = sys.argv[1:] if args is None else list(args)
-        self._json_errors = _argv_requests_json(argv)
+        self._argv = tuple(sys.argv[1:] if args is None else args)
         return super().parse_known_args(args, namespace)
 
     def error(self, message):
-        if self._json_errors:
+        json_errors, config = _parse_error_shape(self._argv, self)
+        if json_errors:
             print(json.dumps(
                 {"version": VERSION, "ok": False, "diagnostics": [],
-                 "config": None, "error": message},
+                 "config": config, "error": message},
                 ensure_ascii=False, indent=2))
             self.exit(2)
         super().error(message)
@@ -418,7 +535,10 @@ def main(argv: list[str] | None = None) -> int:
     catalog = _catalog()
     summary: dict = {"version": VERSION, "ok": False, "diagnostics": [],
                      "config": None}
-    # Until config merging, only a CLI --format can shape errors.
+    # Until config merging, only a CLI --format shapes errors
+    # here: an invalid config's own format is not in effect
+    # (a valid config's format shapes argparse errors in
+    # _Parser and, after merging, the errors below).
     cli_format = args.format
     args.format = cli_format or "text"
 

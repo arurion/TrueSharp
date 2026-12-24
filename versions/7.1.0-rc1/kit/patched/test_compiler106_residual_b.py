@@ -281,7 +281,7 @@ def main() -> int:
              'TH014'),
             ('fv()[0].Align', PRE + 'fv()[0].AlignToGrid();',
              'TH014'),
-            ('fv().Foo()', PRE + 'fv().Foo();', 'TH004')):
+            ('fv().Foo()', PRE + 'fv().Foo();', 'TH027')):
         expect(f'優先不変 {name}; {code}', glyph(body), [code])
     for name, src, code in (
             ('prep my_fn().Align',

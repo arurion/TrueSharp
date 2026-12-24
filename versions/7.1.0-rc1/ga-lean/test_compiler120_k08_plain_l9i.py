@@ -105,8 +105,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex  # noqa: E402
 
-SPEC_SHA256 = ("89d6bf8242b13a8c9177df922113b2a446428575"
-               "388b62a7d68d577482f3a910")
+SPEC_SHA256 = ("275091e8fc0f04887f176d80403997ad957c6b44"
+               "8f7dfba6578d1ddeedfa97a0")
 # compiler96 duty classification, embedded: idx:polarity
 # (A=affirmative, P=prohibitive, X=composite)
 DUTIES_RAW = (

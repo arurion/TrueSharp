@@ -3351,6 +3351,38 @@ class Compiler:
                         consume_call()
                 return 'void', False
             if ty in KNOWN_TYPES and peek() \
+                    and peek().text in ('(', '[') \
+                    and toks[_start].text != 'Tokens':
+                # A call/index continuation on a scalar result
+                # (my_fn()(), my_fn()[0], 1(), (1)[0], val x =
+                # ppem()): the primary is complete and is neither
+                # callable (TH065, 5.5.3) nor indexable (TH066,
+                # 3.3).  Leaving the continuation unconsumed
+                # silently dropped it wherever the geometry
+                # Checker does not run -- an unused fn body
+                # accepted val x = my_fn()(); and generated the
+                # bare call -- and turned it into the extraction
+                # TH004 in a glyph (compiler123 residual B).
+                # Tokens.W()/W[0] keep their existing TH104: the
+                # Tokens primary above returns the token's scalar
+                # type without consuming the continuation.
+                # Consume the whole trailing postfix chain so a
+                # further .member/[index]/(call) does not leak.
+                errs.append('TH065' if peek().text == '('
+                            else 'TH066')
+                while peek() and peek().text in ('.', '[', '('):
+                    if peek().text == '.':
+                        nxt(); nxt()
+                    else:
+                        _open = nxt().text
+                        _close = ']' if _open == '[' else ')'
+                        depth = 1
+                        while peek() and depth:
+                            x = nxt()
+                            depth += (x.text == _open) \
+                                - (x.text == _close)
+                return None, False
+            if ty in KNOWN_TYPES and peek() \
                     and peek().text == '.':
                 # Member access on a scalar value (10.foo,
                 # 10.px.foo, ppem.foo, cast<px>(x).foo): the
@@ -4602,6 +4634,44 @@ class Compiler:
                 if stmt[0].text in self.fns and len(stmt) > 1 \
                         and stmt[1].text == '(':
                     self._infer(stmt, stmt[0].pos)
+                    if self.fn_ret.get(stmt[0].text) is None:
+                        # A postfix continuation on a void fn
+                        # call statement (fv().Foo;, fv()[0];,
+                        # fv()();) is not the legal top-level
+                        # user call ExprStmt (5.1) allows, so it
+                        # is TH027, as for the parenthesized
+                        # (fv()).Foo; and Baseline.AlignToGrid()
+                        # .Foo;.  The exemption above used to
+                        # cover the whole statement however it
+                        # continued: _infer consumes a void
+                        # member/index continuation without a
+                        # diagnostic (the statement form was
+                        # left to geometry_type_stage), but that
+                        # stage only walks glyph bodies, so an
+                        # unused fn body accepted fv().Foo; and
+                        # generated the bare call, and a glyph
+                        # fell through to the extraction TH004
+                        # (compiler123 residual B, the member-
+                        # reference routing residual).  A scalar
+                        # result keeps its TH059/TH065/TH066
+                        # from _infer above.  A continuation
+                        # already diagnosed inside the span
+                        # (geometric-method TH022/TH014, arity
+                        # TH016, name TH010) keeps that code.
+                        _depth, _q = 0, 1
+                        while _q < len(stmt):
+                            _depth += (stmt[_q].text == '(') \
+                                - (stmt[_q].text == ')')
+                            _q += 1
+                            if _depth == 0:
+                                break
+                        if _q < len(stmt) and stmt[_q].text in (
+                                '.', '[', '(') and not any(
+                                not d.is_warning
+                                and stmt[0].pos <= d.pos
+                                <= stmt[-1].pos
+                                for d in self.diags):
+                            self._sdiag('TH027', stmt[0].pos)
                     continue
                 if any(x.text in GEO_METHODS for x in stmt):
                     # Only the exact geometric call statement is

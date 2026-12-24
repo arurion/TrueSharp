@@ -242,10 +242,10 @@ def main() -> int:
              glyph(PRE + 'val y = my_fn[0].AlignToGrid();'),
              'TH058'),
             ('val 1[0].Align',
-             glyph(PRE + 'val y = 1[0].AlignToGrid();'), 'TH004'),
+             glyph(PRE + 'val y = 1[0].AlignToGrid();'), 'TH066'),
             ('val my_fn()[0].Align',
              glyph(PRE + 'val y = my_fn()[0].AlignToGrid();'),
-             'TH004'),
+             'TH066'),
             ('代入 arr[0].Align',
              glyph(PRE + 'var y: int = 0; '
                          'y = arr[0].AlignToGrid();'), 'TH059'),
