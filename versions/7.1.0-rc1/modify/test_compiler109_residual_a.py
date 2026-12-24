@@ -28,7 +28,9 @@ AttributeError となった。prep・fpgm・cvt・DSIG の同形は
 サブクラスであり、未知タグの正当な保持形は DefaultTable
 ＋バイト列 data であるため、これらと compile を持つ
 構築形 (保存でバイト列になる既存受理。戻り値の形は
-残FAIL)・GlyphOrder 疑似テーブル項目・stub 形 (辞書形と
+残FAIL。compiler112 で compile 上書き/構築形は TH070 と
+し、本スイートの旧期待3件は追随した)・GlyphOrder
+疑似テーブル項目・stub 形 (辞書形と
 TTFont でない tables 形)・lazy 未実体化・extract_outline・
 cap_height_ref・glyph_point_count の対象限定受理は維持
 する。実体 None の既存文面・優先順は変えない。正常入力の
@@ -119,7 +121,7 @@ def set_entity(tag, value):
 
 
 class DuckTable:
-    """compile でバイト列になる構築形 (既存受理)。"""
+    """compile でバイト列になる構築形 (compiler112 で TH070)。"""
 
     def __init__(self, data):
         self.data = data
@@ -357,31 +359,45 @@ def main() -> int:
               mp.make_plan(font, mp.ModifyConfig(),
                            mp.Payload()) is not None)
     # DefaultTable サブクラス・compile を持つ構築形。
+    # compiler112 追随: compile 上書き/構築形は TH070。
     with tempfile.TemporaryDirectory() as td:
         font = make_font(td, set_entity('XYZW', SubTable('XYZW')))
-        mp.apply_modify(font, mp.ModifyConfig(), mp.Payload(),
-                        mp.make_plan(font, mp.ModifyConfig(),
-                                     mp.Payload()))
-        out = str(Path(td) / 'out.ttf')
-        font.save(out)
-        check('XYZW DefaultTableサブクラス -> 保存・再読込で保持',
-              TTFont(out)['XYZW'].data == b'\x00\x02\x00\x00')
+        expect_th070('XYZW DefaultTableサブクラスcompile上書き -> '
+                     'make_plan TH070 (compiler112)',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'テーブル XYZW の compile が上書きされており')
     with tempfile.TemporaryDirectory() as td:
         font = make_font(td, set_entity('XYZW',
                                         DuckTable(b'\x00\x01\x00\x00')))
+        expect_th070('XYZW compile構築形 -> make_plan TH070 '
+                     '(compiler112)',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'テーブル XYZW の実体がテーブルでなく')
+    with tempfile.TemporaryDirectory() as td:
+        font = make_font(td, set_entity('XYZW',
+                                        DuckTable(bytearray(b'ab'))))
+        expect_th070('XYZW compile構築形 bytearray -> make_plan '
+                     'TH070 (compiler112)',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'テーブル XYZW の実体がテーブルでなく')
+    # 上書きのない DefaultTable サブクラス＋data は受理維持。
+    class PlainSubTable(DefaultTable):
+        pass
+    with tempfile.TemporaryDirectory() as td:
+        table = PlainSubTable('XYZW')
+        table.data = b'\x00\x02\x00\x00'
+        font = make_font(td, set_entity('XYZW', table))
         mp.apply_modify(font, mp.ModifyConfig(), mp.Payload(),
                         mp.make_plan(font, mp.ModifyConfig(),
                                      mp.Payload()))
         out = str(Path(td) / 'out.ttf')
         font.save(out)
-        check('XYZW compile構築形 -> 保存・再読込で保持 (既存受理)',
-              TTFont(out)['XYZW'].data == b'\x00\x01\x00\x00')
-    with tempfile.TemporaryDirectory() as td:
-        font = make_font(td, set_entity('XYZW',
-                                        DuckTable(bytearray(b'ab'))))
-        check('XYZW compile構築形 bytearray -> make_plan 受理',
-              mp.make_plan(font, mp.ModifyConfig(),
-                           mp.Payload()) is not None)
+        check('XYZW DefaultTableサブクラス上書きなし -> '
+              '保存・再読込で保持',
+              TTFont(out)['XYZW'].data == b'\x00\x02\x00\x00')
     with tempfile.TemporaryDirectory() as td:
         font = make_font(td, set_entity('GlyphOrder', 'x'))
         check('GlyphOrder実体=str -> make_plan 受理 (既存境界)',

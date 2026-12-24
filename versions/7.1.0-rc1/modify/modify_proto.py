@@ -913,6 +913,156 @@ def _check_cvt_table(table) -> None:
             "構造として読めない")
 
 
+def _check_table_compile(tag: str, table, default_table) -> None:
+    """保持テーブル全般の compile の形を TH070 で止める
+    (compiler112)。判定本体は _check_table_entities 参照。
+
+    prep/fpgm は compiler111 で compile 上書きまで止めたが、
+    それ以外の保持テーブルは残っていた。実測 (是正前、
+    3グリフ合成フォントの構築形): GSUB・name・head・glyf・
+    cvt・未知タグ等の compile 上書き (サブクラス・
+    インスタンス影) と compile を持つ構築形
+    (DefaultTable でない実体) は、戻り値が走査内容と別内容・
+    状態依存でも plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を受理し
+    保存内容が乖離し、戻り値が str/None・例外を投げる形は
+    全入口受理・保存時未捕捉例外となった。DefaultTable
+    サブクラス (生保持形) の data 欠落・str も全入口受理・
+    保存時未捕捉例外となった (data 判定は実体が
+    DefaultTable そのものの場合だけだった)。判定で対象の
+    compile を呼ぶと任意コード実行と副作用が起き、1回の
+    戻り値では次回一致も証明できないため、呼ばずに
+    fontTools そのものの compile (上書きなし) であること
+    だけを確かめる。実在フォントの実体化済みテーブルは
+    全て DefaultTable のサブクラスで compile の所有元は
+    fontTools.ttLib.tables 配下であるため (システムフォント
+    1,845件で実測)、誤拒否なしに閉じられる。
+
+    境界: 実体は DefaultTable のインスタンスでなければ
+    ならず (compile 構築形は止める)、属性取得
+    (__getattribute__/__getattr__) の上書きとインスタンス
+    影の compile は止め、クラスの compile は MRO 中の
+    最初の fontTools テーブルクラス (正規クラス) が継承する
+    compile そのもの (同一オブジェクト) でなければならず、
+    その関数の出自 (__module__/__qualname__) が所有クラスと
+    一致しない形 (正規クラス自体への差し替え) も止める。
+    compile が DefaultTable のもの (生保持形。未知タグの
+    DefaultTable・そのサブクラス・TTFA/TSIV 等の正規
+    クラス) は、保存内容が data そのものになるため data が
+    バイト列であることまで確かめる。上書きのない
+    サブクラス・正規クラスそのもの・生保持 data の
+    bytes/bytearray・lazy 未実体化・stub 形・GlyphOrder
+    疑似テーブル・対象限定入口の既存受理は維持する。
+    """
+    if not isinstance(table, default_table):
+        # prep/fpgm/cvt の compile 構築形は既存の個別文面を
+        # 維持する (compiler110。compile を持たない実体は
+        # compiler109 の汎用文面が先に立つ)。compile の
+        # 有無は記述子を呼ばずに素の値で見る。
+        raw_compile = None
+        fields0 = getattr(table, "__dict__", None)
+        if isinstance(fields0, dict) and "compile" in fields0:
+            raw_compile = fields0["compile"]
+        else:
+            for cls in type(table).__mro__:
+                if "compile" in vars(cls):
+                    raw_compile = vars(cls)["compile"]
+                    break
+        if callable(raw_compile) or hasattr(
+                raw_compile, "__get__"):
+            if tag in ("prep", "fpgm"):
+                raise ModifyError(
+                    TH070,
+                    f"テーブル {tag} の実体が prep/fpgm "
+                    "テーブルでなく構造として読めない")
+            if tag == "cvt ":
+                raise ModifyError(
+                    TH070,
+                    "テーブル cvt の実体が cvt テーブルでなく"
+                    "構造として読めない")
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の実体がテーブルでなく"
+            "構造として読めない")
+    # 属性取得の上書きは、判定で読んだ内容と保存時に
+    # compile が読む内容・compile 自体の解決を乖離させ得る
+    # (prep/fpgm は compiler111 で同じ文面で止めている)。
+    if type(table).__getattribute__ \
+            is not object.__getattribute__ or any(
+                "__getattr__" in vars(cls)
+                and not cls.__module__.startswith("fontTools.")
+                for cls in type(table).__mro__):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の属性取得が上書きされており"
+            "保存内容が定まらない")
+    try:
+        fields = object.__getattribute__(table, "__dict__")
+    except AttributeError:
+        fields = None
+    if fields is not None and type(fields) is not dict \
+            and tag not in ("prep", "fpgm"):
+        # prep/fpgm の辞書差し替えは既存文面 (program が
+        # ない) を維持するため _check_program_table へ委ねる。
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の実体がテーブルでなく"
+            "構造として読めない")
+    if isinstance(fields, dict) \
+            and dict.__contains__(fields, "compile"):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の compile が上書きされており"
+            "保存内容が定まらない")
+    mro = type(table).__mro__
+    canonical = next(
+        cls for cls in mro
+        if cls.__module__.startswith("fontTools.ttLib.tables"))
+    expected_owner = next(
+        cls for cls in canonical.__mro__
+        if "compile" in vars(cls))
+    expected = vars(expected_owner)["compile"]
+    actual_owner = next(
+        cls for cls in mro if "compile" in vars(cls))
+    if vars(actual_owner)["compile"] is not expected \
+            or getattr(expected, "__module__", None) \
+            != expected_owner.__module__ \
+            or getattr(expected, "__qualname__", None) \
+            != expected_owner.__qualname__ + ".compile":
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の compile が上書きされており"
+            "保存内容が定まらない")
+    if expected_owner is default_table \
+            and tag not in ("prep", "fpgm", "cvt "):
+        # prep/fpgm/cvt の生保持・汎用サブクラスは既存の
+        # 個別判定 (_check_program_table/_check_cvt_table)
+        # がクラス不正として止めるため、ここでは data の
+        # 形を問わず既存文面・優先順を維持する。
+        # 生保持形は compile が data をそのまま返すため、
+        # data がバイト列の場合だけ保存・再読込で同じ
+        # 内容になる (compiler109 の DefaultTable そのもの
+        # の判定をサブクラス・正規生保持クラスへ広げる)。
+        missing = object()
+        if isinstance(fields, dict):
+            data = dict.get(fields, "data", missing)
+        else:
+            try:
+                data = object.__getattribute__(table, "data")
+            except AttributeError:
+                data = missing
+        if data is missing or data is None:
+            raise ModifyError(
+                TH070,
+                f"テーブル {tag} の保持バイト列 data が"
+                "なく構造として読めない")
+        if not isinstance(data, (bytes, bytearray)):
+            raise ModifyError(
+                TH070,
+                f"テーブル {tag} の保持バイト列 data が"
+                "バイト列でなく構造として読めない")
+
+
 def _check_table_entities(font: TTFont) -> None:
     """任意テーブルの実体 None を TH070 で止める (compiler103)。
 
@@ -1034,6 +1184,29 @@ def _check_table_entities(font: TTFont) -> None:
     保持テーブルの compile 上書き/構築形の戻り値の形、
     グリフ実体の compile 上書き、属性取得そのものを
     偽る形のうち判定材料自体を偽るものは残FAILとする。
+
+    compiler112: その残FAILのうち、prep/fpgm 以外を含む
+    保持テーブル全般の compile 上書き/構築形を同じ境界で
+    止める (判定本体は _check_table_compile)。実測
+    (是正前): GSUB・name・head・glyf・cvt・未知タグ等の
+    compile 上書き (サブクラス・インスタンス影) と
+    compile を持つ構築形 (DefaultTable でない実体) は、
+    戻り値が別内容・状態依存でも全入口受理され保存内容が
+    走査内容と乖離し、str/None・例外の形は保存時未捕捉
+    例外となった。DefaultTable サブクラス (生保持形) の
+    data 欠落・str も全入口受理・保存時未捕捉例外となった。
+    判定では対象の compile を呼ばず、正規クラスが継承する
+    fontTools の compile そのもの (上書きなし) であること
+    と、生保持形では data がバイト列であることだけを
+    確かめる。上書きのないサブクラス・正規クラスそのもの・
+    生保持 data の bytes/bytearray・stub 形・lazy
+    未実体化・GlyphOrder 疑似テーブル・対象限定入口の
+    既存受理は維持する。グリフ実体の compile 上書き、
+    テーブル内部の部品 (cmap サブテーブル・GSUB 配下等) の
+    compile 上書き、compile が内部で呼ぶ補助メソッドの
+    上書き、タグと対応しない正規クラスの配置、正規クラス
+    自体への差し替えで出自まで偽る形等の判定材料自体を
+    偽るものは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -1070,31 +1243,10 @@ def _check_table_entities(font: TTFont) -> None:
                 TH070,
                 f"テーブルタグ {tag!r} が ASCII で表せず"
                 "構造として読めない") from None
-        if type(table) is DefaultTable:
-            # 生バイト列保持は data がバイト列の場合だけ
-            # 保存・再読込で同じ内容になる。
-            data = getattr(table, "__dict__", {}).get("data")
-            if data is None:
-                raise ModifyError(
-                    TH070,
-                    f"テーブル {tag} の保持バイト列 data が"
-                    "なく構造として読めない")
-            if not isinstance(data, (bytes, bytearray)):
-                raise ModifyError(
-                    TH070,
-                    f"テーブル {tag} の保持バイト列 data が"
-                    "バイト列でなく構造として読めない")
-        elif isinstance(table, DefaultTable):
-            pass
-        elif callable(getattr(table, "compile", None)):
-            # compile でバイト列になる構築形は既存受理を
-            # 維持する (戻り値の形は残FAIL)。
-            pass
-        else:
-            raise ModifyError(
-                TH070,
-                f"テーブル {tag} の実体がテーブルでなく"
-                "構造として読めない")
+        # compiler112: compile 上書き/構築形と生保持形の
+        # data の形まで判定する (prep/fpgm は compiler111
+        # と同じ文面・境界で、ここでも止まる)。
+        _check_table_compile(tag, table, DefaultTable)
         # compiler110: prep/fpgm/cvt は program/values の
         # 形まで判定する (生保持・compile 構築形・汎用
         # サブクラスはここで止まる)。

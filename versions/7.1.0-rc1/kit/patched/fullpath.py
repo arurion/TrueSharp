@@ -4484,8 +4484,14 @@ class Compiler:
                     if lhs[0].text in val_names - var_names:
                         self._sdiag('TH009', lhs[0].pos)
                     elif lhs[0].text in self.fns or \
+                            lhs[0].text in SELECTOR_BASES or \
                             self._tape_elem_type(
                                 lhs[0].text, lhs[0].pos) is not None:
+                        # A bare selector base (Baseline = 1;)
+                        # is not a var / tape element lvalue
+                        # (spec 5.1 TH008); it previously fell
+                        # through name resolution (a protected
+                        # known name) and generated as a store.
                         self._sdiag('TH008', lhs[0].pos)
                 elif lhs[0].text == 'raw_pt':
                     continue  # TH022/TH032/TH007 priority (5.1)
