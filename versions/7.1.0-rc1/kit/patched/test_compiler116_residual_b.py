@@ -198,11 +198,11 @@ def main() -> int:
            glyph(ALIGN + 'when (ppem) { in 9..56 => Baseline'
                          '.AlignToGrid().ShiftX(0.5.px); }'),
            ['TH014'])
-    expect('文脈 when Shift連鎖 => TH001 (従来どおり)',
+    expect('文脈 when Shift連鎖 => TH014 (compiler122是正)',
            glyph(ALIGN + 'when (ppem) { in 9..56 => '
                          'VerticalPair.Leftmost.Inner'
                          '.ShiftX(0.5.px).ShiftX(0.5.px); }'),
-           ['TH001'])
+           ['TH014'])
 
     # --- 値文脈: 単独voidと同じコード ---
     for name, src, code in (

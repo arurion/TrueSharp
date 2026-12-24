@@ -1970,6 +1970,17 @@ def _check_table_entities(font: TTFont) -> None:
     テーブル内部部品の compile 上書き、判定・保存経路で
     呼ばれないメソッドの上書き、出自まで偽る差し替えは
     残FAILとする。
+
+    compiler122: その残FAILのうち、単純グリフの座標列
+    (GlyphCoordinates) の copy 等の上書き・構築形・_a
+    の形を _check_glyph_compile 経由の
+    _check_glyph_coordinates_compile で同じ境界に寄せた
+    (詳細は _check_glyph_compile)。実測 (是正前) では
+    全入口受理され、保存内容乖離か保存時未捕捉例外と
+    なった。判定では対象を呼ばない。GSUB 配下等の他の
+    テーブル内部部品の compile 上書き、判定・保存経路で
+    呼ばれないメソッドの上書き、出自まで偽る差し替えは
+    残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -2034,9 +2045,10 @@ def _check_table_entities(font: TTFont) -> None:
             # _check_name_record_compile)。
             _check_name_record_compile(font)
         if tag == "glyf":
-            # compiler113・114・121: グリフ実体と複合
-            # コンポーネントの compile・補助メソッド上書き・
-            # 構築形も TH070 とする。loca 区間判定が compile
+            # compiler113・114・121・122: グリフ実体と複合
+            # コンポーネント・単純グリフ座標列の compile・
+            # 補助メソッド上書き・構築形も TH070 とする。
+            # loca 区間判定が compile
             # 長を測る前に判定し、対象の compile・補助
             # メソッド・記述子を呼ばない (判定本体は
             # _check_glyph_compile)。
@@ -5997,6 +6009,263 @@ def _check_glyph_component_compile(name, glyph, fields,
                     "保存内容が定まらない")
 
 
+def _check_glyph_coordinates_compile(name, glyph, fields) -> None:
+    """単純グリフの座標列 (GlyphCoordinates) の上書き等を
+    止める (compiler122。判定本体の説明は
+    _check_glyph_compile)。"""
+    # 素の値 (辞書・クラス属性) だけを見て、記述子は呼ばない。
+    # 戻りは (形, 値)。形は dict/class/descriptor/missing。
+    def plain(obj_fields, obj, field):
+        if isinstance(obj_fields, dict) \
+                and dict.__contains__(obj_fields, field):
+            return "dict", dict.get(obj_fields, field)
+        for cls in type(obj).__mro__:
+            if field in vars(cls):
+                value = vars(cls)[field]
+                if hasattr(value, "__get__"):
+                    return "descriptor", None
+                return "class", value
+        return "missing", None
+
+    def is_int(value):
+        return isinstance(value, int) \
+            and not isinstance(value, bool)
+
+    if dict.get(fields, "data") is not None:
+        return            # 生データ形は既存判定へ委ねる
+    n_kind, n_contours = plain(fields, glyph,
+                               "numberOfContours")
+    coords_kind, coords = plain(fields, glyph, "coordinates")
+    if coords_kind == "descriptor":
+        # 状態依存の coordinates 記述子は、判定で読んだ座標列と
+        # 保存時に compileCoordinates が読む座標列を乖離させ、
+        # 本判定の対象自体も迂回させる。単純でない素の輪郭数
+        # では既存受理 (複合・輪郭数0の空列等) を維持する。
+        if n_kind == "descriptor" or (
+                is_int(n_contours) and n_contours > 0):
+            raise ModifyError(
+                TH070,
+                f"グリフ {name!r} の coordinates が上書きされて"
+                "おり保存内容が定まらない")
+        return
+    if n_kind != "descriptor" and not (
+            is_int(n_contours) and n_contours > 0):
+        return            # 単純でない・形不正は既存判定へ
+    if coords_kind == "missing":
+        return            # 欠落は既存判定へ委ねる
+    label = f"グリフ {name!r} の coordinates"
+    # 点数が素の値で定まる場合は、形の読める構築形だけを
+    # 止め、endPts の形不正は既存のグリフ構造診断へ委ねる。
+    n_points = None
+    if is_int(n_contours):
+        ends_kind, ends = plain(fields, glyph,
+                                "endPtsOfContours")
+        if ends_kind in ("dict", "class") and type(ends) in (
+                list, tuple, array):
+            getitem = (list.__getitem__ if type(ends) is list
+                       else tuple.__getitem__
+                       if type(ends) is tuple
+                       else array.__getitem__)
+            length = (list.__len__ if type(ends) is list
+                      else tuple.__len__
+                      if type(ends) is tuple
+                      else array.__len__)
+            values = [getitem(ends, i)
+                      for i in range(length(ends))]
+            if len(values) == n_contours and all(
+                    is_int(v) and v >= 0 for v in values) \
+                    and all(values[i] <= values[i + 1]
+                            for i in range(len(values) - 1)):
+                n_points = values[-1] + 1
+            else:
+                return    # endPts 形不正は既存判定へ委ねる
+        else:
+            return        # endPts が読めない形は既存判定へ
+    if not isinstance(coords, GlyphCoordinates):
+        # 形の読める duck・点列構築形は、判定で走査した座標と
+        # 保存段が呼ぶ copy の戻り値が乖離し得る
+        # (compiler119〜121 の duck 形と同境界)。形不正は
+        # 既存のグリフ構造診断の文面を保つためここでは除く。
+        # 記述子・列サブクラスの走査は呼ばず素の値だけを見る。
+        readable = False
+        if isinstance(coords, (list, tuple)):
+            getitem = list.__getitem__ \
+                if isinstance(coords, list) \
+                else tuple.__getitem__
+            length = list.__len__ \
+                if isinstance(coords, list) \
+                else tuple.__len__
+            pairs = [getitem(coords, i)
+                     for i in range(length(coords))]
+            readable = bool(pairs) and (
+                n_points is None or len(pairs) == n_points) \
+                and all(
+                    isinstance(pair, (list, tuple))
+                    and len(pair) == 2
+                    and all(
+                        isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        and math.isfinite(v) for v in pair)
+                    for pair in pairs)
+        else:
+            try:
+                coords_fields = object.__getattribute__(
+                    coords, "__dict__")
+            except AttributeError:
+                coords_fields = None
+            a_kind, a_value = plain(coords_fields, coords, "_a")
+            readable = a_kind in ("dict", "class") \
+                and type(a_value) is array \
+                and a_value.typecode == "d" \
+                and 0 < len(a_value) \
+                and len(a_value) % 2 == 0 \
+                and (n_points is None
+                     or len(a_value) == 2 * n_points)
+        if readable:
+            raise ModifyError(
+                TH070,
+                f"{label} の実体が対応する座標列でなく"
+                "構造として読めない")
+        return
+    try:
+        coords_fields = object.__getattribute__(
+            coords, "__dict__")
+    except AttributeError:
+        coords_fields = None
+    if type(coords_fields) is not dict:
+        raise ModifyError(
+            TH070,
+            f"{label} の実体が対応する座標列でなく"
+            "構造として読めない")
+    methods = ("copy", "__len__", "__getitem__",
+               "calcBounds", "calcIntBounds")
+    # 正規クラス自体への差し替えも止めるため、正規クラスの
+    # メソッド・array 記述子の出自と欄記述子の有無を先に
+    # 確かめる。実在フォントの座標列は全てこの形であるため
+    # 通常形はここで素早く通し、判定費用を増やさない。
+    canonical = vars(GlyphCoordinates)
+    array_prop = canonical.get("array")
+    canonical_clean = (
+        GlyphCoordinates.__getattribute__
+        is object.__getattribute__
+        and "__getattr__" not in canonical
+        and "_a" not in canonical
+        and isinstance(array_prop, property)
+        and getattr(array_prop.fget, "__module__", None)
+        == GlyphCoordinates.__module__
+        and getattr(array_prop.fget, "__qualname__", None)
+        == GlyphCoordinates.__qualname__ + ".array"
+        and all(
+            method in canonical
+            and getattr(canonical[method], "__module__", None)
+            == GlyphCoordinates.__module__
+            and getattr(canonical[method], "__qualname__", None)
+            == GlyphCoordinates.__qualname__ + "." + method
+            for method in methods)
+        and ("__iter__" not in canonical or (
+            getattr(canonical["__iter__"], "__module__", None)
+            == GlyphCoordinates.__module__
+            and getattr(canonical["__iter__"],
+                        "__qualname__", None)
+            == GlyphCoordinates.__qualname__ + ".__iter__")))
+    if canonical_clean and type(coords) is GlyphCoordinates \
+            and set(coords_fields) == {"_a"}:
+        a_value = dict.get(coords_fields, "_a")
+        if type(a_value) is array \
+                and a_value.typecode == "d":
+            return        # 通常形 (件数整合は既存判定へ)
+    # 属性取得の上書きは、判定で読んだ座標と保存時に
+    # compile が読む内容・メソッド自体の解決を乖離させ得る
+    # (compiler112 のテーブルと同境界)。
+    if dict.__contains__(coords_fields, "__getattribute__") \
+            or dict.__contains__(coords_fields, "__getattr__") \
+            or type(coords).__getattribute__ \
+            is not object.__getattribute__ \
+            or any("__getattr__" in vars(cls)
+                   for cls in type(coords).__mro__):
+        raise ModifyError(
+            TH070,
+            f"{label} の属性取得が上書きされており"
+            "保存内容が定まらない")
+    # 保存・判定経路が原座標列へ呼ぶメソッドだけを対象と
+    # する。copy は compileCoordinates、__len__・
+    # __getitem__ は件数・走査・平坦化、calcBounds・
+    # calcIntBounds は recalcBounds 経由の bbox である。
+    # toInt・absoluteToRelative 等は copy の戻り値 (正規
+    # クラス) へ呼ばれ原座標列の上書きは効かないため、
+    # 呼ばれないメソッドとして既存受理を維持する。
+    for method in methods:
+        if dict.__contains__(coords_fields, method):
+            raise ModifyError(
+                TH070,
+                f"{label} の {method} が上書きされており"
+                "保存内容が定まらない")
+        expected = canonical.get(method)
+        owner = next(
+            (cls for cls in type(coords).__mro__
+             if method in vars(cls)), None)
+        if not canonical_clean or owner is None \
+                or vars(owner)[method] is not expected:
+            raise ModifyError(
+                TH070,
+                f"{label} の {method} が上書きされており"
+                "保存内容が定まらない")
+    # 正規クラスに __iter__ はなく走査は __getitem__ の
+    # 列走査である。__iter__ を足す形は走査内容だけを
+    # 変え得るため止める (正規クラスが持つ版では同一
+    # オブジェクト・出自一致を要求する)。
+    if dict.__contains__(coords_fields, "__iter__") \
+            or ("__iter__" in canonical and (
+                not canonical_clean or next(
+                    (vars(cls)["__iter__"]
+                     for cls in type(coords).__mro__
+                     if "__iter__" in vars(cls)), None)
+                is not canonical["__iter__"])) \
+            or ("__iter__" not in canonical and any(
+                "__iter__" in vars(cls)
+                for cls in type(coords).__mro__
+                if cls is not object)):
+        raise ModifyError(
+            TH070,
+            f"{label} の __iter__ が上書きされており"
+            "保存内容が定まらない")
+    if dict.__contains__(coords_fields, "array") \
+            or not canonical_clean or next(
+                (vars(cls)["array"]
+                 for cls in type(coords).__mro__
+                 if "array" in vars(cls)), None) \
+            is not array_prop:
+        raise ModifyError(
+            TH070,
+            f"{label} の array が上書きされており"
+            "保存内容が定まらない")
+    # _a は判定 (_check_glyph_structure) が素の配列として
+    # 読み、保存段は copy が array('d') へ extend する。
+    # 記述子・欠落・float64 配列でない形は判定と保存で
+    # 読む内容が乖離するか未捕捉例外となるため止める。
+    # 素のクラス属性の _a はどちらも getattr で読むため
+    # 既存受理とし、件数・偶数整合は既存判定へ委ねる。
+    for cls in type(coords).__mro__:
+        if "_a" in vars(cls):
+            if hasattr(vars(cls)["_a"], "__get__"):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の _a が上書きされており"
+                    "保存内容が定まらない")
+            break
+    a_kind, a_value = plain(coords_fields, coords, "_a")
+    if a_kind == "missing":
+        raise ModifyError(
+            TH070,
+            f"{label} の _a がなく構造として読めない")
+    if a_kind == "descriptor" or type(a_value) is not array \
+            or a_value.typecode != "d":
+        raise ModifyError(
+            TH070,
+            f"{label} の _a が float64 配列でなく"
+            "構造として読めない")
+
+
 def _check_glyph_compile(font: TTFont) -> None:
     """グリフ実体の compile・補助メソッド上書きを TH070 で
     止める (compiler113・114)。
@@ -6139,6 +6408,70 @@ def _check_glyph_compile(font: TTFont) -> None:
     の compile 上書き、出自まで偽る差し替え等の判定材料
     自体を偽るものは残FAILとする。正常入力バイトは
     不変である。
+
+    compiler122: その残FAILのうち、単純グリフの座標列
+    (GlyphCoordinates) の上書き・構築形・_a の形を
+    _check_glyph_coordinates_compile で同じ境界に寄せる。
+    グリフ compile は compileCoordinates 経由で座標列の
+    copy の戻り値を丸め・デルタ化して書き、判定は
+    coordinates の件数と _a の値を走査する。実測
+    (是正前、単純グリフ H を持つ3グリフ合成フォントの
+    展開済み構築形): copy インスタンス影 (別座標を返す)・
+    copy を上書きするサブクラスは plan_bases・make_plan・
+    apply_modify・generate_payload・program_from_source
+    (別グリフ指定) の全入口を受理し、判定で走査した
+    x=100 と保存内容が乖離した (保存・再読込で x=999 へ
+    化ける)。例外・str を返す影、状態依存の _a・
+    coordinates 記述子、__len__・__getitem__・__iter__・
+    calcBounds・calcIntBounds・array の上書き、属性取得の
+    上書き・辞書差し替えも全入口受理された。形の読める
+    duck・点列構築形は program_from_source を受理し保存
+    内容が乖離した。_a が list・tuple の形は全入口受理、
+    array('f') 等 float64 でない配列は全入口受理・保存時
+    未捕捉 TypeError、_a 欠落・None は全入口で未捕捉
+    例外となった。判定で対象のメソッド・記述子を呼ぶと
+    任意コード実行と副作用が起き、1回の戻り値では次回
+    一致も証明できないため、呼ばずに fontTools の正規
+    クラスそのものの振る舞い (上書きなし) であることと
+    _a が float64 配列であることだけを確かめる。実在
+    フォントの座標列実体は全て GlyphCoordinates そのもの
+    で _a は array('d') であるため (システムフォントで
+    実測)、誤拒否なしに閉じられる。
+
+    境界: 輪郭数正 (素の値。輪郭数自体が記述子の形も
+    対象が読める範囲で含む) のグリフの coordinates に
+    ついて、実体が GlyphCoordinates のインスタンスで
+    あること (形の読める duck・点列構築形だけを止め、
+    欠落・None・件数違い等の形不正は既存のグリフ構造
+    判定の文面・優先順を保つためここでは除く)、属性
+    取得 (__getattribute__/__getattr__) の上書きと辞書
+    差し替えがないこと、保存・判定経路が原座標列へ呼ぶ
+    copy・__len__・__getitem__・calcBounds・
+    calcIntBounds のインスタンス影がなくクラスの各
+    メソッドが GlyphCoordinates のもの (同一
+    オブジェクト) で関数の出自が一致すること
+    (GlyphCoordinates 自体への差し替えも止める)、
+    __iter__ の追加・上書きと array 記述子の上書きが
+    ないこと、_a のクラス記述子がなく _a が float64
+    配列 (array('d') そのもの) であることを、既存コード
+    TH070 (新規診断なし) で確かめる。本判定を迂回する
+    グリフ自体の coordinates 記述子も同じ文面で止める
+    (単純でない素の輪郭数では既存受理を維持する)。
+    生データ形・複合・輪郭数0・var複合 (輪郭数-2以下)・
+    endPts が読めない形は既存判定へ委ねる。未実体化の
+    lazy 入力は glyf を実体化せず判定を省く (ファイル
+    由来の座標列に Python 上書きは生じない)。上書きの
+    ないサブクラス・同一関数のクラス再代入・素のクラス
+    属性の coordinates・_a・stub 形・対象限定入口
+    (extract_outline・cap_height_ref 等) の既存受理は
+    維持する。原座標列へ呼ばれないメソッド (toInt・
+    absoluteToRelative・translate・scale・transform・
+    append・extend・__setitem__・__eq__ 等。copy の
+    戻り値である正規クラスへ呼ばれるものを含む) の
+    上書き、endPts・flags 列のサブクラス上書き、GSUB
+    配下等の他のテーブル内部部品の compile 上書き、
+    出自まで偽る差し替え等の判定材料自体を偽るものは
+    残FAILとする。正常入力バイトは不変である。
     """
     if not isinstance(font, TTFont):
         return            # stub 形は既存境界を維持する
@@ -6257,6 +6590,12 @@ def _check_glyph_compile(font: TTFont) -> None:
         # compile・記述子を呼ばない。
         _check_glyph_component_compile(
             name, glyph, fields, order_set)
+        # compiler122: 単純グリフの座標列 (GlyphCoordinates)
+        # の copy 等の上書き・構築形・_a の形も同じ境界で
+        # 判定する (判定本体は
+        # _check_glyph_coordinates_compile)。判定では対象の
+        # メソッド・記述子を呼ばない。
+        _check_glyph_coordinates_compile(name, glyph, fields)
 
 
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで

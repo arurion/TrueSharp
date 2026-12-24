@@ -2389,3 +2389,40 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler121.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler122 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler122-draft.zip`
+- サイズ: 13,088,273バイト、エントリ1338件
+  （収録1337件＋`MANIFEST.sha256`）
+- SHA-256:
+  `a2029cc4e068f8ecb84c50ef3e5fa3f6a55db50a0a81b908e66257fda69a5f00`
+- MANIFEST照合: 1337/1337一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler122.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百二十弾（compiler122）の統合終了時点の作業場。
+  K05A 単純グリフ座標列のcompile上書き・構築形・
+  `_a` の形の既存 `TH070` への是正（126/126、旧期待追随なし）、
+  K05B when腕Shift連鎖呼出の `TH001` 化けの
+  既存 `TH014` への是正（46/46、旧期待追随6件は是正対象そのもの）、
+  CLI `--format json` 時のargparse使用法エラーのJSON化
+  （25/25、旧期待追随なし）、
+  K08 判定不能6件の全件確定（新規540ペア）と
+  分類境界統一（差分5,160ペア）、計5,700ペア
+  いずれもC0／T0／H0。最終母集団は義務390・定義133・
+  説明31・判定不能0、対向77,795ペア全件裁定済みだが、
+  確定矛盾・緊張0件は各裁定範囲内のみで
+  母集団定義感度・定義除外規約感度等が残り
+  義務矛盾不在未証明。
+  統合回帰468スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler122.md`
+  のとおり残る。serif系TH067は緩和していない。

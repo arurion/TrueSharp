@@ -181,9 +181,9 @@ def main() -> int:
             ('メンバー参照 Align.Foo; (残FAIL振分け)',
              glyph(ALIGN + 'Baseline.AlignToGrid().Foo;'),
              'TH027'),
-            ('when Shift連鎖呼出 (残FAIL振分け)',
+            ('when Shift連鎖呼出 (compiler122是正)',
              glyph(ALIGN + f'when (ppem) {{ in 9..56 => '
-                           f'{S}.ShiftX(0.5.px); }}'), 'TH001')):
+                           f'{S}.ShiftX(0.5.px); }}'), 'TH014')):
         expect(f'優先 {name} => {code}', src, [code])
 
     # --- 正常近傍の受理とバイト不変 (是正前実測ハッシュ) ---

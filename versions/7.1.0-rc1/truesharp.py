@@ -255,8 +255,70 @@ def _selector_band(text: str):
             f"selector-band must be an integer or 'none', got {text!r}")
 
 
+def _argv_requests_json(argv) -> bool:
+    """Whether argv's last --format (before --) asks for json.
+
+    argparse reports usage errors (unknown flag, bad choice,
+    missing value/source, ...) before main() can shape them, so
+    the requested format has to be read off the raw argv.  Only
+    an explicit CLI --format counts: a config-file format is not
+    read yet at parse time and must not shape parse errors (the
+    same boundary main() already applies to config errors).
+    Abbreviated long options count, because argparse accepts
+    them (--form json parses as --format json).
+    """
+    fmt = None
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            break
+        if tok.startswith("--") and len(tok) > 2:
+            name, eq, val = tok[2:].partition("=")
+            if name and "format".startswith(name):
+                if eq:
+                    fmt = val
+                elif i + 1 < len(argv):
+                    fmt = argv[i + 1]
+                    i += 1
+                else:
+                    fmt = None
+        i += 1
+    return fmt == "json"
+
+
+class _Parser(argparse.ArgumentParser):
+    """ArgumentParser whose usage errors honor --format json.
+
+    Post-parse usage errors already emit the JSON summary with an
+    "error" field (docs/cli-reference.md: --format json is one
+    object on stdout, error carries the usage-error reason), but
+    argparse-level errors used to print usage to stderr even
+    when --format json was given, so a machine consumer got no
+    JSON at all for exactly the exit-2 class.  Text mode keeps
+    the stock usage output byte-for-byte; --help/--version are
+    not errors and stay text.
+    """
+
+    _json_errors = False
+
+    def parse_known_args(self, args=None, namespace=None):
+        argv = sys.argv[1:] if args is None else list(args)
+        self._json_errors = _argv_requests_json(argv)
+        return super().parse_known_args(args, namespace)
+
+    def error(self, message):
+        if self._json_errors:
+            print(json.dumps(
+                {"version": VERSION, "ok": False, "diagnostics": [],
+                 "config": None, "error": message},
+                ensure_ascii=False, indent=2))
+            self.exit(2)
+        super().error(message)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
+    p = _Parser(
         prog="truesharp",
         description=(
             "TrueSharp 7.1.0-rc1 reference compiler (unfrozen draft; "

@@ -159,8 +159,8 @@ def main() -> int:
             ('when f(1).Foo();', when('f(1).Foo();'), 'TH014'),
             ('when (f(1)).ShiftX;', when('(f(1)).ShiftX(1.px);'),
              'TH058'),
-            ('when Shift連鎖呼出 (残FAIL振分け)',
-             when(S + '.ShiftX(0.5.px);'), 'TH001'),
+            ('when Shift連鎖呼出 (compiler122是正)',
+             when(S + '.ShiftX(0.5.px);'), 'TH014'),
             ('prep when f.ShiftX;',
              FN + 'prep { when (ppem) '
                   '{ in 9..56 => f(1).ShiftX(1.px); } } '

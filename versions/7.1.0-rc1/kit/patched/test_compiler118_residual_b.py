@@ -144,9 +144,9 @@ def main() -> int:
              when('Baseline.AlignToGrid().Foo;'), 'TH014'),
             ('when Touch.Foo;',
              when('Baseline.Touch().Foo;'), 'TH014'),
-            ('when Shift連鎖呼出 (残FAIL振分け)',
-             when(S + '.ShiftX(0.5.px);'), 'TH001'),
-            ('when Shift.Foo();', when(S + '.Foo();'), 'TH001'),
+            ('when Shift連鎖呼出 (compiler122是正)',
+             when(S + '.ShiftX(0.5.px);'), 'TH014'),
+            ('when Shift.Foo(); (compiler122是正)', when(S + '.Foo();'), 'TH014'),
             ('prep when Shift.Foo;',
              f'prep {{ when (ppem) {{ in 9..56 => {S}.Foo; }} }} '
              + glyph(ALIGN), 'TH022'),

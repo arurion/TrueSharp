@@ -7633,7 +7633,45 @@ class Compiler:
                     for gm in self._GEO_RE.finditer(arm.group(5) + ';'):
                         if gm.group('method') in ('Shift', 'ShiftX',
                                                   'ShiftY'):
-                            self._when_disp(gm.group('arg'),
+                            # _GEO_RE anchors its arg capture at
+                            # the statement-final ');', so a
+                            # chained call in the arm
+                            # (ShiftX(0.5.px).ShiftX(0.5.px);)
+                            # pollutes the arg with the
+                            # continuation and the displacement
+                            # check reported TH001, masking the
+                            # geometry-type stage's TH014 for a
+                            # call on the void Shift result
+                            # (compiler122 residual B; compute/
+                            # glyph chains were already TH014).
+                            # Check only the first call's
+                            # balanced argument when a postfix
+                            # continuation (.Method(...) / [..])
+                            # follows it, so a first-argument
+                            # TH044/TH104 still stands; a bare
+                            # () continuation keeps its TH001.
+                            arg = gm.group('arg')
+                            depth, q, in_str = 1, 0, False
+                            while q < len(arg) and depth:
+                                ch = arg[q]
+                                if in_str:
+                                    if ch == '\\':
+                                        q += 1
+                                    elif ch == '"':
+                                        in_str = False
+                                elif ch == '"':
+                                    in_str = True
+                                elif ch == '(':
+                                    depth += 1
+                                elif ch == ')':
+                                    depth -= 1
+                                q += 1
+                            if depth == 0 and \
+                                    arg[q:].lstrip().lstrip(
+                                        ')').lstrip()[:1] in (
+                                        '.', '['):
+                                arg = arg[:q - 1]
+                            self._when_disp(arg,
                                             gpos + m.start()
                                             + arm.start(), gi)
 
