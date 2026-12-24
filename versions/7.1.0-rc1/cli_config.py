@@ -88,7 +88,10 @@ def discover(*start_dirs: Path) -> Path | None:
     for start in start_dirs:
         try:
             cur = start.resolve()
-        except OSError:
+        except (OSError, RuntimeError):
+            # RuntimeError: symlink loop in the start path
+            # (compiler125); that start simply discovers nothing,
+            # and the caller's own read of the path reports it.
             continue
         for directory in (cur, *cur.parents):
             if directory in seen:
@@ -118,20 +121,38 @@ def _typename(value) -> str:
     return type(value).__name__
 
 
+def _safe_repr(value) -> str:
+    """repr(value) for an error message, never raising itself.
+
+    Ordinary values keep their exact repr (existing messages are
+    unchanged).  A config value can still defeat repr: a huge
+    hex/octal/binary integer parses, but its decimal repr hits
+    Python's int-string conversion limit, and a deeply nested
+    table/array can exhaust recursion.  Formatting the config
+    error must not replace it with a traceback (compiler125).
+    """
+    try:
+        return repr(value)
+    except Exception:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return f"<int with {value.bit_length()} bits>"
+        return f"<{_typename(value)} value>"
+
+
 def _str(path, where, value, choices=None) -> str:
     if not isinstance(value, str) or not value.strip():
         raise _fail(path, f"'{where}' must be a non-empty string, "
-                          f"got {_typename(value)} {value!r}")
+                          f"got {_typename(value)} {_safe_repr(value)}")
     if choices is not None and value not in choices:
         raise _fail(path, f"'{where}' must be one of "
-                          f"{'|'.join(choices)}, got {value!r}")
+                          f"{'|'.join(choices)}, got {_safe_repr(value)}")
     return value
 
 
 def _bool(path, where, value) -> bool:
     if not isinstance(value, bool):
         raise _fail(path, f"'{where}' must be a boolean (true/false), "
-                          f"got {_typename(value)} {value!r}")
+                          f"got {_typename(value)} {_safe_repr(value)}")
     return value
 
 
@@ -181,14 +202,45 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         raise _fail(path, f"cannot read config file: {e}") from e
     except _tomllib.TOMLDecodeError as e:
         raise _fail(path, f"invalid TOML: {e}") from e
+    except UnicodeDecodeError as e:
+        # tomllib decodes UTF-8 itself and lets this escape
+        # unwrapped; it is a config error (exit 2), not an
+        # internal error (compiler125).
+        raise _fail(path, f"config file is not valid UTF-8: {e}") from e
+    except RecursionError:
+        raise _fail(path, "invalid TOML: nesting too deep") from None
+    except ValueError as e:
+        # e.g. an integer literal past Python's int-string
+        # conversion limit; same config-error class as above.
+        raise _fail(path, f"invalid TOML: {e}") from e
     if not isinstance(raw, dict):  # tomllib always returns dict
         raise _fail(path, "top level must be a TOML table")
 
-    base = path.resolve().parent
+    try:
+        base = path.resolve().parent
+    except (OSError, RuntimeError, ValueError) as e:
+        raise _fail(path, f"cannot resolve config path: {e}") from e
 
-    def resolve(value: str) -> str:
-        p = Path(value).expanduser()
-        return str(p if p.is_absolute() else (base / p).resolve())
+    def resolve(where: str, value: str) -> str:
+        # A path value the filesystem cannot even name (embedded
+        # NUL), whose ~user does not exist, or that resolves
+        # through a symlink loop is a config error, wherever it
+        # sits in the file; it must not escape as a traceback
+        # from expanduser()/resolve() (compiler125).  Absolute
+        # values keep their established spelling (only checked
+        # for resolvability), relative ones resolve against the
+        # config directory as before.
+        try:
+            if "\0" in value:
+                raise ValueError("embedded null byte")
+            p = Path(value).expanduser()
+            if p.is_absolute():
+                p.resolve()
+                return str(p)
+            return str((base / p).resolve())
+        except (OSError, RuntimeError, ValueError) as e:
+            raise _fail(path, f"'{where}' is not a usable path: {e}") \
+                from e
 
     for key in sorted(set(raw) - {"modify"} - _TOP_KEYS):
         if key in _MODIFY_KEYS:
@@ -200,10 +252,11 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         top["profile"] = _str(path, "profile", raw["profile"],
                               ("auto", "standalone", "modify"))
     if "output" in raw:
-        top["output"] = resolve(_str(path, "output", raw["output"]))
+        top["output"] = resolve("output",
+                                _str(path, "output", raw["output"]))
     for key in ("outline_json", "outline_font"):
         if key in raw:
-            top[key] = resolve(_str(path, key, raw[key]))
+            top[key] = resolve(key, _str(path, key, raw[key]))
     if "format" in raw:
         top["format"] = _str(path, "format", raw["format"],
                              ("text", "json"))
@@ -216,7 +269,7 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         section = raw["modify"]
         if not isinstance(section, dict):
             raise _fail(path, f"'modify' must be a table ([modify]), "
-                              f"got {_typename(section)} {section!r}")
+                              f"got {_typename(section)} {_safe_repr(section)}")
         _unknown(path, "modify.", set(section), _MODIFY_KEYS)
         if "glyphs" in section:
             glyphs = section["glyphs"]
@@ -238,13 +291,13 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                             or not (0 <= v <= 0x10FFFF) \
                             or 0xD800 <= v <= 0xDFFF:
                         raise _fail(path, f"'{where}.unicode' must be a "
-                                          f"valid code point, got {v!r}")
+                                          f"valid code point, got {_safe_repr(v)}")
                     item["unicode"] = v
                 if "gid" in entry:
                     v = entry["gid"]
                     if isinstance(v, bool) or not isinstance(v, int) or v < 0:
                         raise _fail(path, f"'{where}.gid' must be a "
-                                          f"non-negative integer, got {v!r}")
+                                          f"non-negative integer, got {_safe_repr(v)}")
                     item["gid"] = v
                 if "name" in entry:
                     item["name"] = _str(path, f"{where}.name",
@@ -253,9 +306,11 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             modify["glyphs"] = parsed
         if "input" in section:
             modify["input"] = resolve(
+                "modify.input",
                 _str(path, "modify.input", section["input"]))
         if "output" in section:
             modify["output"] = resolve(
+                "modify.output",
                 _str(path, "modify.output", section["output"]))
         if "mode" in section:
             modify["mode"] = _str(path, "modify.mode", section["mode"],
@@ -278,14 +333,14 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                     or value < 0:
                 raise _fail(path, "'modify.selector_band' must be a "
                                   "non-negative integer, got "
-                                  f"{_typename(value)} {value!r}")
+                                  f"{_typename(value)} {_safe_repr(value)}")
             modify["selector_band"] = value
         if "components" in section:
             comps = section["components"]
             if not isinstance(comps, dict):
                 raise _fail(path, "'modify.components' must be a table "
                                   "([modify.components]), got "
-                                  f"{_typename(comps)} {comps!r}")
+                                  f"{_typename(comps)} {_safe_repr(comps)}")
             _unknown(path, "modify.components.", set(comps),
                      set(_COMPONENT_VALUES))
             modify["components"] = {

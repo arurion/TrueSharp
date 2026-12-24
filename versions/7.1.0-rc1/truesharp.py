@@ -217,6 +217,21 @@ def _output_rejection(path: Path) -> str | None:
     return f"output path is not a regular file: {path}"
 
 
+def _summary_path(path: Path) -> str:
+    """Resolved path for the JSON summary, never raising.
+
+    The config file was found readable, so resolve() normally
+    succeeds and the field is its absolute path as before; a
+    path that stops resolving (symlink loop swapped in, ...)
+    must not replace the report itself with a traceback
+    (compiler125).
+    """
+    try:
+        return str(path.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return str(path)
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
@@ -574,9 +589,21 @@ def main(argv: list[str] | None = None) -> int:
             if not cfg_path.is_file():
                 return usage_error(f"config file not found: {args.config}")
         else:
-            starts = [Path.cwd()]
+            # A start that cannot be resolved (deleted cwd,
+            # symlink loop in the source path) discovers
+            # nothing from that side instead of crashing before
+            # the source read below can report it (compiler125);
+            # the other side still searches as before.
+            starts = []
+            try:
+                starts.append(Path.cwd())
+            except OSError:
+                pass
             if args.source != "-":
-                starts.append(Path(args.source).resolve().parent)
+                try:
+                    starts.append(Path(args.source).resolve().parent)
+                except (OSError, RuntimeError, ValueError):
+                    pass
             cfg_path = cli_config.discover(*starts)
         if cfg_path is not None:
             try:
@@ -589,12 +616,12 @@ def main(argv: list[str] | None = None) -> int:
                 # unambiguous; see declared_format) shapes the
                 # report, matching _Parser for argparse errors
                 # under the same file.
-                summary["config"] = str(cfg_path.resolve())
+                summary["config"] = _summary_path(cfg_path)
                 if cli_format is None and \
                         cli_config.declared_format(cfg_path) == "json":
                     args.format = "json"
                 return usage_error(str(e))
-            summary["config"] = str(cfg_path.resolve())
+            summary["config"] = _summary_path(cfg_path)
     profile, components, config_glyphs = cli_config.merge(args, cfg, cli_format)
     if args.selector_band is False:  # --selector-band none
         args.selector_band = None
@@ -649,13 +676,27 @@ def main(argv: list[str] | None = None) -> int:
         else:
             out_path = Path(args.source).with_suffix(".ttf")
         summary["output"] = str(out_path)
-        if args.input_font and out_path.resolve() == Path(args.input_font).resolve():
+        try:
+            resolved_out = out_path.resolve()
+            same_input = bool(args.input_font) and \
+                resolved_out == Path(args.input_font).resolve()
+            same_source = args.source != "-" and \
+                resolved_out == Path(args.source).resolve()
+            same_outline = bool(outline_path) and \
+                resolved_out == Path(outline_path).resolve()
+        except (OSError, RuntimeError, ValueError) as e:
+            # Symlink loop (or embedded NUL from a config path
+            # that predates validation) in the output/input
+            # path: usage/IO error exit 2, not a traceback
+            # (compiler125).  --check never reaches here and
+            # keeps ignoring -o.
+            return usage_error(f"cannot resolve path: {e}")
+        if same_input:
             return usage_error("output must differ from --input-font "
                                "(input font is never overwritten)")
-        if args.source != "-" and out_path.resolve() == Path(args.source).resolve():
+        if same_source:
             return usage_error("output must differ from the source file")
-        if outline_path and \
-                out_path.resolve() == Path(outline_path).resolve():
+        if same_outline:
             return usage_error("output must differ from the outline "
                                "input (outline input is never "
                                "overwritten)")

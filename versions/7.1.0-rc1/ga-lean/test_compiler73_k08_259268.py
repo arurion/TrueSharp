@@ -139,8 +139,8 @@ check("spec/clause baseline: SHA-256 pinned, clauses 527 / "
       # changelog 82 moved it -> 7254daf8; clauses 527 /
       # amb 70 and this slice's pair set mechanically
       # identical.  Pin follows the measured value.
-      == "3ac8cdc062100101949b887619a27c270ea21a4970867801781ceb60"
-         "d774245c"
+      == "556240c1d62a69ec6210a2dbbc0c79164cae04434f8f7c75856e1095"
+         "bac800e4"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"] for c in clauses)
       == {"must": 326, "mustNot": 182, "may": 12,

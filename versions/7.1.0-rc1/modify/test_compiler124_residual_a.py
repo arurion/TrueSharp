@@ -699,7 +699,8 @@ def main() -> int:
                 check(f'正常形 {label} -> {entry_label} 受理',
                       accepted)
 
-        # 残FAIL維持: TSIC 配下と部品位置 None は既存受理。
+        # TSIC 配下は compiler125 系統Aで TH070 化 (旧期待追随)。
+        # 部品位置 None は残FAILとして既存受理を維持。
         def tsic_shadow(font):
             root = ot.TSIC()
             root.Version = 0x00010000
@@ -714,8 +715,9 @@ def main() -> int:
             accepted = True
         except Exception:
             accepted = False
-        check('残FAIL TSIC compile影 -> make_plan受理 (維持)',
-              accepted)
+        check('TSIC compile影 -> make_plan拒否 '
+              '(compiler125で是正、旧期待追随)',
+              not accepted)
         font = make_font(
             lambda f: f['BASE'].table.HorizAxis.BaseScriptList
             .BaseScriptRecord[0].BaseScript.BaseValues

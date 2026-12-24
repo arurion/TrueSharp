@@ -2509,3 +2509,49 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler124.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler125 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler125-draft.zip`
+- サイズ: 13,304,250バイト、エントリ1371件
+  （収録1370件＋`MANIFEST.sha256`）
+- SHA-256:
+  `aa8edc599c9e8b14d78a07bbedf676aee1a450027c04ee2c0ebc555073175403`
+- MANIFEST照合: 1370/1370一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler125.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百二十三弾（compiler125）の統合終了時点の作業場。
+  A TSIC・ankr・bsln・cidg・feat・gcid・lcar・mort・
+  morx・opbd・prop配下の内部部品とavar・COLR・CPAL
+  内部部品のcompile上書き・構築形の既存 `TH070` への是正
+  （222/222、旧期待追随1件は是正対象そのもの）、
+  B 括弧付き幾何/TokenRef別名への後置継続の素通り受理の
+  既存 `TH065`/`TH104`/`TH023`/`TH014` への是正
+  （63/63、旧期待追随なし）、
+  C 設定・パス・輪郭入力の例外漏れによる
+  終了コード契約違反の是正
+  （49/49、旧期待追随なし。
+  生成側post名の正規化形は残FAIL維持）、
+  D 複合グリフのコンポーネント `transform` 列の
+  サブクラス上書きの既存 `TH070` への是正
+  （129/129、旧期待追随なし）、
+  K08 感度確認14,040ペア（「される」拡張の定義16件・
+  説明8件4,320＋定義クラスタ抽象遷移28件5,040＋
+  説明残り26件4,680、
+  前弾9,075から4,965増）、
+  いずれもC0／T0／H0。確定矛盾・緊張0件は
+  各裁定範囲内のみで、母集団定義感度・
+  定義除外規約感度等が残り義務矛盾不在未証明。
+  統合回帰483スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、短い末尾断片の追随漏れ1件は
+  単独再実行で確認、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler125.md`
+  のとおり残る。serif系TH067は緩和していない。

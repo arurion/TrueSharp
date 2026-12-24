@@ -3405,40 +3405,89 @@ class Compiler:
                             break
                 return None, False
             if ty in GEO_TYPES and peek() \
-                    and peek().text == '[':
-                # Indexing a geometric/TokenRef alias value
-                # reached through a member chain or parentheses
-                # (vp.Outer[0], (vp.Outer)[0], (e)[0], (t)[0]):
-                # only tape/Contour are indexable, so this is
-                # TH066 (3.3), like the bare alias e[0].  The
-                # chain parser returned the handle type and left
-                # the index unconsumed, so the value was silently
-                # accepted (and generated as the bare alias) in
-                # declarations and operands (compiler109
-                # residual B).  Direct selector chains keep
-                # their extraction TH004 via the alias-head
-                # check; an inapplicable member already returned
-                # unknown with TH014 above.  Consume the index
-                # and any trailing member/index/call chain so
-                # vp.Outer[0].Width / [0][1] do not leak either;
-                # name resolution inside the index (zz -> TH010)
-                # keeps its earlier phase, as for e[zz].
+                    and peek().text in ('[', '(', '.'):
+                # A postfix continuation on a geometric/TokenRef
+                # alias value reached through parentheses
+                # ((e)[0], (e)(), (e).AlignToGrid(),
+                # (vp).Outer): the parenthesized primary returned
+                # the handle type and left the continuation
+                # unconsumed, so a value context silently
+                # accepted it and generated the bare alias --
+                # val x = (e)(); / (e).ShiftX(1.px); /
+                # (vp).Width.ConstrainTo(Tokens.W); and the
+                # comparison (vp).Outer == (vp).Outer all
+                # generated the declaration-only bytes, while
+                # the unparenthesized forms are TH065 / TH104
+                # (void value) / TH023 (compiler125 residual B;
+                # the index form is compiler109 residual B).
+                # Direct selector chains keep their extraction
+                # TH004 via the alias-head check; an inapplicable
+                # member already returned unknown with TH014
+                # above.  Consume the whole trailing chain so a
+                # further .member/[index]/(call) does not leak;
+                # name resolution inside a call/index argument
+                # (zz -> TH010) keeps its earlier phase, as for
+                # e[zz].
                 head = self._geo_alias_chain_head(
                     toks[_start:idx[0]])
                 if head is not None:
-                    errs.append(('TH066', head.pos))
-                    while peek() and peek().text in ('[', '.', '('):
-                        if peek().text == '.':
-                            nxt(); nxt()
-                        else:
-                            _open = nxt().text
-                            _close = ']' if _open == '[' else ')'
-                            depth = 1
-                            while peek() and depth:
-                                x = nxt()
-                                depth += (x.text == _open) \
-                                    - (x.text == _close)
-                    return None, False
+                    def consume_trailing():
+                        while peek() and peek().text in (
+                                '[', '.', '('):
+                            if peek().text == '.':
+                                nxt(); nxt()
+                            else:
+                                _open = nxt().text
+                                _close = (']' if _open == '['
+                                          else ')')
+                                depth = 1
+                                while peek() and depth:
+                                    x = nxt()
+                                    depth += (x.text == _open) \
+                                        - (x.text == _close)
+                    if peek().text == '[':
+                        # only tape/Contour are indexable (3.3)
+                        errs.append(('TH066', head.pos))
+                        consume_trailing()
+                        return None, False
+                    if peek().text == '(':
+                        # a handle is not callable (5.5.3)
+                        errs.append(('TH065', head.pos))
+                        consume_trailing()
+                        return None, False
+                    _base_end = idx[0]
+                    members = consume_members()
+                    if peek() and peek().text == '(':
+                        consume_call()
+                        if members and members[-1] in GEO_METHODS:
+                            # a geometric method call is a void
+                            # subexpression, like the
+                            # unparenthesized e.AlignToGrid():
+                            # a value context reports TH104, a
+                            # comparison TH023, and receiver /
+                            # context applicability stays with
+                            # the geometry stage (TH014/TH056).
+                            consume_trailing()
+                            return 'void', False
+                        errs.append(('TH014', head.pos))
+                        consume_trailing()
+                        return None, False
+                    _genv, _tenv = self._geo_env_at(head.pos)
+                    h, _err = self._chain_handle(
+                        ''.join(x.text
+                                for x in toks[_start:_base_end])
+                        + ''.join('.' + x for x in members),
+                        _genv, _tenv)
+                    if h is None and _err is None:
+                        h, _err = self._apply_geo_members(
+                            self._handle(ty, ty, None, head.text,
+                                         'edge'), members)
+                    if _err or h is None or h['kind'] in (
+                            'intermediate', 'token_candidate',
+                            'width'):
+                        errs.append(('TH014', head.pos))
+                        return None, False
+                    return h['static'], False
             if ty == 'int' and z:
                 # zero polymorphism is a token-form property (2.6.1):
                 # --0, -(-0), (((0))) are not zero-polymorphic

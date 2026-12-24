@@ -138,6 +138,16 @@ def load_outline_json(path) -> dict:
         raw = json.loads(text, object_pairs_hook=_Obj)
     except json.JSONDecodeError as e:
         raise OutlineError("TH070", f"outline JSON is malformed: {e}")
+    except RecursionError:
+        raise OutlineError(
+            "TH070", "outline JSON is malformed: nesting too deep") \
+            from None
+    except ValueError as e:
+        # e.g. an integer literal past Python's int-string
+        # conversion limit; a schema/input error (TH070),
+        # not an internal error (compiler125).
+        raise OutlineError("TH070", f"outline JSON is malformed: {e}") \
+            from e
     top = _obj_dict(raw, "outline JSON")
     if set(top) != {"unitsPerEm", "glyphs"}:
         raise OutlineError(
