@@ -56,8 +56,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("fec3b3314a3ebd5f36e752fa084c44e740363f8a91b0"
-               "f7fab13f65e752f7dae5")
+SPEC_SHA256 = ("e0de0fb6c29f511037a21d472e27336cab04a15a13e8"
+               "d2028955f5260cf06955")
 RANK_LO, RANK_HI = 716, 1074  # slice is [716, 1074)
 OPP = {"ambProhib": "must", "ambPermit": "mustNot",
        "ambShould": "mustNot"}

@@ -1785,7 +1785,12 @@ class Compiler:
                 if end is None:
                     self.diag('TH001', t.pos); return False
                 decl_text = self.src.encode()[t.pos:toks[end - 1].pos + 1].decode()
-                gname = name or f'glyph{len(self.glyphs)}'
+                # An explicit empty name must stay empty so the
+                # TH043 length check (spec 5.2.7) sees it; only a
+                # missing name (grammar rejects it earlier) gets a
+                # synthetic placeholder.
+                gname = name if name is not None \
+                    else f'glyph{len(self.glyphs)}'
                 if any(g[0] == gname for g in self.glyphs):
                     self.diag('TH050', t.pos)
                 self.glyphs.append((gname, toks[j + 1:end - 1], decl_text, t.pos))

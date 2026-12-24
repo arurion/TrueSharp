@@ -43,8 +43,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("fec3b3314a3ebd5f36e752fa084c44e7"
-               "40363f8a91b0f7fab13f65e752f7dae5")
+SPEC_SHA256 = ("e0de0fb6c29f511037a21d472e27336c"
+               "ab04a15a13e8d2028955f5260cf06955")
 RANK_LO, RANK_HI = 11066, 11599  # slice is [11066, 11599)
 
 PLAIN_AFFIRMATIVE = [

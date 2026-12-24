@@ -1247,6 +1247,12 @@ def _check_table_entities(font: TTFont) -> None:
         # data の形まで判定する (prep/fpgm は compiler111
         # と同じ文面・境界で、ここでも止まる)。
         _check_table_compile(tag, table, DefaultTable)
+        if tag == "glyf":
+            # compiler113: グリフ実体の compile 上書き・
+            # 構築形も TH070 とする。loca 区間判定が
+            # compile 長を測る前に判定し、対象の compile
+            # を呼ばない (判定本体は _check_glyph_compile)。
+            _check_glyph_compile(font)
         # compiler110: prep/fpgm/cvt は program/values の
         # 形まで判定する (生保持・compile 構築形・汎用
         # サブクラスはここで止まる)。
@@ -4960,6 +4966,184 @@ def _check_glyf_glyph_order(font: TTFont) -> None:
             f"{extra_count}件あり (先頭 {extra_first!r}) "
             "保存時にグリフが黙って消えるため構造として"
             "読めない")
+
+
+# compiler113: 適用・保存段がグリフへ設置する内部 compile
+# 影 (輪郭数0保持・命令長 splice) の識別子。判定材料自体を
+# 偽る形は残FAILとする (compiler112 の出自偽装と同境界)。
+_INTERNAL_GLYPH_COMPILE = object()
+
+
+def _is_internal_glyph_compile(glyph, fields, name, shadow):
+    """内部設置の compile 影かどうか (compiler113)。"""
+    if name == "compileCoordinates" \
+            and isinstance(shadow, types.MethodType) \
+            and shadow.__func__ is _fast_compile_coordinates \
+            and shadow.__self__ is glyph:
+        # 高速展開グリフの高速 compileCoordinates
+        # (_install_fast_glyph_compile)。stock と同一
+        # バイト列を返すことが compiler9 で検証済みである。
+        return True
+    if getattr(shadow, "_ts_internal_glyph_compile", None) \
+            is not _INTERNAL_GLYPH_COMPILE:
+        return False
+    if name == "compile":
+        # 輪郭数0埋め込み命令の保持
+        # (_install_zero_contour_preservation)。保持生
+        # データと影が対でなければ内部設置とは認めない。
+        raw = fields.get("_ts_zero_contour_raw")
+        return isinstance(raw, (bytes, bytearray))
+    if name in ("compileCoordinates", "compileComponents"):
+        # 命令長 splice (_install_glyph_instruction_splice)。
+        holder = fields.get("_ts_instr_splice")
+        return isinstance(holder, dict) \
+            and isinstance(holder.get("bytecode"),
+                           (bytes, bytearray))
+    return False
+
+
+def _check_glyph_compile(font: TTFont) -> None:
+    """グリフ実体の compile 上書きを TH070 で止める
+    (compiler113)。
+
+    compiler112 残FAILのうちグリフ実体の compile 上書きを
+    是正する。実測 (是正前、3グリフ合成フォントの展開済み
+    構築形): H の compile インスタンス影・compileCoordinates
+    影・compileComponents 影、compile を上書きする Glyph
+    サブクラス、compile を持つ構築形 (Glyph でない実体) は、
+    戻り値が走査した輪郭と別内容 (b'EVIL')・状態依存でも
+    plan_bases・make_plan・apply_modify・generate_payload・
+    program_from_source の全入口を受理し保存内容が乖離し、
+    戻り値が str・例外を投げる形は全入口受理・保存時未捕捉
+    例外となった。生データ形の compile 影は計画・生成系では
+    生データ併存の既存 TH070 で止まっていたが、
+    program_from_source では受理され保存内容が乖離した。
+    判定で対象の compile を呼ぶと任意コード実行と副作用が
+    起き、1回の戻り値では次回一致も証明できないため、
+    呼ばずに fontTools の Glyph そのものの振る舞い
+    (上書きなし) であることだけを確かめる。実在フォントの
+    グリフ実体は全て Glyph そのものであるため (システム
+    フォントで実測)、誤拒否なしに閉じられる。
+
+    境界: 実体化済み glyf の全グリフについて、実体が
+    Glyph のインスタンスであること、属性取得
+    (__getattribute__/__getattr__) の上書きと辞書差し替えが
+    ないこと、compile・compileCoordinates・
+    compileComponents のインスタンス影がないこと (適用・
+    保存段が設置する内部影だけは識別子と対の保持データで
+    認める)、クラスの各メソッドが Glyph のもの (同一
+    オブジェクト) で関数の出自が Glyph と一致すること
+    (Glyph 自体への差し替えも止める) を、既存コード
+    TH070 (新規診断なし) で確かめる。判定は
+    _check_table_entities 内で glyf テーブル判定の直後に
+    全入口 (open_input・plan_bases・make_plan・
+    apply_modify・generate_payload・program_from_source) で
+    行う。loca 区間判定 (_constructed_glyph_lengths) が
+    compile 長を測るため、それより前に止めなければ判定
+    自体が上書き compile を呼んでしまう。必須テーブル・
+    テーブル実体の既存診断は先に立つ。未実体化の lazy
+    入力は glyf を実体化せず判定を省く (ファイル由来の
+    グリフに Python 上書きは生じない)。上書きのない
+    サブクラス・同一関数のクラス再代入・内部影・stub 形・
+    対象限定入口 (extract_outline・cap_height_ref・
+    glyph_point_count) の既存受理は維持する。compile が
+    内部で呼ぶ補助メソッド (expand・recalcBounds・
+    isComposite 等) の上書き、テーブル内部部品の compile
+    上書き、出自・識別子まで偽る差し替え等の判定材料自体を
+    偽るものは残FAILとする。正常入力バイトは不変である。
+    """
+    if not isinstance(font, TTFont):
+        return            # stub 形は既存境界を維持する
+    tables = getattr(font, "tables", None)
+    if not isinstance(tables, dict):
+        return
+    glyf_table = tables.get("glyf")
+    if glyf_table is None:
+        return            # 未実体化・欠落・None は既存判定へ
+    try:
+        glyphs = object.__getattribute__(glyf_table, "glyphs")
+    except AttributeError:
+        return            # 欠落は既存判定へ委ねる
+    if not isinstance(glyphs, dict):
+        return            # 辞書形は既存判定へ委ねる
+    # グリフ順が定まる場合は順内のグリフだけを判定し、
+    # 余分な辞書項目は既存の余分項目診断 (compiler93) の
+    # 文面を保つ。順が導出できない形は全項目を判定する。
+    order = getattr(font, "__dict__", {}).get("glyphOrder")
+    if not isinstance(order, (list, tuple)) or any(
+            not isinstance(name, str) for name in order):
+        try:
+            glyf_fields = object.__getattribute__(
+                glyf_table, "__dict__")
+        except AttributeError:
+            glyf_fields = {}
+        order = glyf_fields.get("glyphOrder") \
+            if isinstance(glyf_fields, dict) else None
+    if not isinstance(order, (list, tuple)) or any(
+            not isinstance(name, str) for name in order):
+        try:
+            order = font.getGlyphOrder()
+        except Exception:
+            order = None
+    if isinstance(order, (list, tuple)) and all(
+            isinstance(name, str) for name in order):
+        items = [(name, glyphs[name]) for name in order
+                 if name in glyphs]
+    else:
+        items = list(glyphs.items())
+    for name, glyph in items:
+        if not isinstance(glyph, Glyph):
+            # compile 構築形は保存内容が走査内容と乖離し
+            # 得る (compiler112 のテーブル構築形と同境界)。
+            raise ModifyError(
+                TH070,
+                f"グリフ {name!r} の実体がグリフでなく"
+                "構造として読めない")
+        # 属性取得の上書きは、判定で読んだ輪郭と保存時に
+        # compile が読む内容・compile 自体の解決を乖離させ
+        # 得る (compiler112 のテーブルと同境界)。
+        if type(glyph).__getattribute__ \
+                is not object.__getattribute__ or any(
+                    "__getattr__" in vars(cls)
+                    and not cls.__module__.startswith(
+                        "fontTools.")
+                    for cls in type(glyph).__mro__):
+            raise ModifyError(
+                TH070,
+                f"グリフ {name!r} の属性取得が上書きされて"
+                "おり保存内容が定まらない")
+        try:
+            fields = object.__getattribute__(glyph, "__dict__")
+        except AttributeError:
+            fields = None
+        if type(fields) is not dict:
+            raise ModifyError(
+                TH070,
+                f"グリフ {name!r} の実体がグリフでなく"
+                "構造として読めない")
+        for method in ("compile", "compileCoordinates",
+                       "compileComponents"):
+            if dict.__contains__(fields, method) \
+                    and not _is_internal_glyph_compile(
+                        glyph, fields, method,
+                        dict.__getitem__(fields, method)):
+                raise ModifyError(
+                    TH070,
+                    f"グリフ {name!r} の {method} が上書き"
+                    "されており保存内容が定まらない")
+            expected = vars(Glyph)[method]
+            owner = next(
+                cls for cls in type(glyph).__mro__
+                if method in vars(cls))
+            if vars(owner)[method] is not expected \
+                    or getattr(expected, "__module__", None) \
+                    != Glyph.__module__ \
+                    or getattr(expected, "__qualname__", None) \
+                    != Glyph.__qualname__ + "." + method:
+                raise ModifyError(
+                    TH070,
+                    f"グリフ {name!r} の {method} が上書き"
+                    "されており保存内容が定まらない")
 
 
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで
@@ -11850,6 +12034,9 @@ def _install_glyph_instruction_splice(glyph, bytecode: bytes) -> None:
             # raw 末尾は空プログラムの '>h' 0 (2バイト)
             return raw[:-2] + struct.pack(">H", len(prog)) + prog
 
+        # compiler113: 内部設置の影として判定に認めさせる。
+        compile_components._ts_internal_glyph_compile = \
+            _INTERNAL_GLYPH_COMPILE
         glyph.compileComponents = compile_components
     else:
         orig_compile = glyph.compileCoordinates
@@ -11873,6 +12060,9 @@ def _install_glyph_instruction_splice(glyph, bytecode: bytes) -> None:
             return (raw[:head] + struct.pack(">H", len(prog))
                     + prog + raw[head + 2:])
 
+        # compiler113: 内部設置の影として判定に認めさせる。
+        compile_coordinates._ts_internal_glyph_compile = \
+            _INTERNAL_GLYPH_COMPILE
         glyph.compileCoordinates = compile_coordinates
 
 
@@ -12007,6 +12197,9 @@ def _install_zero_contour_preservation(glyph, raw: bytes) -> None:
                           boundsDone=None, raw=raw, **_kwargs):
         return raw
 
+    # compiler113: 内部設置の影として判定に認めさせる。
+    compile_preserved._ts_internal_glyph_compile = \
+        _INTERNAL_GLYPH_COMPILE
     glyph.compile = compile_preserved
 
 
