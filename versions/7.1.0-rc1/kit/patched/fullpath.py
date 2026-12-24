@@ -3320,6 +3320,36 @@ class Compiler:
         def primary():
             _start = idx[0]
             ty, z = primary_inner()
+            if ty == 'void' and peek() \
+                    and peek().text in ('.', '['):
+                # A member/call/index continuation on a void
+                # result (Baseline.AlignToGrid().ShiftX(1.px),
+                # (fv()).Foo(), raw_pt(0).Touch().AlignToGrid()):
+                # the whole form stays a void subexpression, so a
+                # value context reports the void use itself
+                # (TH104 argument/assignment/cast, TH107
+                # condition), as for the unchained call.  Leaving
+                # the continuation unconsumed made the enclosing
+                # call/cast result look like a scalar with an
+                # undefined member (TH059) at the same position,
+                # which outranked the TH104 by code order
+                # (compiler116 residual B).  The statement form
+                # is diagnosed in geometry_type_stage (TH014);
+                # consuming here emits nothing.
+                while peek() and peek().text in ('.', '['):
+                    if peek().text == '.':
+                        nxt(); nxt()
+                    else:
+                        _open = nxt().text
+                        _close = ']'
+                        depth = 1
+                        while peek() and depth:
+                            x = nxt()
+                            depth += (x.text == _open) \
+                                - (x.text == _close)
+                    if peek() and peek().text == '(':
+                        consume_call()
+                return 'void', False
             if ty in KNOWN_TYPES and peek() \
                     and peek().text == '.':
                 # Member access on a scalar value (10.foo,
@@ -4950,7 +4980,8 @@ class Compiler:
 
             def process_call(recv_toks, method, arg_toks, pos,
                              span_end, statement=False,
-                             operand=False):
+                             operand=False, chained=None,
+                             ends_stmt=False):
                 diag_mark = len(self.diags)
                 ctx = context()
                 recv = ''.join(t.text for t in recv_toks)
@@ -4979,6 +5010,43 @@ class Compiler:
                     return
                 if not composite:
                     self._validate_index_toks(recv_toks, gi)
+                if (operand or (statement and ends_stmt)) and \
+                        len(self.diags) == diag_mark and any(
+                            recv_toks[q].text == '.' and
+                            q + 2 < len(recv_toks) and
+                            recv_toks[q + 1].text in GEO_METHODS and
+                            recv_toks[q + 2].text == '('
+                            for q in range(len(recv_toks))):
+                    # Parenthesized void receiver
+                    # ((Baseline.AlignToGrid()).ShiftX(1.px);,
+                    # (raw_pt(0).Touch()).AlignToGrid(); --
+                    # compiler116 residual B): the receiver
+                    # itself contains a geometric call, so it is
+                    # void, not a selector.  _chain_handle strips
+                    # the parens and either finds no handle
+                    # (selector head, left to the geometry
+                    # Checker's TH004) or, for raw_pt, a greedy
+                    # index pattern even returns a PointRef.
+                    # The legitimate (Baseline).AlignToGrid() /
+                    # (vp).Outer.ShiftX(...) receivers contain no
+                    # geometric call segment and are unaffected;
+                    # an unknown head keeps TH004, a raw_pt head
+                    # without unsafe(RawPoints) keeps TH007
+                    # (emitted at the head position, earlier
+                    # code), and value/comparison contexts keep
+                    # TH104/TH027 (ends_stmt gate).  No ctx span:
+                    # a name error inside the continuation
+                    # (ShiftX(zz)) keeps its earlier phase.
+                    head_tok = next(
+                        (x for x in recv_toks
+                         if x.kind in ('ident', 'keyword')), None)
+                    if head_tok is not None and (
+                            head_tok.text in SELECTOR_BASES
+                            or head_tok.text == 'raw_pt'
+                            or head_tok.text in env
+                            or head_tok.text in token_env):
+                        emit('TH014', head_tok.pos)
+                        return
                 h, err = self._chain_handle(recv, env, token_env)
                 if err:
                     emit(err, pos)
@@ -5312,6 +5380,34 @@ class Compiler:
                             and ty != 'px':
                         emit('TH104', pos)
 
+                if chained is not None and \
+                        (operand or (statement and ends_stmt)) and \
+                        len(self.diags) == diag_mark:
+                    # Chained call on a void geometric result
+                    # (Baseline.AlignToGrid().ShiftX(1);,
+                    # compiler116 residual B): parse_call used to
+                    # return at the first geometric method, so the
+                    # continuation was skipped token by token and
+                    # silently dropped -- the statement generated
+                    # byte-identically to the unchained call.  A
+                    # geometric method result is void (3.1), so a
+                    # further call on it is the inapplicable
+                    # method TH014 (3.6), as for fv().AlignToGrid();
+                    # in compute/control a static continuation
+                    # keeps the context priority TH056, as for
+                    # fv().AlignToGrid() there.  Only a clean
+                    # first call reaches here: an inapplicable
+                    # receiver/method, arity, argument type or
+                    # token error above stands instead, and value
+                    # contexts (assignment, declaration, argument,
+                    # comparison) keep TH104/TH027 -- the
+                    # ends_stmt gate is what tells a statement
+                    # from a comparison operand.
+                    emit('TH056' if ctx in ('compute', 'control')
+                         and chained in ('AlignToGrid', 'Touch',
+                                         'ConstrainTo',
+                                         'InterpolateBetween')
+                         else 'TH014', pos)
                 if operand and method in (
                         'AlignToGrid', 'Touch', 'ConstrainTo') \
                         and len(self.diags) == diag_mark:
@@ -5334,9 +5430,10 @@ class Compiler:
                 while q < len(toks):
                     parsed = parse_call(toks, q)
                     if parsed:
-                        recv, method, args, end = parsed
+                        recv, method, args, end, chained = parsed
                         process_call(recv, method, args,
-                                     toks[q].pos, toks[end - 1].pos)
+                                     toks[q].pos, toks[end - 1].pos,
+                                     chained=chained)
                         q = end
                     else:
                         q += 1
@@ -5446,8 +5543,55 @@ class Compiler:
                                 k += 1
                                 if depth == 0:
                                     break
+                            args_end = k
+                            # Consume a continuation on the void
+                            # result (.ShiftX(1.px), .Outer.
+                            # AlignToGrid(), [0].Touch(), a bare
+                            # .Foo member) so process_call can
+                            # diagnose the chained call instead of
+                            # the main loop skipping it silently
+                            # (compiler116 residual B).  chained is
+                            # the first continuation call's member
+                            # name, or None when the continuation
+                            # is member/index only (that form keeps
+                            # its existing TH027 statement code).
+                            chained = None
+                            while k < len(toks):
+                                if toks[k].text == '.' and \
+                                        k + 1 < len(toks) and \
+                                        toks[k + 1].kind in \
+                                        ('ident', 'keyword'):
+                                    member = toks[k + 1].text
+                                    k += 2
+                                    if k < len(toks) and \
+                                            toks[k].text == '(':
+                                        if chained is None:
+                                            chained = member
+                                        depth = 0
+                                        while k < len(toks):
+                                            depth += \
+                                                (toks[k].text
+                                                 == '(') - \
+                                                (toks[k].text
+                                                 == ')')
+                                            k += 1
+                                            if depth == 0:
+                                                break
+                                    continue
+                                if toks[k].text == '[':
+                                    depth = 0
+                                    while k < len(toks):
+                                        depth += \
+                                            (toks[k].text == '[') - \
+                                            (toks[k].text == ']')
+                                        k += 1
+                                        if depth == 0:
+                                            break
+                                    continue
+                                break
                             return (toks[q:j], toks[j + 1].text,
-                                    toks[j + 3:k - 1], k)
+                                    toks[j + 3:args_end - 1],
+                                    k, chained)
                         j += 2
                         continue
                     return None
@@ -5611,7 +5755,7 @@ class Compiler:
                 # geo method call statement / expression
                 parsed = parse_call(body, i)
                 if parsed:
-                    recv, method, args, end = parsed
+                    recv, method, args, end, chained = parsed
                     span_end = body[end - 1].pos
                     if end < len(body) and body[end].text == ';':
                         span_end = body[end].pos
@@ -5663,7 +5807,9 @@ class Compiler:
                         recv, method, args, t.pos, span_end,
                         statement=(i == 0 or body[i - 1].text in
                                    (';', '{', '}', '=>')),
-                        operand=operand)
+                        operand=operand, chained=chained,
+                        ends_stmt=(end < len(body) and
+                                   body[end].text in (';', '}')))
                     i = end
                     continue
                 # bare raw_pt statement / assignment

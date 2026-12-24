@@ -30,9 +30,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from pathlib import Path
@@ -190,6 +192,31 @@ def _format_diag(src_name: str, src: str, d, catalog) -> str:
     return "\n".join(out)
 
 
+def _output_rejection(path: Path) -> str | None:
+    """Why an existing output path must not be replaced, or None.
+
+    A directory or a special file (FIFO, socket, device) at the
+    output path is a usage/IO error, never something the atomic
+    replace may silently destroy (compiler116 residual A: -o on a
+    directory used to surface as internal error exit 3, and -o on
+    a FIFO/device was silently replaced).  A symbolic link is not
+    rejected: os.replace replaces the link itself, which is the
+    established behavior for links to directories and dangling
+    links.  A missing path, and any lstat failure (parent is a
+    regular file, name too long, ...), is left to the write
+    itself, whose OSError the caller maps to exit 2.
+    """
+    try:
+        mode = os.lstat(path).st_mode
+    except OSError:
+        return None
+    if stat.S_ISLNK(mode) or stat.S_ISREG(mode):
+        return None
+    if stat.S_ISDIR(mode):
+        return f"output path is a directory: {path}"
+    return f"output path is not a regular file: {path}"
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), suffix=".tmp")
@@ -197,6 +224,17 @@ def _atomic_write(path: Path, data: bytes) -> None:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
         os.chmod(tmp, 0o644)
+        # Re-check just before the replace: the path may have
+        # become a directory/special file since the caller's
+        # pre-check (the Modify route writes inside modify_proto
+        # and has no such hook; see the compiler116 report).
+        rejection = _output_rejection(path)
+        if rejection is not None:
+            raise OSError(errno.EISDIR
+                          if os.path.isdir(path)
+                          and not os.path.islink(path)
+                          else errno.EINVAL,
+                          rejection, str(path))
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -418,6 +456,13 @@ def main(argv: list[str] | None = None) -> int:
             return usage_error("output must differ from the outline "
                                "input (outline input is never "
                                "overwritten)")
+        # Existing directory / special file as output: usage/IO
+        # error before compiling (exit 2, not internal error 3).
+        # --check / --list-references never reach here (out_path
+        # is None), so they keep ignoring -o.
+        rejection = _output_rejection(out_path)
+        if rejection is not None:
+            return usage_error(rejection)
 
     for p in (str(PATCHED), str(MODIFY)):
         if p not in sys.path:
@@ -556,6 +601,18 @@ def main(argv: list[str] | None = None) -> int:
                                target_gids=target_gids)),
                     file=sys.stderr)
             return emit(1)
+        if isinstance(e, OSError):
+            # Write-time IO failure (race with the pre-check,
+            # permission, capacity, name length, parent is a
+            # regular file, ...): usage/IO error exit 2 per the
+            # exit-code contract, not internal error exit 3.
+            # TH-coded errors were handled above, so an OSError
+            # carrying a TH code keeps its diagnostic exit 1.
+            summary["error"] = f"I/O error: {e}"
+            if args.format == "text":
+                print(f"truesharp: error: {summary['error']}",
+                      file=sys.stderr)
+            return emit(2)
         if args.verbose:
             raise
         summary["error"] = f"internal error: {type(e).__name__}: {e}"

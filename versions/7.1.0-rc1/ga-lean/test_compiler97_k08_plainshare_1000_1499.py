@@ -42,7 +42,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = "69f360fcacf1af1d1de0e5c5a9de66bdc1875bc81362df4f1282e8937c48ef9c"
+SPEC_SHA256 = "6c5b16c5a956dd515c648230fe5574f0ef720657d5fd5c6ff9d81af9d63e2141"
 # compiler96 classification transcribed, index 0..553:
 # A affirmative duty, P prohibitive duty, M composite duty,
 # . non-duty (definition/explanation/undecidable)

@@ -316,9 +316,13 @@ def main() -> int:
              glyph(PRE + 'if (fv().AlignToGrid()) { }'), 'TH107'),
             ('if (1).Align',
              glyph(PRE + 'if ((1).AlignToGrid()) { }'), 'TH059'),
+            # compiler116 追随: void 結果への連鎖は void 式として
+            # 型付けされるため、比較は単独 void 比較と同じ
+            # TH023 (3.4) で、従来の TH104 は連鎖残余が
+            # 型付けから漏れた化けだった
             ('比較 fv().Align',
              glyph(PRE + 'var y: bool = fv().AlignToGrid() == '
-                         'true;'), 'TH104'),
+                         'true;'), 'TH023'),
             ('compute val fv().ShiftX',
              compute(PRE + 'val y = fv().ShiftX(1.px);'),
              'TH104')):

@@ -2191,3 +2191,36 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler115.md`
   のとおり残る。serif系TH067は緩和していない。
+
+
+## compiler116 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler116-draft.zip`
+- サイズ: 12,591,793バイト、エントリ1256件
+  （収録1255件＋`MANIFEST.sha256`）
+- SHA-256:
+  `49f62cc76a8b55c68ee6a6a0f10575806c875fd7378f8df94b94d21088ae032f`
+- MANIFEST照合: 1255/1255一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler116.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百十四弾（compiler116）の統合終了時点の作業場。
+  K05A CLI出力先IOエラーの終了コード化けの
+  exit 2への是正（53/53、旧期待追随なし）、
+  K05B 幾何メソッド連鎖呼出の黙った脱落の素通りの
+  `TH014` 等への是正（112/112、旧期待追随1件のみ）、
+  K08 共有なし層の裁定継続
+  （plain L8[8800:13200] 4,400ペア、計4,400ペア、
+  いずれもC0／T0／H0。確定矛盾・
+  緊張0件は各裁定範囲内のみ、義務矛盾不在未証明）。
+  統合回帰433スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler116.md`
+  のとおり残る。serif系TH067は緩和していない。
