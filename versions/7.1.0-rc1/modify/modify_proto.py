@@ -39,7 +39,8 @@ from fontTools.ttLib.tables.C_O_L_R_ import (
 from fontTools.ttLib.tables.C_P_A_L_ import (
     Color as _CpalColor, table_C_P_A_L_)
 from fontTools.ttLib.tables._f_v_a_r import (
-    Axis as _FvarAxis, table__f_v_a_r)
+    Axis as _FvarAxis, NamedInstance as _FvarNamedInstance,
+    table__f_v_a_r)
 from fontTools.ttLib.tables._g_l_y_f import (
     Glyph, GlyphComponent, GlyphCoordinates)
 from fontTools.ttLib.tables._k_e_r_n import (
@@ -1772,6 +1773,329 @@ def _check_name_record_compile(font: TTFont) -> None:
                     break
 
 
+def _check_container_overrides(font: TTFont, tag: str,
+                               table) -> None:
+    """cmap・kern・name 配下の列・辞書サブクラス上書きを
+    TH070 で止める (compiler126 系統A)。
+
+    compiler115・117・119・120・125 残FAIL「他の列・辞書
+    サブクラス上書き (cmap の tables 列・cmap 辞書・
+    kernTables 列・kernTable 辞書・names 列等)」を是正
+    する。判定はこれらの列・辞書を反復・件数・items 等で
+    走査し、保存段 (各テーブル compile) は tables・names
+    の sort・件数・反復、cmap 辞書の keys・values・
+    __getitem__・__contains__、kernTables の件数・反復、
+    kernTable の件数・items を読み、ソース経路は最良
+    cmap 辞書の __iter__・__len__・get・__contains__・
+    __bool__ でも決まる。実測 (是正前、3グリフ合成
+    フォントの展開済み構築形。kern は形式0ペア
+    (H, A)=-50 を付けた): 反復では正常な列を見せ素の値が
+    空列である tables・kernTables・names の __iter__
+    サブクラス、sort で列を消す tables・names、件数だけ
+    正常に見せる __len__ サブクラスは全入口
+    (plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) を受理し、
+    保存・再読込でサブテーブル・レコードが消えるか
+    ヘッダ件数と実体が合わず未捕捉 struct.error となった。
+    cmap 辞書は items では正常な対応を見せ素の値が
+    A/H 入替である形、values・__getitem__ を化けさせる
+    形、items・sort のインスタンス影、列・辞書の
+    __getattribute__ で sort・items を化けさせる形、
+    サブテーブル自体の cmap 記述子も全入口受理・保存
+    内容乖離となった。kernTable は items の影・クラス
+    属性の辞書の items 上書きで値が -50 から -999 へ
+    化け、クラス属性の names・kernTables 列の __iter__
+    上書きも保存内容乖離・未捕捉例外となった。形式14の
+    uvsDict も keys 上書きで保存時未捕捉 KeyError、
+    __getitem__・項目列 __iter__ 上書きで保存内容が
+    化けた。判定で対象のメソッド・記述子を呼ぶと任意
+    コード実行と副作用が起き、1回の戻り値では次回一致
+    も証明できないため、呼ばずに基底列・辞書そのものの
+    振る舞い (上書きなし) であることだけを確かめる。
+    実在フォントのこれらの列・辞書は素の list・dict
+    であるため (システムフォントで実測、報告参照)、
+    誤拒否なしに閉じられる。
+
+    境界: 実体化済みで正規クラス (cmap は
+    table__c_m_a_p、kern は table__k_e_r_n、name は
+    table__n_a_m_e) の実体だけを対象とする
+    (DefaultTable 生バイト列形・タグと対応しない正規
+    クラスの配置は既存受理を維持する)。tables・names
+    列は __iter__・__len__・sort、kernTables 列
+    (tuple 形を含む) は __iter__・__len__、cmap 辞書は
+    items・keys・values・get・__iter__・__len__・
+    __getitem__・__contains__ と基底にない __bool__ の
+    追加、uvsDict は items・keys・__getitem__ とその
+    項目列の __iter__、kernTable 辞書は items・__len__
+    について、インスタンス影がなくクラスの各メソッドが
+    基底列・辞書のもの (同一オブジェクト) で、属性取得
+    (__getattribute__/__getattr__) の上書きがないことを
+    既存コード TH070 (新規診断なし) で確かめる。素の
+    値が空でも上書きが有無・内容を捏造し得るため除か
+    ない。クラス属性の列・辞書 (names・kernTables・
+    kernTable の既存受理形と、compile・ソース経路が
+    getattr で読む cmap・uvsDict・tables) も対象とし、
+    本判定を迂回する cmap・uvsDict のクラス記述子と、
+    生データ形で判定が見ないクラス属性だけの cmap も
+    同じ文面で止める (tables・kernTables・names・
+    kernTable の記述子は compiler117・119・120 が既に
+    止める)。判定は _check_table_entities 内で cmap
+    補助・サブテーブル、kern サブテーブル、name
+    レコードの既存判定の直後に全入口 (open_input・
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) で行い、
+    部分変更前に止める。未実体化の lazy 入力は対象
+    テーブルを実体化せず判定を省く (ファイル由来の
+    列・辞書に Python 上書きは生じない)。生データ形の
+    サブテーブル (data と cmap 辞書の併存を含む)・未知
+    形式 kern サブテーブル・列/辞書でない形・形式と
+    クラスの不一致・欄欠落は既存判定の文面・優先順を
+    保つためここでは除く。上書きのないサブクラス・
+    同一メソッドのクラス再代入・素のクラス属性の列・
+    辞書・共有辞書・余分属性・stub 形・対象限定入口
+    (extract_outline・cap_height_ref 等) の既存受理は
+    維持する。判定・保存経路で呼ばれないメソッド
+    (tables・names・kernTables の __getitem__・
+    __bool__・__contains__・__reversed__・append 等、
+    kernTables の sort、kernTable の keys・values・
+    get・__iter__・__contains__・__bool__・copy、
+    cmap 辞書の copy・pop 等) の上書き、uvsDict 項目
+    対自体の上書き、要素 (キー・値) のサブクラス
+    上書き、出自・__class__ まで偽る差し替え等の判定
+    材料自体を偽るものは残FAILとする。正常入力バイト
+    は不変である。
+    """
+    if not isinstance(font, TTFont):
+        return            # stub 形は既存境界を維持する
+    canonical = {"cmap": table__c_m_a_p,
+                 "kern": table__k_e_r_n,
+                 "name": table__n_a_m_e}[tag]
+    if not isinstance(table, canonical):
+        return            # 生バイト列形等は既存判定へ委ねる
+    try:
+        fields = object.__getattribute__(table, "__dict__")
+    except AttributeError:
+        return            # 形不正は既存判定へ委ねる
+    if type(fields) is not dict:
+        return            # 辞書差し替えは既存判定で止まる
+
+    def check_container(label, obj, bases, methods):
+        base = next(cls for cls in type(obj).__mro__
+                    if cls in bases)
+        if type(obj) is base:
+            return        # 正規の列・辞書そのもの
+        if type(obj).__getattribute__ \
+                is not base.__getattribute__ \
+                or any("__getattr__" in vars(cls)
+                       for cls in type(obj).__mro__
+                       if cls not in bases + (object,)):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+        try:
+            obj_fields = object.__getattribute__(
+                obj, "__dict__")
+        except AttributeError:
+            obj_fields = None
+        for method in methods:
+            if isinstance(obj_fields, dict) \
+                    and dict.__contains__(obj_fields, method):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされて"
+                    "おり保存内容が定まらない")
+            if method == "__bool__":
+                # 基底列・辞書に __bool__ はなく、真理値は
+                # __len__ で決まる。追加はその決定を化け
+                # させる。
+                if any(method in vars(cls)
+                       for cls in type(obj).__mro__
+                       if cls not in bases + (object,)):
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の {method} が上書きされて"
+                        "おり保存内容が定まらない")
+                continue
+            actual_owner = next(
+                (cls for cls in type(obj).__mro__
+                 if method in vars(cls)), None)
+            if actual_owner is None or vars(
+                    actual_owner)[method] is not vars(
+                    base)[method]:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされて"
+                    "おり保存内容が定まらない")
+
+    def field_value(label, obj, field):
+        """記述子を呼ばず素の欄値を返す (present, value)。
+
+        クラス記述子は判定が読む素の値と保存・ソース経路
+        が getattr で読む値を乖離させるため止める。素の
+        クラス属性は compile も getattr で読むため対象
+        として返す。
+        """
+        # データ記述子はインスタンス辞書より優先して
+        # 読まれるため、辞書の値より先に確かめる。
+        plain = None
+        has_plain = False
+        for cls in type(obj).__mro__:
+            if field in vars(cls):
+                value = vars(cls)[field]
+                if hasattr(value, "__get__") and not isinstance(
+                        value, types.FunctionType):
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の {field} が上書きされて"
+                        "おり保存内容が定まらない")
+                plain = value
+                has_plain = True
+                break
+        try:
+            obj_fields = object.__getattribute__(
+                obj, "__dict__")
+        except AttributeError:
+            obj_fields = None
+        if isinstance(obj_fields, dict) \
+                and dict.__contains__(obj_fields, field):
+            return True, dict.get(obj_fields, field)
+        if has_plain:
+            return True, plain
+        return False, None
+
+    def sequence_items(obj):
+        base = list if isinstance(obj, list) else tuple
+        return [base.__getitem__(obj, index)
+                for index in range(base.__len__(obj))]
+
+    if tag == "cmap":
+        present, subtables = field_value(
+            "テーブル cmap", table, "tables")
+        if not present or not isinstance(subtables, list):
+            return        # 列でない形は既存判定へ委ねる
+        check_container("テーブル cmap 配下 tables",
+                        subtables, (list,),
+                        ("__iter__", "__len__", "sort"))
+        for index, subtable in enumerate(
+                sequence_items(subtables)):
+            try:
+                sub_fields = object.__getattribute__(
+                    subtable, "__dict__")
+            except AttributeError:
+                continue  # 形不正は既存判定へ委ねる
+            if not isinstance(sub_fields, dict):
+                continue
+            fmt = dict.get(sub_fields, "format")
+            if isinstance(fmt, bool) \
+                    or not isinstance(fmt, int) \
+                    or fmt not in cmap_classes \
+                    or not isinstance(subtable,
+                                      cmap_classes[fmt]):
+                continue  # 形式不正・不一致は既存判定へ
+            label = f"cmap サブテーブル{index} 形式{fmt}"
+            # cmap 記述子は生データ形でもソース経路・
+            # compile が getattr で呼ぶため、形によらず
+            # 止める (field_value が送出する)。
+            cmap_present, cmap = field_value(
+                label, subtable, "cmap")
+            data = dict.get(sub_fields, "data")
+            if isinstance(data, (bytes, bytearray)):
+                data_len = (bytes.__len__(data)
+                            if isinstance(data, bytes)
+                            else bytearray.__len__(data))
+                expanded = data_len == 0
+                raw = data_len > 0
+            else:
+                expanded = data is None
+                raw = False
+            if not expanded and not raw:
+                continue  # data 欠落・形不正は既存判定へ
+            if raw and cmap_present \
+                    and not dict.__contains__(
+                        sub_fields, "cmap"):
+                # 生データ形では判定は data だけを見るが、
+                # compile・ソース経路はクラス属性の cmap
+                # を getattr で読むため、素の辞書でも判定
+                # 内容と保存・決定内容が乖離する。
+                raise ModifyError(
+                    TH070,
+                    f"{label} の cmap が上書きされており"
+                    "保存内容が定まらない")
+            if cmap_present and isinstance(cmap, dict) \
+                    and expanded:
+                # 展開形の cmap 辞書が対象。生データと
+                # 辞書の併存は既存文面へ委ねる。
+                check_container(
+                    f"{label} 配下 cmap", cmap, (dict,),
+                    ("items", "keys", "values", "get",
+                     "__iter__", "__len__", "__getitem__",
+                     "__contains__", "__bool__"))
+            if fmt == 14 and expanded:
+                uvs_present, uvs = field_value(
+                    label, subtable, "uvsDict")
+                if uvs_present and isinstance(uvs, dict):
+                    uvs_label = f"{label} 配下 uvsDict"
+                    check_container(
+                        uvs_label, uvs, (dict,),
+                        ("items", "keys", "__getitem__"))
+                    for selector in dict.__iter__(uvs):
+                        entries = dict.__getitem__(
+                            uvs, selector)
+                        if isinstance(entries,
+                                      (list, tuple)):
+                            check_container(
+                                f"{uvs_label}[{selector!r}]",
+                                entries, (list, tuple),
+                                ("__iter__",))
+        return
+    if tag == "kern":
+        present, kern_tables = field_value(
+            "テーブル kern", table, "kernTables")
+        if not present or not isinstance(
+                kern_tables, (list, tuple)):
+            return        # 列でない形は既存判定へ委ねる
+        check_container("テーブル kern 配下 kernTables",
+                        kern_tables, (list, tuple),
+                        ("__iter__", "__len__"))
+        for index, subtable in enumerate(
+                sequence_items(kern_tables)):
+            try:
+                sub_fields = object.__getattribute__(
+                    subtable, "__dict__")
+            except AttributeError:
+                continue  # 形不正は既存判定へ委ねる
+            if not isinstance(sub_fields, dict):
+                continue
+            if dict.__contains__(sub_fields, "format"):
+                fmt = dict.get(sub_fields, "format")
+            else:
+                fmt = next(
+                    (vars(cls)["format"]
+                     for cls in type(subtable).__mro__
+                     if "format" in vars(cls)
+                     and not hasattr(vars(cls)["format"],
+                                     "__get__")), None)
+            if fmt != 0 or not isinstance(
+                    subtable, KernTable_format_0):
+                continue  # 未知形式・不一致は既存判定へ
+            label = f"kern サブテーブル{index} 形式0"
+            present, kern_table = field_value(
+                label, subtable, "kernTable")
+            if present and isinstance(kern_table, dict):
+                check_container(
+                    f"{label} 配下 kernTable", kern_table,
+                    (dict,), ("items", "__len__"))
+        return
+    # name
+    present, names = field_value(
+        "テーブル name", table, "names")
+    if not present or not isinstance(names, list):
+        return            # 列でない形・欠落は既存判定へ
+    check_container("テーブル name 配下 names", names,
+                    (list,), ("__iter__", "__len__", "sort"))
+
+
 def _check_layout_table_internals(tag: str, table,
                                   root_value=None,
                                   has_root=False,
@@ -2485,8 +2809,10 @@ def _check_avar_colr_cpal_internals(font: TTFont, tag: str,
     クラス再代入・素のクラス属性の欄・共有部品・
     余分属性・呼ばれないメソッドの影・stub 形・
     対象限定入口の既存受理は維持する。fvar がない
-    avar・fvar 自体の内部部品 (avar 経路で読む axes
-    以外)・欄の値の型/範囲・部品位置の構造不正・
+    正規 avar と fvar 自体の内部部品は compiler126
+    系統Dで同じ境界に寄せた (詳細は
+    _check_fvar_internals)。欄の値の型/範囲・部品位置の
+    構造不正・
     str・float 等のサブクラス上書き・出自まで偽る
     差し替え等の判定材料自体を偽るもの、上記以外の
     テーブル内部部品は残FAILとする。正常入力バイトは
@@ -2654,6 +2980,32 @@ def _check_avar_colr_cpal_internals(font: TTFont, tag: str,
         _present, major = field_value(
             label, table, "majorVersion")
         field_value(label, table, "minorVersion")
+        # compiler126 系統D: avar compile は最初に
+        # ttFont["fvar"].axes を読むため、fvar が実体化済み
+        # テーブルにも reader にもない正規 avar は保存時に
+        # 未捕捉 KeyError となる (実測は
+        # _check_fvar_internals 参照)。reader にある lazy
+        # fvar は compile が実体化するため present とし、
+        # ここでは実体化しない。fvar 実体が None・生保持形・
+        # 対応しない正規クラスの配置は既存判定・既存受理へ
+        # 委ねるため、タグ自体の不在だけを止める。生保持形
+        # avar は本関数冒頭で除かれており compile が fvar を
+        # 読まないため対象外である。
+        tables0 = getattr(font, "tables", None)
+        if isinstance(tables0, dict) \
+                and not dict.__contains__(tables0, "fvar"):
+            try:
+                reader = object.__getattribute__(font, "reader")
+            except AttributeError:
+                reader = None
+            reader_tables = getattr(reader, "tables", None)
+            if not (isinstance(reader_tables, dict)
+                    and dict.__contains__(reader_tables,
+                                          "fvar")):
+                raise ModifyError(
+                    TH070,
+                    "テーブル avar はあるが対の fvar テーブルが"
+                    "なく構造として読めない")
         # compile が軸タグを読む実体化済み fvar の axes。
         # lazy・生バイト列形の fvar は実体化しない。
         tables = getattr(font, "tables", None)
@@ -2838,6 +3190,268 @@ def _check_avar_colr_cpal_internals(font: TTFont, tag: str,
                 "なく構造として読めない")
         check_container(field_label, value, (list, tuple),
                         ("__iter__", "__len__"))
+
+
+def _check_fvar_internals(font: TTFont, table) -> None:
+    """fvar 配下の内部部品の compile 上書き・構築形と、
+    fvar がない avar を TH070 で止める
+    (compiler126 系統D)。
+
+    compiler125 残FAIL「fvar の instances 等の他内部部品
+    compile 上書き、fvar がない avar」を是正する。fvar
+    compile は axes・instances を len・反復で読み、各
+    Axis の compile と axisTag、各 NamedInstance の
+    postscriptNameID と compile (coordinates[軸タグ] を
+    読む) を呼ぶ。実測 (是正前、3グリフ合成フォントへ
+    付けた展開済み構築形): NamedInstance・Axis の
+    compile インスタンス影 (座標 700→100・maxValue
+    900→100 へ書き換える)・例外を投げる compile 影、
+    axes・instances 列の __iter__ 上書き (空列を見せる)、
+    coordinates 辞書の __getitem__ 上書き、compile を
+    持つ duck NamedInstance、Axis・NamedInstance の欄
+    プロパティ、fvar の axes プロパティは
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、保存・再読込で内容が化けるか保存時に
+    未捕捉例外となった (open_input は fvar・avar 自体を
+    既存 TH070 で止める)。fvar がない正規 avar
+    (segments 欠落形を含む) も全入口を受理し、保存時に
+    avar compile が ttFont["fvar"] で未捕捉 KeyError と
+    なった。判定で対象のメソッド・記述子を呼ぶと任意
+    コード実行と副作用が起き、1回の戻り値では次回一致も
+    証明できないため、呼ばずに fontTools の正規クラス
+    そのものの振る舞い (上書きなし) であることだけを
+    確かめる。実在フォントの部品は正規クラスそのもの・
+    列/辞書は素の list/dict であるため、誤拒否なしに
+    閉じられる (システムフォント1,845件に fvar・avar
+    保有は無く、合成正常形の保存・再読込で確認した。
+    報告参照)。
+
+    境界: 実体化済みで正規クラス (table__f_v_a_r) の
+    実体だけを対象とする (DefaultTable 生バイト列形・
+    タグと対応しない正規クラスの配置は既存受理を
+    維持する)。axes・instances のクラス記述子、列で
+    ない構築形と __iter__・__len__ 上書き、各要素が
+    Axis・NamedInstance でない duck 構築形、要素の
+    属性取得の上書き、compile のインスタンス影・
+    サブクラス上書き (同一関数の再代入は除く)、
+    compile が読む欄 (Axis の axisTag・minValue・
+    defaultValue・maxValue・flags・axisNameID、
+    NamedInstance の subfamilyNameID・flags・
+    postscriptNameID・coordinates) のクラス記述子、
+    coordinates が辞書でない構築形と __getitem__
+    上書きを確かめる。列・辞書は保存段が呼ぶメソッドの
+    上書き・影と属性取得の上書きがないことを確かめる。
+    fvar がない avar は _check_avar_colr_cpal_internals
+    側で、実体化済みテーブルにも reader にも fvar
+    タグがない正規 avar だけを同じ TH070 で止める
+    (reader にある lazy fvar は実体化せず present と
+    し、生保持形 avar・fvar 実体 None・生保持形 fvar・
+    対応しない正規クラスの配置は既存判定・既存受理へ
+    委ねる)。判定は _check_table_entities 内で
+    テーブル compile 判定の直後に全入口 (open_input・
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) で行い、
+    部分変更前に止める。未実体化の lazy 入力は
+    実体化せず判定を省く。生バイト列形・欄欠落
+    (axes・instances・coordinates・要素の欄等。
+    compiler125 の欄欠落の既存受理と同じ境界)・
+    上書きのないサブクラス・同一関数のクラス再代入・
+    素のクラス属性の欄・tuple 列・共有部品・余分属性・
+    呼ばれないメソッド (decompile・toXML・列の
+    __getitem__・coordinates の items 等) の上書き・
+    stub 形・対象限定入口の既存受理は維持する。
+    欄の値の型/範囲・coordinates の軸キー欠落等の
+    部品位置の構造不正・str・float 等のサブクラス
+    上書き・出自まで偽る差し替え等の判定材料自体を
+    偽るもの、上記以外のテーブル内部部品は残FAILと
+    する。正常入力バイトは不変である。
+    """
+    if not isinstance(table, table__f_v_a_r):
+        return            # 生バイト列形等は既存判定へ委ねる
+    try:
+        fields = object.__getattribute__(table, "__dict__")
+    except AttributeError:
+        return
+    if type(fields) is not dict:
+        return            # 辞書差し替えは既存判定で止まる
+
+    def field_value(label, obj, field):
+        """記述子を呼ばず素の欄値を返す (present, value)。"""
+        try:
+            obj_fields = object.__getattribute__(obj, "__dict__")
+        except AttributeError:
+            obj_fields = None
+        if isinstance(obj_fields, dict) \
+                and dict.__contains__(obj_fields, field):
+            return True, dict.get(obj_fields, field)
+        for cls in type(obj).__mro__:
+            if field in vars(cls):
+                value = vars(cls)[field]
+                if hasattr(value, "__get__") and not isinstance(
+                        value, types.FunctionType):
+                    raise ModifyError(
+                        TH070,
+                        f"{label} の {field} が上書きされて"
+                        "おり保存内容が定まらない")
+                return True, value
+        return False, None
+
+    def check_compile(label, obj, canonical_cls):
+        try:
+            obj_fields = object.__getattribute__(obj, "__dict__")
+        except AttributeError:
+            obj_fields = None
+        if isinstance(obj_fields, dict) \
+                and dict.__contains__(obj_fields, "compile"):
+            raise ModifyError(
+                TH070,
+                f"{label} の compile が上書きされており"
+                "保存内容が定まらない")
+        expected = vars(canonical_cls)["compile"]
+        actual_owner = next(
+            (c for c in type(obj).__mro__
+             if "compile" in vars(c)), None)
+        if actual_owner is None \
+                or vars(actual_owner)["compile"] is not expected \
+                or getattr(expected, "__module__", None) \
+                != canonical_cls.__module__ \
+                or getattr(expected, "__qualname__", None) \
+                != canonical_cls.__qualname__ + ".compile":
+            raise ModifyError(
+                TH070,
+                f"{label} の compile が上書きされており"
+                "保存内容が定まらない")
+
+    def check_container(label, obj, bases, methods):
+        base = next(cls for cls in type(obj).__mro__
+                    if cls in bases)
+        if type(obj) is base:
+            return        # 正規の列・辞書そのもの
+        if type(obj).__getattribute__ \
+                is not base.__getattribute__ \
+                or any("__getattr__" in vars(cls)
+                       for cls in type(obj).__mro__
+                       if cls not in bases + (object,)):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+        try:
+            obj_fields = object.__getattribute__(obj, "__dict__")
+        except AttributeError:
+            obj_fields = None
+        for method in methods:
+            if isinstance(obj_fields, dict) \
+                    and dict.__contains__(obj_fields, method):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされて"
+                    "おり保存内容が定まらない")
+            actual_owner = next(
+                (cls for cls in type(obj).__mro__
+                 if method in vars(cls)), None)
+            if actual_owner is None or vars(
+                    actual_owner)[method] is not vars(
+                    base)[method]:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされて"
+                    "おり保存内容が定まらない")
+
+    def check_plain_object(label, obj):
+        try:
+            obj_fields = object.__getattribute__(obj, "__dict__")
+        except AttributeError:
+            obj_fields = None
+        if type(obj_fields) is not dict:
+            raise ModifyError(
+                TH070,
+                f"{label} の実体が対応する内部部品でなく"
+                "構造として読めない")
+        if type(obj).__getattribute__ \
+                is not object.__getattribute__ \
+                or dict.__contains__(obj_fields,
+                                     "__getattribute__") \
+                or dict.__contains__(obj_fields, "__getattr__") \
+                or any("__getattr__" in vars(cls)
+                       for cls in type(obj).__mro__
+                       if not cls.__module__.startswith(
+                           "fontTools.")):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+
+    def sequence_items(obj):
+        base = list if isinstance(obj, list) else tuple
+        return [base.__getitem__(obj, index)
+                for index in range(base.__len__(obj))]
+
+    label = "テーブル fvar"
+    present, axes = field_value(label, table, "axes")
+    if present:
+        axes_label = f"{label} 配下 axes"
+        if not isinstance(axes, (list, tuple)):
+            raise ModifyError(
+                TH070,
+                f"{axes_label} の実体が対応する内部部品で"
+                "なく構造として読めない")
+        # compile は len(axes) と反復で軸を読む。
+        check_container(axes_label, axes, (list, tuple),
+                        ("__iter__", "__len__"))
+        for index, axis in enumerate(sequence_items(axes)):
+            axis_label = f"{axes_label}[{index}]"
+            if not isinstance(axis, _FvarAxis):
+                raise ModifyError(
+                    TH070,
+                    f"{axis_label} の実体が対応する内部部品で"
+                    "なく構造として読めない")
+            check_plain_object(axis_label, axis)
+            check_compile(axis_label, axis, _FvarAxis)
+            for field in ("axisTag", "minValue",
+                          "defaultValue", "maxValue", "flags",
+                          "axisNameID"):
+                field_value(axis_label, axis, field)
+    present, instances = field_value(label, table, "instances")
+    if present:
+        instances_label = f"{label} 配下 instances"
+        if not isinstance(instances, (list, tuple)):
+            raise ModifyError(
+                TH070,
+                f"{instances_label} の実体が対応する内部"
+                "部品でなく構造として読めない")
+        # compile は len(instances)・反復と各要素の
+        # postscriptNameID・compile を読む。
+        check_container(instances_label, instances,
+                        (list, tuple), ("__iter__", "__len__"))
+        for index, instance in enumerate(
+                sequence_items(instances)):
+            inst_label = f"{instances_label}[{index}]"
+            if not isinstance(instance, _FvarNamedInstance):
+                raise ModifyError(
+                    TH070,
+                    f"{inst_label} の実体が対応する内部部品で"
+                    "なく構造として読めない")
+            check_plain_object(inst_label, instance)
+            check_compile(inst_label, instance,
+                          _FvarNamedInstance)
+            for field in ("subfamilyNameID", "flags",
+                          "postscriptNameID"):
+                field_value(inst_label, instance, field)
+            present, coordinates = field_value(
+                inst_label, instance, "coordinates")
+            if present:
+                coord_label = f"{inst_label} 配下 coordinates"
+                if not isinstance(coordinates, dict):
+                    raise ModifyError(
+                        TH070,
+                        f"{coord_label} の実体が対応する内部"
+                        "部品でなく構造として読めない")
+                # NamedInstance.compile は
+                # coordinates[軸タグ] だけを読む。
+                check_container(coord_label, coordinates,
+                                (dict,), ("__getitem__",))
 
 
 def _check_table_entities(font: TTFont) -> None:
@@ -3097,6 +3711,28 @@ def _check_table_entities(font: TTFont) -> None:
     テーブル内部部品、未知版 OS/2 の生バイト保持、
     判定・保存経路で呼ばれないメソッドの上書き、
     出自まで偽る差し替えは残FAILとする。
+
+    compiler126 系統D: その残FAILのうち、fvar 配下の
+    内部部品 (axes・instances・Axis・NamedInstance・
+    coordinates) の compile・欄記述子・列/辞書上書き・
+    構築形と、fvar がない正規 avar を
+    _check_fvar_internals と avar 判定側で同じ境界に
+    寄せた (詳細は同関数)。実測 (是正前) では全入口
+    受理され、保存内容乖離か保存時未捕捉例外となった。
+    判定では対象を呼ばず、lazy な fvar は実体化しない。
+    他のテーブル内部部品、未知版 OS/2 の生バイト保持、
+    判定・保存経路で呼ばれないメソッドの上書き、
+    出自まで偽る差し替えは残FAILとする。
+
+    compiler126 系統A: その残FAILのうち、cmap の
+    tables 列・cmap 辞書 (形式14の uvsDict を含む)・
+    kernTables 列・kernTable 辞書・names 列の
+    サブクラス上書きを _check_container_overrides で
+    同じ境界に寄せた (詳細は同関数)。実測 (是正前) では
+    全入口受理され、保存内容乖離か保存時未捕捉例外と
+    なった。判定では対象のメソッド・記述子を呼ばない。
+    判定・保存経路で呼ばれないメソッドの上書き、
+    出自まで偽る差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -3155,6 +3791,13 @@ def _check_table_entities(font: TTFont) -> None:
             # 判定では対象のメソッド・記述子を呼ばない
             # (判定本体は _check_avar_colr_cpal_internals)。
             _check_avar_colr_cpal_internals(font, tag, table)
+        if tag == "fvar":
+            # compiler126 系統D: fvar 配下の内部部品の
+            # compile・欄記述子・列/辞書上書き・構築形も
+            # TH070 とする。判定では対象のメソッド・記述子を
+            # 呼ばない (判定本体は _check_fvar_internals。
+            # fvar がない avar は avar 側で同じ境界)。
+            _check_fvar_internals(font, table)
         if tag == "cmap":
             # compiler117: cmap テーブル自体の補助メソッド・
             # tables/tableVersion 記述子の上書きも TH070 と
@@ -3166,18 +3809,34 @@ def _check_table_entities(font: TTFont) -> None:
             # 対象の compile 等を呼ばない (判定本体は
             # _check_cmap_subtable_compile)。
             _check_cmap_subtable_compile(font)
+            # compiler126 系統A: tables 列・cmap 辞書
+            # (uvsDict を含む) のサブクラス上書きも TH070
+            # とする。判定では対象のメソッド・記述子を
+            # 呼ばない (判定本体は
+            # _check_container_overrides)。
+            _check_container_overrides(font, tag, table)
         if tag == "kern":
             # compiler119: kern サブテーブルの compile
             # 上書き・構築形も TH070 とする。判定では対象の
             # compile を呼ばない (判定本体は
             # _check_kern_subtable_compile)。
             _check_kern_subtable_compile(font)
+            # compiler126 系統A: kernTables 列・kernTable
+            # 辞書のサブクラス上書きも TH070 とする。
+            # 判定では対象のメソッド・記述子を呼ばない
+            # (判定本体は _check_container_overrides)。
+            _check_container_overrides(font, tag, table)
         if tag == "name":
             # compiler120: name レコードの toBytes 等の
             # 上書き・構築形も TH070 とする。判定では対象の
             # メソッド・記述子を呼ばない (判定本体は
             # _check_name_record_compile)。
             _check_name_record_compile(font)
+            # compiler126 系統A: names 列のサブクラス
+            # 上書きも TH070 とする。判定では対象の
+            # メソッド・記述子を呼ばない (判定本体は
+            # _check_container_overrides)。
+            _check_container_overrides(font, tag, table)
         if tag == "glyf":
             # compiler113・114・121・122: グリフ実体と複合
             # コンポーネント・単純グリフ座標列の compile・

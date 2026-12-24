@@ -6258,6 +6258,81 @@ class Compiler:
                 out.append((v, ty, c))
             return out
         def primary():
+            # Postfix continuation on a completed primary in a
+            # ConstExpr context (compiler126 residual B): a
+            # scalar result (literal, ppem, Tokens.<name>,
+            # arr.length, a tape element, a scalar fn result, a
+            # parenthesized scalar) called / indexed / given a
+            # member is the internal error TH065 (5.5.3) /
+            # TH066 (3.3) / TH059 (3.3), outranking the
+            # constancy violation (3.4.3), as in a value
+            # context.  Leaving the continuation unconsumed
+            # turned Tokens.W() / 1.Foo / arr.length.Foo into
+            # the leftover TH001 (tokens/metrics/kerning/
+            # compose/stab/when/Contour/raw_pt) or, in a tape
+            # length, TH044.  A parenthesized geometric /
+            # TokenRef alias is the same shape ((e)() was
+            # TH044 in a tape length, e() TH065): a call is
+            # TH065, an index TH066, a legitimate member chain
+            # stays a dynamic handle ((vp).Outer), a geometric
+            # method call stays a dynamic void-form like the
+            # unparenthesized e.AlignToGrid(), and an
+            # inapplicable member is TH014.  A void fn result
+            # given a continuation is the void value use
+            # TH104.  A bare cast primary keeps its syntax
+            # TH001 (cast<int>(1).Foo), an unknown-typed
+            # primary keeps its existing diagnosis, and direct
+            # selector heads keep TH022 above.
+            _start = pos[0]
+            v, ty, c = primary_inner()
+            while peek() and peek().text in ('(', '.', '[') \
+                    and toks[_start].text != 'cast':
+                if base(ty) in KNOWN_TYPES:
+                    raise Bad({'(': 'TH065', '[': 'TH066',
+                               '.': 'TH059'}[peek().text])
+                if ty == 'void':
+                    raise Bad('TH104')
+                if ty not in GEO_TYPES:
+                    break
+                if peek().text == '(':
+                    raise Bad('TH065')
+                if peek().text == '[':
+                    raise Bad('TH066')
+                _base_end = pos[0]
+                members = []
+                while peek() and peek().text == '.':
+                    nxt(); mm = nxt()
+                    if mm:
+                        members.append(mm.text)
+                if peek() and peek().text == '(':
+                    eval_inner(arg_slices('(', ')'))
+                    if members and members[-1] in GEO_METHODS:
+                        v, ty, c = 0, None, False
+                        continue
+                    raise Bad('TH014')
+                _head = self._geo_alias_chain_head(
+                    toks[_start:_base_end])
+                _genv, _tenv = self._geo_env_at(
+                    _head.pos if _head else toks[_start].pos)
+                h, _err = self._chain_handle(
+                    ''.join(x.text
+                            for x in toks[_start:_base_end])
+                    + ''.join('.' + x for x in members),
+                    _genv, _tenv)
+                if h is None and _err is None:
+                    h, _err = self._apply_geo_members(
+                        self._handle(ty, ty, None,
+                                     _head.text if _head
+                                     else toks[_start].text,
+                                     'edge'),
+                        members)
+                if _err or h is None or h['kind'] in (
+                        'intermediate', 'token_candidate',
+                        'width'):
+                    raise Bad('TH014')
+                v, ty, c = 0, h['static'], False
+            return v, ty, c
+        def primary_inner():
             _start = pos[0]
             t = nxt()
             if t is None:

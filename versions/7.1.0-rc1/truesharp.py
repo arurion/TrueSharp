@@ -217,6 +217,43 @@ def _output_rejection(path: Path) -> str | None:
     return f"output path is not a regular file: {path}"
 
 
+def _huge_int_placeholder(value) -> str | None:
+    """Placeholder for an int too large to render, else None.
+
+    A config [[modify.glyphs]] gid written in hex/octal/binary
+    can parse yet exceed Python's int-string conversion limit,
+    so neither repr() (the Modify TH071 message) nor json.dumps
+    (the summary's config_glyphs echo) can render it
+    (compiler125 residual, compiler126).  Ordinary ints return
+    None and keep their exact existing rendering everywhere.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    try:
+        str(value)
+    except ValueError:
+        return f"<int with {value.bit_length()} bits>"
+    return None
+
+
+def _summary_config_glyphs(config_glyphs) -> list:
+    """config_glyphs as echoed in the JSON summary, never raising.
+
+    Only an unrenderable gid (see _huge_int_placeholder) is
+    replaced, by the same placeholder cli_config uses in config
+    error messages; the list passed to Modify is untouched, and
+    ordinary entries are echoed byte-for-byte as before.
+    """
+    echoed = []
+    for entry in config_glyphs:
+        placeholder = _huge_int_placeholder(entry.get("gid"))
+        if placeholder is None:
+            echoed.append(entry)
+        else:
+            echoed.append({**entry, "gid": placeholder})
+    return echoed
+
+
 def _summary_path(path: Path) -> str:
     """Resolved path for the JSON summary, never raising.
 
@@ -773,7 +810,8 @@ def main(argv: list[str] | None = None) -> int:
             if components:
                 summary["components"] = components
             if config_glyphs:
-                summary["config_glyphs"] = config_glyphs
+                summary["config_glyphs"] = \
+                    _summary_config_glyphs(config_glyphs)
             # Modify route writes the file itself (atomic in modify_proto).
             # For --check, generate into a temp file and discard it, so
             # validation is the real generation path, not a weaker check.
@@ -845,6 +883,39 @@ def main(argv: list[str] | None = None) -> int:
                                target_gids=target_gids)),
                     file=sys.stderr)
             return emit(1)
+        # A huge config gid reaches Modify's range check, but
+        # formatting its TH071 message (gid={gid!r}) raises
+        # ValueError from the int-string conversion limit before
+        # the diagnostic exists (compiler126).  That is the
+        # existing TH071 out-of-range diagnostic, not an internal
+        # error: report it exactly as an ordinary out-of-range
+        # gid, with the unrenderable value as a placeholder.
+        # Mapping here, rather than pre-checking the gid before
+        # compiling, keeps diagnostic precedence identical to an
+        # ordinary out-of-range gid (a corrupt input font's
+        # TH070 or a source diagnostic still comes first), and
+        # standalone acceptance of the inert config entry is
+        # untouched.  The first unrenderable gid is the one
+        # Modify reached: earlier entries resolved or raised
+        # their own TH-coded error above.
+        if profile == "modify" and isinstance(e, ValueError) \
+                and "integer string conversion" in str(e):
+            placeholder = next(
+                (p for entry in config_glyphs
+                 if (p := _huge_int_placeholder(
+                     entry.get("gid"))) is not None), None)
+            if placeholder is not None:
+                msg = f"gid={placeholder} が範囲外"
+                summary["diagnostics"].append(_diag_entry(
+                    catalog, "TH071", "error", detail=msg))
+                if args.format == "text":
+                    label = f"TH071 {catalog.describe('TH071')['name']}" \
+                        .strip()
+                    print("\n".join(
+                        [f"{src_name}: error: {label}: {msg}"]
+                        + _explain(catalog, "TH071", detail=msg)),
+                        file=sys.stderr)
+                return emit(1)
         if isinstance(e, OSError):
             # Write-time IO failure (race with the pre-check,
             # permission, capacity, name length, parent is a

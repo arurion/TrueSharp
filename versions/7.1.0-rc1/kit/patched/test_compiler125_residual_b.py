@@ -176,8 +176,8 @@ def main() -> int:
              + 'val x = (e)(); }', 'TH032'),
             ('メンバー参照 Align.Foo; (残FAIL振分け)',
              glyph('Baseline.AlignToGrid().Foo;'), 'TH027'),
-            ('tape長 (e)(); (残FAIL定数文脈)',
-             glyph('tape<int, (e)()> u;'), 'TH044')):
+            ('tape長 (e)(); (compiler126でTH065へ是正)',
+             glyph('tape<int, (e)()> u;'), 'TH065')):
         expect(f'優先 {name} => {code or "受理"}', src,
                [code] if code else [])
 

@@ -28,7 +28,9 @@ _compileColorRecords 影・Color 欄プロパティで保存色が
 関数のクラス再代入・素のクラス属性の欄・共有部品・
 余分属性・呼ばれないメソッドの影・stub 形・対象限定
 入口の既存受理は維持する。fvar がない avar・fvar 自体
-の内部部品 (avar 経路で読む axes 以外)・部品位置の
+の内部部品 (avar 経路で読む axes 以外) は compiler126
+系統Dで是正され、本スイートの fvar なし avar の旧期待
+1件を拒否へ追随した (期待緩和ではない)。部品位置の
 構造不正・出自まで偽る差し替えは残FAILとする。
 正常入力の生成バイトは不変 (合成入力
 673015a6643118e7…、DejaVuSans Modify Align
@@ -1158,12 +1160,20 @@ def main() -> int:
              lambda f: (f.__setitem__('ankr', make_ankr()),
                         f['ankr'].table.AnchorPoints.Anchors
                         .__setitem__('H', None))),
-            ('残FAIL fvarなしavar',
-             lambda f: f.__setitem__('avar', make_avar())),
         )
         for label, build in maintain_forms:
             check(f'既存受理 {label} -> make_plan受理',
                   accepted(build, entries[1][1]))
+        # compiler126 系統D 追随: fvar がない avar は
+        # TH070 (旧期待は残FAILとして受理だった)。
+        font = make_font(
+            lambda f: f.__setitem__('avar', make_avar()))
+        expect_th070(
+            'fvarなしavar -> make_plan TH070 '
+            '(compiler126追随)',
+            lambda: mp.make_plan(font, mp.ModifyConfig(),
+                                 mp.Payload()),
+            '対の fvar テーブルがなく')
 
         # 保存・再読込で全タグの内容が保持される。
         font = make_font(add_all)
