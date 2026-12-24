@@ -32,8 +32,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex  # noqa: E402
 
-SPEC_SHA256 = ("275091e8fc0f04887f176d80403997ad957c6b44"
-               "8f7dfba6578d1ddeedfa97a0")
+SPEC_SHA256 = ("3ac8cdc062100101949b887619a27c270ea21a49"
+               "70867801781ceb60d774245c")
 
 OLD = {"義務": 380, "定義": 139, "説明": 29, "判定不能": 6}
 OLD_POL = {"肯定": 357, "禁止的": 20, "複合": 3}

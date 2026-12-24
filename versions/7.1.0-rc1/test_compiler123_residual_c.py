@@ -10,6 +10,10 @@ parse errors by the format in effect (CLI > config > text),
 with one boundary: only a config that loads and validates in
 full may shape the error, so an invalid config's own format
 stays inert exactly as it does for config-load errors.
+(compiler124 moved that boundary: a uniquely declared
+format = "json" now shapes errors even when other keys fail
+validation; the unknown-key case below follows that fix,
+while TOML-syntax and format-enum cases stay text.)
 
 Also pins the glyph(" ") determination: acceptance is correct
 (spec 5.2.5 binds a single-character glyph name to its code
@@ -227,12 +231,14 @@ def main():
                          [str(nsrc), "--bogus"],
                          "unrecognized arguments: --bogus", cwd=nocfg)
 
-        # --- an invalid config's format does not shape errors ---
+        # --- compiler124: declared format in a semantically
+        # invalid config shapes errors; undeclared stays text ---
         bad = td / "bad.toml"
         bad.write_text('format = "json"\nunknown_key = 1\n')
-        check_text_usage("invalid config (unknown key) stays text",
+        check_json_usage("invalid config (unknown key) declared json",
                          [str(nsrc), "--config", str(bad), "--bogus"],
-                         "unrecognized arguments: --bogus", cwd=nocfg)
+                         "unrecognized arguments: --bogus",
+                         str(bad.resolve()), cwd=nocfg)
         bad.write_text('format = "json"\n[modify\n')
         check_text_usage("invalid config (TOML syntax) stays text",
                          [str(nsrc), "--config", str(bad), "--bogus"],

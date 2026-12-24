@@ -1766,8 +1766,10 @@ def _check_name_record_compile(font: TTFont) -> None:
 
 
 def _check_layout_table_internals(tag: str, table) -> None:
-    """GSUB・GPOS・GDEF 配下の内部部品の compile 上書き・
-    構築形を TH070 で止める (compiler123 系統A)。
+    """GSUB・GPOS・GDEF・BASE・JSTF・MATH・STAT・HVAR・
+    VVAR・MVAR 配下の内部部品の compile 上書き・構築形を
+    TH070 で止める (compiler123 系統A、compiler124 系統Aで
+    BASE 等へ拡張)。
 
     compiler112〜122 残FAIL「cmap・kern・name・複合
     コンポーネント・単純グリフ座標列以外のテーブル内部
@@ -1800,7 +1802,23 @@ def _check_layout_table_internals(tag: str, table) -> None:
     正規クラスそのものであるため (システムフォントで
     実測、報告参照)、誤拒否なしに閉じられる。
 
-    境界: 実体化済み GSUB・GPOS・GDEF
+    compiler124 系統A: 同じ otTables の木を持つ
+    BASE・JSTF・MATH・STAT・HVAR・VVAR・MVAR へ同じ
+    境界を拡張した。実測 (是正前、DejaVuSans へ付けた
+    展開済み構築形と実 MATH): BASE の BaseCoord・STAT の
+    AxisRecord・JSTF の ExtenderGlyph・HVAR の VarData・
+    MVAR の MetricsValueRecord・MATH の MathValueRecord
+    の compile インスタンス影 (欄を書き換える) は全入口を
+    受理し、保存・再読込で Coordinate 0→777・
+    AxisOrdering 0→9・ExtenderGlyph H→A・VarData Item
+    10→99・VarIdx 0→5・AxisHeight.Value 642→9999 へ
+    化けた。判定材料は GSUB 等と同じ正規クラス同一性で
+    閉じられる (DeltaSetIndexMap・VarIdxMap の mapping、
+    MATH の Coverage glyphs 等の高水準欄は既存境界に
+    含まれる)。
+
+    境界: 実体化済み GSUB・GPOS・GDEF・BASE・JSTF・
+    MATH・STAT・HVAR・VVAR・MVAR
     (BaseTTXConverter) の table 配下の木を、辞書・列の
     素の値だけを見て (記述子・上書きメソッドは呼ばず、
     lazy な reader 部品は実体化せず) 走査する。各部品に
@@ -1853,8 +1871,10 @@ def _check_layout_table_internals(tag: str, table) -> None:
     None・str 等の構造不正、タグ・欄と対応しない正規
     クラスの配置、str・int 等のサブクラス上書き、
     正規クラス自体の converters 差し替え、出自まで
-    偽る差し替え等の判定材料自体を偽るもの、GSUB・
-    GPOS・GDEF 以外の内部部品は残FAILとする。正常入力
+    偽る差し替え等の判定材料自体を偽るもの、上記以外の
+    内部部品 (TSIC・ankr 等の AAT 系・avar の segments
+    経路・COLR 等、未知版 OS/2 の生バイト保持) は
+    残FAILとする。正常入力
     バイトは不変である。
     """
     if not isinstance(table, BaseTTXConverter):
@@ -2555,6 +2575,18 @@ def _check_table_entities(font: TTFont) -> None:
     しない。他のテーブル内部部品の compile 上書き、
     判定・保存経路で呼ばれないメソッドの上書き、出自
     まで偽る差し替えは残FAILとする。
+
+    compiler124 系統A: その残FAILのうち、BASE・JSTF・
+    MATH・STAT・HVAR・VVAR・MVAR 配下の内部部品
+    (otTables の木) の compile・preWrite 等の上書き・
+    構築形・欄記述子・列/辞書の上書きを
+    _check_layout_table_internals の同じ境界へ拡張した
+    (詳細は同関数)。実測 (是正前) では全入口受理され、
+    保存・再読込で内容が化けた。判定では対象を呼ばず、
+    lazy な reader 部品は実体化しない。TSIC・AAT 系・
+    avar・COLR 等の他のテーブル内部部品、未知版 OS/2
+    の生バイト保持、判定・保存経路で呼ばれないメソッド
+    の上書き、出自まで偽る差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -2595,8 +2627,9 @@ def _check_table_entities(font: TTFont) -> None:
         # data の形まで判定する (prep/fpgm は compiler111
         # と同じ文面・境界で、ここでも止まる)。
         _check_table_compile(tag, table, DefaultTable)
-        if tag in ("GSUB", "GPOS", "GDEF"):
-            # compiler123 系統A: 配下の内部部品の compile・
+        if tag in ("GSUB", "GPOS", "GDEF", "BASE", "JSTF",
+                   "MATH", "STAT", "HVAR", "VVAR", "MVAR"):
+            # compiler123・124 系統A: 配下の内部部品の compile・
             # preWrite 等の上書き・構築形も TH070 とする。
             # 判定では対象のメソッド・記述子を呼ばず、lazy な
             # reader 部品は実体化しない (判定本体は
@@ -6386,7 +6419,9 @@ def _is_internal_glyph_compile(glyph, fields, name, shadow):
 def _check_glyph_component_compile(name, glyph, fields,
                                    order_set) -> None:
     """複合グリフのコンポーネント compile 上書き等を止める
-    (compiler121。判定本体の説明は _check_glyph_compile)。"""
+    (compiler121。compiler124 系統D で components 列
+    サブクラスの上書きも同じ境界に寄せる。判定本体の説明は
+    _check_glyph_compile)。"""
     # 素の値 (辞書・クラス属性) だけを見て、記述子は呼ばない。
     # 戻りは (形, 値)。形は dict/class/descriptor/missing。
     def plain(obj_fields, obj, field):
@@ -6420,6 +6455,64 @@ def _check_glyph_component_compile(name, glyph, fields,
                 f"グリフ {name!r} の components が上書きされて"
                 "おり保存内容が定まらない")
         return
+    # compiler124 系統D: components 列サブクラスの上書きは、
+    # 判定が反復で走査したコンポーネントと保存段が件数・
+    # 添字で書くコンポーネント (compileComponents)、
+    # 真理値で読む有無を乖離させる。対象のメソッドは呼ばず、
+    # 基底列そのものの振る舞いであることだけを確かめる
+    # (endPts/flags 列の compiler123 系統D と同境界。
+    # BASE・STAT・MATH 内部部品・OS/2 の系統Aとは重なら
+    # ないグリフ内部部品である)。複合 (輪郭数-1、輪郭数
+    # 自体が記述子の形も含む) では反復・添字・件数・真理値
+    # の全てが読まれるため全てを対象とし、素の値が空の列
+    # でも上書きが有無・内容を捏造し得るため除かない。
+    # 単純・輪郭数0グリフへ付着した列は保存時に黙って
+    # 落ちるため既存構造判定が件数で止めるが、__len__
+    # 上書きはその件数読み自体を迂回させるため、素の値が
+    # 非空の場合だけ __len__ を対象とする (反復・添字・
+    # 真理値は単純・輪郭数0の保存・判定経路では列へ
+    # 呼ばれない)。呼ばれないメソッド (__contains__・
+    # __reversed__・append 等) の上書きと列へのインスタンス
+    # 影 (特殊メソッドは型で解決され影は呼ばれない) は
+    # 既存受理を維持する。列でない・欠落・var複合・輪郭数
+    # の形不正は既存判定へ委ねる。
+    if isinstance(comps, (list, tuple)):
+        comps_base = list if isinstance(comps, list) else tuple
+        if type(comps) is not comps_base:
+            n_is_int = isinstance(n_contours, int) \
+                and not isinstance(n_contours, bool)
+            composite = n_kind == "descriptor" or (
+                n_is_int and n_contours == -1)
+            attached = n_is_int and n_contours >= 0 \
+                and comps_base.__len__(comps) > 0
+            if composite or attached:
+                methods = ("__iter__", "__getitem__",
+                           "__len__") if composite \
+                    else ("__len__",)
+                for method in methods:
+                    owner = next(
+                        (cls for cls in type(comps).__mro__
+                         if method in vars(cls)), None)
+                    if owner is None or vars(owner)[method] \
+                            is not vars(comps_base)[method]:
+                        raise ModifyError(
+                            TH070,
+                            f"グリフ {name!r} の components の "
+                            f"{method} が上書きされており"
+                            "保存内容が定まらない")
+                if composite:
+                    # 基底列に __bool__ はなく真理値は件数で
+                    # 定まる。追加された __bool__ は有無の
+                    # 読みだけを変え得る。
+                    for cls in type(comps).__mro__:
+                        if cls is comps_base:
+                            break
+                        if "__bool__" in vars(cls):
+                            raise ModifyError(
+                                TH070,
+                                f"グリフ {name!r} の components "
+                                "の __bool__ が上書きされて"
+                                "おり保存内容が定まらない")
     if n_kind != "descriptor" and not (
             isinstance(n_contours, int)
             and not isinstance(n_contours, bool)
@@ -7227,6 +7320,59 @@ def _check_glyph_compile(font: TTFont) -> None:
     他の列サブクラス上書き、出自・__class__ まで偽る
     差し替え等の判定材料自体を偽るものは残FAILと
     する。正常入力バイトは不変である。
+
+    compiler124 系統D: その残FAILのうち、複合グリフの
+    components 列のサブクラス上書きを
+    _check_glyph_component_compile で同じ境界に寄せる
+    (BASE・STAT・MATH 内部部品・OS/2 は系統Aの担当で
+    あり重ならないグリフ内部部品である)。グリフ compile
+    は compileComponents 経由で components の件数・添字を
+    読み、判定・平坦化は反復で走査し、有無は真理値で
+    読む。実測 (是正前、複合グリフ A が H を x=10 で
+    参照する3グリフ合成フォントの展開済み構築形):
+    反復では x=10 のコンポーネントを返し素の値が x=999
+    である状態依存の __iter__ サブクラス、判定中は件数1
+    で保存時に件数2となり x=999 の2件目が混入する
+    状態依存の __len__ サブクラス、素の値が空列なのに
+    __bool__・__iter__ でコンポーネントがあるように
+    見せるサブクラスは全入口 (plan_bases・make_plan・
+    apply_modify・generate_payload・
+    program_from_source) を受理し、保存内容が走査内容と
+    乖離した／保存時未捕捉例外となった。__getitem__・
+    __bool__ の上書きも受理された。単純グリフへ付着した
+    components 列は素の形では既存構造判定が件数で止める
+    が、__len__ が0を返すサブクラスはその件数読みを
+    迂回して全入口受理され、付着列が黙って落ちた。
+    判定で対象のメソッドを呼ぶと任意コード実行と副作用
+    が起き、1回の戻り値では次回一致も証明できないため、
+    呼ばずに列の反復・添字・件数・真理値が基底列
+    (list・tuple) そのものの振る舞いであることだけを
+    確かめる。実在フォントの components は全て list で
+    あるため (システムフォントで実測)、誤拒否なしに
+    閉じられる。
+
+    境界: 輪郭数-1 (素の値。輪郭数自体が記述子の形も
+    対象列が読める範囲で含む) のグリフの components に
+    ついて、列サブクラスの __iter__・__getitem__・
+    __len__ が基底列のもの (同一オブジェクト) で
+    __bool__ の追加がないことを、既存コード TH070
+    (新規診断なし) で確かめる。素の値が空の列でも
+    上書きが有無・内容を捏造し得るため除かない。
+    単純・輪郭数0グリフへ付着した素の値が非空の列では、
+    既存構造判定の件数読みを迂回させる __len__ 上書き
+    だけを同じ文面で止める。生データ形・var複合
+    (輪郭数-2以下)・欠落・列でない形・輪郭数の形不正は
+    既存判定へ委ねる。未実体化の lazy 入力は glyf を
+    実体化せず判定を省く。上書きのない列サブクラス・
+    同一メソッドの再代入・素のクラス属性の列・tuple 形、
+    呼ばれないメソッド (__contains__・__reversed__・
+    append 等) の上書きと列へのインスタンス影、stub 形・
+    対象限定入口 (extract_outline・cap_height_ref 等) の
+    既存受理は維持する。transform 列・tables 列・cmap
+    辞書等の他の列・辞書サブクラス上書き、判定/保存経路
+    で呼ばれないメソッド上書き、出自・__class__ まで
+    偽る差し替え等の判定材料自体を偽るものは残FAILと
+    する。正常入力バイトは不変である。
     """
     if not isinstance(font, TTFont):
         return            # stub 形は既存境界を維持する
@@ -7341,8 +7487,9 @@ def _check_glyph_compile(font: TTFont) -> None:
                     "されており保存内容が定まらない")
         # compiler121: 複合グリフのコンポーネント compile・
         # 欄記述子・構築形も同じ境界で判定する (判定本体は
-        # _check_glyph_component_compile)。判定では対象の
-        # compile・記述子を呼ばない。
+        # _check_glyph_component_compile。compiler124 系統D
+        # で components 列サブクラスの上書きも含む)。判定では
+        # 対象の compile・記述子・列メソッドを呼ばない。
         _check_glyph_component_compile(
             name, glyph, fields, order_set)
         # compiler122: 単純グリフの座標列 (GlyphCoordinates)

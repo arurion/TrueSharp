@@ -3351,8 +3351,7 @@ class Compiler:
                         consume_call()
                 return 'void', False
             if ty in KNOWN_TYPES and peek() \
-                    and peek().text in ('(', '[') \
-                    and toks[_start].text != 'Tokens':
+                    and peek().text in ('(', '['):
                 # A call/index continuation on a scalar result
                 # (my_fn()(), my_fn()[0], 1(), (1)[0], val x =
                 # ppem()): the primary is complete and is neither
@@ -3363,9 +3362,13 @@ class Compiler:
                 # accepted val x = my_fn()(); and generated the
                 # bare call -- and turned it into the extraction
                 # TH004 in a glyph (compiler123 residual B).
-                # Tokens.W()/W[0] keep their existing TH104: the
-                # Tokens primary above returns the token's scalar
-                # type without consuming the continuation.
+                # A declared Tokens.<name> is the same scalar
+                # primary: bare Tokens.W()/W[0] used to be
+                # excluded here, so an unused fn body accepted
+                # them and a glyph reported the extraction
+                # TH004, while the parenthesized (Tokens.W)()
+                # already reported TH065/TH066 (compiler124
+                # residual B).
                 # Consume the whole trailing postfix chain so a
                 # further .member/[index]/(call) does not leak.
                 errs.append('TH065' if peek().text == '('
@@ -3463,6 +3466,16 @@ class Compiler:
                 nxt(); name = nxt()
                 d = self.token_defs.get(name.text if name else '')
                 if d is None:
+                    # An undeclared Tokens.<name> is TH005
+                    # (3.2.2/5.6.2(5)).  Returning unknown with
+                    # no diagnostic left it to stages that do
+                    # not run on an unused fn body, which
+                    # accepted val x = Tokens.zz; (and every
+                    # postfix form) and generated the bare
+                    # glyph, while glyph/prep/compute/top-level
+                    # and a called fn reported TH005
+                    # (compiler124 residual B).
+                    errs.append(('TH005', t.pos))
                     return None, False
                 return ('px' if d['kind'] == 'val' else d['type']), False
             if t.text == 'cast' and peek() and peek().text == '<':

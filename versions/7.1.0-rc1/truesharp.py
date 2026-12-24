@@ -357,12 +357,17 @@ def _parse_error_shape(argv, parser) -> tuple[bool, str | None]:
     """(emit JSON?, config path for the summary) for a parse error.
 
     The format in effect follows the usual precedence (CLI >
-    config > text default), with one boundary: only a config
-    file that loads and validates in full may shape the error.
-    An invalid config's own format is not in effect -- main()
-    likewise shapes config-load errors by a CLI --format only,
-    and partially trusting an invalid file (unknown key yes,
-    TOML syntax error no) would split that class arbitrarily.
+    config > text default).  The config side is its declared
+    format (cli_config.declared_format): a TOML-parseable file
+    whose top-level format is exactly "json" shapes the error
+    even when another key fails semantic validation, because
+    the declaration itself is unambiguous and main() shapes
+    that config-load error the same way (compiler124; before,
+    compiler123 required the whole file to validate, so an
+    unknown key beside format = "json" silently demoted both
+    the parse error and the config error to text).  A file
+    whose declaration is in doubt (TOML syntax error, invalid
+    format value, nested format, unreadable) shapes nothing.
     A missing explicit --config, --no-config (alone or combined
     with --config, itself a usage error), and a CLI --format
     attempt of any value therefore keep the stock usage text,
@@ -389,14 +394,14 @@ def _parse_error_shape(argv, parser) -> tuple[bool, str | None]:
             cfg_path = cli_config.discover(*starts)
             if cfg_path is None:
                 return False, None
-        cfg = cli_config.load(cfg_path)
-        if cfg["top"].get("format") == "json":
+        if cli_config.declared_format(cfg_path) == "json":
             return True, str(cfg_path.resolve())
     except Exception:
         # Shaping must never replace the usage error (exit 2)
-        # with an internal error: an unreadable/invalid config
-        # simply does not shape it, and the real config error
-        # surfaces on the next, parseable invocation.
+        # with an internal error: a config with no unambiguous
+        # declaration simply does not shape it, and the real
+        # config error surfaces on the next, parseable
+        # invocation.
         return False, None
     return False, None
 
@@ -412,7 +417,10 @@ class _Parser(argparse.ArgumentParser):
     at all for exactly the exit-2 class.  compiler122 fixed the
     CLI --format json case; compiler123 extends it to a valid
     config file's format = "json" (explicit --config or
-    discovered), which post-parse errors already honored.
+    discovered), which post-parse errors already honored;
+    compiler124 extends the config side to a TOML-parseable
+    file whose other keys fail validation (its declared format
+    still shapes the config-load error in main()).
     Text mode keeps the stock usage output byte-for-byte;
     --help/--version are not errors and stay text.
     """
@@ -536,9 +544,11 @@ def main(argv: list[str] | None = None) -> int:
     summary: dict = {"version": VERSION, "ok": False, "diagnostics": [],
                      "config": None}
     # Until config merging, only a CLI --format shapes errors
-    # here: an invalid config's own format is not in effect
-    # (a valid config's format shapes argparse errors in
-    # _Parser and, after merging, the errors below).
+    # here, except the config-load error below, which a
+    # TOML-parseable config's declared format = "json" also
+    # shapes (compiler124; _Parser does the same for argparse
+    # errors).  No other config value is applied before the
+    # whole file validates.
     cli_format = args.format
     args.format = cli_format or "text"
 
@@ -572,6 +582,17 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 cfg = cli_config.load(cfg_path)
             except cli_config.ConfigError as e:
+                # The config is the subject of this error, so
+                # name it in the summary even though it did not
+                # load; and unless the CLI already chose a
+                # format, its declared format = "json" (when
+                # unambiguous; see declared_format) shapes the
+                # report, matching _Parser for argparse errors
+                # under the same file.
+                summary["config"] = str(cfg_path.resolve())
+                if cli_format is None and \
+                        cli_config.declared_format(cfg_path) == "json":
+                    args.format = "json"
                 return usage_error(str(e))
             summary["config"] = str(cfg_path.resolve())
     profile, components, config_glyphs = cli_config.merge(args, cfg, cli_format)

@@ -2467,3 +2467,45 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler123.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler124 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler124-draft.zip`
+- サイズ: 13,225,171バイト、エントリ1360件
+  （収録1359件＋`MANIFEST.sha256`）
+- SHA-256:
+  `d3d88e3927c2dd265c94119efff715debee11a82cea845c624f293c6c32c73f6`
+- MANIFEST照合: 1359/1359一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler124.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百二十二弾（compiler124）の統合終了時点の作業場。
+  A BASE・JSTF・MATH・STAT・HVAR・VVAR・MVAR配下の
+  内部部品compile上書き・構築形の既存 `TH070` への是正
+  （159/159、旧期待追随なし）、
+  B `Tokens.<name>` メンバー参照の素通り受理の
+  既存 `TH005`/`TH065`/`TH066` への是正
+  （56/56、旧期待追随1件は是正対象そのもの）、
+  C 不正な設定ファイル中の `format = "json"` 宣言による
+  解析エラー・設定エラーのJSON化
+  （45/45、旧期待追随1件は是正対象そのもの。
+  生成側post名の正規化形は残FAIL維持）、
+  D 複合グリフ `components` 列のサブクラス上書きの
+  既存 `TH070` への是正（117/117、旧期待追随なし）、
+  K08 感度確認9,075ペア（「される」拡張6,375＋
+  定義クラスタ1,980＋説明代替読解720、
+  前弾5,885から3,190増）、
+  いずれもC0／T0／H0。確定矛盾・緊張0件は
+  各裁定範囲内のみで、母集団定義感度・
+  定義除外規約感度等が残り義務矛盾不在未証明。
+  統合回帰478スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler124.md`
+  のとおり残る。serif系TH067は緩和していない。

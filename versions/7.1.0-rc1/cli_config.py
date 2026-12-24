@@ -135,6 +135,34 @@ def _bool(path, where, value) -> bool:
     return value
 
 
+def declared_format(path: Path, _tomllib=tomllib) -> str | None:
+    """Top-level format declared by a TOML-parseable config, or None.
+
+    This is only for shaping an error report, never for applying
+    config values: a config that fails semantic validation
+    (unknown key, wrong type or enum elsewhere, ...) still
+    declares its format unambiguously when the document parses
+    as TOML and the top-level value is exactly "text" or "json",
+    so that declaration may shape the exit-2 report for the
+    validation failure itself (compiler124).  Anything that
+    leaves the declaration itself in doubt -- TOML syntax error
+    (including a duplicate key), unreadable/non-UTF-8 file, no
+    TOML parser, a missing/nested/non-string/out-of-enum format
+    value -- returns None and shapes nothing.
+    """
+    if _tomllib is None:
+        return None
+    try:
+        with path.open("rb") as f:
+            raw = _tomllib.load(f)
+    except Exception:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    value = raw.get("format")
+    return value if value in ("text", "json") else None
+
+
 def load(path: Path, _tomllib=tomllib) -> dict:
     """Parse+validate config; return {'top': {...}, 'modify': {...}}.
 
