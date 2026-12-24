@@ -817,11 +817,20 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
     # compiler86: Unicode cmap が無い形の None は空辞書と
     # 同一に扱う (_name_to_cp と同じ境界。cmap 文字の
     # 既知集合・エイリアスが空になるだけで、post 名での
-    # 解決と保持経路の既存受理は維持する)。本経路は全入口
-    # であり cmap 実体構造は _check_glyph_order 経由の
-    # _check_cmap_references で判定済みのため、ここでは
-    # getBestCmap() をそのまま使える (compiler107)。
-    cmap = font.getBestCmap() or {}
+    # 解決と保持経路の既存受理は維持する)。
+    # compiler118: 影のない DefaultTable 生バイト列形 cmap
+    # (他入口・対象限定入口が受理する構築形) は
+    # font.getBestCmap() が未捕捉 AttributeError となって
+    # いた。_name_to_cp・cap_height_ref と同じ
+    # _best_unicode_cmap で読み、生バイト列は複製を展開
+    # して既知グリフ・文字別名を決める (元の実体は置き
+    # 換えず保存内容は生バイト列のまま)。優先順は
+    # getBestCmap と同一であり、実体化済み形の結果・
+    # 正常入力バイトは不変である。本経路は全入口であり
+    # cmap 実体構造は _check_glyph_order 経由の
+    # _check_cmap_references で判定済みのため、ここで
+    # 新たに止まる形はない (compiler107)。
+    cmap = mp._best_unicode_cmap(font) or {}
     known = set(font.getGlyphOrder())
     known |= {chr(cp) for cp in cmap}
     # 文字リテラル宣言 glyph("À") を cmap 経由で post 名グリフへ

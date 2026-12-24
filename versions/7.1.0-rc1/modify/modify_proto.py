@@ -7845,7 +7845,11 @@ def _best_unicode_cmap(font):
     """最良の Unicode cmap 辞書。無ければ None (compiler107)。
 
     対象限定入口 (generate.cap_height_ref・resolve_glyph の
-    unicode 指定・source._name_to_cp) が結果の決定に必要な
+    unicode 指定・source._name_to_cp) と
+    program_from_source (compiler118。影のない
+    DefaultTable 生バイト列形 cmap で font.getBestCmap()
+    が未捕捉 AttributeError となっていた) が結果の決定に
+    必要な
     cmap 実体構造だけを、既存コード TH070 (新規診断なし。
     全入口の _check_cmap_references と同境界・ほぼ同文面) で
     止める。実測 (是正前): cmap.tables が None・str・int・

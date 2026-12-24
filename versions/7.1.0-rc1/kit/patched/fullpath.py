@@ -5461,7 +5461,9 @@ class Compiler:
                         emit('TH104', pos)
 
                 if chained is not None and \
-                        (operand or (statement and ends_stmt)) and \
+                        (chained or ctx == 'when') and \
+                        (operand or (statement and
+                                     (ends_stmt or ctx == 'when'))) and \
                         len(self.diags) == diag_mark:
                     # Chained call on a void geometric result
                     # (Baseline.AlignToGrid().ShiftX(1);,
@@ -5483,6 +5485,28 @@ class Compiler:
                     # comparison) keep TH104/TH027 -- the
                     # ends_stmt gate is what tells a statement
                     # from a comparison operand.
+                    # A member/index-only continuation (chained
+                    # == '') reaches here only in a when arm
+                    # (compiler118 residual B): a when action is
+                    # a single Shift/ShiftX/ShiftY displacement
+                    # (5.4), so ShiftX(...).Foo / .Foo.Bar /
+                    # [0] is a non-displacement action, TH014
+                    # as for AlignToGrid().Foo there.  It used
+                    # to be accepted and generated with the arm
+                    # silently dropped (byte-identical to no
+                    # when block), bypassing even the
+                    # displacement type/constancy/arity checks,
+                    # because the type stage's TH027 does not
+                    # see when-arm statements and the when
+                    # displacement scan does not match a call
+                    # followed by a member.  Outside a when arm
+                    # the member/index form keeps TH027, and a
+                    # comma-terminated arm is still a statement
+                    # here (ends_stmt alone would miss it; the
+                    # geometry Checker's TH004 there is outranked
+                    # by phase).  Earlier-phase diagnoses inside
+                    # the arm (name TH010, arm-syntax TH001)
+                    # still win by phase ordering.
                     emit('TH056' if ctx in ('compute', 'control')
                          and chained in ('AlignToGrid', 'Touch',
                                          'ConstrainTo',
@@ -5632,9 +5656,13 @@ class Compiler:
                             # the main loop skipping it silently
                             # (compiler116 residual B).  chained is
                             # the first continuation call's member
-                            # name, or None when the continuation
-                            # is member/index only (that form keeps
-                            # its existing TH027 statement code).
+                            # name, '' when the continuation is
+                            # member/index only, or None when there
+                            # is no continuation.  The member/index
+                            # form keeps its existing TH027
+                            # statement code outside a when arm;
+                            # inside one it was silently dropped
+                            # (compiler118 residual B, below).
                             chained = None
                             while k < len(toks):
                                 if toks[k].text == '.' and \
@@ -5643,9 +5671,11 @@ class Compiler:
                                         ('ident', 'keyword'):
                                     member = toks[k + 1].text
                                     k += 2
+                                    if chained is None:
+                                        chained = ''
                                     if k < len(toks) and \
                                             toks[k].text == '(':
-                                        if chained is None:
+                                        if not chained:
                                             chained = member
                                         depth = 0
                                         while k < len(toks):
@@ -5659,6 +5689,8 @@ class Compiler:
                                                 break
                                     continue
                                 if toks[k].text == '[':
+                                    if chained is None:
+                                        chained = ''
                                     depth = 0
                                     while k < len(toks):
                                         depth += \
