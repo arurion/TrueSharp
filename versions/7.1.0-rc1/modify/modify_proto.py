@@ -33,7 +33,8 @@ from fontTools.ttLib import TTFont
 from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.tables._c_m_a_p import cmap_classes, table__c_m_a_p
-from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
+from fontTools.ttLib.tables._g_l_y_f import (
+    Glyph, GlyphComponent, GlyphCoordinates)
 from fontTools.ttLib.tables._k_e_r_n import (
     KernTable_format_0, KernTable_format_unkown, table__k_e_r_n)
 from fontTools.ttLib.tables._n_a_m_e import (
@@ -1958,6 +1959,17 @@ def _check_table_entities(font: TTFont) -> None:
     呼ばない。GSUB 配下等の他のテーブル内部部品の
     compile 上書き、判定・保存経路で呼ばれないメソッド
     の上書き、出自まで偽る差し替えは残FAILとする。
+
+    compiler121: その残FAILのうち、複合グリフの
+    コンポーネントの compile 上書き・構築形・欄記述子を
+    _check_glyph_compile 経由の
+    _check_glyph_component_compile で同じ境界に寄せた
+    (詳細は _check_glyph_compile)。実測 (是正前) では
+    全入口受理され、保存内容乖離か保存時未捕捉例外と
+    なった。判定では対象を呼ばない。GSUB 配下等の他の
+    テーブル内部部品の compile 上書き、判定・保存経路で
+    呼ばれないメソッドの上書き、出自まで偽る差し替えは
+    残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -2022,11 +2034,12 @@ def _check_table_entities(font: TTFont) -> None:
             # _check_name_record_compile)。
             _check_name_record_compile(font)
         if tag == "glyf":
-            # compiler113・114: グリフ実体の compile・
-            # 補助メソッド上書き・構築形も TH070 とする。
-            # loca 区間判定が compile 長を測る前に判定し、
-            # 対象の compile・補助メソッドを呼ばない
-            # (判定本体は _check_glyph_compile)。
+            # compiler113・114・121: グリフ実体と複合
+            # コンポーネントの compile・補助メソッド上書き・
+            # 構築形も TH070 とする。loca 区間判定が compile
+            # 長を測る前に判定し、対象の compile・補助
+            # メソッド・記述子を呼ばない (判定本体は
+            # _check_glyph_compile)。
             _check_glyph_compile(font)
         # compiler110: prep/fpgm/cvt は program/values の
         # 形まで判定する (生保持・compile 構築形・汎用
@@ -5777,6 +5790,213 @@ def _is_internal_glyph_compile(glyph, fields, name, shadow):
     return False
 
 
+def _check_glyph_component_compile(name, glyph, fields,
+                                   order_set) -> None:
+    """複合グリフのコンポーネント compile 上書き等を止める
+    (compiler121。判定本体の説明は _check_glyph_compile)。"""
+    # 素の値 (辞書・クラス属性) だけを見て、記述子は呼ばない。
+    # 戻りは (形, 値)。形は dict/class/descriptor/missing。
+    def plain(obj_fields, obj, field):
+        if isinstance(obj_fields, dict) \
+                and dict.__contains__(obj_fields, field):
+            return "dict", dict.get(obj_fields, field)
+        for cls in type(obj).__mro__:
+            if field in vars(cls):
+                value = vars(cls)[field]
+                if hasattr(value, "__get__"):
+                    return "descriptor", None
+                return "class", value
+        return "missing", None
+
+    if dict.get(fields, "data") is not None:
+        return            # 生データ形は既存判定へ委ねる
+    n_kind, n_contours = plain(fields, glyph,
+                               "numberOfContours")
+    comps_kind, comps = plain(fields, glyph, "components")
+    if comps_kind == "descriptor":
+        # 状態依存の components 記述子は、判定で読んだ列と
+        # 保存時に compileComponents が読む列を乖離させ、
+        # 本判定の対象列自体も迂回させる。複合でない素の
+        # 輪郭数では既存受理 (単純グリフの空列等) を維持する。
+        if n_kind == "descriptor" or (
+                isinstance(n_contours, int)
+                and not isinstance(n_contours, bool)
+                and n_contours == -1):
+            raise ModifyError(
+                TH070,
+                f"グリフ {name!r} の components が上書きされて"
+                "おり保存内容が定まらない")
+        return
+    if n_kind != "descriptor" and not (
+            isinstance(n_contours, int)
+            and not isinstance(n_contours, bool)
+            and n_contours == -1):
+        return            # 複合でない・形不正は既存判定へ
+    if not isinstance(comps, (list, tuple)) or not comps:
+        return            # 列でない・空は既存判定へ委ねる
+    # 正規クラス自体への差し替えも止めるため、正規クラスの
+    # compile の出自と欄記述子の有無を先に確かめる。
+    canonical_compile = vars(GlyphComponent).get("compile")
+    canonical_clean = (
+        canonical_compile is not None
+        and getattr(canonical_compile, "__module__", None)
+        == GlyphComponent.__module__
+        and getattr(canonical_compile, "__qualname__", None)
+        == GlyphComponent.__qualname__ + ".compile"
+        and GlyphComponent.__getattribute__
+        is object.__getattribute__
+        and "__getattr__" not in vars(GlyphComponent)
+        and not any(
+            field in vars(GlyphComponent)
+            and hasattr(vars(GlyphComponent)[field], "__get__")
+            for field in ("glyphName", "flags", "x", "y",
+                          "firstPt", "secondPt", "transform")))
+    # 列サブクラスの __iter__ 等を判定で呼ばない。
+    getitem = list.__getitem__ if isinstance(comps, list) \
+        else tuple.__getitem__
+    length = list.__len__ if isinstance(comps, list) \
+        else tuple.__len__
+    for index in range(length(comps)):
+        comp = getitem(comps, index)
+        label = f"グリフ {name!r} のコンポーネント{index}"
+        try:
+            comp_fields = object.__getattribute__(
+                comp, "__dict__")
+        except AttributeError:
+            comp_fields = None
+        if not isinstance(comp, GlyphComponent):
+            # 欄の形が読める duck 構築形は、判定で走査した
+            # 参照・オフセットと保存段が呼ぶ compile の
+            # 戻り値が乖離し得る (compiler119・120 の duck
+            # 形と同境界)。欄欠落・範囲外等の形不正は既存の
+            # グリフ構造判定の文面を保つためここでは除く。
+            def raw(field):
+                kind, value = plain(comp_fields, comp, field)
+                return value if kind in ("dict", "class") \
+                    else None
+
+            def present(field):
+                kind, _value = plain(comp_fields, comp, field)
+                return kind in ("dict", "class")
+
+            def is_int(value):
+                return isinstance(value, int) \
+                    and not isinstance(value, bool)
+
+            def is_num(value):
+                return isinstance(value, (int, float)) \
+                    and not isinstance(value, bool) \
+                    and math.isfinite(value)
+
+            comp_name = raw("glyphName")
+            comp_flags = raw("flags")
+            has_xy = present("x") or present("y")
+            has_anchor = present("firstPt") \
+                or present("secondPt")
+            transform = raw("transform")
+            transform_ok = True
+            if present("transform") and transform is not None:
+                try:
+                    rows = [list(row) for row in transform] \
+                        if isinstance(transform, (list, tuple)) \
+                        else []
+                except Exception:
+                    rows = []
+                transform_ok = len(rows) == 2 and all(
+                    len(row) == 2 for row in rows) and all(
+                        is_num(v) and -2 <= v < 2
+                        for row in rows for v in row)
+            if isinstance(comp_name, str) \
+                    and (order_set is None
+                         or comp_name in order_set) \
+                    and is_int(comp_flags) \
+                    and 0 <= comp_flags <= 65535 \
+                    and has_xy != has_anchor \
+                    and transform_ok \
+                    and not (comp_flags & (0x0008 | 0x0040
+                                           | 0x0080)
+                             and transform is None) \
+                    and (all(is_num(raw(axis)) and -32768
+                             <= math.floor(raw(axis) + 0.5)
+                             <= 32767 for axis in ("x", "y"))
+                         if has_xy else
+                         all(is_int(raw(point))
+                             and 0 <= raw(point) <= 65535
+                             for point in ("firstPt",
+                                           "secondPt"))):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の実体が対応するコンポーネントで"
+                    "なく構造として読めない")
+            continue
+        if type(comp_fields) is not dict:
+            raise ModifyError(
+                TH070,
+                f"{label} の実体が対応するコンポーネントでなく"
+                "構造として読めない")
+        # 属性取得の上書きは、判定で読んだ参照・オフセットと
+        # 保存時に compile が読む内容・compile 自体の解決を
+        # 乖離させ得る (compiler112 のテーブルと同境界)。
+        if dict.__contains__(comp_fields, "__getattribute__") \
+                or dict.__contains__(comp_fields, "__getattr__") \
+                or type(comp).__getattribute__ \
+                is not object.__getattribute__ \
+                or any("__getattr__" in vars(cls)
+                       for cls in type(comp).__mro__):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+        if dict.__contains__(comp_fields, "compile"):
+            raise ModifyError(
+                TH070,
+                f"{label} の compile が上書きされており"
+                "保存内容が定まらない")
+        if type(comp) is not GlyphComponent \
+                or not canonical_clean:
+            actual_owner = next(
+                (cls for cls in type(comp).__mro__
+                 if "compile" in vars(cls)), None)
+            if not canonical_clean or actual_owner is None \
+                    or vars(actual_owner)["compile"] \
+                    is not canonical_compile:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の compile が上書きされており"
+                    "保存内容が定まらない")
+            # compile と判定が読む欄のクラス記述子は、判定で
+            # 読んだ値と保存時に読む値を乖離させ得る。
+            # 記述子は呼ばない。素のクラス属性は compile も
+            # getattr で読むため既存受理とする。
+            for field in ("glyphName", "flags", "x", "y",
+                          "firstPt", "secondPt", "transform"):
+                for cls in type(comp).__mro__:
+                    if field in vars(cls):
+                        if hasattr(vars(cls)[field], "__get__"):
+                            raise ModifyError(
+                                TH070,
+                                f"{label} の {field} が上書き"
+                                "されており保存内容が定まらない")
+                        break
+        # transform=None は判定が「transform なし」と読むのに
+        # compile は hasattr で有りと読み、保存時未捕捉例外
+        # となる。scale 系フラグ併存形は既存の構造診断文面を
+        # 保つためここでは除く。
+        transform_kind, transform = plain(
+            comp_fields, comp, "transform")
+        if transform_kind in ("dict", "class") \
+                and transform is None:
+            _kind, comp_flags = plain(comp_fields, comp,
+                                      "flags")
+            if not (isinstance(comp_flags, int)
+                    and not isinstance(comp_flags, bool)
+                    and comp_flags & (0x0008 | 0x0040 | 0x0080)):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の transform が None で"
+                    "保存内容が定まらない")
+
+
 def _check_glyph_compile(font: TTFont) -> None:
     """グリフ実体の compile・補助メソッド上書きを TH070 で
     止める (compiler113・114)。
@@ -5857,6 +6077,68 @@ def _check_glyph_compile(font: TTFont) -> None:
     removeHinting・draw・drawPoints・toXML・fromXML・
     compileDeltasOptimal) の上書き、テーブル内部部品の
     compile 上書き、出自まで偽る差し替えは残FAILとする。
+
+    compiler121: その残FAILのうち、複合グリフの
+    コンポーネント (GlyphComponent) の compile 上書き・
+    構築形・欄記述子を _check_glyph_component_compile で
+    同じ境界に寄せる。グリフ compile は compileComponents
+    経由で各コンポーネントの compile の戻り値をそのまま
+    書き、判定は glyphName・flags・x/y・アンカー点・
+    transform を走査する。実測 (是正前、複合グリフを持つ
+    3グリフ合成フォントの展開済み構築形): compile
+    インスタンス影 (別オフセットを返す)・compile を
+    上書きするサブクラス・compile を持つ duck 構築形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source (別グリフ指定)
+    の全入口を受理し、判定で走査した x=10 と保存内容が
+    乖離した (保存・再読込で x=999 へ化ける)。例外・str
+    を返す影と compile を持たない duck 構築形、状態依存の
+    x・transform プロパティ、グリフ自体の状態依存
+    components プロパティも全入口受理・保存内容乖離か
+    保存時未捕捉例外となった。transform=None は判定が
+    「なし」と読むのに compile が hasattr で有りと読み
+    保存時未捕捉例外となった。判定で対象の compile・
+    記述子を呼ぶと任意コード実行と副作用が起き、1回の
+    戻り値では次回一致も証明できないため、呼ばずに
+    fontTools の正規クラスそのものの振る舞い (上書き
+    なし) であることだけを確かめる。実在フォントの
+    コンポーネント実体は全て GlyphComponent そのもので
+    あるため (システムフォントで実測)、誤拒否なしに
+    閉じられる。
+
+    境界: 輪郭数-1 (素の値。輪郭数自体が記述子の形も
+    対象列が読める範囲で含む) のグリフの全コンポーネント
+    について、実体が GlyphComponent のインスタンスである
+    こと (欄の形が読める duck 構築形だけを止め、欄欠落・
+    範囲外等の形不正は既存のグリフ構造判定の文面・優先順
+    を保つためここでは除く)、属性取得
+    (__getattribute__/__getattr__) の上書きと辞書差し替え
+    がないこと、compile のインスタンス影がなくクラスの
+    compile が GlyphComponent のもの (同一オブジェクト)
+    で関数の出自が GlyphComponent と一致すること
+    (GlyphComponent 自体への差し替えも止める)、compile
+    と判定が読む欄 (glyphName・flags・x・y・firstPt・
+    secondPt・transform) のクラス記述子がないこと、
+    transform=None (scale 系フラグ併存形は既存文面へ
+    委ねる) でないことを、既存コード TH070 (新規診断
+    なし) で確かめる。本判定を迂回するグリフ自体の
+    components 記述子も同じ文面で止める (複合でない素の
+    輪郭数では既存受理を維持する)。生データ形・単純・
+    輪郭数0・var複合 (輪郭数-2以下)・components が列で
+    ない/空の形は既存判定へ委ねる。未実体化の lazy 入力
+    は glyf を実体化せず判定を省く (ファイル由来の
+    コンポーネントに Python 上書きは生じない)。上書きの
+    ないサブクラス・同一関数のクラス再代入・素のクラス
+    属性の欄・components tuple・クラス属性の components
+    列・stub 形・対象限定入口 (extract_outline・
+    cap_height_ref 等) の既存受理は維持する。判定・保存
+    経路で呼ばれないコンポーネントメソッド
+    (getComponentInfo・decompile・toXML・fromXML・__eq__・
+    __ne__) の上書き、components 列・transform 列の
+    サブクラス上書き、GSUB 配下等の他のテーブル内部部品
+    の compile 上書き、出自まで偽る差し替え等の判定材料
+    自体を偽るものは残FAILとする。正常入力バイトは
+    不変である。
     """
     if not isinstance(font, TTFont):
         return            # stub 形は既存境界を維持する
@@ -5895,8 +6177,10 @@ def _check_glyph_compile(font: TTFont) -> None:
             isinstance(name, str) for name in order):
         items = [(name, glyphs[name]) for name in order
                  if name in glyphs]
+        order_set = set(order)
     else:
         items = list(glyphs.items())
+        order_set = None
     for name, glyph in items:
         if not isinstance(glyph, Glyph):
             # compile 構築形は保存内容が走査内容と乖離し
@@ -5967,6 +6251,12 @@ def _check_glyph_compile(font: TTFont) -> None:
                     TH070,
                     f"グリフ {name!r} の {method} が上書き"
                     "されており保存内容が定まらない")
+        # compiler121: 複合グリフのコンポーネント compile・
+        # 欄記述子・構築形も同じ境界で判定する (判定本体は
+        # _check_glyph_component_compile)。判定では対象の
+        # compile・記述子を呼ばない。
+        _check_glyph_component_compile(
+            name, glyph, fields, order_set)
 
 
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで

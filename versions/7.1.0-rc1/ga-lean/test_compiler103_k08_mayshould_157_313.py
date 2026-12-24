@@ -45,8 +45,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("a94c32090a60d33bce4a1c468d2af1fe25caa4457ef6"
-               "805b8de6795ed7a3d725")
+SPEC_SHA256 = ("4b26be67f917ae68f92d00fdaf82908c1771304bc793"
+               "64e6b930225c87d7d2e9")
 RANK_LO, RANK_HI = 157, 314  # slice is ranks 157-313, [157, 314)
 
 GROUPS = {
