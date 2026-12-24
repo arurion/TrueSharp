@@ -224,8 +224,8 @@ check('slice recomputed self-containedly: spec hash ecea3b20... '
       'opposite-modality, shares_no_token, different sections both '
       'present, distance 531..542',
       hashlib.sha256(spec_bytes).hexdigest()
-      == "f332266ab30b1886a4648e62ea78cf1032582948f9"
-         "86e4573aa3e990ce07a2f6"
+      == "a94c32090a60d33bce4a1c468d2af1fe25caa4457e"
+         "f6805b8de6795ed7a3d725"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

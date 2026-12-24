@@ -267,8 +267,8 @@ check("slice recomputed self-containedly: spec hash "
       "shares_no_token, different sections both "
       "present, distance 935..948",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "f332266ab30b1886a4648e62ea78cf1032582948f986e457"
-         "3aa3e990ce07a2f6"
+      == "a94c32090a60d33bce4a1c468d2af1fe25caa4457ef6805b"
+         "8de6795ed7a3d725"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

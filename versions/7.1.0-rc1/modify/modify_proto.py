@@ -36,6 +36,8 @@ from fontTools.ttLib.tables._c_m_a_p import cmap_classes, table__c_m_a_p
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 from fontTools.ttLib.tables._k_e_r_n import (
     KernTable_format_0, KernTable_format_unkown, table__k_e_r_n)
+from fontTools.ttLib.tables._n_a_m_e import (
+    NameRecord, table__n_a_m_e)
 
 # --- 診断 -----------------------------------------------------------------
 
@@ -1548,6 +1550,215 @@ def _check_kern_subtable_compile(font: TTFont) -> None:
                     break
 
 
+def _check_name_record_compile(font: TTFont) -> None:
+    """name レコードの toBytes 等の上書き・構築形を TH070 で
+    止める (compiler120)。
+
+    compiler112〜119 残FAIL「cmap・kern 以外のテーブル
+    内部部品の compile 上書き」のうち、保持テーブル name の
+    レコード (NameRecord) を是正する。name テーブル compile
+    は names を整列 (__lt__、内部で toBytes) し、各レコードの
+    toBytes (内部で getEncoding) の戻り値を文字列実体として
+    書き、ID 欄と offset/length は sstruct.pack がレコードの
+    __dict__ から直接読む。実測 (是正前、3グリフ合成
+    フォントの展開済み構築形): bytes 文字列レコードの
+    toBytes インスタンス影 (別文字列を返す)・toBytes を
+    上書きするサブクラス・toBytes を持つ duck 構築形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を受理し、
+    判定で走査した string と保存内容が乖離した (保存・
+    再読込で Hello が EVIL へ化ける)。例外を投げる影と
+    toBytes を持たない duck 構築形、__lt__ を上書きする
+    サブクラス (例外・逆順整列)、getEncoding 影・上書き
+    (str 文字列の符号化が判定の想定と変わる)、ID 欄の
+    クラス属性・プロパティ (判定は getattr で読み compile は
+    __dict__ を読むため保存時未捕捉 KeyError)、offset/
+    length プロパティ (保存時未捕捉 AttributeError)、
+    __dict__ サブクラス (platformID が化ける)、状態依存の
+    names プロパティ (判定と保存で別レコード列) も全入口
+    受理・保存内容乖離か保存時未捕捉例外となった。str
+    文字列では判定 (_check_name_materialized) 自体が対象の
+    toBytes を呼んでいたため、そちらも正規の符号化規則で
+    直接測る形へ改め、判定では対象のメソッド・記述子を
+    呼ばない。1回の戻り値では次回一致も証明できないため、
+    fontTools の正規クラスそのものの振る舞い (上書きなし)
+    であることだけを確かめる。実在フォントの name レコード
+    実体は全て NameRecord そのものであるため (システム
+    フォントで実測)、誤拒否なしに閉じられる。
+
+    境界: 実体化済み name (table__n_a_m_e) の全レコードに
+    ついて、実体が NameRecord のインスタンスであること
+    (欄の形が読める duck 構築形だけを止め、欄欠落・範囲外
+    等の形不正は既存の name 判定の文面・優先順を保つため
+    ここでは除く)、属性取得 (__getattribute__/__getattr__)
+    の上書きと辞書差し替えがないこと、保存段が呼ぶ
+    toBytes・getEncoding・__lt__ のインスタンス影がなく
+    クラスの各メソッドが NameRecord のもの (同一
+    オブジェクト) で関数の出自が NameRecord と一致する
+    こと (NameRecord 自体への差し替えも止める)、compile と
+    判定が読む欄 (platformID・platEncID・langID・nameID・
+    string・offset・length) のクラス記述子がないこと、
+    ID 欄がクラス属性だけにあり __dict__ にない形でない
+    ことを、既存コード TH070 (新規診断なし) で確かめる。
+    本判定を迂回する name テーブル自体の names・format
+    記述子も同じ文面で止める。判定は _check_table_entities
+    内で name テーブル compile 判定の直後に全入口
+    (open_input・plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source) で行い、部分
+    変更前に止める。未実体化の lazy 入力は name を実体化
+    せず判定を省く (ファイル由来のレコードに Python 上書き
+    は生じない)。DefaultTable 生バイト列形・names 欠落・
+    上書きのないサブクラス・同一関数のクラス再代入・
+    クラス属性の names 列・string・stub 形・対象限定入口
+    (extract_outline・cap_height_ref 等) の既存受理は
+    維持する。判定・保存経路で呼ばれないレコードメソッド
+    (toUnicode・toStr・isUnicode・toXML・fromXML・__eq__
+    等) の上書き、names 列のサブクラス上書き、GSUB 配下等
+    の他のテーブル内部部品の compile 上書き、出自まで偽る
+    差し替え等の判定材料自体を偽るものは残FAILとする。
+    正常入力バイトは不変である。
+    """
+    if not isinstance(font, TTFont):
+        return            # stub 形は既存境界を維持する
+    tables = getattr(font, "tables", None)
+    if not isinstance(tables, dict):
+        return
+    name_table = tables.get("name")
+    if not isinstance(name_table, table__n_a_m_e):
+        return            # 未実体化・欠落・生バイト列形は既存判定へ
+    # names・format は compile と判定が読む欄であり、クラス
+    # 記述子は判定で読んだ値と保存時に読む値を乖離させ、
+    # 本判定の対象列自体も迂回させ得る。記述子は呼ばない。
+    for field in ("names", "format"):
+        for cls in type(name_table).__mro__:
+            if field in vars(cls):
+                if hasattr(vars(cls)[field], "__get__"):
+                    raise ModifyError(
+                        TH070,
+                        f"テーブル name の {field} が上書きされて"
+                        "おり保存内容が定まらない")
+                break
+    try:
+        table_fields = object.__getattribute__(
+            name_table, "__dict__")
+    except AttributeError:
+        table_fields = None
+    if isinstance(table_fields, dict) \
+            and dict.__contains__(table_fields, "names"):
+        names = dict.get(table_fields, "names")
+    else:
+        # クラス属性の names 列 (素の列) も判定対象とする。
+        # names 欠落は空テーブルとして書く既存受理のため除く。
+        names = next(
+            (vars(cls)["names"]
+             for cls in type(name_table).__mro__
+             if "names" in vars(cls)), None)
+        if names is None:
+            return
+    if not isinstance(names, list):
+        return            # 列でない形は既存判定へ委ねる
+    # 列サブクラスの __iter__ 等を判定で呼ばない。
+    for index in range(list.__len__(names)):
+        record = list.__getitem__(names, index)
+        label = f"name レコード{index}"
+        try:
+            fields = object.__getattribute__(record, "__dict__")
+        except AttributeError:
+            fields = None
+        if not isinstance(record, NameRecord):
+            # 欄の形が読める duck 構築形は、判定で走査した
+            # string と保存段が呼ぶ toBytes の戻り値が乖離
+            # し得る (compiler119 の kern duck 形と同境界)。
+            # 欄欠落・範囲外等の形不正は既存の name 判定の
+            # 文面を保つためここでは除く。記述子は呼ばず、
+            # 素の値 (辞書・クラス属性) だけを見る。
+            raw = fields if isinstance(fields, dict) else {}
+
+            def raw_value(field, raw=raw, record=record):
+                if dict.__contains__(raw, field):
+                    return dict.get(raw, field)
+                for cls in type(record).__mro__:
+                    if field in vars(cls):
+                        value = vars(cls)[field]
+                        return None if hasattr(
+                            value, "__get__") else value
+                return None
+
+            if all(isinstance(raw_value(field), int)
+                   and not isinstance(raw_value(field), bool)
+                   and 0 <= raw_value(field) <= 0xFFFF
+                   for field in ("platformID", "platEncID",
+                                 "langID", "nameID")) \
+                    and isinstance(raw_value("string"),
+                                   (bytes, bytearray, str)):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の実体が対応するレコードでなく"
+                    "構造として読めない")
+            continue
+        # 属性取得の上書きは、判定で読んだ文字列と保存時に
+        # toBytes が読む内容・メソッド自体の解決を乖離させ
+        # 得る (compiler112 のテーブルと同境界)。辞書差し
+        # 替えは sstruct.pack が読む __dict__ 自体を化け
+        # させる。
+        if type(fields) is not dict:
+            raise ModifyError(
+                TH070,
+                f"{label} の実体が対応するレコードでなく"
+                "構造として読めない")
+        if type(record).__getattribute__ \
+                is not object.__getattribute__ \
+                or dict.__contains__(fields, "__getattribute__") \
+                or dict.__contains__(fields, "__getattr__") \
+                or any("__getattr__" in vars(cls)
+                       for cls in type(record).__mro__):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+        for method in ("toBytes", "getEncoding", "__lt__"):
+            if dict.__contains__(fields, method):
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされており"
+                    "保存内容が定まらない")
+            expected = vars(NameRecord)[method]
+            actual_owner = next(
+                (cls for cls in type(record).__mro__
+                 if method in vars(cls)), None)
+            if actual_owner is None \
+                    or vars(actual_owner)[method] is not expected \
+                    or getattr(expected, "__module__", None) \
+                    != NameRecord.__module__ \
+                    or getattr(expected, "__qualname__", None) \
+                    != NameRecord.__qualname__ + "." + method:
+                raise ModifyError(
+                    TH070,
+                    f"{label} の {method} が上書きされており"
+                    "保存内容が定まらない")
+        # compile と判定が読む欄のクラス記述子は、判定で
+        # 読んだ値と保存時に読む値を乖離させ得る。記述子は
+        # 呼ばない。ID 欄は sstruct.pack が __dict__ から
+        # 直接読むため、クラス属性だけにある形も判定
+        # (getattr) と保存で乖離する。string の素のクラス
+        # 属性は compile も getattr で読むため既存受理とする。
+        for field in ("platformID", "platEncID", "langID",
+                      "nameID", "string", "offset", "length"):
+            for cls in type(record).__mro__:
+                if field in vars(cls):
+                    if hasattr(vars(cls)[field], "__get__") \
+                            or (field in ("platformID",
+                                          "platEncID", "langID",
+                                          "nameID")
+                                and not dict.__contains__(
+                                    fields, field)):
+                        raise ModifyError(
+                            TH070,
+                            f"{label} の {field} が上書きされて"
+                            "おり保存内容が定まらない")
+                    break
+
+
 def _check_table_entities(font: TTFont) -> None:
     """任意テーブルの実体 None を TH070 で止める (compiler103)。
 
@@ -1737,6 +1948,16 @@ def _check_table_entities(font: TTFont) -> None:
     対象を呼ばない。GSUB 配下等の他のテーブル内部部品の
     compile 上書き、判定・保存経路で呼ばれないメソッド
     の上書き、出自まで偽る差し替えは残FAILとする。
+
+    compiler120: その残FAILのうち、name レコードの
+    toBytes・getEncoding・__lt__ 上書き・構築形・欄記述子
+    を _check_name_record_compile で同じ境界に寄せた
+    (詳細は同関数)。実測 (是正前) では全入口受理され、
+    保存内容乖離か保存時未捕捉例外となり、str 文字列では
+    判定自体が対象の toBytes を呼んでいた。判定では対象を
+    呼ばない。GSUB 配下等の他のテーブル内部部品の
+    compile 上書き、判定・保存経路で呼ばれないメソッド
+    の上書き、出自まで偽る差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -1794,6 +2015,12 @@ def _check_table_entities(font: TTFont) -> None:
             # compile を呼ばない (判定本体は
             # _check_kern_subtable_compile)。
             _check_kern_subtable_compile(font)
+        if tag == "name":
+            # compiler120: name レコードの toBytes 等の
+            # 上書き・構築形も TH070 とする。判定では対象の
+            # メソッド・記述子を呼ばない (判定本体は
+            # _check_name_record_compile)。
+            _check_name_record_compile(font)
         if tag == "glyf":
             # compiler113・114: グリフ実体の compile・
             # 補助メソッド上書き・構築形も TH070 とする。
@@ -7190,29 +7417,24 @@ def _check_name_materialized(table) -> None:
         if isinstance(string, (bytes, bytearray)):
             encoded = bytes(string)
         elif isinstance(string, str):
-            # compile はレコードの符号化で string を符号化する。
-            # 表せない文字列は保存時に未捕捉例外となる。
-            to_bytes = getattr(record, "toBytes", None)
+            # compile は正規 NameRecord.toBytes の符号化規則
+            # (getEncoding) で string を符号化する。判定では
+            # 対象レコードの toBytes を呼ばず (上書きされて
+            # いる形は compiler120 の判定が止める)、同じ規則
+            # で直接測る。表せない文字列は保存時に未捕捉
+            # 例外となる。
+            from fontTools.ttLib.tables._n_a_m_e import (
+                getEncoding)
             try:
-                if callable(to_bytes):
-                    encoded = to_bytes()
-                else:
-                    from fontTools.ttLib.tables._n_a_m_e import (
-                        getEncoding)
-                    encoded = string.encode(getEncoding(
-                        fields["platformID"], fields["platEncID"],
-                        fields["langID"], "ascii"))
+                encoded = string.encode(getEncoding(
+                    fields["platformID"], fields["platEncID"],
+                    fields["langID"], "ascii"))
             except Exception as e:
                 _name_fail(
                     f"レコード{index} の string が "
                     f"platformID={fields['platformID']} "
                     f"platEncID={fields['platEncID']} の符号化で"
                     f"表せない ({type(e).__name__})")
-            if not isinstance(encoded, (bytes, bytearray)):
-                _name_fail(
-                    f"レコード{index} の string の符号化結果が"
-                    "バイト列でない")
-            encoded = bytes(encoded)
         else:
             # int は bytes(int) のゼロ列へ黙って化ける等、
             # バイト列でも文字列でもない形は意味が定まらない。
