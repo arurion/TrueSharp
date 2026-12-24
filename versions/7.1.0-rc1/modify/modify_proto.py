@@ -1063,6 +1063,141 @@ def _check_table_compile(tag: str, table, default_table) -> None:
                 "バイト列でなく構造として読めない")
 
 
+def _check_cmap_table_aux(font: TTFont) -> None:
+    """cmap テーブル自体の補助メソッド上書きを TH070 で
+    止める (compiler117)。
+
+    compiler115 残FAIL「cmap テーブル自体の補助メソッド
+    上書き」を是正する。実測 (是正前、3グリフ合成
+    フォントの展開済み構築形): getBestCmap インスタンス
+    影 (例外を投げる・文字列を返す) は plan_bases・
+    make_plan・apply_modify・generate_payload を受理し、
+    program_from_source では未捕捉 RuntimeError/TypeError
+    となった (同経路は font.getBestCmap() で既知グリフ・
+    文字別名を決める)。getcmap 影 (None を返す) は
+    全入口受理され、文字リテラル宣言が cmap にあるのに
+    TH071 へ化けた。getBestCmap・buildReversed・
+    decompile・ensureDecompiled 影と getBestCmap を
+    上書きするサブクラス、tables/tableVersion プロパティ
+    (判定が読む __dict__ の値と compile・補助メソッドが
+    読む値が乖離する。tables=[] を返す形は全入口受理され
+    cmap を欠いた保存内容になった) も全入口受理された。
+    DefaultTable 生バイト列形へ getBestCmap 影・duck
+    クラスを付けた形も全入口受理され、ソース経路だけが
+    その戻り値で決まった。判定で対象の補助メソッドを
+    呼ぶと任意コード実行と副作用が起き、1回の戻り値では
+    次回一致も証明できないため、呼ばずに fontTools の
+    正規クラスそのものの振る舞い (上書きなし) である
+    ことだけを確かめる。実在フォントの cmap 実体は全て
+    正規クラスそのものであるため (システムフォントで
+    実測)、誤拒否なしに閉じられる。
+
+    境界: 実体化済み cmap 実体について、判定・保存・
+    実体化経路が呼ぶ補助メソッド getcmap・getBestCmap・
+    buildReversed・decompile・ensureDecompiled の
+    インスタンス影がないこと、クラスの各メソッドが
+    正規クラス (table__c_m_a_p) のもの (同一
+    オブジェクト) で関数の出自が所有クラスと一致する
+    こと (正規クラス自体への差し替えも止める)、
+    tables・tableVersion のクラス記述子 (プロパティ等)
+    がないことを、既存コード TH070 (新規診断なし) で
+    確かめる。属性取得 (__getattribute__/__getattr__) の
+    上書きは compiler112 のテーブル判定が既に止めるため、
+    ここではインスタンス影だけを同じ文面で止める。
+    正規クラスでない実体 (DefaultTable 生バイト列形等)
+    は、getcmap・getBestCmap・buildReversed・
+    ensureDecompiled を影・クラスで提供する形だけを
+    止める (ソース経路・グリフ順導出がその戻り値で
+    決まるため)。判定は _check_table_entities 内で
+    cmap テーブル compile 判定の直後・サブテーブル判定の
+    前に全入口 (open_input・plan_bases・make_plan・
+    apply_modify・generate_payload・
+    program_from_source) で行い、部分変更前に止める。
+    未実体化の lazy 入力は cmap を実体化せず判定を省く
+    (ファイル由来の実体に Python 上書きは生じない)。
+    上書きのないサブクラス・同一関数のクラス再代入・
+    影のない DefaultTable 生バイト列形・stub 形・
+    対象限定入口 (extract_outline・cap_height_ref・
+    resolve_glyph・glyph_point_count 等。補助メソッドを
+    呼ばず実体構造を直接読む) の既存受理は維持する。
+    判定・保存経路で呼ばれないメソッド (toXML・
+    fromXML) の上書き、正規クラスでない実体の
+    decompile 上書き、cmap 以外のテーブル内部部品の
+    compile 上書き、tables 列・cmap 辞書のサブクラス
+    上書き、出自まで偽る差し替え等の判定材料自体を
+    偽るものは残FAILとする。正常入力バイトは不変である。
+    """
+    if not isinstance(font, TTFont):
+        return            # stub 形は既存境界を維持する
+    tables = getattr(font, "tables", None)
+    if not isinstance(tables, dict):
+        return
+    cmap_table = tables.get("cmap")
+    if cmap_table is None:
+        return            # 未実体化・欠落・実体 None は既存判定へ
+    try:
+        fields = object.__getattribute__(cmap_table, "__dict__")
+    except AttributeError:
+        return            # 形不正は既存判定へ委ねる
+    if not isinstance(fields, dict):
+        return
+    if dict.__contains__(fields, "__getattribute__") \
+            or dict.__contains__(fields, "__getattr__"):
+        raise ModifyError(
+            TH070,
+            "テーブル cmap の属性取得が上書きされており"
+            "保存内容が定まらない")
+    if not isinstance(cmap_table, table__c_m_a_p):
+        # 生バイト列形等は既存受理を維持するが、補助
+        # メソッドを提供する形は判定材料がその戻り値に
+        # なるため止める (影・duck クラスとも呼ばない)。
+        for method in ("getcmap", "getBestCmap",
+                       "buildReversed", "ensureDecompiled"):
+            if dict.__contains__(fields, method) or any(
+                    method in vars(cls)
+                    for cls in type(cmap_table).__mro__):
+                raise ModifyError(
+                    TH070,
+                    f"テーブル cmap の {method} が上書きされて"
+                    "おり保存内容が定まらない")
+        return
+    for method in ("getcmap", "getBestCmap", "buildReversed",
+                   "decompile", "ensureDecompiled"):
+        if dict.__contains__(fields, method):
+            raise ModifyError(
+                TH070,
+                f"テーブル cmap の {method} が上書きされており"
+                "保存内容が定まらない")
+        expected_owner = next(
+            cls for cls in table__c_m_a_p.__mro__
+            if method in vars(cls))
+        expected = vars(expected_owner)[method]
+        actual_owner = next(
+            (cls for cls in type(cmap_table).__mro__
+             if method in vars(cls)), None)
+        if actual_owner is None \
+                or vars(actual_owner)[method] is not expected \
+                or getattr(expected, "__module__", None) \
+                != expected_owner.__module__ \
+                or getattr(expected, "__qualname__", None) \
+                != expected_owner.__qualname__ + "." + method:
+            raise ModifyError(
+                TH070,
+                f"テーブル cmap の {method} が上書きされており"
+                "保存内容が定まらない")
+    # tables・tableVersion は compile と補助メソッドが読む
+    # 欄であり、クラス記述子は判定が読む __dict__ の値と
+    # 保存時に読む値を乖離させ得る (compiler111 の
+    # program プロパティと同境界)。記述子は呼ばない。
+    for field in ("tables", "tableVersion"):
+        if any(field in vars(cls)
+               for cls in type(cmap_table).__mro__):
+            raise ModifyError(
+                TH070,
+                f"テーブル cmap の {field} が上書きされており"
+                "保存内容が定まらない")
+
+
 def _check_cmap_subtable_compile(font: TTFont) -> None:
     """cmap サブテーブルの compile・補助メソッド上書きを
     TH070 で止める (compiler115)。
@@ -1114,9 +1249,9 @@ def _check_cmap_subtable_compile(font: TTFont) -> None:
     上書きのないサブクラス・同一関数のクラス再代入・
     stub 形・対象限定入口 (extract_outline・
     cap_height_ref・glyph_point_count 等) の既存受理は
-    維持する。cmap テーブル自体の補助メソッド
-    (getcmap・getBestCmap・buildReversed・
-    ensureDecompiled 等) の上書き、cmap 以外のテーブル
+    維持する。cmap テーブル自体の補助メソッド上書きは
+    compiler117 で _check_cmap_table_aux が同じ境界に
+    寄せた。cmap 以外のテーブル
     内部部品 (GSUB 配下・kern サブテーブル・座標
     オブジェクト・コンポーネント等) の compile 上書き、
     判定・保存経路で呼ばれないサブテーブルメソッド
@@ -1390,6 +1525,18 @@ def _check_table_entities(font: TTFont) -> None:
     cmap 以外のテーブル内部部品の compile 上書き、判定・
     保存経路で呼ばれないメソッドの上書き、出自まで偽る
     差し替えは残FAILとする。
+
+    compiler117: その残FAILのうち、cmap テーブル自体の
+    補助メソッド (getcmap・getBestCmap・buildReversed・
+    decompile・ensureDecompiled) と tables・
+    tableVersion 記述子の上書きを
+    _check_cmap_table_aux で同じ境界に寄せた
+    (詳細は同関数)。実測 (是正前) では全入口受理され、
+    ソース経路の未捕捉例外・TH071 化け・保存内容乖離と
+    なった。判定では対象を呼ばない。cmap 以外のテーブル
+    内部部品の compile 上書き、判定・保存経路で呼ばれ
+    ないメソッドの上書き、出自まで偽る差し替えは
+    残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -1431,6 +1578,11 @@ def _check_table_entities(font: TTFont) -> None:
         # と同じ文面・境界で、ここでも止まる)。
         _check_table_compile(tag, table, DefaultTable)
         if tag == "cmap":
+            # compiler117: cmap テーブル自体の補助メソッド・
+            # tables/tableVersion 記述子の上書きも TH070 と
+            # する。判定では対象を呼ばない (判定本体は
+            # _check_cmap_table_aux)。
+            _check_cmap_table_aux(font)
             # compiler115: cmap サブテーブルの compile・
             # 補助メソッド上書きも TH070 とする。判定では
             # 対象の compile 等を呼ばない (判定本体は

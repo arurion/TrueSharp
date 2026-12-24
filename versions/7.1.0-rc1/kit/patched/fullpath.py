@@ -4542,6 +4542,56 @@ class Compiler:
                     self._geo_handle_at(tok.text, tok.pos) \
                     is not None or \
                     tok.text in self._geo_env_at(tok.pos)[1]
+            def geo_call_stmt(stmt):
+                """True iff stmt is exactly a geometric side-effect
+                call: a receiver chain (head / parenthesized
+                receiver / call result, then .member, .member(args)
+                and [index] segments) whose last segment is a
+                geometric method call, with nothing after it."""
+                def balanced(q, open_t, close_t):
+                    depth = 0
+                    while q < len(stmt):
+                        depth += (stmt[q].text == open_t) \
+                            - (stmt[q].text == close_t)
+                        q += 1
+                        if depth == 0:
+                            return q
+                    return None
+                if stmt[0].text == '(':
+                    q = balanced(0, '(', ')')
+                    if q is None:
+                        return False
+                elif stmt[0].kind in ('ident', 'keyword') \
+                        or stmt[0].kind in _LITERAL_KINDS:
+                    q = 1
+                    if q < len(stmt) and stmt[q].text == '(':
+                        q = balanced(q, '(', ')')
+                        if q is None:
+                            return False
+                else:
+                    return False
+                while q < len(stmt):
+                    if stmt[q].text == '.' and q + 1 < len(stmt) \
+                            and stmt[q + 1].kind in (
+                                'ident', 'keyword'):
+                        method = stmt[q + 1].text
+                        if q + 2 < len(stmt) \
+                                and stmt[q + 2].text == '(':
+                            q = balanced(q + 2, '(', ')')
+                            if q is None:
+                                return False
+                            if method in GEO_METHODS:
+                                return q == len(stmt)
+                        else:
+                            q += 2
+                    elif stmt[q].text == '[':
+                        q = balanced(q, '[', ']')
+                        if q is None:
+                            return False
+                    else:
+                        return False
+                return False
+
             for a, b in grammar.expr_stmts:
                 stmt = toks[a:b]
                 if not stmt:
@@ -4553,10 +4603,40 @@ class Compiler:
                         and stmt[1].text == '(':
                     self._infer(stmt, stmt[0].pos)
                     continue
-                if any(x.text in GEO_METHODS for x in stmt) and \
-                        stmt[-1].text == ')':
-                    continue
-                if stmt[0].text == 'raw_pt':
+                if any(x.text in GEO_METHODS for x in stmt):
+                    # Only the exact geometric call statement is
+                    # exempt from TH027.  The exemption used to be
+                    # any statement containing a geometric method
+                    # name and ending in ')', so a void geometric
+                    # result used as an operator operand whose
+                    # other side ended in a call was silently
+                    # accepted and generated (compiler117
+                    # residual B: Baseline.AlignToGrid() == fv();
+                    # / == f(1); / + fv();, alias and unsafe-block
+                    # forms alike), void-against-void and Shift
+                    # comparison statements fell through to the
+                    # geometry Checker's TH004, and a ConstrainTo
+                    # comparison reached generation (TH005 with
+                    # font_bytes).  ExprStmt (5.1) allows only a
+                    # top-level geometric call, so the operand
+                    # form is TH027, as it already was when the
+                    # other side was a literal / name
+                    # (vp.AlignToGrid() == true;).  A statement
+                    # that already carries a fatal diagnosis
+                    # inside its span (context priority TH022 /
+                    # TH032 / TH056, chained call TH014, arity /
+                    # argument TH016 / TH104, name TH010 / TH057,
+                    # syntax TH001, ForUpdate comparison TH023)
+                    # keeps that code; geometry-phase codes
+                    # (TH004 / TH068) are not recorded yet and
+                    # TH027 outranks them by phase.
+                    if geo_call_stmt(stmt) or any(
+                            not d.is_warning
+                            and stmt[0].pos <= d.pos
+                            <= stmt[-1].pos
+                            for d in self.diags):
+                        continue
+                elif stmt[0].text == 'raw_pt':
                     continue  # context priority owns raw_pt (5.1)
                 if len(stmt) == 1 and self._tape_elem_type(
                         stmt[0].text, stmt[0].pos) is not None:

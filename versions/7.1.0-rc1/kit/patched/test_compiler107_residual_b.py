@@ -262,8 +262,10 @@ def main() -> int:
             ('!arr.Align', PRE + '!arr.AlignToGrid();', 'TH104'),
             ('!raw_pt(0).Align', PRE + '!raw_pt(0).AlignToGrid();',
              'TH007'),
+            # compiler117 residual B: TH004 -> TH027 (void
+            # geometric operand statement, as !vp.AlignToGrid();)
             ('!Baseline.ShiftY', PRE + '!Baseline.ShiftY(1.px);',
-             'TH004'),
+             'TH027'),
             ('!vp.ShiftX', PRE + '!vp.ShiftX(1.px);', 'TH014'),
             ('x+vp.ShiftX', PRE + 'x + vp.ShiftX(1.px);',
              'TH014'),

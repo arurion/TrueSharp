@@ -208,8 +208,8 @@ check("slice recomputed self-containedly: spec hash "
       "max distance main 2145 / ambiguous 2083, no "
       "pair at distance >= 2146",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "6c5b16c5a956dd515c648230fe5574f0ef720657"
-         "d5fd5c6ff9d81af9d63e2141"
+      == "3b771b0e89cfc88a2a13e38be96836b5cce3fc6c"
+         "750f88a5342c3013f3fc3c53"
       and len(clauses) == 527 and len(amb) == 70
       and collections.Counter(c["modality"]
                               for c in clauses)

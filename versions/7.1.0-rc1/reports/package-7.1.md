@@ -2224,3 +2224,36 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler116.md`
   のとおり残る。serif系TH067は緩和していない。
+
+
+## compiler117 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler117-draft.zip`
+- サイズ: 12,678,299バイト、エントリ1270件
+  （収録1269件＋`MANIFEST.sha256`）
+- SHA-256:
+  `1e4f40edfca770a682188f9e1186e3b6cb2f7b0e0dd76a6bffcdd2ed156be79f`
+- MANIFEST照合: 1269/1269一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler117.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百十五弾（compiler117）の統合終了時点の作業場。
+  K05A cmapテーブル自体の補助メソッド上書きの
+  `TH070` 全入口停止への是正（73/73、旧期待追随なし）、
+  K05B void幾何呼出を被演算子とする式文の素通り受理・
+  診断化けの `TH027` 等への是正（88/88、旧期待追随1件のみ）、
+  K08 共有なし層の裁定継続
+  （plain L8[13200:17537] 4,337ペアでL8完結、計4,337ペア、
+  いずれもC0／T0／H0。確定矛盾・
+  緊張0件は各裁定範囲内のみ、義務矛盾不在未証明）。
+  統合回帰439スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler117.md`
+  のとおり残る。serif系TH067は緩和していない。
