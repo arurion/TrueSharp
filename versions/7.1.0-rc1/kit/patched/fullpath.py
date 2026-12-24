@@ -5218,7 +5218,19 @@ class Compiler:
                         # fv().AlignToGrid(); -- only the void
                         # call result slipped through; a non-void
                         # result keeps TH059 and an arity
-                        # mismatch keeps TH016.
+                        # mismatch keeps TH016.  In a when arm
+                        # the type stage does not see the arm
+                        # statement, so a non-void call result
+                        # as a Shift/ShiftX/ShiftY receiver
+                        # (f(1).ShiftX(1.px);, compiler119
+                        # residual B) was accepted and generated
+                        # with the receiver, method and
+                        # displacement all ignored; a when action
+                        # is a single displacement on an
+                        # EdgeRef/PointRef (5.4), so it is the
+                        # non-displacement TH014 there (as for
+                        # fv().ShiftX / x.ShiftX in a when arm),
+                        # comma-terminated arms included.
                         argc, depth = 0, 0
                         for x in core[hi + 2:]:
                             if x.text in '([{':
@@ -5234,12 +5246,19 @@ class Compiler:
                             argc += 1
                         if (statement or operand) and (
                                 subscript or
-                                (self.fn_ret.get(head) is None and
-                                 argc == len(
-                                     self.fns[head].params))):
+                                (argc == len(
+                                     self.fns[head].params) and
+                                 (self.fn_ret.get(head) is None or
+                                  ctx == 'when'))):
                             # subscript of a call result is the
                             # compiler105 TH014 regardless of the
-                            # return type
+                            # return type; in a when arm any
+                            # call-result receiver is TH014 (see
+                            # above), while an arity mismatch
+                            # keeps TH016
+                            # no ctx span: an earlier-phase
+                            # error inside the arm (TH010 in
+                            # f(zz).ShiftX / ShiftX(zz)) stands
                             emit('TH014', pos)
                         elif operand and \
                                 self.fn_ret.get(head) is not None \

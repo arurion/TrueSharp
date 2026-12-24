@@ -2290,3 +2290,35 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler118.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler119 draft ZIP（2026-12-24）
+
+- ファイル:
+  `~/workspace/goals/truesharp-7-0-0-rc64/files/TrueSharp-7.1.0-beta1+compiler119-draft.zip`
+- サイズ: 12,847,973バイト、エントリ1298件
+  （収録1297件＋`MANIFEST.sha256`）
+- SHA-256:
+  `8cbb1c2862b26c3c8d56bd2c01911b1ca3f5f88e3693cc081f8c1e5d5f25352a`
+- MANIFEST照合: 1297/1297一致、ELF 0件、秘密情報らしき
+  ファイル名0件。梱包スクリプトは
+  `logs/package_compiler119.py`（本記録
+  `reports/package-7.1.md` 自体はZIP外）。
+- 内容: 第百十七弾（compiler119）の統合終了時点の作業場。
+  K05A kernサブテーブルのcompile上書き・構築形・
+  形式不一致の既存 `TH070` への是正（125/125、旧期待追随なし）、
+  K05B when腕の値返却関数呼出結果レシーバShift形の
+  素通り受理の既存 `TH014` への是正（56/56、旧期待追随なし）、
+  K08 共有なし層の裁定継続
+  （plain L9[4400:8800] 4,400ペア、計4,400ペア、
+  いずれもC0／T0／H0。確定矛盾・
+  緊張0件は各裁定範囲内のみ、義務矛盾不在未証明）。
+  統合回帰451スイート4並列全exit 0（仕様SHAピン
+  断片は機械置換で追随、期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+- beta1成果物ZIP SHA-256
+  `db5e63431fd37d43b152fb515f2550264cbab4b98d736672a7b8734c29be2906`
+  は上書きせず不変を照合した。rc64凍結ZIP SHA-256
+  `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
+  も不変を照合した。GA・凍結・完了宣言ではない。
+  UNINTEGRATED 3件ほか残FAILは `reports/compiler119.md`
+  のとおり残る。serif系TH067は緩和していない。

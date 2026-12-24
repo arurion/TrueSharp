@@ -66,8 +66,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("037545083185d9be23fce1b570aa4fb4"
-               "efa8557bb02c532b353abcd140963f90")
+SPEC_SHA256 = ("f332266ab30b1886a4648e62ea78cf10"
+               "32582948f986e4573aa3e990ce07a2f6")
 OPP = {"ambProhib": "must", "ambPermit": "mustNot",
        "ambShould": "mustNot"}
 EXCLUDED = [(7, 73), (9, 144), (10, 147), (11, 151),

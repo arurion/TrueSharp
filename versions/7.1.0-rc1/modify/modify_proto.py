@@ -34,6 +34,8 @@ from fontTools.ttLib.standardGlyphOrder import standardGlyphOrder
 from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.tables._c_m_a_p import cmap_classes, table__c_m_a_p
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
+from fontTools.ttLib.tables._k_e_r_n import (
+    KernTable_format_0, KernTable_format_unkown, table__k_e_r_n)
 
 # --- 診断 -----------------------------------------------------------------
 
@@ -1357,6 +1359,195 @@ def _check_cmap_subtable_compile(font: TTFont) -> None:
                     "保存内容が定まらない")
 
 
+def _check_kern_subtable_compile(font: TTFont) -> None:
+    """kern サブテーブルの compile 上書き・構築形を TH070 で
+    止める (compiler119)。
+
+    compiler112〜118 残FAIL「cmap 以外のテーブル内部部品の
+    compile 上書き」のうち、保持テーブル kern のサブ
+    テーブルを是正する。実測 (是正前、3グリフ合成
+    フォントの展開済み構築形): 形式0サブテーブルの
+    compile インスタンス影 (別ペア値を返す)・compile を
+    上書きするサブクラス・compile を持つ duck 構築形は
+    plan_bases・make_plan・apply_modify・
+    generate_payload・program_from_source の全入口を
+    受理し、判定で走査した kernTable と保存内容が乖離した
+    (保存・再読込で値が -50 から -999 へ化ける、ペアが
+    消える)。戻り値が str・例外を投げる compile 影と
+    compile を持たない duck 構築形も全入口受理・保存時
+    未捕捉例外となった。未知形式サブテーブルの compile
+    影・duck 形、形式と正規クラスが対応しない配置
+    (形式0クラスに format=2 と data、未知形式クラスに
+    format=0 と kernTable。判定は format 側の欄を読み
+    compile はクラス側の欄を読む) も全入口受理・保存時
+    未捕捉例外となった。判定で対象の compile を呼ぶと
+    任意コード実行と副作用が起き、1回の戻り値では次回
+    一致も証明できないため、呼ばずに fontTools の正規
+    クラスそのものの振る舞い (上書きなし) であること
+    だけを確かめる。実在フォントの kern サブテーブル
+    実体は全て正規クラスそのものであるため (システム
+    フォント1,845件中 kern 保有12件・全て形式0で実測)、
+    誤拒否なしに閉じられる。
+
+    境界: 実体化済み kern (table__k_e_r_n) の全サブ
+    テーブルについて、形式が読める形 (形式不正・
+    kernTables が列でない形は既存の kern 判定の文面・
+    優先順を保つためここでは除く) について、形式と
+    正規クラス (形式0は KernTable_format_0、未知形式は
+    KernTable_format_unkown) が一致すること、属性取得
+    (__getattribute__/__getattr__) の上書きがないこと、
+    compile のインスタンス影がなくクラスの compile が
+    正規クラスのもの (同一オブジェクト) で関数の出自が
+    正規クラスと一致すること (正規クラス自体への
+    差し替えも止める)、compile と判定が読む欄
+    (format・apple・coverage・tupleIndex・kernTable、
+    未知形式は format・data) のクラス記述子がないこと
+    を、既存コード TH070 (新規診断なし) で確かめる。
+    本判定を迂回する kern テーブル自体の version・
+    kernTables 記述子も同じ文面で止める。判定は
+    _check_table_entities 内で kern テーブル compile
+    判定の直後に全入口 (open_input・plan_bases・
+    make_plan・apply_modify・generate_payload・
+    program_from_source) で行い、部分変更前に止める。
+    未実体化の lazy 入力は kern を実体化せず判定を省く
+    (ファイル由来のサブテーブルに Python 上書きは
+    生じない)。DefaultTable 生バイト列形・上書きのない
+    サブクラス・同一関数のクラス再代入・tuple の
+    kernTables・stub 形・対象限定入口
+    (extract_outline・cap_height_ref 等) の既存受理は
+    維持する。判定・保存経路で呼ばれないサブテーブル
+    メソッド (decompile・toXML・fromXML) の上書き、
+    kernTables 列・kernTable 辞書のサブクラス上書き、
+    GSUB 配下等の他のテーブル内部部品の compile
+    上書き、出自まで偽る差し替え等の判定材料自体を
+    偽るものは残FAILとする。正常入力バイトは不変である。
+    """
+    if not isinstance(font, TTFont):
+        return            # stub 形は既存境界を維持する
+    tables = getattr(font, "tables", None)
+    if not isinstance(tables, dict):
+        return
+    kern_table = tables.get("kern")
+    if not isinstance(kern_table, table__k_e_r_n):
+        return            # 未実体化・欠落・生バイト列形は既存判定へ
+    # version・kernTables は compile と判定が読む欄であり、
+    # クラス記述子は判定で読んだ値と保存時に読む値を
+    # 乖離させ、本判定の対象列自体も迂回させ得る。
+    # 記述子は呼ばない。
+    for field in ("version", "kernTables"):
+        for cls in type(kern_table).__mro__:
+            if field in vars(cls):
+                if hasattr(vars(cls)[field], "__get__"):
+                    raise ModifyError(
+                        TH070,
+                        f"テーブル kern の {field} が上書きされて"
+                        "おり保存内容が定まらない")
+                break
+    try:
+        table_fields = object.__getattribute__(
+            kern_table, "__dict__")
+    except AttributeError:
+        table_fields = None
+    if isinstance(table_fields, dict) \
+            and dict.__contains__(table_fields, "kernTables"):
+        kern_tables = dict.get(table_fields, "kernTables")
+    else:
+        kern_tables = next(
+            (vars(cls)["kernTables"]
+             for cls in type(kern_table).__mro__
+             if "kernTables" in vars(cls)), None)
+    if not isinstance(kern_tables, (list, tuple)):
+        return            # 列でない形は既存判定へ委ねる
+    # 列サブクラスの __iter__ 等を判定で呼ばない。
+    getitem = list.__getitem__ if isinstance(
+        kern_tables, list) else tuple.__getitem__
+    length = list.__len__ if isinstance(
+        kern_tables, list) else tuple.__len__
+    for index in range(length(kern_tables)):
+        subtable = getitem(kern_tables, index)
+        try:
+            fields = object.__getattribute__(subtable, "__dict__")
+        except AttributeError:
+            fields = None
+        if not isinstance(fields, dict):
+            fields = {}
+        # format のクラス記述子はインスタンス辞書の値より
+        # 優先して読まれるため、形式の決定前に止める。
+        for cls in type(subtable).__mro__:
+            if "format" in vars(cls):
+                if hasattr(vars(cls)["format"], "__get__"):
+                    raise ModifyError(
+                        TH070,
+                        f"kern サブテーブル{index} の format が"
+                        "上書きされており保存内容が定まらない")
+                break
+        if dict.__contains__(fields, "format"):
+            fmt = dict.get(fields, "format")
+        else:
+            # 形式0の format は正規クラスのクラス属性である。
+            fmt = next(
+                (vars(cls)["format"]
+                 for cls in type(subtable).__mro__
+                 if "format" in vars(cls)), None)
+        if isinstance(fmt, bool) or not isinstance(fmt, int) \
+                or not (0 <= fmt <= 0xFF):
+            continue      # 形式不正は既存判定へ委ねる
+        label = f"kern サブテーブル{index} 形式{fmt}"
+        canonical = KernTable_format_0 if fmt == 0 \
+            else KernTable_format_unkown
+        if not isinstance(subtable, canonical):
+            raise ModifyError(
+                TH070,
+                f"{label} の実体が対応するサブテーブルでなく"
+                "構造として読めない")
+        # 属性取得の上書きは、判定で読んだペアと保存時に
+        # compile が読む内容・compile 自体の解決を乖離させ
+        # 得る (compiler112 のテーブルと同境界)。
+        if type(subtable).__getattribute__ \
+                is not object.__getattribute__ \
+                or dict.__contains__(fields, "__getattribute__") \
+                or dict.__contains__(fields, "__getattr__") \
+                or any("__getattr__" in vars(cls)
+                       for cls in type(subtable).__mro__):
+            raise ModifyError(
+                TH070,
+                f"{label} の属性取得が上書きされており"
+                "保存内容が定まらない")
+        if dict.__contains__(fields, "compile"):
+            raise ModifyError(
+                TH070,
+                f"{label} の compile が上書きされており"
+                "保存内容が定まらない")
+        expected = vars(canonical)["compile"]
+        actual_owner = next(
+            (cls for cls in type(subtable).__mro__
+             if "compile" in vars(cls)), None)
+        if actual_owner is None \
+                or vars(actual_owner)["compile"] is not expected \
+                or getattr(expected, "__module__", None) \
+                != canonical.__module__ \
+                or getattr(expected, "__qualname__", None) \
+                != canonical.__qualname__ + ".compile":
+            raise ModifyError(
+                TH070,
+                f"{label} の compile が上書きされており"
+                "保存内容が定まらない")
+        # compile と判定が読む欄のクラス記述子は、判定で
+        # 読んだ値と保存時に読む値を乖離させ得る。
+        # 記述子は呼ばない (format は上で判定済み)。
+        relevant = ("apple", "coverage", "tupleIndex",
+                    "kernTable") if fmt == 0 else ("data",)
+        for field in relevant:
+            for cls in type(subtable).__mro__:
+                if field in vars(cls):
+                    if hasattr(vars(cls)[field], "__get__"):
+                        raise ModifyError(
+                            TH070,
+                            f"{label} の {field} が上書きされて"
+                            "おり保存内容が定まらない")
+                    break
+
+
 def _check_table_entities(font: TTFont) -> None:
     """任意テーブルの実体 None を TH070 で止める (compiler103)。
 
@@ -1537,6 +1728,15 @@ def _check_table_entities(font: TTFont) -> None:
     内部部品の compile 上書き、判定・保存経路で呼ばれ
     ないメソッドの上書き、出自まで偽る差し替えは
     残FAILとする。
+
+    compiler119: その残FAILのうち、kern サブテーブルの
+    compile 上書き・構築形・形式と正規クラスの不一致を
+    _check_kern_subtable_compile で同じ境界に寄せた
+    (詳細は同関数)。実測 (是正前) では全入口受理され、
+    保存内容乖離か保存時未捕捉例外となった。判定では
+    対象を呼ばない。GSUB 配下等の他のテーブル内部部品の
+    compile 上書き、判定・保存経路で呼ばれないメソッド
+    の上書き、出自まで偽る差し替えは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -1588,6 +1788,12 @@ def _check_table_entities(font: TTFont) -> None:
             # 対象の compile 等を呼ばない (判定本体は
             # _check_cmap_subtable_compile)。
             _check_cmap_subtable_compile(font)
+        if tag == "kern":
+            # compiler119: kern サブテーブルの compile
+            # 上書き・構築形も TH070 とする。判定では対象の
+            # compile を呼ばない (判定本体は
+            # _check_kern_subtable_compile)。
+            _check_kern_subtable_compile(font)
         if tag == "glyf":
             # compiler113・114: グリフ実体の compile・
             # 補助メソッド上書き・構築形も TH070 とする。
