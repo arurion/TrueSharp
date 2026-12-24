@@ -29,12 +29,12 @@ data/compile 戻り値が別内容でも全入口受理して保存は後者に
 あるため (システムフォント1,845件中 prep/fpgm 各1,693件・
 cvt 1,695件で実測)、これらと prep/fpgm 相互配置・対応
 クラス/Program/array のサブクラス・空 Program・assembly
-列形・array('b') bytecode・bytecode がある場合の冗長
-assembly・対応クラス実体の冗長 data・getBytecode 構築形・
+列形・array('b') bytecode・対応クラス実体の冗長 data・
 stub 形・lazy 未実体化・extract_outline・cap_height_ref・
 glyph_point_count の対象限定受理は維持する。assembly の
 内容 (未知ニーモニック等)・getBytecode/compile 戻り値の形は
-残FAILとする。実体 None 等の既存文面・優先順は変えない。
+compiler111 で TH070 とした (本スイートの旧期待2件は
+是正対象そのものとして追随)。実体 None 等の既存文面・優先順は変えない。
 正常入力の生成バイトは不変 (合成入力 673015a6643118e7…、
 DejaVuSans Modify Align a44655de8212… は compiler83〜109
 と一致)。システムフォントの誤拒否0確認は報告参照。
@@ -522,21 +522,41 @@ def main() -> int:
             ('bytecode array b',
              bytecode_prog(array('b', [0, -1]))),
             ('bytecode array Bサブクラス',
-             bytecode_prog(ArrB('B', [0]))),
-            ('getBytecode構築形', FakeProg())):
+             bytecode_prog(ArrB('B', [0])))):
         with tempfile.TemporaryDirectory() as td:
             font = make_font(
                 td, set_entity('prep', prog_table('prep', program)))
             check(f'prep.program {label} -> make_plan 受理',
                   mp.make_plan(font, mp.ModifyConfig(),
                                mp.Payload()) is not None)
+    # compiler111 追随: getBytecode 構築形と、bytecode と
+    # 乖離する冗長 assembly は TH070 (是正対象そのもの)。
+    with tempfile.TemporaryDirectory() as td:
+        font = make_font(
+            td, set_entity('prep', prog_table('prep', FakeProg())))
+        expect_th070('prep.program getBytecode構築形 -> '
+                     'make_plan TH070 (compiler111)',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'テーブル prep の program が命令列でなく')
     with tempfile.TemporaryDirectory() as td:
         program = bytecode_prog(array('B', [0]))
-        program.assembly = ['NOPE']    # bytecode 優先の冗長欄
+        program.assembly = ['NOPE']    # bytecode と乖離する冗長欄
         table = prog_table('prep', program)
         table.data = b'\x01'    # 対応クラスでは読まれない冗長欄
         font = make_font(td, set_entity('prep', table))
-        check('prep bytecode正常+冗長assembly/data -> '
+        expect_th070('prep bytecode正常+乖離assembly -> '
+                     'make_plan TH070 (compiler111)',
+                     lambda: mp.make_plan(
+                         font, mp.ModifyConfig(), mp.Payload()),
+                     'program.assembly が命令列として読めない')
+    with tempfile.TemporaryDirectory() as td:
+        program = bytecode_prog(array('B', [0]))
+        program.assembly = ['SVTCA[0]']    # bytecode と一致
+        table = prog_table('prep', program)
+        table.data = b'\x01'    # 対応クラスでは読まれない冗長欄
+        font = make_font(td, set_entity('prep', table))
+        check('prep bytecode正常+一致assembly/冗長data -> '
               'make_plan 受理 (既存境界)',
               mp.make_plan(font, mp.ModifyConfig(),
                            mp.Payload()) is not None)

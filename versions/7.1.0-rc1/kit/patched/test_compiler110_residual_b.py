@@ -28,17 +28,18 @@ raw_pt(0).AlignToGrid() / .ShiftX(1.px) / .Foo() /
 リテラル・幾何メソッド結果、括弧形含む) を TH014 とする。
 未知名前 (zz・unknown_fn TH010、unknown_fn() TH057、引数個数
 TH016、型名 StemPair/Selector TH010)、未知大文字連鎖
-Foo.Bar の存在しないセレクタ基底 TH004、Tokens.W.Width の
-TH005、添字形 e[0]/vp.Outer[0]/Baseline[0] と
-Contour.Extremes.Top の TH004、raw_pt(0) 単独の TH007、
+Foo.Bar の存在しないセレクタ基底 TH004、添字形
+e[0]/vp.Outer[0]/Baseline[0]、raw_pt(0) 単独の TH007、
 中間エンティティ・TokenRef の既存 TH014、文脈禁止
 TH022/TH032/TH046/TH047 は従来どおり不変。新規診断コード
 なし。正常入力の生成バイトは不変。旧期待追随なし。
 
 残FAIL境界 (本是正の対象外): plain350/358 文面重なり、
 不適合レシーバ呼出同士の比較の振分け、幾何ヘッド tape 長
-TH022 優先、大域 tape 前方 .length TH044、Tokens.ZZ 左辺の
-既存 TH014 (TH005 でない点) は従来どおり残FAIL。
+TH022 優先、大域 tape 前方 .length TH044 は従来どおり残FAIL。
+(Tokens.ZZ 左辺 TH014・Tokens.W.Width/AlignToGrid() TH005・
+Contour.Extremes.Top TH004 の旧期待は compiler111 系統Bで
+TH005/TH014/TH014 へ是正され、本テストも追随した。)
 GA・凍結・完了宣言ではない。失敗は FAIL 明示・非0終了。
 """
 from __future__ import annotations
@@ -158,9 +159,9 @@ def main() -> int:
     for lhs, code in (
             ('StemPair', 'TH010'), ('Selector', 'TH010'),
             ('EdgeRef', 'TH010'), ('Tokens', 'TH010'),
-            ('Tokens.W.Width', 'TH005'),
-            ('Tokens.W.AlignToGrid()', 'TH005'),
-            ('Tokens.ZZ', 'TH014'), ('Tokens.W', 'TH014'),
+            ('Tokens.W.Width', 'TH014'),
+            ('Tokens.W.AlignToGrid()', 'TH014'),
+            ('Tokens.ZZ', 'TH005'), ('Tokens.W', 'TH014'),
             ('t', 'TH014'), ('vp', 'TH014'), ('hb', 'TH014'),
             ('VerticalPair.Leftmost', 'TH014'),
             ('Contour[0]', 'TH014'), ('Contour[0].Extremes',
@@ -173,7 +174,7 @@ def main() -> int:
             ('Foo.Bar', 'TH004'), ('Foo.Bar.Baz', 'TH004'),
             ('e[0]', 'TH004'), ('vp.Outer[0]', 'TH004'),
             ('Baseline[0]', 'TH004'),
-            ('Contour.Extremes.Top', 'TH004'),
+            ('Contour.Extremes.Top', 'TH014'),
             ('Contour[9].Extremes.Top', 'TH108'),
             ('1 + 1', 'TH001')):
         expect(f'不変 {lhs} => {code}', stab(lhs), [code])

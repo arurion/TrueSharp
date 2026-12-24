@@ -10318,6 +10318,53 @@ class Compiler:
             return True
         return name in (getattr(self, '_globals', None) or ())
 
+    def _stab_lhs_base_diag(self, toks):
+        """Diagnosis for a stab exceptions LHS headed by the
+        Tokens namespace or the Contour selector base, or None
+        to keep the existing classification (compiler111 B).
+
+        Tokens.<name>: an undeclared name is the undefined-
+        identifier error TH005 (3.2.2 parenthetical, 5.6.2(6)
+        exclusion, E16(5)), not the TokenRef TH014 that
+        _chain_handle's token_candidate produced for every
+        Tokens.<name> alike.  A declared token is a TokenRef /
+        px non-selector LHS, so a trailing member / call /
+        index form stays TH014 like other known non-selector
+        LHS forms (xi.Foo, xi()); it was TH005, mislabelling a
+        declared token as undefined.  The exact declared form
+        keeps the existing token_candidate TH014 (None here).
+
+        Contour without an index (Contour.Extremes[.Top],
+        Contour.Foo) and the call form Contour(0) are TH014
+        (3.2.2, as in value contexts), not the extraction
+        TH004 the h-is-None fallback produced.  Contour[i]...
+        forms and the bare Contour intermediate keep their
+        existing classification (None here)."""
+        toks = list(toks)
+        while len(toks) >= 2 and toks[0].text == '(':
+            depth, close = 0, None
+            for i, t in enumerate(toks):
+                depth += (t.text == '(') - (t.text == ')')
+                if depth == 0:
+                    close = i
+                    break
+            if close is None:
+                break
+            rest = toks[close + 1:]
+            if rest and rest[0].text != '.':
+                break
+            toks = toks[1:close] + rest
+        if len(toks) >= 3 and toks[0].text == 'Tokens' \
+                and toks[1].text == '.' \
+                and toks[2].kind in ('ident', 'keyword'):
+            if toks[2].text not in self.token_defs:
+                return 'TH005'
+            return 'TH014' if len(toks) > 3 else None
+        if len(toks) >= 2 and toks[0].text == 'Contour' \
+                and toks[1].text in ('.', '('):
+            return 'TH014'
+        return None
+
     def _parse_stab(self, toks, pos, gi, flags):
         info = dict(select='All', stepping='Discrete', inject=False,
                     default=0, exceptions=[])
@@ -10388,7 +10435,17 @@ class Compiler:
                                 if gi < len(self.token_envs) else {}
                             h, herr = self._chain_handle(lhs, env, tenv)
                             lhs_bad = False
-                            if self._stab_lhs_nonselector(
+                            base_diag = self._stab_lhs_base_diag(
+                                lhs_toks)
+                            if base_diag is not None:
+                                # Tokens.<undeclared> TH005 /
+                                # declared-token trailing form and
+                                # index-less Contour TH014
+                                # (compiler111 B; see helper).
+                                self.diag(base_diag, part[0].pos,
+                                          glyph=gi)
+                                lhs_bad = True
+                            elif self._stab_lhs_nonselector(
                                     lhs_toks, env, tenv):
                                 # non-selector type expression /
                                 # function name / method result:

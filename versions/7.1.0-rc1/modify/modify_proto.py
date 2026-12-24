@@ -701,9 +701,129 @@ _TABLE_ENTITY_NONE_HANDLED = frozenset(REQUIRED_TABLES) | {
     "kern", "gasp", "name", "OS/2", "hhea", "vhea"}
 
 
+def _validate_program(program):
+    """Program 実体の内容が一意に定まるか判定する
+    (compiler111)。定まれば命令列バイト列を、定まらなければ
+    (None, 理由) を返す。判定では対象の getBytecode/compile を
+    呼ばない (任意コード実行・副作用・呼ぶたびに変わる戻り値を
+    避ける)。assembly の内容だけは、素の Program の複製へ
+    組み立てて検証する (対象自体は変更しない)。
+
+    compiler110 までは assembly の内容・getBytecode 戻り値の形を
+    残FAILとしていた。実測 (是正前): assembly のみの未知
+    ニーモニック・構文不正・PUSH 範囲外・INSTR999 等は
+    plan_bases・make_plan・apply_modify・generate_payload で
+    未捕捉 KeyError/tt_instructions_error/AssertionError/
+    AttributeError、program_from_source では受理 (保存時
+    未捕捉例外) となった。bytecode と併存する assembly は
+    内容が乖離・不正・文字列でない形でも全入口受理され、
+    保存は bytecode 側だけが残り assembly は黙って落ちた
+    (どちらが正か定まらない)。getBytecode を持つ構築形
+    (Program でない形) は戻り値が str/list/int/None/array の
+    形で未捕捉例外・黙った再解釈・保存時例外に分かれ、
+    呼ぶたびに変わる戻り値・例外を投げる形・bytecode と
+    別内容を返す Program サブクラス/インスタンス上書き・
+    _assemble 上書き・bytecode array の tobytes 上書き・
+    assembly list サブクラスの状態依存イテレーション・
+    program/bytecode のプロパティ上書きも全入口受理され、
+    走査内容と保存内容が乖離した。これらは戻り値を1回
+    呼んで確かめても次回の一致・副作用の無さは証明できない
+    ため、fontTools の Program そのものの振る舞い
+    (上書きなし) と、組み立て可能な assembly・bytecode と
+    一致する assembly だけを受理し、他は TH070 とする。
+    上書きのない Program サブクラス・空 Program・
+    assembly 列形 (list/tuple)・array('b') bytecode・
+    bytecode と一致する assembly (getAssembly(preserve=True)
+    生成形を含む) は既存受理を維持する。
+    """
+    if not isinstance(program, ttProgram.Program):
+        return None, "program が命令列でなく構造として読めない"
+    if type(program).__getattribute__ \
+            is not object.__getattribute__:
+        return None, ("program の属性取得が上書きされており"
+                      "保存内容が定まらない")
+    try:
+        fields = object.__getattribute__(program, "__dict__")
+    except AttributeError:
+        fields = None
+    if type(fields) is not dict:
+        return None, "program が命令列でなく構造として読めない"
+    for name in ("getBytecode", "_assemble"):
+        if name in fields:
+            if not callable(fields[name]):
+                return None, ("program が命令列でなく"
+                              "構造として読めない")
+            return None, (f"program.{name} が上書きされており"
+                          "保存内容が定まらない")
+        if getattr(type(program), name, None) \
+                is not getattr(ttProgram.Program, name):
+            if not callable(getattr(type(program), name, None)):
+                return None, ("program が命令列でなく"
+                              "構造として読めない")
+            return None, (f"program.{name} が上書きされており"
+                          "保存内容が定まらない")
+    for name in ("bytecode", "assembly"):
+        if any(name in vars(cls)
+               for cls in type(program).__mro__):
+            return None, (f"program.{name} が上書きされており"
+                          "保存内容が定まらない")
+    missing = object()
+    bytecode = fields.get("bytecode", missing)
+    bytecode_bytes = None
+    if bytecode is not missing:
+        # 実フォント・fromBytecode の形は array('B')。
+        # 1バイト要素の array('b') はバイト列として同内容
+        # のため維持し、多バイト要素・bytes/str/list 等は
+        # getBytecode が未捕捉例外か長さの黙った再解釈に
+        # なるため止める (compiler110)。
+        if not isinstance(bytecode, array) \
+                or bytecode.typecode not in ("B", "b"):
+            return None, ("program.bytecode がバイト列でなく"
+                          "構造として読めない")
+        if type(bytecode).__getattribute__ \
+                is not array.__getattribute__ \
+                or type(bytecode).tobytes is not array.tobytes \
+                or "tobytes" in getattr(bytecode, "__dict__", {}):
+            return None, ("program.bytecode.tobytes が"
+                          "上書きされており保存内容が定まらない")
+        bytecode_bytes = bytecode.tobytes()
+    assembly = fields.get("assembly", missing)
+    if assembly is missing:
+        # 空 Program は空命令列の既存受理。
+        return (bytecode_bytes if bytecode_bytes is not None
+                else b""), None
+    if not isinstance(assembly, (list, tuple)) or any(
+            not isinstance(line, str) for line in assembly):
+        return None, ("program.assembly が文字列の列でなく"
+                      "構造として読めない")
+    _seq = list if isinstance(assembly, list) else tuple
+    if type(assembly).__iter__ is not _seq.__iter__ \
+            or type(assembly).__getattribute__ \
+            is not _seq.__getattribute__:
+        return None, ("program.assembly の走査が上書きされて"
+                      "おり保存内容が定まらない")
+    # assembly の内容は複製で組み立てて検証する。未知
+    # ニーモニック・構文不正・PUSH 範囲外等は保存時と同じ
+    # 例外になるため、ここで TH070 に倒す。対象の
+    # getBytecode は呼ばないので、assembly のみの形でも
+    # bytecode のキャッシュ等の副作用は判定では生じない。
+    probe = ttProgram.Program()
+    probe.assembly = list(assembly)
+    try:
+        assembled = probe.getBytecode()
+    except Exception:
+        return None, ("program.assembly が命令列として"
+                      "読めない")
+    if bytecode_bytes is not None and assembled != bytecode_bytes:
+        return None, ("program.assembly と bytecode が"
+                      "一致せずどちらが正か定まらない")
+    return assembled, None
+
+
 def _check_program_table(tag: str, table) -> None:
     """prep/fpgm 実体の program の形を TH070 で止める
-    (compiler110)。判定本体は _check_table_entities 参照。"""
+    (compiler110・111)。判定本体は _check_table_entities
+    参照。"""
     from fontTools.ttLib.tables._f_p_g_m import table__f_p_g_m
     from fontTools.ttLib.tables._p_r_e_p import table__p_r_e_p
     # prep/fpgm は保持専用でなく、入口が program を走査し
@@ -719,48 +839,52 @@ def _check_program_table(tag: str, table) -> None:
             TH070,
             f"テーブル {tag} の実体が prep/fpgm テーブルでなく"
             "構造として読めない")
+    # compiler111: compile の上書き (サブクラス・インスタンス
+    # 影) は、走査する program と別内容・バイト列でない値・
+    # 例外・呼ぶたびに変わる値・program 自体の書き換えを
+    # 保存時に生じさせ得るが、判定で呼ぶと副作用そのものが
+    # 起き、1回の戻り値では次回一致も証明できない。
+    # fontTools の compile そのもの (上書きなし) だけを受理
+    # する。属性取得の上書き・program プロパティも同様に、
+    # 判定で読んだ program と保存時に読む program が
+    # 乖離し得るため止める。
+    if type(table).__getattribute__ \
+            is not object.__getattribute__:
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の属性取得が上書きされており"
+            "保存内容が定まらない")
+    try:
+        fields = object.__getattribute__(table, "__dict__")
+    except AttributeError:
+        fields = None
+    if type(fields) is not dict:
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の program がなく"
+            "構造として読めない")
+    if "compile" in fields \
+            or getattr(type(table), "compile", None) \
+            is not table__f_p_g_m.compile:
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の compile が上書きされており"
+            "保存内容が定まらない")
+    if any("program" in vars(cls) for cls in type(table).__mro__):
+        raise ModifyError(
+            TH070,
+            f"テーブル {tag} の program が上書きされており"
+            "保存内容が定まらない")
     missing = object()
-    program = getattr(table, "program", missing)
+    program = fields.get("program", missing)
     if program is missing:
         raise ModifyError(
             TH070,
             f"テーブル {tag} の program がなく"
             "構造として読めない")
-    if not callable(getattr(program, "getBytecode", None)):
-        raise ModifyError(
-            TH070,
-            f"テーブル {tag} の program が命令列でなく"
-            "構造として読めない")
-    if not isinstance(program, ttProgram.Program):
-        # getBytecode を持つ構築形は既存受理を維持する
-        # (戻り値の形は compile 構築形と同様に残FAIL)。
-        return
-    bytecode = getattr(program, "bytecode", missing)
-    if bytecode is not missing:
-        # 実フォント・fromBytecode の形は array('B')。
-        # 1バイト要素の array('b') はバイト列として同内容
-        # のため維持し、多バイト要素・bytes/str/list 等は
-        # getBytecode が未捕捉例外か長さの黙った再解釈に
-        # なるため止める。bytecode がある場合 assembly は
-        # 読まれない冗長欄のため問わない。
-        if not isinstance(bytecode, array) \
-                or bytecode.typecode not in ("B", "b"):
-            raise ModifyError(
-                TH070,
-                f"テーブル {tag} の program.bytecode が"
-                "バイト列でなく構造として読めない")
-        return
-    assembly = getattr(program, "assembly", missing)
-    if assembly is missing:
-        return    # 空 Program は空命令列の既存受理
-    if not isinstance(assembly, (list, tuple)) or any(
-            not isinstance(line, str) for line in assembly):
-        raise ModifyError(
-            TH070,
-            f"テーブル {tag} の program.assembly が"
-            "文字列の列でなく構造として読めない")
-    # assembly の内容 (未知ニーモニック等) は判定で
-    # getBytecode を呼ぶ副作用を避けるため残FAILとする。
+    _bytecode, reason = _validate_program(program)
+    if reason is not None:
+        raise ModifyError(TH070, f"テーブル {tag} の {reason}")
 
 
 def _check_cvt_table(table) -> None:
@@ -880,6 +1004,36 @@ def _check_table_entities(font: TTFont) -> None:
     読めない program/values だけを既存コード TH070
     (新規診断なし) で止める。assembly の内容・
     getBytecode/compile 戻り値の形は残FAILとする。
+
+    compiler111: その残FAIL (program.assembly の内容、
+    getBytecode/compile 戻り値の形) を同じ境界で止める。
+    実測 (是正前): assembly のみの未知ニーモニック・構文
+    不正・PUSH 範囲外・INSTR999 等は4入口で未捕捉例外、
+    program_from_source では受理 (保存時未捕捉例外)。
+    bytecode と併存する assembly は乖離・不正でも全入口
+    受理され保存で黙って落ちた。getBytecode 構築形の
+    戻り値 str/list/int/None/array は未捕捉例外・黙った
+    再解釈・保存時例外に分かれ、状態依存・例外・別内容を
+    返す getBytecode/_assemble/compile/tobytes 上書き
+    (サブクラス・インスタンス影) と program/bytecode
+    プロパティ、assembly list の状態依存走査も全入口
+    受理され走査内容と保存内容が乖離した。判定で対象の
+    getBytecode/compile を呼ぶと任意コード実行と副作用が
+    起き、1回の戻り値では次回一致も証明できないため、
+    呼ばずに fontTools そのものの振る舞い (上書きなし)
+    であることだけを確かめ、assembly の内容は素の
+    Program の複製で組み立てて検証し、bytecode と併存
+    する場合は一致を要求する。グリフ program も
+    _check_glyph_structure 側で同じ判定に寄せる
+    (program_from_source のグリフ構造判定なしは既存境界
+    として残る)。上書きのないサブクラス・空 Program・
+    assembly 列形・array('b') bytecode・bytecode と一致
+    する assembly (getAssembly(preserve=True) 生成形)・
+    対応クラス実体の冗長 data・stub 形・lazy 未実体化・
+    対象限定入口の既存受理は維持する。prep/fpgm 以外の
+    保持テーブルの compile 上書き/構築形の戻り値の形、
+    グリフ実体の compile 上書き、属性取得そのものを
+    偽る形のうち判定材料自体を偽るものは残FAILとする。
     """
     if isinstance(font, dict):
         return    # stub 辞書形は値 None が存在を表す既存境界
@@ -4986,16 +5140,17 @@ def _check_glyph_structure(font: TTFont) -> None:
         program = getattr(glyph, "program", missing)
         if program is missing:
             return None
-        get_bytecode = getattr(program, "getBytecode", None)
-        if not callable(get_bytecode):
-            fail(gid, name, "program が命令列として読めない")
-        try:
-            bytecode = get_bytecode()
-        except Exception:
-            fail(gid, name, "program が命令列として読めない")
-        if not isinstance(bytecode, (bytes, bytearray)):
-            fail(gid, name, "program が命令列として読めない")
-        return bytes(bytecode)
+        # compiler111: prep/fpgm と同じ境界で、assembly の
+        # 内容・bytecode との一致・getBytecode 上書き/構築形を
+        # 判定する。従来は getBytecode を1回呼んで戻り値の型
+        # だけを見ていたため、bytecode と乖離する assembly・
+        # 呼ぶたびに変わる戻り値・bytecode と別内容を返す
+        # 上書きが全入口受理され、走査内容と保存内容が
+        # 乖離した (assembly のみの不正内容は従来も TH070)。
+        bytecode, reason = _validate_program(program)
+        if reason is not None:
+            fail(gid, name, reason)
+        return bytecode
 
     def unused_nonempty(glyph, attrs):
         for attr in attrs:
