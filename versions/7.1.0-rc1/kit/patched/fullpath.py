@@ -30,8 +30,13 @@ Single pipeline integrating the previously separate reference checkers:
 
 compile_entry is the single dispatch entry: profile='standalone'
 (default) runs this pipeline; profile='modify' lazily delegates to
-modify/source.modify_source (Modify table synthesis itself still
-lives in modify/, not here -- see UNINTEGRATED).
+the Modify table synthesis in modify/ for every synthesis input
+(source text, direct generate.Program, direct modify_proto.Payload;
+file route and in-memory font route), byte-identical to calling
+those routes directly (compiler127).  The synthesis implementation
+stays in modify/ modules -- that module split is internal structure,
+not an unintegrated route.  compile_entry_unified wraps either
+profile in one EntryResult shape.
 
 This is NOT a full TrueSharp compiler.
 Unintegrated areas are listed in UNINTEGRATED.  That list is a
@@ -60,137 +65,82 @@ from tsc import scratch_demand as _tsc_scratch_demand
 import vthelpers as _H
 import ws_guard
 
+# Type checking completeness (formerly UNINTEGRATED item 1) is
+# closed on the safe side as of compiler127 system B, not by a
+# completeness proof: the representative silent-pass sweep
+# (normal user input; reports/compiler127-residual-b.md) found
+# one remaining family -- a valid parenthesized geometric
+# member chain followed by an index, (vp).Outer[0] /
+# ((vp).Outer)[0] (and a call on the latter), silently dropped
+# in value contexts -- now TH066/TH065 like the
+# unparenthesized and constant-context forms.  What cannot be
+# proven is recorded as known limitations (spec 3.9 and
+# 5.7.6.4), not as an unintegrated area:
+TYPE_CHECKING_LIMITATIONS = [
+    'type checking exhaustiveness is not proven (token-scan '
+    'based, probe-evidenced over the type-bearing contexts); '
+    'an unknown subexpression in _infer relies on the '
+    'name/geometry stages to diagnose it',
+    'Modify direct generate.Program API unit checking is '
+    'limited to annotated/anchored nodes by default: an '
+    'unannotated, unanchored unit mismatch passes by design '
+    'for legacy Programs; Program(strict_types=True) makes '
+    'annotations mandatory and rejects raw (TH104).  The '
+    'source route emits a typed AST and is re-checked '
+    'downstream; strict_types is not a substitute for '
+    'source type checking',
+    'asm WS[]/RS[] whose slot is not statically known are '
+    'not silently passed: known forbidden slots are TH116, '
+    'unknown slots are rewritten to the spec 5.5.1 '
+    'generation-time guard (forbidden landing is a defined '
+    'no-op, out-of-range RS[] reads 0); the unit type of a '
+    'value stored through raw asm / an unprovable WS[] '
+    'provenance in the direct API is not tracked '
+    '(spec 5.7.6.4)',
+]
+
 UNINTEGRATED = [
-    # K05-4 restatement: the spec has no overload resolution, no
-    # generic inference and no inferred tape element type (3.3:
-    # explicit), and every type-bearing context probed in
-    # reports/k05-4.md is checked.  What remains unintegrated is
-    # concrete: (a) checking is token-scan based, not AST based,
-    # so exhaustiveness over all programs is probe-evidenced, not
-    # proven -- an unknown subexpression in _infer stays unknown
-    # and relies on the name/geometry stages to diagnose it;
-    # (b) the Modify direct generate.Program API does not go
-    # through source type checking (only modify/source.py routes
-    # through this Compiler); since round3 K05 it checks unit
-    # types only where optional annotations (decl/lit/tape/
-    # top_tapes trailing element, fn param_types/return_type)
-    # or type-determining anchors fix them, so an unannotated,
-    # unanchored unit mismatch still passes.  Since round6 K05
-    # determined-context uses refine slot types, branch-fixed
-    # types merge back to pre-branch slots, typed hcall helpers
-    # are checked, and body-determined parts of
-    # unannotated fn signatures are inferred (call sites do not
-    # fix signatures, so unit-polymorphic fns stay polymorphic).
-    # Since round7 K05 value-copy aliasing is tracked (use
-    # refinement propagates; reassignment/redeclaration/raw/
-    # calls/tz_* writes cut the epoch so sequential slot reuse
-    # is not falsely rejected) and tz_* cursors are int->int.
-    # Since round8 K05 type-preserving non-copy expressions
-    # (y+0 etc.), +/- and comparison operand equality, and
-    # relational signatures (return type = a parameter, equal
-    # parameters) inferred from fn bodies are tracked through
-    # return/call arguments.  Since round9 K05
-    # non-type-preserving multiplication/division/remainder
-    # type possibilities are kept as deferred constraints and
-    # pruned by later-determined types, and global-mediated
-    # cross-context equality is tracked for the safe subset
-    # (non-writing fn return/parameter/global relations,
-    # unconditional final global writes, prep equalities over
-    # globals not written outside prep).  Since round10 K05
-    # nested non-type-preserving results are chained through
-    # temporary type variables, body constraints are projected
-    # to disjunctive signatures over parameters / single-return
-    # value / non-written globals, and all-paths conditional
-    # global writes of the same parameter/global-derived value
-    # are tracked; raw/tz_* bodies, multi-return disjunctions,
-    # non-all-paths conditional writes and raw asm units remain
-    # unchecked.  Since round11 K05 the prep_call raw-value
-    # boundary also applies endpoint types uniquely determined
-    # from explicit annotations through relational/global/
-    # disjunctive signatures; since round12 K05 it also applies
-    # endpoint types whose determination depends on annotations
-    # anywhere (body-local decl/lit, callee annotations), found
-    # by differential inference against an annotation-stripped
-    # copy (unanchored inferred types still do not apply).
-    # Since round4 K05 the source route
-    # emits a typed AST (_scalar_stmts(typed=True) plus fn
-    # signatures / top_tapes element types from modify/source.py),
-    # so source-derived Programs are re-checked downstream; the
-    # remaining gap is the direct API with neither annotations
-    # nor anchors, which cannot close without breaking mandatory
-    # annotations for legacy unannotated Programs.
-    'type checking exhaustiveness unproven (token-scan based; '
-    'unknown subexpressions rely on name/geometry stages) and '
-    'Modify direct generate.Program API unit checking limited '
-    'to annotated/anchored nodes by default (unannotated unit '
-    'mismatch still passes unless the caller opts into '
-    'Program(strict_types=True), compiler8, which makes '
-    'annotations mandatory and rejects raw; not a substitute '
-    'for source type checking)',
-    'stab select=All completion beyond the FreeType 1M '
-    'total-instruction cap (16x-unrolled loop, backward jumps '
-    'ceil(P/16) proven by structure; code size and Storage '
-    'O(1) in P, executed instructions still O(P) by semantics; '
-    'measured completion Discrete P<=184, Continuous P<=68 '
-    'at r=5/k=10, P<=91 at r=0, P<=19 at k=1e9+7 r=k/3 '
-    '(compiler8 parity generation; was 138/54/68/19); '
-    'beyond that the spec 7.2(2) runtime stop, pedantic '
-    'err=139, warned at compile time as TH238 in both '
-    'profiles (Standalone and Modify, direct API and source '
-    'route; shared coefficients, Modify-measured within ~1%) '
-    'when the stab fragment alone is estimated over the cap '
-    '-- fragment-only estimate (existing/other glyph code not '
-    'counted; round7 re-measurement: ~1-2% error at the '
-    'anchored conditions; round8 continuous-log lerp term '
-    'fitted to the worst sampled r_t in {k/3, 0.4k, k/2} '
-    'over k = m*2^e, e=20..30, m in {1,1.25,1.5,1.75,1.99}: '
-    'lerp-term ratio 0.96..1.10 vs 0.87..1.23 for the old '
-    'bitlen step, so the mid-k false-warning band and the '
-    'high-mantissa under-warning both shrink but neither '
-    'vanishes), so no warning '
-    'is not a '
-    'completion guarantee and the warning does not make '
-    'completion happen)',
-    # Modify table synthesis exists, but in modify/ (source.py
-    # + generate.py + modify_proto.py), not in fullpath, whose
-    # own synthesis is Standalone only.  Since round8 the
-    # fullpath single entry compile_entry(profile='modify')
-    # reaches that synthesis by lazy delegation (config None /
-    # dict / ModifyConfig; byte-identical to modify_source,
-    # modify/test_round8_fullpath_modify_entry.py), so the
-    # residual is the implementation split itself: synthesis
-    # code is not merged into fullpath, the direct
-    # generate.Program API still bypasses this entry, and the
-    # two profiles return different result types (Result vs
-    # generate.Generated).
-    # The concrete hole found in round4 (Modify glyph total
-    # 32768..65535B dying with uncaught struct.error from the
-    # fontTools signed '>h' instructionLength pack, simple and
-    # composite alike; reports/round4-unintegrated.md) was fixed
-    # in round4 integration by porting the fullfont.py splice to
-    # modify_proto (empty-program compile + '>H' length splice;
-    # composite splices at the tail).  Boundary 32767/32768/
-    # 65535, Replace and Keep+Append, raw-glyf readback and
-    # FreeType pedantic are fixed by
-    # modify/test_round4_glyph_instr_splice.py.  fontTools
-    # readback still unpacks '>h', so verifying such glyphs via
-    # TTFont expansion remains unreliable -- that is a tooling
-    # limit, not a synthesis gap.  Other Modify limits
-    # (TH073/TH070 etc.) are documented in modify/ docstrings
-    # and are not part of this item.
-    'Modify Profile table synthesis implementation not merged '
-    'into fullpath (own synthesis Standalone only here; '
-    'compile_entry(profile="modify") reaches modify/ '
-    'synthesis by lazy delegation, byte-identical to '
-    'modify_source, but synthesis code lives in modify/ and '
-    'the direct generate.Program API bypasses the entry; '
-    'compile_entry_unified (compiler8) unifies the entry '
-    'result type into EntryResult with the profile-native '
-    'result in .raw, but compile_entry itself still returns '
-    'Result vs generate.Generated; incl. round4 glyph '
-    'instructionLength splice for 32768..65535B '
-    'simple/composite; fontTools TTFont readback of that '
-    'range still unreliable)',
+    # CLOSED (compiler127 system B): type checking
+    # completeness, see TYPE_CHECKING_LIMITATIONS above and
+    # spec 3.9.  The history of the inference widening
+    # (rounds 3-12 K05: annotated/anchored checking, aliasing,
+    # relational/disjunctive signatures, prep_call boundary)
+    # remains in reports/k05-*.md and the round reports.
+    # CLOSED (compiler127 system C): stab select=All / K06
+    # total-instruction cap.  Completion beyond the FreeType 1M
+    # cap is not claimed and never was achievable by generation
+    # (executed instructions are O(P) by semantics); it is now
+    # closed as a documented limitation, not an unintegrated
+    # item: spec 5.6.2(3) fixes the compiler's whole obligation
+    # as the TH238 warning (stab-fragment-only estimate, both
+    # profiles, direct API and source route; warning not fatal
+    # because the cap is a FreeType implementation limit and
+    # the estimate is approximate), and spec 7.2(2) states that
+    # no aggregate glyph/prep total (align/when/compute/IUP,
+    # Modify kept instructions, user loops) is estimated,
+    # warned about, or guaranteed, and that runtime truncation
+    # (silent partial displacement under FT_LOAD_DEFAULT,
+    # err=139 under FT_LOAD_PEDANTIC) is out of guarantee and
+    # not normal completion.  Measured completion boundaries
+    # and estimate fit remain recorded in stab_all_estimate
+    # below and reports/round2-k06.md / round7 / round8.
+    # CLOSED (compiler127 system A): Modify table synthesis
+    # (former 3rd item). compile_entry(profile='modify') reaches every
+    # synthesis input -- source text (round8), direct
+    # generate.Program and direct modify_proto.Payload, on both
+    # the file route and the in-memory font route -- by lazy
+    # delegation, byte-identical to the direct modify/ routes,
+    # and compile_entry_unified (compiler8) gives both profiles
+    # one EntryResult shape.  The synthesis code itself remains
+    # in modify/ (source.py + generate.py + modify_proto.py);
+    # that is module structure, not a missing route, so it is
+    # no longer listed here.  Stage functions inside modify/
+    # (program_from_source, generate_payload, make_plan,
+    # apply_modify) remain internal stages of those routes.
+    # The round4 glyph instructionLength splice for
+    # 32768..65535B simple/composite stays fixed in
+    # modify_proto; fontTools TTFont readback of that range
+    # remains unreliable (tooling limit, not a synthesis gap).
 ]
 
 # FreeType TT_RunIns total-instruction cap: execution stops with
@@ -249,7 +199,9 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     fragment; round7).  The estimate covers the stab
     fragment only: align/when/compute/IUP code in the same
     glyph adds on top, so no warning is not a completion
-    guarantee, and the fit is within a few percent of
+    guarantee (aggregate totals are out of guarantee, spec
+    7.2(2); this closure is documented limitation, not an
+    UNINTEGRATED item), and the fit is within a few percent of
     measured slopes outside the lerp mid-k band, not an
     exact count.  exc_intervals is a sequence of
     (lo, hi, amp, mask) point runs as resolved in
@@ -3263,20 +3215,18 @@ class Compiler:
         the extraction stage (TH004), as before (compiler109
         residual B).  Before geometry_type_stage records the
         bindings, the scoped type table still fixes the alias's
-        static type (compiler101 prebuild)."""
-        toks = list(span)
-        while len(toks) >= 2 and toks[0].text == '(' \
-                and toks[-1].text == ')':
-            depth = 0
-            wraps = True
-            for i, t in enumerate(toks):
-                depth += (t.text == '(') - (t.text == ')')
-                if depth == 0 and i < len(toks) - 1:
-                    wraps = False
-                    break
-            if not wraps:
-                break
-            toks = toks[1:-1]
+        static type (compiler101 prebuild).
+
+        Grouping parentheses anywhere in the chain are
+        transparent ((vp).Outer, ((vp).Outer), (vp.Outer)):
+        stripping only whole-span wrapping left ((vp).Outer)
+        unrecognized, so a trailing [0]/() on it was silently
+        dropped in a value context (compiler127 residual B).
+        A span containing anything but parentheses, idents and
+        dots (Contour[0]..., raw_pt(0), a call) is still not
+        an alias chain, and a direct selector head still
+        fails the alias lookup below."""
+        toks = [t for t in span if t.text not in ('(', ')')]
         if not toks or len(toks) % 2 == 0:
             return None
         for i, t in enumerate(toks):
@@ -3486,6 +3436,26 @@ class Compiler:
                             'intermediate', 'token_candidate',
                             'width'):
                         errs.append(('TH014', head.pos))
+                        return None, False
+                    if peek() and peek().text == '[':
+                        # A valid member chain followed by an
+                        # index ((vp).Outer[0], (hb).Top[0]):
+                        # only tape/Contour are indexable
+                        # (3.3), as for the unparenthesized
+                        # vp.Outer[0] and the constant contexts
+                        # (compiler126).  Returning the handle
+                        # type with the index unconsumed let a
+                        # value context silently accept it and
+                        # generate the bare alias -- val x =
+                        # (vp).Outer[0]; and even var x: int =
+                        # (vp).Outer[0]; generated the
+                        # declaration-only bytes (compiler127
+                        # residual B, the last representative
+                        # silent pass found by the type-checking
+                        # completeness sweep).  An inapplicable
+                        # member keeps TH014 above.
+                        errs.append(('TH066', head.pos))
+                        consume_trailing()
                         return None, False
                     return h['static'], False
             if ty == 'int' and z:
@@ -18234,6 +18204,13 @@ def _load_modify_source():
     return mod
 
 
+def _modify_config(srcmod, config):
+    """None / dict -> ModifyConfig; instance passes through."""
+    if config is None or isinstance(config, dict):
+        return srcmod.mp.ModifyConfig(**(config or {}))
+    return config
+
+
 def compile_modify_source(src: str, input_path, output_path,
                           config=None):
     """Modify Profile table synthesis via the fullpath entry.
@@ -18247,45 +18224,139 @@ def compile_modify_source(src: str, input_path, output_path,
     Diagnostics propagate as modify_proto.ModifyError with their
     TH code, exactly as on the existing Modify route."""
     srcmod = _load_modify_source()
-    if config is None or isinstance(config, dict):
-        config = srcmod.mp.ModifyConfig(**(config or {}))
-    return srcmod.modify_source(input_path, output_path, config, src)
+    return srcmod.modify_source(input_path, output_path,
+                                _modify_config(srcmod, config), src)
 
 
-def compile_entry(src: str, *, profile: str = 'standalone',
+def compile_modify_program(program, input_path=None,
+                           output_path=None, config=None, *,
+                           font=None):
+    """Direct generate.Program synthesis via the fullpath entry
+    (compiler127; formerly this API bypassed the entry).
+
+    File route (input_path + output_path) delegates to
+    generate.modify_generated unchanged and returns
+    generate.Generated, byte-identical to the direct call.
+    In-memory route (font=TTFont) delegates to
+    generate.generate_payload unchanged and returns
+    generate.Generated without writing a file.  Exactly one
+    route must be given.  ``config`` is None / dict /
+    ModifyConfig as in compile_modify_source; diagnostics
+    propagate as ModifyError with their TH code."""
+    srcmod = _load_modify_source()
+    config = _modify_config(srcmod, config)
+    if font is not None:
+        if input_path is not None or output_path is not None:
+            raise ValueError(
+                'modify program route takes either font or '
+                'input_path/output_path, not both')
+        return srcmod.gen.generate_payload(font, config, program)
+    if input_path is None or output_path is None:
+        raise ValueError(
+            'modify program route requires input_path and '
+            'output_path, or font=')
+    return srcmod.gen.modify_generated(input_path, output_path,
+                                       config, program)
+
+
+def compile_modify_payload(payload, input_path=None,
+                           output_path=None, config=None, *,
+                           font=None):
+    """Direct modify_proto.Payload synthesis via the fullpath
+    entry (compiler127; formerly this API bypassed the entry).
+
+    File route (input_path + output_path) delegates to
+    modify_proto.modify_file unchanged and returns
+    modify_proto.Plan, byte-identical to the direct call.
+    In-memory route (font=TTFont) is make_plan + apply_modify
+    on the caller's font (mutated in place, not saved) and
+    returns the Plan.  Exactly one route must be given.
+    ``config`` is None / dict / ModifyConfig as in
+    compile_modify_source; diagnostics propagate as
+    ModifyError with their TH code."""
+    srcmod = _load_modify_source()
+    config = _modify_config(srcmod, config)
+    if font is not None:
+        if input_path is not None or output_path is not None:
+            raise ValueError(
+                'modify payload route takes either font or '
+                'input_path/output_path, not both')
+        plan = srcmod.mp.make_plan(font, config, payload)
+        srcmod.mp.apply_modify(font, config, payload, plan)
+        return plan
+    if input_path is None or output_path is None:
+        raise ValueError(
+            'modify payload route requires input_path and '
+            'output_path, or font=')
+    return srcmod.mp.modify_file(input_path, output_path,
+                                 config, payload)
+
+
+def compile_entry(src: str = None, *, profile: str = 'standalone',
                   contours=None, input_path=None, output_path=None,
-                  config=None):
-    """Single entry point dispatching on profile (round8).
+                  config=None, program=None, payload=None,
+                  font=None):
+    """Single entry point dispatching on profile (round8;
+    Modify inputs completed in compiler127).
 
     profile='standalone' (default): compile_source(src, contours)
-    -> Result; input_path/output_path/config must be omitted.
-    profile='modify': compile_modify_source(src, input_path,
-    output_path, config) -> generate.Generated, writing the
-    modified font to output_path; contours must be omitted
-    (Modify contours come from the input font, not the caller).
-    Mismatched arguments and unknown profiles are ValueError,
-    never silently ignored.  The synthesis implementation is
-    not merged: Standalone synthesis lives here, Modify
-    synthesis lives in modify/ (UNINTEGRATED)."""
+    -> Result; input_path/output_path/config/program/payload/
+    font must be omitted and src is required.
+    profile='modify': exactly one synthesis input -- src text
+    (compile_modify_source -> generate.Generated), program=
+    direct generate.Program (compile_modify_program ->
+    generate.Generated), or payload= direct modify_proto.Payload
+    (compile_modify_payload -> modify_proto.Plan) -- with either
+    input_path + output_path (file route, modified font written
+    to output_path; the only route for src) or font=TTFont
+    (in-memory route, program/payload only).  contours must be
+    omitted (Modify contours come from the input font, not the
+    caller).  Mismatched arguments and unknown profiles are
+    ValueError, never silently ignored.  The Modify synthesis
+    implementation lives in modify/ modules and is reached by
+    lazy delegation, byte-identical to the direct routes; use
+    compile_entry_unified for one result shape across profiles."""
     if profile == 'standalone':
         if input_path is not None or output_path is not None \
-                or config is not None:
+                or config is not None or program is not None \
+                or payload is not None or font is not None:
             raise ValueError(
                 'standalone profile takes no input_path/'
-                'output_path/config; use profile=\'modify\' '
-                'for Modify table synthesis')
+                'output_path/config/program/payload/font; use '
+                "profile='modify' for Modify table synthesis")
+        if src is None:
+            raise ValueError('standalone profile requires src')
         return compile_source(src, contours)
     if profile == 'modify':
         if contours is not None:
             raise ValueError(
                 'modify profile takes no caller contours; '
                 'contours come from the input font')
-        if input_path is None or output_path is None:
+        given = [name for name, value in
+                 (('src', src), ('program', program),
+                  ('payload', payload)) if value is not None]
+        if len(given) != 1:
             raise ValueError(
-                'modify profile requires input_path and '
-                'output_path')
-        return compile_modify_source(src, input_path,
-                                     output_path, config)
+                'modify profile requires exactly one synthesis '
+                'input: src, program=, or payload= '
+                f'(got {given or "none"})')
+        if src is not None:
+            if font is not None:
+                raise ValueError(
+                    'modify source route writes a file; it '
+                    'takes input_path/output_path, not font=')
+            if input_path is None or output_path is None:
+                raise ValueError(
+                    'modify profile requires input_path and '
+                    'output_path')
+            return compile_modify_source(src, input_path,
+                                         output_path, config)
+        if program is not None:
+            return compile_modify_program(
+                program, input_path, output_path, config,
+                font=font)
+        return compile_modify_payload(
+            payload, input_path, output_path, config, font=font)
     raise ValueError(f'unknown profile {profile!r}; '
                      "expected 'standalone' or 'modify'")
 
@@ -18295,13 +18366,13 @@ class EntryResult:
     """Unified result of compile_entry_unified (compiler8).
 
     One shape for both profiles, so callers do not branch on
-    Result vs generate.Generated for the common questions:
-    did it succeed, what warnings/diagnostics, where is the
-    font.  ``raw`` keeps the profile-native result (Result for
-    standalone, generate.Generated for modify) for callers
-    that need profile-specific detail; the synthesis code
-    itself is still split (UNINTEGRATED), this only unifies
-    the entry-point result type."""
+    Result vs generate.Generated (or modify_proto.Plan for the
+    payload route) for the common questions: did it succeed,
+    what warnings/diagnostics, where is the font.  ``raw``
+    keeps the profile-native result (Result for standalone,
+    generate.Generated for modify src/program,
+    modify_proto.Plan for modify payload) for callers that
+    need profile-specific detail."""
     profile: str
     ok: bool
     diagnostics: list = field(default_factory=list)
@@ -18315,9 +18386,11 @@ class EntryResult:
         return [getattr(d, 'code', d) for d in self.diagnostics]
 
 
-def compile_entry_unified(src: str, *, profile: str = 'standalone',
+def compile_entry_unified(src: str = None, *,
+                          profile: str = 'standalone',
                           contours=None, input_path=None,
-                          output_path=None, config=None):
+                          output_path=None, config=None,
+                          program=None, payload=None, font=None):
     """compile_entry with a unified EntryResult return type.
 
     Argument discipline and diagnostics are compile_entry's:
@@ -18326,13 +18399,15 @@ def compile_entry_unified(src: str, *, profile: str = 'standalone',
     ModifyError with their TH code (the modify route has no
     partial-result form), and mismatched arguments are
     ValueError.  On modify success ok is True, warnings are
-    the Generated warning codes, and output_path is the path
-    written; on standalone success font_bytes is the
-    synthesized font.  ``raw`` is the exact object
-    compile_entry would have returned."""
+    the Generated warning codes (empty for the payload route,
+    whose Plan carries none), and output_path is the path
+    written (None on the in-memory font route); on standalone
+    success font_bytes is the synthesized font.  ``raw`` is
+    the exact object compile_entry would have returned."""
     raw = compile_entry(src, profile=profile, contours=contours,
                         input_path=input_path,
-                        output_path=output_path, config=config)
+                        output_path=output_path, config=config,
+                        program=program, payload=payload, font=font)
     if profile == 'standalone':
         return EntryResult(
             profile=profile, ok=raw.ok,
@@ -18342,9 +18417,8 @@ def compile_entry_unified(src: str, *, profile: str = 'standalone',
             font_bytes=raw.font_bytes, raw=raw)
     return EntryResult(
         profile=profile, ok=True, diagnostics=[],
-        warnings=list(raw.warnings), output_path=output_path,
-        raw=raw)
-
+        warnings=list(getattr(raw, 'warnings', None) or []),
+        output_path=output_path, raw=raw)
 
 if __name__ == '__main__':
     demo = ('glyph("A") { VerticalPair.Leftmost.AlignToGrid(); '

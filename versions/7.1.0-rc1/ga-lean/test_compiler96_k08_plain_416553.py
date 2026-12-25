@@ -11,8 +11,8 @@ and table-cell pipe), carrying neither a main
 marker (MARKERS) nor an ambiguous form
 (AMB_MARKERS), and ending (after strip) in a bare
 suru / to-suru.  Recomputed here from the spec:
-3781 segments, 3301 without a main marker, 3231
-with neither, 3221 after the 1.2 exclusion, 554
+3790 segments, 3310 without a main marker, 3240
+with neither, 3230 after the 1.2 exclusion, 554
 plain candidates (548 ending with period, 6 bare).
 This slice is indices 416..553 (138 segments);
 indices 0..415 belong to the other three slices
@@ -123,7 +123,7 @@ DATA = [
     (481, 1608, '5.7.6.4', '義務', '肯定', '実装（コンパイラ）', 'edbba5abe59901ae'),
     (482, 1608, '5.7.6.4', '義務', '肯定', '実装（コンパイラ）', '1e6596f6306c521a'),
     (483, 1608, '5.7.6.4', '義務', '禁止的', '実装（コンパイラ）', 'dbf6271a1062b72b'),
-    (484, 1612, '5.7.6.4', '説明', '—', '実装（コンパイラ）', '9bbaa7e2929bc0fd'),
+    (484, 1612, '5.7.6.4', '説明', '—', '実装（コンパイラ）', '8ea5407f3f298247'),
     (485, 1624, '5.7.7.1', '義務', '肯定', '実装（コンパイラ）', '0de4da39dc306548'),
     (486, 1630, '5.7.7.2', '義務', '肯定', '実装（コンパイラ）', 'ad9051226f1e7ca7'),
     (487, 1632, '5.7.7.2', '定義', '—', '—', 'ddd38bb86f24b7e0'),
@@ -398,16 +398,16 @@ noamb = [r for r in nomark
                     for _n, p in ex.AMB_MARKERS)]
 
 check("population recomputed: spec sha pinned, "
-      "3781 segments / 3301 no main marker / 3231 "
-      "neither / 3221 after 1.2 exclusion / 554 "
+      "3790 segments / 3310 no main marker / 3240 "
+      "neither / 3230 after 1.2 exclusion / 554 "
       "plain (548 with period, 6 bare)",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "28899b2e01a4af557832e801734f9737917ffc5220fbcf28a7b4afb1178e2169"
-      and len(all_rows) == 3781
-      and len(nomark) == 3301
-      and len(noamb) == 3231
+      == "0aa1cb93dbc31fc2241f45a03c253bb340d87c46b6104318392c1e2ea54225f2"
+      and len(all_rows) == 3790
+      and len(nomark) == 3310
+      and len(noamb) == 3240
       and len([r for r in noamb if r[1] != "1.2"])
-      == 3221
+      == 3230
       and len(plain) == 554
       and sum(1 for r in plain
               if r[3].endswith("する。")) == 548

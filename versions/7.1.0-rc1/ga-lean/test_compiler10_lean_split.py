@@ -769,7 +769,7 @@ def main():
     # paragraph extended, main 154522 -> 161128
     # lines; reports/compiler95-k08.md.  Pins follow
     # measured values; no expectation is loosened.
-    assert report["main_lines"] == 161128, report["main_lines"]
+    assert report["main_lines"] == 161134, report["main_lines"]
     # compiler54 parallel system A spec edit (changelog
     # 54) moved the spec hash (0b6d13e6 -> f60dce4b);
     # generated tables regenerated and synced at
@@ -1217,8 +1217,19 @@ def main():
     # (clauses 527 / amb 70, MUST lines 300, generated
     # diff is the spec-hash lines only).  Pins follow
     # measured values; no expectation is loosened.
+    # compiler127 spec edits (3.9 new section on a former
+    # blank line as a one-line HTML heading so clause line
+    # numbers and the K08 line-distance tiers stay put,
+    # stab cap out-of-guarantee wording, changelog 127)
+    # moved the spec hash (28899b2e -> 0aa1cb93); generated
+    # tables regenerated and synced at integration
+    # (clauses 527 / amb 70 / MUST lines 300 unchanged,
+    # sections 115 -> 116, semantic71 148653 lines and
+    # decls 4597 unchanged, main 161128 -> 161134 lines,
+    # collisions still 0).  Pins follow measured values;
+    # no expectation is loosened.
     assert report["main_sha256"] == (
-        "eb5c995cfc5789a50e5e8a5436dd2ceeb6ce1e840aa390baeca6dac1fa9accb3")
+        "1fe207305e4bb09f3315b7286ed1c84781a75efd74cec34fd9508a13dab9b6ef")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

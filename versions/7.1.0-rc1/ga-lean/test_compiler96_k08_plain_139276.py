@@ -38,7 +38,7 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
-SPEC_SHA256 = "28899b2e01a4af557832e801734f9737917ffc5220fbcf28a7b4afb1178e2169"
+SPEC_SHA256 = "0aa1cb93dbc31fc2241f45a03c253bb340d87c46b6104318392c1e2ea54225f2"
 LO, HI, TOTAL = 139, 276, 554
 EXPECTED_CATEGORIES = {"義務": 85, "定義": 46, "説明": 5, "判定不能": 2}
 EXPECTED_POLARITY = {"肯定": 76, "禁止的": 6, "複合": 3}
@@ -279,13 +279,13 @@ def main():
                    hashlib.sha256(spec_bytes).hexdigest() == SPEC_SHA256))
     ext = load_extractor()
     stats, plain = population(ext, spec_text)
-    checks.append(("denominators 3781/3301/3231/3221",
+    checks.append(("denominators 3790/3310/3240/3230",
                    (stats["all"], stats["no_main"], stats["no_both"],
-                    stats["no_both_ex12"]) == (3781, 3301, 3231, 3221)))
+                    stats["no_both_ex12"]) == (3790, 3310, 3240, 3230)))
     checks.append(("plain population is 554", stats["plain"] == TOTAL))
-    checks.append(("sensitivity 608 / 860, historical 0",
+    checks.append(("sensitivity 608 / 863, historical 0",
                    (stats["plain_sareru"], stats["containing"],
-                    stats["historical_in_plain"]) == (608, 860, 0)))
+                    stats["historical_in_plain"]) == (608, 863, 0)))
     assigned = plain[LO:HI + 1]
     checks.append(("assigned slice has 138 segments",
                    len(assigned) == 138))

@@ -59,7 +59,20 @@ OUT = os.path.join(os.path.dirname(__file__),
                    "truesharp-7.1.0-rc1-normative71-draft.lean")
 CHUNK = 50
 
-HEADING = re.compile(r"^(#{2,5}) (\d+(?:\.\d+)*)\.?\s+(.*)$")
+HEADING = re.compile(
+    r"^(?:(#{2,5}) (\d+(?:\.\d+)*)\.?\s+(.*)"
+    r"|<h[2-5]>(\d+(?:\.\d+)*)\.?\s+(.*?)</h[2-5]>.*)$")
+# compiler127: also recognise an HTML heading on a single
+# line (spec 3.9 sits on a former blank line so that the
+# line numbers -- and with them the K08 line-distance
+# adjudication tiers -- of every existing clause stay put).
+# Groups 2/3 (markdown) and 4/5 (HTML) are unified below
+# by _heading_parts().
+
+def _heading_parts(m):
+    """(section, title) from a HEADING match (md or HTML)."""
+    return (m.group(2) or m.group(4),
+            m.group(3) or m.group(5) or "")
 CROSSREF = re.compile(r"(?<![\d.])(\d+(?:\.\d+)+)\s*節")
 MUSTTOK = re.compile(r"MUST NOT|MUST|MAY(?![A-Z])")
 
@@ -76,7 +89,7 @@ def extract(spec_text):
         if in_fence:
             continue
         m = HEADING.match(line)
-        if m and m.group(2) == "7.4":
+        if m and _heading_parts(m)[0] == "7.4":
             changelog_line = i
             break
     if changelog_line is None:
@@ -98,11 +111,11 @@ def extract(spec_text):
             continue
         m = HEADING.match(line)
         if m:
-            sec = m.group(2)
+            sec = _heading_parts(m)[0]
             if sec in sec_index:
                 raise SystemExit(f"duplicate section {sec}")
             sec_index[sec] = len(sections)
-            sections.append((sec, i, m.group(3).strip()))
+            sections.append((sec, i, _heading_parts(m)[1].strip()))
             cur_idx = sec_index[sec]
             continue  # heading lines carry no crossref/clause rows
         for rm in CROSSREF.finditer(line):
@@ -145,7 +158,7 @@ def _all_sections(body):
                 continue
             m = HEADING.match(line)
             if m:
-                _ALL_CACHE.add(m.group(2))
+                _ALL_CACHE.add(_heading_parts(m)[0])
     return _ALL_CACHE
 
 

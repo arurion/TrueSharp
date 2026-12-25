@@ -286,10 +286,12 @@ def main() -> int:
                    '(cast<px>((zz)())); }'), 'TH001')):
         expect(f'不変 {name} => {code}', src, [code])
 
-    # 値文脈の (vp).Outer[0]; 受理は残FAILとして維持
+    # 値文脈の (vp).Outer[0]; 受理は compiler127 系統Bで
+    # TH066 へ是正済み (旧期待追随1件、是正対象そのもの)
     r = fullpath.compile_source(glyph('val x = (vp).Outer[0];'))
-    check('残FAIL 値文脈 (vp).Outer[0]; => 受理維持',
-          r.codes == [] and bool(r.font_bytes), f"({r.codes})")
+    check('compiler127是正 値文脈 (vp).Outer[0]; => TH066',
+          r.codes == ['TH066'] and not r.font_bytes,
+          f"({r.codes})")
 
     # --- 正常近傍の受理とバイト不変 (是正前実測ハッシュ) ---
     for name, src, want in (

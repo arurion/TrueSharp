@@ -4,9 +4,10 @@
 compile_entry(profile='modify') must reach the existing Modify
 synthesis (modify/source.modify_source) and produce byte-identical
 output; compile_entry() default must stay identical to
-compile_source.  This does NOT merge synthesis code into fullpath:
-the direct generate.Program API still bypasses the entry and the
-result types differ per profile (UNINTEGRATED 3rd item remains).
+compile_source.  Synthesis code stays in modify/ modules; since
+compiler127 the direct generate.Program / modify_proto.Payload
+APIs also go through the entry (test_compiler127_residual_a.py),
+closing the former UNINTEGRATED 3rd item.
 """
 from __future__ import annotations
 
@@ -182,11 +183,12 @@ def main():
               and out.exists(),
               f"(rc={proc.returncode} err={proc.stderr.strip()[-200:]})")
 
-    # UNINTEGRATED: still 3 items, 3rd narrowed but not removed
-    check("UNINTEGRATED 3件維持・第3件は縮小文面",
-          len(fullpath.UNINTEGRATED) == 3
-          and "compile_entry" in fullpath.UNINTEGRATED[2]
-          and "not merged" in fullpath.UNINTEGRATED[2])
+    # compiler127: Modify表合成の項目は解消済みで一覧に無い
+    # (旧期待「3件維持・not merged」は是正対象そのもの)。
+    check("UNINTEGRATED に Modify表合成項目なし",
+          not any("Modify Profile table synthesis" in u
+                  or "not merged" in u
+                  for u in fullpath.UNINTEGRATED))
     for u in fullpath.UNINTEGRATED:
         print(f"FAIL: UNINTEGRATED: {u}")
 

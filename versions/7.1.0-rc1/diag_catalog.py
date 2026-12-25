@@ -116,7 +116,7 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH206": ("DeltaBandExceeded", "delta適用帯域（PPEM 9〜56）外でも問題ないか確認し、必要ならwhenで分岐してください。"),
     "TH235": ("DeadWhenArm", "実行されないwhenアームを削除するか、区間が先行アームと重ならないよう直してください。"),
     "TH237": ("DeltaValuePromotedToShpix", "変位をDELTAPで表せる刻みに合わせるか、SHPIX昇格を許容してください（警告のみ、出力は生成されます）。"),
-    "TH238": ("StabAllInstructionCapRisk", "stab select=Allの対象/範囲を絞るかintervalを見直してください（警告のみですが実行時打ち切りの恐れがあります。無警告も完走保証ではありません）。"),
+    "TH238": ("StabAllInstructionCapRisk", "頂点数を減らすかselect=RandomSinglePointへ切り替えてください（警告のみで出力は生成されますが、FreeTypeでは途中打ち切り／err=139の恐れがあります。推定はstab断片単独のため、無警告でも他コード・既存命令との合算で上限を超え得ます）。"),
 }
 
 _ROW = re.compile(

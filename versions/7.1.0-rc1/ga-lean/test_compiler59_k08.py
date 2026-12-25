@@ -1509,10 +1509,10 @@ check("synthetic ambiguous: ambPermit diff-131139 "
 # --check applies to the on-disk tables as-is.
 _norm_src, _norm_stats = norm.generate(spec_text)
 check("extract_normative71.py in-memory generation: "
-      "sections 115 / crossrefs 469 / clauses 414, "
+      "sections 116 / crossrefs 474 / clauses 414, "
       "spec hash matches current spec text, on-disk "
       "regeneration pending integrator",
-      _norm_stats[:3] == (115, 469, 414)
+      _norm_stats[:3] == (116, 474, 414)
       and _norm_stats[3] == {"must": 286,
                              "mustNot": 127, "may": 1}
       and _norm_stats[5] == hashlib.sha256(

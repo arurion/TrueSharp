@@ -2593,3 +2593,13 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   も不変を照合した。GA・凍結・完了宣言ではない。
   UNINTEGRATED 3件ほか残FAILは `reports/compiler126.md`
   のとおり残る。serif系TH067は緩和していない。
+
+## compiler127 draft（2026-12-25）
+
+- `TrueSharp-7.1.0-beta1+compiler127-draft.zip`
+  （13,428,113バイト、1391エントリ、MANIFEST 1390/1390、
+  SHA-256 `8cdec93e30331eed7c353043eeb984f3c586d025fc3634e588f5770326efb28c`）。
+  beta1成果物ZIPとrc64凍結ZIPは上書きせず不変を照合。
+  LIMITATIONS.md・beta2文書2件・新規テスト3件・
+  報告A/B・gemini-directionを収録。ELF 0件、
+  秘密情報らしき名前0件。beta2宣言ではない。

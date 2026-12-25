@@ -20,7 +20,7 @@ DIFF 13689; near candidates by shared identifier / TH code /
 subject keyword / same line were read, see
 reports/compiler125-k08.md).  This does NOT prove absence of
 obligation contradictions: the 含有 population expansion
-(298 segments beyond the される union, unclassified),
+(301 segments beyond the される union, unclassified),
 definition 93 segments not yet read as duty (pure-permission /
 exemption 7 + outside-cluster 86), the composite (must-side)
 direction of every alternative reading here and in
@@ -36,8 +36,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex  # noqa: E402
 
-SPEC_SHA256 = ("28899b2e01a4af557832e801734f9737917ffc52"
-               "20fbcf28a7b4afb1178e2169")
+SPEC_SHA256 = ("0aa1cb93dbc31fc2241f45a03c253bb340d87c46"
+               "b6104318392c1e2ea54225f2")
 
 # label: (kind, source idx, line, section,
 #         segment sha256[:16], token-sharing mustNot count)
@@ -116,7 +116,7 @@ SOURCES = {
     'E434': ('explanation', 434, 1520, '5.7.4.1', 'b2eb027b00a39657', 15),
     'E437': ('explanation', 437, 1530, '5.7.4.2', '88e781fb63019d3f', 7),
     'E452': ('explanation', 452, 1567, '5.7.6.1', '803665914f966391', 31),
-    'E484': ('explanation', 484, 1612, '5.7.6.4', '9bbaa7e2929bc0fd', 7),
+    'E484': ('explanation', 484, 1612, '5.7.6.4', '8ea5407f3f298247', 7),
     'E503': ('explanation', 503, 1666, '5.7.7.4', '295e00fc9dc9a840', 32),
     'E529': ('explanation', 529, 1760, '7.1', 'beee709f1fa6f81b', 13),
     'E538': ('explanation', 538, 1928, '7.2', '6c28e6fbdbbd18ac', 42),
@@ -320,9 +320,9 @@ def main():
     sareru_all = population(spec, "sareru_all")
     contain = population(spec, "contain")
     assert (len(base), len(sareru), len(sareru_all),
-            len(contain)) == (554, 54, 608, 860)
-    assert len(set(contain) | set(sareru_all)) == 906
-    assert len(set(contain) - set(sareru_all)) == 298
+            len(contain)) == (554, 54, 608, 863)
+    assert len(set(contain) | set(sareru_all)) == 909
+    assert len(set(contain) - set(sareru_all)) == 301
     checks += 1
 
     # 3: source identity and kind counts (24 + 28 + 26).

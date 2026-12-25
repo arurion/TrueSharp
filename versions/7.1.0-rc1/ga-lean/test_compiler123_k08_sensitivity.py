@@ -32,8 +32,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex  # noqa: E402
 
-SPEC_SHA256 = ("28899b2e01a4af557832e801734f9737917ffc52"
-               "20fbcf28a7b4afb1178e2169")
+SPEC_SHA256 = ("0aa1cb93dbc31fc2241f45a03c253bb340d87c46"
+               "b6104318392c1e2ea54225f2")
 
 # live may/should clause idx -> anchor substring
 MAY = {

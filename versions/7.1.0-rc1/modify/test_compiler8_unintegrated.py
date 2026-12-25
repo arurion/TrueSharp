@@ -10,8 +10,9 @@
    の推定側境界。実測対応は test_k06_round2/round3/round7。
    実行命令数は依然 O(P) で上限超えは切り捨て (残FAIL)。
 3) Modify 表合成: compile_entry_unified が両プロファイルの入口
-   結果型を EntryResult へ統一 (合成コード自体は modify/ のまま、
-   直接 Program API は入口を迂回する = 残FAIL)。
+   結果型を EntryResult へ統一 (合成コード自体は modify/ のまま。
+   直接 Program/Payload API の入口統合は compiler127 で完了し、
+   UNINTEGRATED 第3件は解消済み)。
 
 失敗は FAIL 明示・非0終了。GA/凍結/完了宣言はしない。
 """
@@ -261,13 +262,13 @@ def main() -> int:
         except ValueError:
             check(f"unified 引数規律 {name}", True)
 
-    # --- UNINTEGRATED は3件のまま、文面だけ実態へ追随 ---
-    check("UNINTEGRATED 3件維持 (表示消しなし)",
-          len(fullpath.UNINTEGRATED) == 3
-          and "strict_types" in fullpath.UNINTEGRATED[0]
-          and "P<=184" in fullpath.UNINTEGRATED[1]
-          and "compile_entry_unified" in fullpath.UNINTEGRATED[2]
-          and "not merged" in fullpath.UNINTEGRATED[2])
+    # --- compiler127: Modify表合成項目は解消済み ---
+    # 旧期待「3件維持・not merged」は是正対象そのもの。
+    # 他項目の有無は各系統の裁定に属するためここでは見ない。
+    check("UNINTEGRATED に Modify表合成項目なし",
+          not any("Modify Profile table synthesis" in u
+                  or "not merged" in u
+                  for u in fullpath.UNINTEGRATED))
     for item in fullpath.UNINTEGRATED:
         print(f"FAIL unintegrated: {item}")
 

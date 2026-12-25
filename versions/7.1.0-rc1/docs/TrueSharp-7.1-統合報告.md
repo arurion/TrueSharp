@@ -2387,9 +2387,29 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   作業用draft ZIP `TrueSharp-7.1.0-beta1+compiler126-draft.zip`
   を別名で梱包（詳細は `reports/package-7.1.md`）。
 
+- 第百二十五弾（2026-12-25）: Gemini方向性決定を受け
+  K08感度拡大と敵対的オブジェクト探索を停止し、beta2
+  基準G1へ配分を切り替えた4系統＋統合直列。
+  A Modify表合成の単一入口完成（新規33/33）、
+  B 型検査の安全側クローズと仕様3.9節新設（新規49/49）、
+  C stab総命令数の保証外明文化（新規16/16）、
+  D beta2完成基準・LIMITATIONS・decisions
+  （serif系TH067確定、Apache遡及は選択肢のみ）。
+  UNINTEGRATEDは0件（制限はLIMITATIONS.mdに明記して残る）。
+  仕様SHA-256 `0aa1cb93…`、MUST行300・条項527・曖昧70
+  不変。統合回帰491スイート4並列全exit 0、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+  beta1成果物ZIPは上書きせず、作業用draft ZIP
+  `TrueSharp-7.1.0-beta1+compiler127-draft.zip`
+  を別名で梱包（詳細は `reports/package-7.1.md`）。
+  beta2とは名乗らない（G2 Apache遡及・G4等が残る）。
+
 ## 正直な残FAIL
 
-- UNINTEGRATED 3件（FAIL表示継続）
+- UNINTEGRATED 0件（compiler127で決着。型検査は安全側
+  クローズ＋仕様3.9節既知制限、stab総命令数は保証外
+  明文化、Modify表合成は単一入口完成。制限自体は
+  `LIMITATIONS.md` のとおり残る）
 - K04性能保証なし・他書体未測定・臨界集合完全性未証明
 - K05注釈なし素通り・型証明不能WS[]／tz_*最終値・保持上限超過
 - K06 select=All総命令数上限（TH238は警告で完走保証なし）
@@ -2415,5 +2435,6 @@ compiler75統合時に改名。）rc64限定凍結版は不変
    （tz_*・注釈なし素通りは現裁定ではFAIL維持）
 2. K08母集団定義・定義除外規約の感度への対処と、
    semantic71現行版のLean再コンパイル
-3. serif系TH067の緩和可否（保証弱化になるため
-   ユーザー裁定が必要）
+3. beta2残ゲート（Apache-2.0遡及適用の本人判断、
+   LIMITATIONS最終版化、文書・版番号同期、最終配布検証。
+   serif系TH067はタイブレークなしで確定済み）

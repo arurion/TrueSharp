@@ -24,7 +24,7 @@ below, rest DIFF; near candidates by shared identifier /
 TH code / subject keyword were read, see
 reports/compiler124-k08.md).  This does NOT prove absence
 of obligation contradictions: 含有 population expansion
-(298 segments beyond the される union, unclassified),
+(301 segments beyond the される union, unclassified),
 definition 121 and explanation 26 segments not yet read
 as duty (including abstract-transition 28 and
 pure-permission 7 clusters), the される definition/
@@ -40,8 +40,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex  # noqa: E402
 
-SPEC_SHA256 = ("28899b2e01a4af557832e801734f9737917ffc52"
-               "20fbcf28a7b4afb1178e2169")
+SPEC_SHA256 = ("0aa1cb93dbc31fc2241f45a03c253bb340d87c46"
+               "b6104318392c1e2ea54225f2")
 
 # される-expansion segments in extraction order:
 # k: (line, section, segment sha256[:16], category, polarity)
@@ -305,10 +305,10 @@ def main():
     sareru_all = population(spec, "sareru_all")
     contain = population(spec, "contain")
     assert (len(base), len(sareru), len(sareru_all),
-            len(contain)) == (554, 54, 608, 860)
-    assert len(set(contain) | set(sareru_all)) == 906
-    assert len(set(contain) - set(sareru_all)) == 298
-    assert len(set(contain) - set(base)) == 306
+            len(contain)) == (554, 54, 608, 863)
+    assert len(set(contain) | set(sareru_all)) == 909
+    assert len(set(contain) - set(sareru_all)) == 301
+    assert len(set(contain) - set(base)) == 309
     checks += 1
 
     # 3: される54 identity and classification counts.

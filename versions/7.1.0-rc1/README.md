@@ -25,7 +25,10 @@ CLI が入っています。
 仕様全体の形式化や end-to-end 証明は未完です。ベータ到達を
 もってそれらを主張しません。詳細は
 [`docs/release-notes.md`](docs/release-notes.md) と
-[`STATUS.md`](STATUS.md) を参照してください。
+[`STATUS.md`](STATUS.md) を参照してください。制限の網羅一覧は
+[`LIMITATIONS.md`](LIMITATIONS.md)、beta2 完成基準は
+[`docs/beta2-completion-criteria.md`](docs/beta2-completion-criteria.md)
+を参照してください。
 
 対応範囲と既知の制限の要約は次のとおりです。対応範囲外の入力では、
 黙って壊れた出力を出さず、診断で止まることを原則とします。
@@ -49,7 +52,9 @@ CLI が入っています。
 - **性能**: セレクタ抽出の性能保証はありません。全グリフ一括
   適用のような用途では実用にならない水準です。
 - **`stab select = All`**: 総命令数上限の完走保証はなく、
-  `TH238` は警告です。
+  `TH238` は警告です（推定は stab 断片単独で、他コード・
+  既存命令との合算超過や途中打ち切りは保証外です。
+  仕様 5.6.2節3項・7.2節2項）。
 - **Python**: `requires-python >=3.10`。実測は Python
   3.10.22／3.11.18／3.12.3（wheel を素の venv へ入れて
   examples・Modify・設定ファイル・診断／使用法エラーの
@@ -282,18 +287,27 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
   asmブロック間の証明済みloop/ZP状態も持ち越しますが、
   入口loop単独raw・介在文経由・動的個数・非exact
   MUL/DIV・合流後未知化等は保守的過剰近似のままです）。
-- **`stab select = All` の完走**: 総命令数上限は未解消で、
-  `TH238` は警告であり完走保証ではありません。
-- **仕様の整合性**: 義務矛盾の不在は未証明です。候補ペアの
-  裁定はスライス単位で進んでいますが、共有なし異節・
-  行距離140以上だけでも主41,049／曖昧11,264ペア等の
-  未裁定層が大量に残ります（現状は [`STATUS.md`](STATUS.md)）。
+- **`stab select = All` の完走**: 総命令数上限は保証外として
+  明文化済みです（仕様 5.6.2節3項・7.2節2項）。`TH238` は
+  stab 断片単独推定の警告であり、合算総命令数の推定・警告や
+  完走保証は行いません。
+- **仕様の整合性**: 義務矛盾の不在は未証明です。素の
+  マーカーなし対向77,795ペアは裁定済みで確定矛盾・緊張0件
+  ですが、各裁定範囲内のみの主張であり、母集団定義・分類
+  代替読解等の感度確認の残りがあります（現状は
+  [`STATUS.md`](STATUS.md)）。感度確認の範囲拡大は beta2
+  方針として停止しています。
   Lean 形式化は選択した抽象モデルと抽出表の内部整合性検査で
   あり、仕様全体の形式化や end-to-end 証明ではありません。
   semantic71 現行版の Lean コンパイル確認も未完です。
-- **UNINTEGRATED 3件**が FAIL として残り続けています
-  （型検査網羅性、stab 総命令数上限、Modify 表合成が
-  `modify/` にあること）。
+- **UNINTEGRATED は0件**です（compiler127 で決着。型検査は
+  安全側クローズ＋仕様3.9節の既知制限明記、stab 総命令数は
+  保証外明文化（仕様5.6.2節3項・7.1.3節・7.2節2項）、Modify
+  表合成は単一入口 `compile_entry(profile="modify")` への
+  統合完成。合成実装が `modify/` モジュールにあること自体は
+  未統合の経路ではありません）。決着は「制限が消えた」意味
+  ではなく、残る制限は [`LIMITATIONS.md`](LIMITATIONS.md) と
+  上記各項のとおり残ります。
 - **実フォント範囲**: システムフォント1,849ファイルへの
   Modifyスイープで適応型3グリフ形はglyf持ち1,844件
   全件PASS・内部エラー0件でしたが、CFF/TTC/可変
@@ -314,7 +328,13 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
   オプション、設定ファイル全項目、JSON 出力、終了コード
 - [`docs/examples.md`](docs/examples.md) — `examples/` 各ファイルの説明
 - [`docs/release-notes.md`](docs/release-notes.md) — ベータの
-  位置づけ・公開 API・制限・実測範囲（ドラフト、版番号未確定）
+  位置づけ・公開 API・制限・実測範囲
+- [`LIMITATIONS.md`](LIMITATIONS.md) — 既知の制限の網羅一覧
+- [`docs/beta2-completion-criteria.md`](docs/beta2-completion-criteria.md)
+  — 7.1.0-beta2 完成基準（G1〜G6）と達成状況
+- [`docs/beta2-decisions.md`](docs/beta2-decisions.md) — beta2
+  保留判断の記録（serif系 TH067 確定、Apache-2.0 遡及適用の
+  選択肢材料・未確定）
 - [`docs/development.md`](docs/development.md) — 作業場の構成、
   テスト、受け入れハーネス、パッケージ
 - [`STATUS.md`](STATUS.md) — 現状と残 FAIL の台帳

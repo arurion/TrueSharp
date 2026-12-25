@@ -2497,7 +2497,20 @@ OUT = os.path.join(os.path.dirname(__file__),
 CHUNK = 50
 EXCERPT_CAP = 200
 
-HEADING = re.compile(r"^(#{2,5}) (\d+(?:\.\d+)*)\.?\s+(.*)$")
+HEADING = re.compile(
+    r"^(?:(#{2,5}) (\d+(?:\.\d+)*)\.?\s+(.*)"
+    r"|<h[2-5]>(\d+(?:\.\d+)*)\.?\s+(.*?)</h[2-5]>.*)$")
+# compiler127: also recognise an HTML heading on a single
+# line (spec 3.9 sits on a former blank line so that the
+# line numbers -- and with them the K08 line-distance
+# adjudication tiers -- of every existing clause stay put).
+# Groups 2/3 (markdown) and 4/5 (HTML) are unified below
+# by _heading_parts().
+
+def _heading_parts(m):
+    """(section, title) from a HEADING match (md or HTML)."""
+    return (m.group(2) or m.group(4),
+            m.group(3) or m.group(5) or "")
 MARKERS = [
     ("mustNot", re.compile(r"MUST NOT")),
     ("must", re.compile(r"MUST(?! NOT)")),
@@ -2795,10 +2808,10 @@ def extract(spec_text):
             continue
         m = HEADING.match(line)
         if m:
-            if m.group(2) == "7.4":
+            if _heading_parts(m)[0] == "7.4":
                 changelog_line = i
                 break
-            cur_sec = m.group(2)
+            cur_sec = _heading_parts(m)[0]
             if cur_sec not in sec_index:
                 sec_index[cur_sec] = len(sections)
                 sections.append(cur_sec)
@@ -2860,9 +2873,9 @@ def extract_ambiguous(spec_text):
             continue
         m = HEADING.match(line)
         if m:
-            if m.group(2) == "7.4":
+            if _heading_parts(m)[0] == "7.4":
                 break
-            cur_sec = m.group(2)
+            cur_sec = _heading_parts(m)[0]
             if cur_sec not in sec_index:
                 sec_index[cur_sec] = len(sections)
                 sections.append(cur_sec)
@@ -4817,9 +4830,9 @@ def marked_amb_analysis(spec_text, clauses):
             continue
         m = HEADING.match(line)
         if m:
-            if m.group(2) == "7.4":
+            if _heading_parts(m)[0] == "7.4":
                 break
-            cur_sec = m.group(2)
+            cur_sec = _heading_parts(m)[0]
             if cur_sec not in sec_index:
                 sec_index[cur_sec] = len(sections)
                 sections.append(cur_sec)

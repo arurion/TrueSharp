@@ -8985,7 +8985,10 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     exc_intervals は
     (lo, hi, amp, mask) の列で mask は None/0(X)/1(Y)。
     推定は stab 断片単独で、既存ヒント・整列・when・compute・
-    IUP は含まない。無警告は完走保証ではない。"""
+    IUP は含まない。無警告は完走保証ではない。合算総命令数
+    の推定・警告や完走保証は行わず、途中打ち切りは保証外
+    である (仕様5.6.2(3)・7.2(2) で明文化した制限であり、
+    UNINTEGRATED 項目ではない)。"""
     def axis_cost(amp):
         if amp == 0 or abs(amp) >= 2147483647:
             return 1520

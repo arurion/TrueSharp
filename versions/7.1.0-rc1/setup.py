@@ -95,6 +95,7 @@ STAGED = (
     + [(f"modify/{m}.py", f"modify/{m}.py") for m in MODIFY_MODULES]
     + [(SPEC, SPEC)]
     + [("docs/release-notes.md", "docs/release-notes.md")]
+    + [("LIMITATIONS.md", "LIMITATIONS.md")]
     + [(f"examples/{e}", f"examples/{e}") for e in EXAMPLES]
 )
 

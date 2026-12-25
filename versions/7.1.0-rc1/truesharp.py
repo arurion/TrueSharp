@@ -10,9 +10,14 @@ kit/patched/fullpath.compile_entry:
   modify:     source + existing TrueType font -> modified .ttf
 
 This is not a GA / freeze / completion declaration.  Known limits
-(UNINTEGRATED 3 items, K04 performance, K05 unannotated direct-API
-unit mismatch, K06 stab instruction cap, K08 unproven items) are
-recorded in STATUS.md and are not hidden by this CLI.
+(UNINTEGRATED is now 0 items as of compiler127 -- type checking
+closed on the safe side with documented limitations in spec 3.9,
+the stab total-instruction cap documented as out of guarantee,
+Modify table synthesis integrated into the single entry point --
+while K04 performance, K05 unannotated direct-API unit mismatch,
+K06 stab instruction cap and K08 unproven items remain as
+documented limitations) are recorded in LIMITATIONS.md /
+STATUS.md and are not hidden by this CLI.
 
 Diagnostics print code + name + Japanese message body (extracted
 from spec section 7.1) + a fix hint, in both text and JSON output
