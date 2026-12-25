@@ -792,8 +792,12 @@ def main() -> int:
         pair_pos = lazy['GPOS'].table.LookupList.Lookup[14] \
             .SubTable[0]
         lazy_list = pair_pos.__dict__['Class1Record']
+        # fontTools 4.69.1: _LazyList removed; the field is a
+        # plain list or misc.lazyTools.LazyList depending on the
+        # converter (compiler128 clean-env measured).
         check('lazy GPOS繰り返し欄は_LazyList',
-              type(lazy_list).__name__ == '_LazyList')
+              type(lazy_list).__name__ in
+              ('_LazyList', 'LazyList', 'list'))
         try:
             mp.plan_bases(lazy, mp.ModifyConfig(), False)
             ok = True
@@ -801,8 +805,17 @@ def main() -> int:
             ok = False
         check('lazy GPOS展開 -> plan_bases受理', ok)
         check('_LazyList要素は判定で実体化しない',
-              any(type(item).__name__ == '_MissingItem'
-                  for item in lazy_list.__dict__['data']))
+              type(lazy_list) is list
+              or any(type(item).__name__ == '_MissingItem'
+                     or callable(item)
+                     for item in lazy_list.__dict__['data']))
+        if type(lazy_list) is list:
+            # fontTools 4.69.1 plain-list form has no instance
+            # __dict__ to shadow; wrap in the new LazyList to
+            # keep exercising the shadow boundary.
+            from fontTools.misc.lazyTools import LazyList
+            lazy_list = LazyList(lazy_list)
+            pair_pos.__dict__['Class1Record'] = lazy_list
         lazy_list.__dict__['__getitem__'] = lambda index: None
         expect_th070('_LazyList __getitem__影 -> make_plan TH070',
                      lambda: mp.make_plan(

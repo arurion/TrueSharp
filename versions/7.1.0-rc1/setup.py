@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Build staging for the TrueSharp 7.1.0-rc1 package (unfrozen draft).
+"""Build staging for the TrueSharp 7.1.0-beta2 package (beta2 in
+preparation, not yet declared; unfrozen draft).
 
 Metadata lives in pyproject.toml; this file only stages sources.
 

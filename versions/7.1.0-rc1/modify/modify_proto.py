@@ -50,8 +50,20 @@ from fontTools.ttLib.tables._n_a_m_e import (
 from fontTools.ttLib.tables.otBase import (
     BaseTable, BaseTTXConverter, OTTableReader,
     ValueRecord as _LayoutValueRecord)
-from fontTools.ttLib.tables.otConverters import (
-    _LazyList, _MissingItem)
+try:
+    # fontTools <= 4.6x (measured 4.46.0): lazy repeated fields
+    # are otConverters._LazyList with _MissingItem placeholders.
+    from fontTools.ttLib.tables.otConverters import (
+        _LazyList, _MissingItem)
+    _LAZY_LIST_NEW = False
+except ImportError:
+    # fontTools 4.69.1 (measured in compiler128 clean-env):
+    # _LazyList/_MissingItem were removed; lazy repeated fields
+    # are misc.lazyTools.LazyList whose unmaterialized elements
+    # are read_item callables from otConverters.
+    from fontTools.misc.lazyTools import LazyList as _LazyList
+    _MissingItem = None
+    _LAZY_LIST_NEW = True
 
 # --- 診断 -----------------------------------------------------------------
 
@@ -2633,8 +2645,23 @@ def _check_layout_table_internals(tag: str, table,
             has_missing = False
             for index in range(list.__len__(data)):
                 value = list.__getitem__(data, index)
-                if type(value) is _MissingItem:
+                if _MissingItem is not None \
+                        and type(value) is _MissingItem:
                     has_missing = True
+                elif _LAZY_LIST_NEW and callable(value):
+                    # Unmaterialized element (fontTools 4.69.1
+                    # LazyList): do not call it here.  Only the
+                    # genuine otConverters read_item shape is
+                    # accepted; anything else is not a regular
+                    # internal part.
+                    if not (getattr(value, "__module__", "")
+                            .startswith("fontTools.ttLib.tables.")
+                            and getattr(value, "__qualname__", "")
+                            .endswith("read_item")):
+                        raise ModifyError(
+                            TH070,
+                            f"{path} の実体が対応する内部部品でなく"
+                            "構造として読めない")
                 elif value is not None and type(value) not in (
                         int, float, str, bytes, bytearray):
                     children.append((value, f"{path}[{index}]"))
@@ -8739,9 +8766,10 @@ def _check_glyph_compile(font: TTFont) -> None:
                        "isComposite", "isVarComposite",
                        "recalcBounds",
                        "tryRecalcBoundsComposite",
-                       "getCoordinates",
+                       "getCoordinates", "_getCoordinates",
                        "compileVarComponents",
                        "compileDeltasGreedy",
+                       "compileDeltasForSpeed",
                        "getMaxpValues",
                        "getCompositeMaxpValues"):
             if dict.__contains__(fields, method) \
@@ -8752,6 +8780,15 @@ def _check_glyph_compile(font: TTFont) -> None:
                     TH070,
                     f"グリフ {name!r} の {method} が上書き"
                     "されており保存内容が定まらない")
+            if method not in vars(Glyph):
+                # fontTools 4.69.1 removed decompileVarComponents /
+                # compileVarComponents / isVarComposite (and older
+                # fontTools lacks _getCoordinates /
+                # compileDeltasForSpeed).  A method this fontTools
+                # does not have is never called on the compile /
+                # save path; the instance-shadow check above still
+                # applies.  compiler128 clean-env measured.
+                continue
             expected = vars(Glyph)[method]
             owner = next(
                 cls for cls in type(glyph).__mro__

@@ -1,14 +1,16 @@
-# TrueSharp 7.1.0-beta1
+# TrueSharp 7.1.0-beta2
 
 TrueSharp（True#）は、TrueType 仮想マシンを対象に、フォントの
 ヒンティングと、その中で動く計算を記述するための言語です。
 このリポジトリ／作業場には、その言語仕様ドラフトと参照コンパイラ
 CLI が入っています。
 
-> **状態: 実用ベータ（7.1.0-beta1）です。GA でも、凍結でも、
-> 完了宣言でもありません。** 前版 7.0.0-rc64 は安全中核仕様として
-> 限定凍結されていますが（GA ではありません）、7.1.0-beta1 は
-> その次版です（作業名 7.1.0-rc1 から 2026-12-20 に改称）。未実装・未検証・既知の残 FAIL が残っており、
+> **状態: 実用ベータ（7.1.0-beta2 準備中）です。beta2 宣言は
+> 完成基準 G1〜G6 の完了後であり、現時点では宣言していません。
+> GA でも、凍結でも、完了宣言でもありません。** 前版 7.0.0-rc64 は
+> 安全中核仕様として限定凍結されていますが（GA ではありません）。
+> 7.1.0-beta1（作業名 7.1.0-rc1 から 2026-12-20 に改称・公開）の
+> 次版として 7.1.0-beta2 を準備中です。未実装・未検証・既知の残 FAIL が残っており、
 > 本書でも隠さず書きます。現状の正は [`STATUS.md`](STATUS.md)、
 > 言語の正は
 > [`spec/truesharp-spec-7.1.0-rc1-draft.md`](spec/truesharp-spec-7.1.0-rc1-draft.md)
@@ -360,6 +362,8 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
 TrueSharp 7.1.0-beta1（作業名 7.1.0-rc1）以降は Apache License, Version 2.0
 （Apache-2.0）で提供されます。全文は [`LICENSE`](LICENSE)、
 帰属表示は [`NOTICE`](NOTICE) を参照してください。
+rc64 と過去版アーカイブへの Apache-2.0 遡及適用は未決定であり、
+本書では主張しません（[`docs/beta2-decisions.md`](docs/beta2-decisions.md) §2）。
 
 TrueSharp で生成・改造したフォントの権利は利用者に帰属し、
 本ライセンスの対象外です。

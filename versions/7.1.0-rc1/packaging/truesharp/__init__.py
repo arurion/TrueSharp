@@ -1,11 +1,12 @@
-"""TrueSharp 7.1.0-rc1 reference compiler package (unfrozen draft).
+"""TrueSharp 7.1.0-beta2 reference compiler package (beta2 in
+preparation, not yet declared; unfrozen draft).
 
 Private, pre-release packaging of the working-tree compiler; this
 is not a GA / freeze / completion declaration.  Known limits are
 recorded in the source tree's STATUS.md.
 
 Public surface is deliberately small:
-  __version__     "7.1.0b1"
+  __version__     "7.1.0b2"
   compile_entry   the existing single entry point
                   (kit/patched/fullpath.compile_entry), loaded lazily
   compile_entry_unified
@@ -22,7 +23,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-__version__ = "7.1.0b1"
+__version__ = "7.1.0b2"
 __all__ = ["__version__", "compile_entry",
            "compile_entry_unified", "main"]
 

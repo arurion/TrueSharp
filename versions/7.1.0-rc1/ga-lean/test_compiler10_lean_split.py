@@ -1228,8 +1228,17 @@ def main():
     # decls 4597 unchanged, main 161128 -> 161134 lines,
     # collisions still 0).  Pins follow measured values;
     # no expectation is loosened.
+    # compiler128 spec edits (beta2-in-preparation version
+    # sync in the spec header, changelog 128; no clause
+    # change) moved the spec hash (0aa1cb93 -> d04dfc0b);
+    # generated tables regenerated and synced at
+    # integration (clauses 527 / amb 70 / MUST lines 300 /
+    # sections 116 / crossrefs 474 unchanged, semantic71
+    # 148653 lines, main 161134 lines unchanged).
+    # Pins follow measured values; no expectation is
+    # loosened.
     assert report["main_sha256"] == (
-        "1fe207305e4bb09f3315b7286ed1c84781a75efd74cec34fd9508a13dab9b6ef")
+        "76839305c6ffe5df8696a3e03a14820fc8fadac6de9aafc6ad9f588fbbb98f02")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

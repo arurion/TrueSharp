@@ -2603,3 +2603,13 @@ FreeType実機系テストとacceptanceハーネスは本ZIP単体では
   LIMITATIONS.md・beta2文書2件・新規テスト3件・
   報告A/B・gemini-directionを収録。ELF 0件、
   秘密情報らしき名前0件。beta2宣言ではない。
+
+## compiler128 draft（2026-12-25）
+
+- `TrueSharp-7.1.0-beta2+compiler128-draft.zip`
+  （13,450,921バイト、1396エントリ、MANIFEST 1395/1395、
+  SHA-256 `592dab4c61d14ecd45d21ac51a9f3698007e3365d60a9c7e478b80989d4f8509`）。
+  beta1成果物ZIPとrc64凍結ZIPは上書きせず不変を照合。
+  compiler128報告3件（統合・fontsweep・cleanenv）を収録。
+  ELF 0件、秘密情報らしき名前0件。beta2宣言ではない
+  （準備中draft。タグ・Releaseなし）。

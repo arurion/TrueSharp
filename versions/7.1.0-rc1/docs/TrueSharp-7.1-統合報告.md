@@ -2404,6 +2404,25 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   を別名で梱包（詳細は `reports/package-7.1.md`）。
   beta2とは名乗らない（G2 Apache遡及・G4等が残る）。
 
+- 第百二十六弾（2026-12-25）: 系統A（文書・版番号同期
+  G3/G4）完了を受け統合担当が直列実施。仕様変更履歴128
+  追記（beta2準備中、宣言ではない）、生成表再生成・sync、
+  仕様SHAピン機械追随（SHA-256 `d04dfc0b…`、MUST行300・
+  条項527・曖昧70不変）。実フォントスイープ母集団
+  1,849件でglyf 1,844件全PASS、誤拒否追加0・未捕捉
+  例外0、OTS全件成功（`reports/compiler128-fontsweep.md`）。
+  クリーン環境wheel／sdist依存込みインストール42/42、
+  fontTools 4.69.1互換破壊2件を発見し両版対応
+  （`reports/compiler128-cleanenv.md`）。
+  統合回帰491スイート4並列全exit 0（分母ピン実測追随
+  26スイート・promotion単独再実行含む）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+  beta1成果物ZIP・rc64凍結ZIPは上書きせず、作業用
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler128-draft.zip`
+  を別名で梱包（詳細は `reports/package-7.1.md`）。
+  beta2とは名乗らない（G2 Apache遡及未決定、G5タグ・
+  G6宣言時明記が残る。宣言・タグ・Releaseなし）。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側
@@ -2436,5 +2455,6 @@ compiler75統合時に改名。）rc64限定凍結版は不変
 2. K08母集団定義・定義除外規約の感度への対処と、
    semantic71現行版のLean再コンパイル
 3. beta2残ゲート（Apache-2.0遡及適用の本人判断、
-   LIMITATIONS最終版化、文書・版番号同期、最終配布検証。
+   宣言・タグ・保守移行明記。LIMITATIONS最終版化・
+   文書・版番号同期・最終配布検証はcompiler128で実施済み。
    serif系TH067はタイブレークなしで確定済み）

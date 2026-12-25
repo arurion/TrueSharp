@@ -54,8 +54,10 @@ check("release-notes excludes output font rights",
       "生成・改造したフォントの権利は利用者に帰属し" in notes)
 check("release-notes no stale license-undeclared claim",
       "ライセンスは未宣言" not in notes)
-check("release-notes states beta1 version decided",
-      "版番号は 7.1.0-beta1" in notes)
+check("release-notes states beta2 version in preparation, not declared",
+      "版番号は 7.1.0-beta2" in notes
+      and "beta2 宣言ではありません" in notes
+      and "遡及適用は未決定" in notes)
 
 print(f"{sum(RESULTS)}/{len(RESULTS)} PASS")
 raise SystemExit(0 if all(RESULTS) else 1)

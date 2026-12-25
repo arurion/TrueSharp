@@ -61,7 +61,7 @@ lean = read(LEAN) if os.path.isfile(LEAN) else ""
 
 # --- spec header is the 7.1.0-rc1 draft, unfrozen, not a GA declaration ---
 head = "\n".join(spec.splitlines()[:10])
-check("spec header version 7.1.0-beta1", "**バージョン**: 7.1.0-beta1" in head)
+check("spec header version 7.1.0-beta2", "**バージョン**: 7.1.0-beta2" in head and "beta2準備中" in head and "現時点では宣言していない" in head)
 check("spec header not rc64 version", "**バージョン**: 7.0.0-rc64" not in head)
 check("spec header freeze date undetermined", "**凍結日**: 未確定" in head)
 check("spec header no fabricated freeze date",

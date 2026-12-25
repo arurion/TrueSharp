@@ -98,7 +98,7 @@ def main():
         )
         dist = tmp / "dist"
         env = dict(os.environ, PIP_NO_INDEX="1",
-                   SETUPTOOLS_SCM_PRETEND_VERSION="7.1.0b1")
+                   SETUPTOOLS_SCM_PRETEND_VERSION="7.1.0b2")
         r = subprocess.run(
             [sys.executable, "setup.py", "sdist",
              "--dist-dir", str(dist)],

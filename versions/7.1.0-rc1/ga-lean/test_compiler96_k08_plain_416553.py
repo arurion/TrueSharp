@@ -11,8 +11,8 @@ and table-cell pipe), carrying neither a main
 marker (MARKERS) nor an ambiguous form
 (AMB_MARKERS), and ending (after strip) in a bare
 suru / to-suru.  Recomputed here from the spec:
-3790 segments, 3310 without a main marker, 3240
-with neither, 3230 after the 1.2 exclusion, 554
+3792 segments, 3312 without a main marker, 3242
+with neither, 3232 after the 1.2 exclusion, 554
 plain candidates (548 ending with period, 6 bare).
 This slice is indices 416..553 (138 segments);
 indices 0..415 belong to the other three slices
@@ -398,16 +398,16 @@ noamb = [r for r in nomark
                     for _n, p in ex.AMB_MARKERS)]
 
 check("population recomputed: spec sha pinned, "
-      "3790 segments / 3310 no main marker / 3240 "
-      "neither / 3230 after 1.2 exclusion / 554 "
+      "3792 segments / 3312 no main marker / 3242 "
+      "neither / 3232 after 1.2 exclusion / 554 "
       "plain (548 with period, 6 bare)",
       hashlib.sha256(spec_bytes).hexdigest()
-      == "0aa1cb93dbc31fc2241f45a03c253bb340d87c46b6104318392c1e2ea54225f2"
-      and len(all_rows) == 3790
-      and len(nomark) == 3310
-      and len(noamb) == 3240
+      == "d04dfc0b1e920195e8f99ec4e5eb914d7eac42a7577dca6b2bd14abdd2d8ee9c"
+      and len(all_rows) == 3792
+      and len(nomark) == 3312
+      and len(noamb) == 3242
       and len([r for r in noamb if r[1] != "1.2"])
-      == 3230
+      == 3232
       and len(plain) == 554
       and sum(1 for r in plain
               if r[3].endswith("する。")) == 548

@@ -45,8 +45,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = ("0aa1cb93dbc31fc2241f45a03c253bb340d87c46b610"
-               "4318392c1e2ea54225f2")
+SPEC_SHA256 = ("d04dfc0b1e920195e8f99ec4e5eb914d7eac42a7577d"
+               "ca6b2bd14abdd2d8ee9c")
 RANK_LO, RANK_HI = 5000, 5500  # slice is [5000, 5500)
 
 PLAIN_AFFIRMATIVE = [
@@ -781,15 +781,15 @@ def main():
     assert hashlib.sha256(spec.encode()).hexdigest() == SPEC_SHA256
     all_segs, cand = population(spec)
     # 1: population denominators (compiler95 definition)
-    assert len(all_segs) == 3790
+    assert len(all_segs) == 3792
     assert sum(1 for _i, _c, s in all_segs
-               if not ex.markers_in(s)) == 3310
+               if not ex.markers_in(s)) == 3312
     amb = lambda s: any(p.search(s) for _n, p in ex.AMB_MARKERS)
     assert sum(1 for _i, _c, s in all_segs
-               if not ex.markers_in(s) and not amb(s)) == 3240
+               if not ex.markers_in(s) and not amb(s)) == 3242
     assert sum(1 for _i, c, s in all_segs
                if c != "1.2" and not ex.markers_in(s)
-               and not amb(s)) == 3230
+               and not amb(s)) == 3232
     assert len(cand) == 554
     checks += 1
     # 2: pinned plain duties (compiler96 classification)

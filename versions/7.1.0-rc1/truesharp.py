@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""TrueSharp 7.1.0-rc1 reference compiler CLI (unfrozen draft).
+"""TrueSharp 7.1.0-beta2 reference compiler CLI (beta2 in
+preparation, not yet declared; unfrozen draft).
 
 Convenience front end over the existing single entry point
 kit/patched/fullpath.compile_entry:
@@ -47,7 +48,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PATCHED = ROOT / "kit" / "patched"
 MODIFY = ROOT / "modify"
-VERSION = "TrueSharp 7.1.0-beta1 (practical beta, reference compiler; not GA)"
+VERSION = "TrueSharp 7.1.0-beta2 (practical beta, reference compiler; beta2 in preparation, not yet declared; not GA)"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -503,7 +504,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = _Parser(
         prog="truesharp",
         description=(
-            "TrueSharp 7.1.0-rc1 reference compiler (unfrozen draft; "
+            "TrueSharp 7.1.0-beta2 reference compiler (beta2 in "
+            "preparation, not yet declared; unfrozen draft; "
             "not GA). Compile a .tsharp / .trs source to a TrueType font, either "
             "standalone (synthesized font) or modify (hint an existing "
             "TrueType font). See STATUS.md for known FAIL / limits."),
