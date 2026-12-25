@@ -24,7 +24,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import extract_semantic71 as ex
 
-SPEC_SHA256 = "d04dfc0b1e920195e8f99ec4e5eb914d7eac42a7577dca6b2bd14abdd2d8ee9c"
+SPEC_SHA256 = "03f55a189cb5d2aa86985ab033fb67e23ca715b800fe82a479302cbec2707c0e"
 # (index, line, section, category, polarity, subject, rationale, segment)
 DATA = [
 (0, 15, '1.1', '説明', '', '', '言語の目的の宣言であり、個別の要求ではない', 'フォント設計空間における幾何トポロジー制御と、TrueType VM が内在的に備える汎用計算アーキテクチャを統合し、タイポグラフィの幾何構造化および実行時バイトコード生成を直交的かつ決定論的に記述することを目的とする。'),
@@ -221,13 +221,13 @@ def main():
     checks = 0
     all_segs, cand = population()
     # 1: denominators and population total (compiler95 definition)
-    assert len(all_segs) == 3792
-    assert sum(1 for _i, _c, s in all_segs if not ex.markers_in(s)) == 3312
+    assert len(all_segs) == 3794
+    assert sum(1 for _i, _c, s in all_segs if not ex.markers_in(s)) == 3314
     amb = lambda s: any(p.search(s) for _n, p in ex.AMB_MARKERS)
     assert sum(1 for _i, _c, s in all_segs
-               if not ex.markers_in(s) and not amb(s)) == 3242
+               if not ex.markers_in(s) and not amb(s)) == 3244
     assert sum(1 for _i, c, s in all_segs
-               if c != "1.2" and not ex.markers_in(s) and not amb(s)) == 3232
+               if c != "1.2" and not ex.markers_in(s) and not amb(s)) == 3234
     assert len(cand) == 554
     assert not any("rc64 では" in s and "だった" in s
                    for _i, _c, s in cand)

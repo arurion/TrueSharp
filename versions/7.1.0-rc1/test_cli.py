@@ -64,7 +64,7 @@ def main():
     check("config without tomllib -> explicit 3.11+/--no-config error",
           "3.11" in toml_msg and "--no-config" in toml_msg, toml_msg)
     rc, out, _ = run(["--version"])
-    check("version practical beta not GA", rc == 0 and "7.1.0-beta2" in out and "not yet declared" in out and "not GA" in out, out.strip())
+    check("version practical beta not GA", rc == 0 and "7.1.0-beta2" in out and "maintenance mode" in out and "not GA" in out, out.strip())
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

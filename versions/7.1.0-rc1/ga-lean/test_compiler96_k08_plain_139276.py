@@ -38,7 +38,7 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
-SPEC_SHA256 = "d04dfc0b1e920195e8f99ec4e5eb914d7eac42a7577dca6b2bd14abdd2d8ee9c"
+SPEC_SHA256 = "03f55a189cb5d2aa86985ab033fb67e23ca715b800fe82a479302cbec2707c0e"
 LO, HI, TOTAL = 139, 276, 554
 EXPECTED_CATEGORIES = {"義務": 85, "定義": 46, "説明": 5, "判定不能": 2}
 EXPECTED_POLARITY = {"肯定": 76, "禁止的": 6, "複合": 3}
@@ -279,9 +279,9 @@ def main():
                    hashlib.sha256(spec_bytes).hexdigest() == SPEC_SHA256))
     ext = load_extractor()
     stats, plain = population(ext, spec_text)
-    checks.append(("denominators 3792/3312/3242/3232",
+    checks.append(("denominators 3794/3314/3244/3234",
                    (stats["all"], stats["no_main"], stats["no_both"],
-                    stats["no_both_ex12"]) == (3792, 3312, 3242, 3232)))
+                    stats["no_both_ex12"]) == (3794, 3314, 3244, 3234)))
     checks.append(("plain population is 554", stats["plain"] == TOTAL))
     checks.append(("sensitivity 608 / 863, historical 0",
                    (stats["plain_sareru"], stats["containing"],

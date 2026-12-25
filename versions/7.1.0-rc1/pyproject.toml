@@ -1,5 +1,5 @@
-# TrueSharp 7.1.0-beta2 packaging (beta2 in preparation, not yet
-# declared; practical beta; not GA).
+# TrueSharp 7.1.0-beta2 packaging (practical beta, maintenance
+# mode; not GA).
 # NOT a GA / freeze / completion declaration.  Do not upload to PyPI
 # or any public index; build and install locally / privately only.
 # The "Private :: Do Not Upload" classifier below is a guard rail.
@@ -18,10 +18,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "truesharp"
-# PEP 440 pre-release spelling of 7.1.0-beta2 (in preparation,
-# not yet declared).
+# PEP 440 pre-release spelling of 7.1.0-beta2.
 version = "7.1.0b2"
-description = "TrueSharp 7.1.0-beta2 reference compiler (beta2 in preparation, not yet declared; practical beta; not GA)"
+description = "TrueSharp 7.1.0-beta2 reference compiler (practical beta, maintenance mode; not GA)"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"

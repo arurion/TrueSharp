@@ -14,9 +14,9 @@ segmentation on the Japanese full stop and table-cell
 pipe, no main MARKERS and no AMB_MARKERS form, segment
 ending in plain suru / to-suru (optional full stop).
 Spec SHA-256 c4f933265fd36c201c6a9e0636cbb53ec909e8e
-1e380da36b8027a9d760d47b9; denominators 3792 total /
-3312 no-main-marker / 3242 no-main-no-ambiguous /
-3232 after 1.2 exclusion; plain candidates 554.
+1e380da36b8027a9d760d47b9; denominators 3794 total /
+3314 no-main-marker / 3244 no-main-no-ambiguous /
+3234 after 1.2 exclusion; plain candidates 554.
 Sensitivity: 608 including sareru endings, 863
 containing suru/to-suru anywhere.  This slice:
 duty 93 (affirmative 90 / prohibitive 3),
@@ -33,8 +33,8 @@ import re
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
-SPEC_SHA256 = ("d04dfc0b1e920195e8f99ec4e5eb914d7eac42a"
-               "7577dca6b2bd14abdd2d8ee9c")
+SPEC_SHA256 = ("03f55a189cb5d2aa86985ab033fb67e23ca715b"
+               "800fe82a479302cbec2707c0e")
 LO, HI = 277, 415
 
 # (index, spec line, section, segment sha256[:16],
@@ -276,7 +276,7 @@ def main():
     checks += 1
     ext = load_extractor()
     denom, plain = population(ext, text)
-    assert denom == (3792, 3312, 3242, 3232, 554, 608, 863), denom
+    assert denom == (3794, 3314, 3244, 3234, 554, 608, 863), denom
     checks += 1
     assert len(DATA) == 139
     checks += 1

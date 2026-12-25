@@ -6,12 +6,15 @@ hinting with runtime bytecode generation.
 
 ## Status
 
-**TrueSharp 7.1.0-beta1 is a practical beta. It is not GA, not frozen,
-and not a completion declaration.** The language specification, CLI, and
-diagnostics may change incompatibly during the beta.
+**TrueSharp 7.1.0-beta2 is a practical beta (declared 2026-12-25 as a
+practical-completion beta / maintenance transition point). It is not GA,
+not frozen, and not a complete-version declaration.** The project is now
+in maintenance mode: proactive FAIL hunting has stopped and only real
+bugs found in actual use are fixed.
 
 - A reference compiler CLI is included under `versions/7.1.0-rc1/`
-  (working name 7.1.0-rc1, renamed to 7.1.0-beta1 on 2026-12-20).
+  (working name 7.1.0-rc1; 7.1.0-beta1 on 2026-12-20,
+  7.1.0-beta2 on 2026-12-25).
   Start with its `README.md` and `docs/release-notes.md`, which list
   the supported scope and known limitations.
 - The historical archive ends at TrueSharp 7.0.0-rc63.
@@ -31,7 +34,7 @@ diagnostics may change incompatibly during the beta.
   repository paths, sizes, and SHA-256 hashes
 - [`versions/7.0.0-rc64/`](versions/7.0.0-rc64/) — limited-frozen rc64
   safe-core specification and verification assets (see its `IMPORT.md`)
-- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — 7.1.0-beta1 practical beta (see its `IMPORT.md`)
+- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — 7.1.0-beta2 practical beta (see its `IMPORT.md`)
 - [`STATUS.md`](STATUS.md) — import scope and current limitations
 
 ## Archive provenance
@@ -52,9 +55,10 @@ TrueSharp 7.1.0-rc1 and later (`versions/7.1.0-rc1/`) are licensed under the
 Apache License, Version 2.0 (Apache-2.0), decided 2026-12-20. See
 [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 
-The historical archive (`archive/`) and the limited-frozen 7.0.0-rc64
-(`versions/7.0.0-rc64/`) predate this decision; whether Apache-2.0 applies
-to them retroactively is undecided and is not asserted here.
+As confirmed on 2026-12-25, Apache-2.0 does **not** apply retroactively
+to the historical archive (`archive/`, TypeHint 1.0 through rc63) or the
+limited-frozen 7.0.0-rc64 (`versions/7.0.0-rc64/`). The authoritative
+licensing-scope statement is [`NOTICE`](NOTICE).
 
 Fonts generated or modified with TrueSharp are not covered by this license:
 all rights in such output fonts belong to their respective creators and

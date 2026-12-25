@@ -244,8 +244,8 @@ check("diff-12271245/12461268/12691289/12901315 slices main "
       "loosening), MUST "
       "lines 300",
       hashlib.sha256(spec_text.encode()).hexdigest()
-      == "d04dfc0b1e920195e8f99ec4e5eb914d7eac42a757"
-         "7dca6b2bd14abdd2d8ee9c"
+      == "03f55a189cb5d2aa86985ab033fb67e23ca715b800"
+         "fe82a479302cbec2707c0e"
       and sum(1 for line in spec_text.splitlines()
               if "MUST" in line) == 300
       and len(clauses) == 527 and len(amb) == 70

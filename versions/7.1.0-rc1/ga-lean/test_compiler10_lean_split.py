@@ -1237,8 +1237,16 @@ def main():
     # 148653 lines, main 161134 lines unchanged).
     # Pins follow measured values; no expectation is
     # loosened.
+    # compiler129 spec edits (beta2 declaration in the spec
+    # header, changelog 129; no clause change) moved the spec
+    # hash (d04dfc0b -> 03f55a18); generated tables
+    # regenerated and synced at integration (clauses 527 /
+    # amb 70 / MUST lines 300 / sections 116 / crossrefs 474
+    # unchanged, semantic71 148653 lines, main 161134 lines
+    # unchanged).  Pins follow measured values; no
+    # expectation is loosened.
     assert report["main_sha256"] == (
-        "76839305c6ffe5df8696a3e03a14820fc8fadac6de9aafc6ad9f588fbbb98f02")
+        "965575332ad39823df75a2350c95fad52454265217aa8dbb32792c70179d25c1")
     assert report["normative71_embedded_bytes_eq"]
     assert report["semantic71_embedded_bytes_eq"]
     assert report["decl_counts"] == {

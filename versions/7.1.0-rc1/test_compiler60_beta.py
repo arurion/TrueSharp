@@ -42,9 +42,9 @@ check("B4 release-notes exists and is linked from README",
       notes_path.exists() and "docs/release-notes.md" in readme)
 check("B4 release-notes in sdist MANIFEST.in",
       "docs/release-notes.md" in manifest)
-check("B4 release-notes states beta2 in preparation, beta1/public decided, license Apache-2.0",
-      "7.1.0-beta2" in notes and "beta2 準備中" in notes
-      and "beta2 宣言ではありません" in notes
+check("B4 release-notes states beta2 declared, beta1/public decided, license Apache-2.0",
+      "7.1.0-beta2" in notes and "保守移行点" in notes
+      and "完全版ではありません" in notes
       and "Apache-2.0" in notes
       and "公開して 7.1.0-beta1" in notes)
 
