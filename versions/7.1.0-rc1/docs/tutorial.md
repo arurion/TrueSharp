@@ -509,6 +509,48 @@ python3 truesharp.py examples/fullwidth-kana.tsharp \
   U+30FC の3件です。ラスタライザでの見え方と縦書きは
   未検証です。
 
+### 2.12 結合記号: 送り幅0と原点左のインク `combining-marks.tsharp`
+
+第2.6節の `acute` は幅を持つ spacing アクセント
+（U+00B4）でした。直前の基底文字に重なる結合記号は
+書き方が違います。
+[`examples/combining-marks.tsharp`](../examples/combining-marks.tsharp)
+は実演輪郭（`acutecomb`／`gravecomb` とも
+x = −700〜−100、y = 1250〜1550）でその形を示します。
+
+```sh
+python3 truesharp.py examples/combining-marks.tsharp \
+  --outline-json examples/outline-marks.json \
+  -o combining-marks.ttf
+```
+
+- 結合の仕組みは2点だけです。`metrics` で送り幅を0に
+  固定してペンを進めず、インクを原点の左（負の x）、
+  基底文字の上に描きます。省略すると警告なしで送り幅
+  600（インク幅）になり spacing 化し（実測）、インクを
+  正の x に描いても警告なしで通って後続に重なります
+  （実測）。どちらも作者側の責任です。
+- 負の lsb は通常警告 `TH201` ですが、明示した
+  `advance = 0` で `rsb` が省略または幾何 rsb
+  （−xMax、この例では100）と一致する場合だけ、ゼロ幅
+  結合記号として警告が出ません。`advance = 0` だけでも
+  `hmtx` は (0, −700) になります（実測）。`rsb` の誤り
+  （300）や正の送り幅（512）では `TH201`＋`TH202` が
+  出ますが生成はされます（実測）。
+- 名前は AGL の結合名 `acutecomb`／`gravecomb` で
+  U+0301／U+0300 へバインドされます。`acute` と名付けると
+  送り幅0でも spacing の U+00B4 になります（実測）。
+  字面の結合文字との両宣言は重複で `TH040` です（実測）。
+- 記号は浮いているため `Baseline` は `TH004`、斜めの
+  平行四辺形には `VerticalPair.Leftmost`／
+  `HorizontalBar.Middle` も無く `TH004` です（実測）。
+  `Contour[0].Extremes` で極値を拘束してください。
+- 読み戻し確認済み: `hmtx` は両方とも (0, −700)、cmap は
+  U+0020／U+0300／U+0301 の3件、出力に GPOS／GDEF は無く
+  マーク付着の位置決めは生成されません。基底文字＋
+  結合記号のシェーピングとラスタライザでの見え方は
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

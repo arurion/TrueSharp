@@ -378,6 +378,32 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
                 "(arrays do); remove the comma before '}'")
     if char == "=" and "Invalid value" in message:
         return "; write a single '=' between the key and value"
+    if "Expected ']]'" in message:
+        return ("; close the array-of-tables header with ']]', "
+                "e.g. [[modify.glyphs]]")
+    if message.startswith("Expected newline"):
+        # Junk after a complete statement (compiler138): a
+        # trailing comma or second assignment copied from
+        # JSON/other config formats, a // comment, or one
+        # bracket too many on a header.  tomllib's "Expected
+        # newline or end of document" names none of these.
+        rest = line[column - 1:].strip()
+        if rest.startswith(("//", "/*")):
+            return "; TOML comments start with #, not //"
+        if rest.startswith(","):
+            return ("; remove the trailing comma -- one "
+                    "key = value per line (commas belong "
+                    "inside arrays and inline tables)")
+        if rest.startswith("]") and stripped.startswith("["):
+            return ("; one ']' too many -- table headers are "
+                    "[modify] and array-of-tables headers are "
+                    "[[modify.glyphs]]")
+        if _BARE_WORD.match(rest) and \
+                re.match(r"[A-Za-z][A-Za-z0-9_-]*\s*=", rest):
+            return ("; one key = value per line; put the "
+                    "second assignment on its own line")
+        return ("; nothing may follow the value on this line "
+                "except a # comment; remove the trailing text")
     if "Expected ']'" in message and stripped.startswith("["):
         return "; close the table header, e.g. [modify]"
     if ("Illegal character" in message
@@ -389,15 +415,40 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
         word_match = _BARE_WORD.match(rest)
         if word_match:
             word = word_match.group(0)
-            if word in ("True", "False"):
+            if word.lower() in ("true", "false"):
                 return (f"; TOML booleans are lowercase: write "
                         f"{word.lower()}, not {word}")
             if word.lower() in ("none", "null"):
                 return ("; TOML has no null/None value; remove "
                         "the key to use its default, or give it "
                         "a value")
+            # YAML-style booleans (compiler138): only where
+            # the key actually takes a boolean, so
+            # profile = yes still gets the quoting advice.
+            key = line[:column - 1].rsplit("=", 1)[0].strip() \
+                .strip("\"'").rsplit(".", 1)[-1].strip()
+            if word.lower() in ("yes", "no", "on", "off") and \
+                    key in ("check", "quiet", "verbose",
+                            "allow_checksum_mismatch",
+                            "auto_remove_referencing_glyphs"):
+                value = "true" if word.lower() in ("yes", "on") \
+                    else "false"
+                return (f"; TOML booleans are true/false: "
+                        f"write {value}, not {word}")
+            # A bare path (compiler138): the bare word alone
+            # truncates out.ttf to "out" and C:\out.ttf to
+            # "C", which reads as a different value.
+            token = rest.split()[0].rstrip(",}]") \
+                if rest.split() else word
+            if any(c in token for c in "./\\:"):
+                if "\\" in token:
+                    return ("; paths need quotes: write "
+                            f"'{token}' in single quotes (a "
+                            "literal string, so backslashes "
+                            "need no escaping)")
+                return f'; paths need quotes: write "{token}"'
             return (f'; strings need quotes: write "{word}"')
-        if rest.startswith("~") or rest.startswith("/"):
+        if rest.startswith(("~", "/", ".")):
             token = rest.split()[0].rstrip(",}]") if rest.split() \
                 else rest
             return f'; paths need quotes: write "{token}"'
@@ -556,7 +607,11 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         section = raw["modify"]
         if not isinstance(section, dict):
             raise _fail(path, f"'modify' must be a table ([modify]), "
-                              f"got {_typename(section)} {_safe_repr(section)}")
+                              f"got {_typename(section)} "
+                              f"{_safe_repr(section)}; write the "
+                              "settings under a [modify] header, "
+                              "e.g. [modify] then "
+                              'input = "input.ttf"')
         for key in sorted(set(section) - _MODIFY_KEYS):
             canonical = _normalized_key(key)
             if canonical == "input_font":
@@ -599,10 +654,28 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, "'modify.glyphs' must be a non-empty "
                                   "array of tables "
                                   f"([[modify.glyphs]]){hint}")
-            parsed = []
+            # Whole-list fast path (compiler138): a large
+            # target list of single-key unicode entries (the
+            # usual generated shape) converts in one
+            # comprehension.  Anything else -- a name/gid or
+            # combined entry, a bad value, a non-table entry
+            # -- leaves parsed empty/short and the per-entry
+            # loop below re-derives the exact established
+            # result or diagnostic in order.
+            try:
+                parsed = [{"unicode": v} for entry in glyphs
+                          for v in (entry["unicode"],)
+                          if len(entry) == 1
+                          and type(v) is int
+                          and 0 <= v <= 0x10FFFF
+                          and not 0xD800 <= v <= 0xDFFF]
+            except (KeyError, TypeError):
+                parsed = []
+            if len(parsed) != len(glyphs):
+                parsed = []
             parsed_append = parsed.append
             missing = object()
-            for i, entry in enumerate(glyphs):
+            for i, entry in enumerate(() if parsed else glyphs):
                 # Fast path for the well-formed entry a large
                 # target list repeats thousands of times
                 # (compiler136): no per-entry alias/allowed-set
@@ -669,6 +742,17 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                     v = entry["name"]
                     if type(v) is str and v.strip():
                         item["name"] = v
+                    elif type(v) is int and 0 <= v <= 0x10FFFF \
+                            and not 0xD800 <= v <= 0xDFFF:
+                        # A bare number under name is the code
+                        # point meant, under the other key
+                        # (compiler138).
+                        raise _fail(
+                            path,
+                            f"'modify.glyphs[{i}].name' must be "
+                            "a non-empty string, got int "
+                            f"{v}; for code point {v} write "
+                            f"unicode = {v} instead")
                     else:
                         item["name"] = _str(
                             path, f"modify.glyphs[{i}].name", v)
@@ -701,10 +785,20 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             value = section["selector_band"]
             if isinstance(value, bool) or not isinstance(value, int) \
                     or value < 0:
+                # "none" is the CLI spelling for clearing a
+                # config value; in the config itself the way
+                # back to the default is removing the key
+                # (compiler138).
+                hint = ("; 'none' is CLI-only "
+                        "(--selector-band none) -- remove this "
+                        "key to use the default band"
+                        if isinstance(value, str)
+                        and value.strip().lower() == "none"
+                        else _int_hint(value))
                 raise _fail(path, "'modify.selector_band' must be a "
                                   "non-negative integer, got "
                                   f"{_typename(value)} "
-                                  f"{_safe_repr(value)}{_int_hint(value)}")
+                                  f"{_safe_repr(value)}{hint}")
             modify["selector_band"] = value
         if "components" in section:
             comps = section["components"]

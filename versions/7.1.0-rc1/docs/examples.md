@@ -46,6 +46,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-digits.json`](../examples/outline-digits.json) | 輪郭 JSON | `tabular-digits.tsharp` の実演輪郭（`one`／`seven`／`space`） |
 | [`../examples/fullwidth-kana.tsharp`](../examples/fullwidth-kana.tsharp) | Standalone ソース | 全角かなの送り幅＝UPEM と字面名による cmap バインド |
 | [`../examples/outline-kana.json`](../examples/outline-kana.json) | 輪郭 JSON | `fullwidth-kana.tsharp` の実演輪郭（`あ`／`ー`／`space`） |
+| [`../examples/combining-marks.tsharp`](../examples/combining-marks.tsharp) | Standalone ソース | 結合記号の送り幅0・負の lsb・原点左のインク |
+| [`../examples/outline-marks.json`](../examples/outline-marks.json) | 輪郭 JSON | `combining-marks.tsharp` の実演輪郭（`acutecomb`／`gravecomb`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -580,6 +582,66 @@ lsb 200／rsb 198 でその内側に置きます。
 `sCapHeight` はどちらも0です。全体チェックサムは
 `0xB1B0AFBA` です。ラスタライザでの描画と縦書き
 （`vmtx`／`vert`）は未検証です。
+
+## combining-marks.tsharp と outline-marks.json
+
+```sh
+python3 truesharp.py examples/combining-marks.tsharp \
+  --outline-json examples/outline-marks.json \
+  -o combining-marks.ttf
+```
+
+既存例の `acute`（`compose-acute.tsharp`）は単独で幅を
+持つ spacing アクセント（U+00B4）なのに対し、こちらは
+直前の基底文字に重なる結合記号の例です。輪郭は実演用の
+平行四辺形で、`acutecomb`／`gravecomb` とも
+x = −700〜−100、y = 1250〜1550、つまりインクはグリフ
+原点の左、基底文字の上に来る位置にあります。結合の
+仕組みは、送り幅を明示的に0にしてペンを進めず、インクを
+原点左へ描くことだけです。
+
+- **結合はコンパイラが保証しません。** `metrics` を省略
+  すると警告なしで送り幅600（インク幅）になり、結合
+  ではなく spacing になります（実測）。同じインクを
+  正の x（100〜700）に描いて送り幅0にしても警告なしで
+  通り、今度は後続文字に重なります（実測）。送り幅0と
+  原点左のインクは作者側の宣言です。
+- **負の lsb には例外があります。** 通常は警告 `TH201`
+  （MetricOverlap）ですが、明示した `advance = 0` で
+  `rsb` が省略または幾何 rsb（−xMax、この例では100）と
+  一致する場合だけ、ゼロ幅結合記号として警告が出ません。
+  `advance = 0` だけ書けば `hmtx` は (0, −700) に
+  なります（実測）。`rsb` を300と誤る、または送り幅を
+  512にすると、どちらも `TH201` と `TH202`
+  （InconsistentRsb）が出ますが生成はされます（実測）。
+- 名前は AGL の結合名 `acutecomb`／`gravecomb` で、cmap は
+  Format 4／12 とも U+0301／U+0300（と U+0020 → `space`）
+  です。`acute` と名付けると送り幅0でも spacing の
+  U+00B4 へバインドされます（実測）。コードポイントを
+  決めるのはメトリクスではなく名前です。字面の結合文字
+  （U+0301 そのもの）を名前にしてもバインドされますが
+  （post 名 `uni0301`）、`acutecomb` と両方宣言すると
+  重複で `TH040` です（実測）。
+- アンカーは `Contour[0].Extremes` で付けます。記号は
+  ベースラインから浮いているため `Baseline` は `TH004`
+  （帯域 0±20、最近辺 y = 1250）、斜めの平行四辺形には
+  垂直ステム対も横棒も無いため `VerticalPair.Leftmost` と
+  `HorizontalBar.Middle` も `TH004` です（いずれも実測）。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'acutecomb', 'gravecomb', 'space']`、外接矩形は
+両方とも (−700, 1250, −100, 1550)、命令列は14／14バイト、
+`hmtx` は `acutecomb = (0, -700)`、`gravecomb = (0, -700)`、
+`space = (512, 0)` です。垂直メトリクスは `head` 矩形
+(−700, 0, 924, 1550)（xMin は記号の左端、xMax と yMin は
+自動 `.notdef` 由来）、`hhea` の ascent／descent 1550／0、
+`OS/2` の `sTypoAscender`／`sTypoDescender` 1550／0、
+`usWinAscent`／`usWinDescent` 1550／0で、`sxHeight` と
+`sCapHeight` はどちらも0です。出力に GPOS／GDEF テーブルは
+無く、マーク付着（mark attachment）の位置決めは生成され
+ません。配置は送り幅0と原点左のインクだけに依ります。
+全体チェックサムは `0xB1B0AFBA` です。基底文字＋結合記号の
+シェーピングとラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 

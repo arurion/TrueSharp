@@ -1,0 +1,60 @@
+{
+  "unitsPerEm": 2048,
+  "glyphs": {
+    "acutecomb": {
+      "contours": [
+        [
+          {
+            "x": -700,
+            "y": 1250,
+            "onCurve": true
+          },
+          {
+            "x": -300,
+            "y": 1550,
+            "onCurve": true
+          },
+          {
+            "x": -100,
+            "y": 1550,
+            "onCurve": true
+          },
+          {
+            "x": -500,
+            "y": 1250,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "gravecomb": {
+      "contours": [
+        [
+          {
+            "x": -100,
+            "y": 1250,
+            "onCurve": true
+          },
+          {
+            "x": -500,
+            "y": 1550,
+            "onCurve": true
+          },
+          {
+            "x": -700,
+            "y": 1550,
+            "onCurve": true
+          },
+          {
+            "x": -300,
+            "y": 1250,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "space": {
+      "contours": []
+    }
+  }
+}

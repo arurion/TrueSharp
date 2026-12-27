@@ -1383,105 +1383,45 @@ def _floor_div_comment_position(src: str, code: str, pos):
     compiler136 handoff: `7 // 2` / `x //= 2` is a line
     comment here, so the rest of the line (including the
     `;` and `}`) is swallowed and the parser reports
-    TH001 at the first token of a following line.  The
-    contextual hint already names the cause, but the
-    header/caret (and JSON line/column) pointed at the
-    innocent next line.  When the shape is unambiguous
-    enough, return ((line, column, text), note) naming
-    the `//` itself; the caller keeps the parser's
-    reported position in the note (text) and in JSON
+    TH001 at the first token of a following line (or, at
+    end of file, at the last code token before the `//`).
+    When the shape is unambiguous enough, return
+    ((line, column, text), note) naming the `//` itself;
+    the caller keeps the parser's reported position in
+    the note (text) and in JSON
     reported_line/reported_column.  Diagnostic code,
     semantics, and exit code are untouched.
 
-    Conservative criteria, so an unrelated error is not
-    relocated: TH001 reported at the first non-whitespace
-    character of its line, and the nearest preceding line
-    that contains code ends (outside strings and block
-    comments) with an expression-like token immediately
-    before a `//` whose comment text starts with `=` or
-    a (possibly negative) number -- the floor-division /
-    compound-assignment shapes.  A `;`-terminated line
-    with a trailing comment, a `//` inside a string or
-    block comment, intervening code lines, and an error
-    mid-line (the parser consumed a continuation first)
-    all return None and keep the reported position.
+    The conservative shape test itself lives in
+    diag_catalog.floor_div_comment_position so the
+    contextual hint and this relocation fire under exactly
+    the same conditions (compiler138: the hint previously
+    searched all preceding raw text and also fired for a
+    `//2` inside a string/block comment or an unrelated
+    error after a continuation).  compiler138 also extends
+    the test, within uniquely identifiable shapes only, to
+    an identifier right-hand side whose whole comment text
+    is the swallowed tail (`7 // y; }`) and to the EOF
+    report whose comment tail is exactly `operand;` plus
+    closing brackets; prose comments stay unrelocated.
     """
     try:
         if code != "TH001" or not isinstance(pos, int) \
                 or isinstance(pos, bool) or pos < 0:
             return None
-        line, col, text = _line_col(src, pos)
-        if line <= 1 or text[:col - 1].strip():
+        line, col, _text = _line_col(src, pos)
+        found = diag_catalog.floor_div_comment_position(
+            src, line, col)
+        if found is None:
             return None
-        lines = src.splitlines()
-        # Per line: code with strings/block comments masked
-        # to spaces (columns preserved), plus the column of
-        # the first code-context `//`, if any.
-        masked = []
-        comment_col = []
-        in_block = False
-        for raw_line in lines:
-            chars = []
-            found = None
-            i = 0
-            while i < len(raw_line):
-                if in_block:
-                    if raw_line.startswith("*/", i):
-                        in_block = False
-                        chars.append("  ")
-                        i += 2
-                    else:
-                        chars.append(" ")
-                        i += 1
-                elif raw_line.startswith("/*", i):
-                    in_block = True
-                    chars.append("  ")
-                    i += 2
-                elif raw_line.startswith("//", i):
-                    found = i + 1
-                    break
-                elif raw_line[i] == '"':
-                    chars.append(" ")
-                    i += 1
-                    while i < len(raw_line) \
-                            and raw_line[i] != '"':
-                        if raw_line[i] == "\\" \
-                                and i + 1 < len(raw_line):
-                            chars.append("  ")
-                            i += 2
-                        else:
-                            chars.append(" ")
-                            i += 1
-                    if i < len(raw_line):
-                        chars.append(" ")
-                        i += 1
-                else:
-                    chars.append(raw_line[i])
-                    i += 1
-            masked.append("".join(chars))
-            comment_col.append(found)
-        prev = None
-        for cand in range(line - 1, 0, -1):
-            if masked[cand - 1].strip():
-                prev = cand
-                break
-        if prev is None or comment_col[prev - 1] is None:
-            return None
-        c_col = comment_col[prev - 1]
-        before = masked[prev - 1][:c_col - 1].rstrip()
-        if not before or not (before[-1].isalnum()
-                              or before[-1] in "_])"):
-            return None
-        after = lines[prev - 1][c_col + 1:]
-        if not re.match(r"(?:=|\s*-?\d)", after):
-            return None
+        prev, c_col, prev_text = found
         note = (f"診断位置は原因の `//`（{prev}行目）へ"
                 f"寄せました（パーサの報告位置は{line}行目"
                 f"{col}列目です）。`//` は行コメントで"
                 "床除算・複合代入ではないため、行の残りが"
                 "コメント化しています。除算は `/`、"
                 "複合代入は `x /= 2;` と書いてください。")
-        return (prev, c_col, lines[prev - 1]), note
+        return (prev, c_col, prev_text), note
     except Exception:
         return None
 
@@ -1647,8 +1587,28 @@ def _selector_band(text: str):
     try:
         return int(text, 10)
     except ValueError:
+        # Name the fix for the recognizable spellings
+        # (compiler138), as the config side does for a
+        # quoted/float selector_band; acceptance is
+        # unchanged (still a usage error, exit 2).
+        hint = ""
+        stripped = text.strip()
+        if re.fullmatch(r"[+-]?\d+\.0+", stripped):
+            hint = (f"; write {int(float(stripped))} without "
+                    "a decimal point")
+        elif re.fullmatch(r"[+-]?\d*\.\d+", stripped):
+            hint = "; it must be a whole number of funits"
+        elif re.fullmatch(r"[+-]?0[xX][0-9A-Fa-f]+", stripped):
+            hint = (f"; write {int(stripped, 16)} in decimal")
+        elif re.fullmatch(r"[+-]?\d+(?:px|funits?)",
+                          stripped, re.IGNORECASE):
+            number = re.match(r"[+-]?\d+", stripped).group(0)
+            hint = f"; write {number} without the unit"
+        elif not stripped:
+            hint = "; give an integer or 'none'"
         raise argparse.ArgumentTypeError(
-            f"selector-band must be an integer or 'none', got {text!r}")
+            f"selector-band must be an integer or 'none', "
+            f"got {text!r}{hint}")
 
 
 _NEGATIVE_NUMBER = re.compile(r"^-\d+$|^-\d*\.\d+$")
@@ -1895,6 +1855,79 @@ class _Parser(argparse.ArgumentParser):
                                and opt != m.group(1)]
                     if len(flipped) == 1:
                         message += f" (did you mean {flipped[0]}?)"
+        # Boolean flags given a value, and a second positional
+        # (compiler138): --check=true / --check false are the
+        # config-file spelling carried to the CLI, and an
+        # extra source file is the other common slip; the
+        # stock messages name neither fix.  Appended only in
+        # those shapes, so unrelated usage errors (and the
+        # JSON "error" text for them) stay as before.
+        m = re.search(
+            r"argument ((?:-[\w-]+/)?--[\w-]+"
+            r"(?:/--[\w-]+)?): "
+            r"ignored explicit argument '([^']*)'", message)
+        if m:
+            opts = [o for o in m.group(1).split("/")
+                    if o.startswith("--")]
+            value = m.group(2).strip().lower()
+            truthy = value in ("true", "yes", "on", "1")
+            falsy = value in ("false", "no", "off", "0")
+            if len(opts) == 2:
+                positive = next(
+                    o for o in opts
+                    if not o.startswith("--no-"))
+                negative = next(
+                    o for o in opts if o.startswith("--no-"))
+                # Which form was typed decides what a false
+                # value meant: --check=false is --no-check,
+                # --no-check=false is --check.
+                typed_negative = any(
+                    tok.startswith(negative + "=")
+                    for tok in self._argv)
+                want_positive = truthy != typed_negative
+                suggest = f"{positive} or {negative}" \
+                    if not (truthy or falsy) else \
+                    positive if want_positive else negative
+                message += (" (boolean flags take no value; "
+                            f"write {suggest} instead)")
+            elif falsy and opts[0] in (
+                    "--no-config", "--list-references"):
+                message += (f" ({opts[0]} takes no value; "
+                            "drop it entirely to leave it off)")
+            else:
+                message += (f" ({opts[0]} takes no value; "
+                            "write it alone)")
+        elif "did you mean" not in message:
+            m = re.search(r"unrecognized arguments: (\S+)",
+                          message)
+            if m:
+                token = m.group(1)
+                bool_flags = {
+                    "--check", "--no-check", "--quiet",
+                    "--no-quiet", "-q", "--verbose",
+                    "--no-verbose",
+                    "--allow-checksum-mismatch",
+                    "--no-allow-checksum-mismatch",
+                    "--auto-remove-referencing-glyphs",
+                    "--no-auto-remove-referencing-glyphs"}
+                if token.lower() in ("true", "false", "yes",
+                                     "no", "on", "off") and \
+                        bool_flags & set(self._argv):
+                    message += (" (boolean flags take no "
+                                "value; use the --no-... form "
+                                "to turn one off)")
+                elif token.startswith("-") and \
+                        "--" in self._argv and \
+                        token in self._argv and \
+                        self._argv.index("--") < \
+                        self._argv.index(token):
+                    message += (" (options must come before "
+                                "'--'; everything after it is "
+                                "taken as the source file)")
+                elif not token.startswith("-"):
+                    message += (" (exactly one source file is "
+                                "taken; options may come "
+                                "before or after it)")
         json_errors, config = _parse_error_shape(self._argv, self)
         if json_errors:
             print(json.dumps(

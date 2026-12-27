@@ -38,4 +38,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-digits.json` | `tabular-digits.tsharp` 用の輪郭 JSON（`one`／`seven`／`space`） |
 | `fullwidth-kana.tsharp` | 全角かな: `あ`／`ー` の送り幅＝UPEM と字面名の cmap バインド |
 | `outline-kana.json` | `fullwidth-kana.tsharp` 用の輪郭 JSON（`あ`／`ー`／`space`） |
+| `combining-marks.tsharp` | 結合記号: `acutecomb`／`gravecomb` の送り幅0と原点左のインク |
+| `outline-marks.json` | `combining-marks.tsharp` 用の輪郭 JSON（`acutecomb`／`gravecomb`／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

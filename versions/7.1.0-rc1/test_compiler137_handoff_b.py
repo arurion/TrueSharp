@@ -13,8 +13,10 @@ semantics, exit-code, or generated-byte change anywhere):
   the note text and in JSON reported_line/reported_column.
   Conservative non-matches (semicolon-terminated trailing
   comment, `//` inside a string or block comment,
-  intervening code, mid-line error, identifier right-hand
-  side) keep the reported position exactly.
+  intervening code, mid-line error) keep the reported
+  position exactly.  (compiler138 later extended the
+  uniquely identifiable identifier-tail and EOF-tail
+  shapes; the two affected pins below were updated.)
 - Multiple compose statements (TH050), TH068 exact
   counterpart naming, TH002 reclassification, height
   selectors, and string/character literals remain core /
@@ -204,16 +206,20 @@ def main():
                         "var x: int = 7 // y; }\n" + H)
         rc, stdout, err = run(
             ["--no-config", ident_rhs, "--check"])
-        check("identifier RHS stays reported (conservative)",
-              rc == 1 and ":2:1: error: TH001" in err
-              and "寄せました" not in err,
+        # compiler138 superseded the two conservative pins
+        # below: an identifier tail that is exactly the
+        # swallowed `y; }` and the EOF tail `2; }` are now
+        # uniquely identifiable and relocate to the //.
+        check("identifier RHS tail relocated (compiler138)",
+              rc == 1 and ":1:39: error: TH001" in err
+              and "報告位置は2行目1列目" in err,
               err.strip()[:240])
 
         eof = src("eof.tsharp", "prep { var x: int = 7 // 2; }")
         rc, stdout, err = run(["--no-config", eof, "--check"])
-        check("EOF report stays on its own line (unchanged)",
-              rc == 1 and ":1:21: error: TH001" in err
-              and "寄せました" not in err,
+        check("EOF tail relocated to // (compiler138)",
+              rc == 1 and ":1:23: error: TH001" in err
+              and "報告位置は1行目21列目" in err,
               err.strip()[:240])
 
         # --- decisions not made: current behaviour re-pinned ---

@@ -2589,6 +2589,20 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler137.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百三十六弾（2026-12-27）: beta2保守モード第9弾。
+  A 実使用検証（ビジービーバー・OpenSymbol α/β/π・
+  DejaVu Mono Oblique ø/£、診断誤誘導是正、新規57/57）、
+  B 申し送り（`//` 具体策の誤発火是正と識別子右辺・
+  EOF形の位置寄せ拡張、新規37/37。複数compose
+  TH050等は材料整理のみ）、C 例1件（combining-marks）
+  と文書同期（新規29/29）、D 設定TOML・輪郭JSON・
+  CLI引数ヒントと結果不変の高速化（結果SHA同一、
+  新規58/58）。統合回帰523スイート全exit 0、
+  受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler138-draft.zip`
+  （詳細は `reports/compiler138.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

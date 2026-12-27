@@ -1,0 +1,83 @@
+// Combining marks: "acutecomb" (U+0301) and "gravecomb"
+// (U+0300), the zero-advance counterparts of the spacing
+// "acute" (U+00B4) used by compose-acute.tsharp.
+//   python3 truesharp.py examples/combining-marks.tsharp \
+//     --outline-json examples/outline-marks.json \
+//     -o combining-marks.ttf
+// The outlines are demonstration parallelograms, not drawn
+// accents: both span x = -700..-100, y = 1250..1550, i.e.
+// the ink sits LEFT of the glyph origin, above where the
+// preceding base letter stands.  That placement plus an
+// explicit advance of 0 is the whole combining mechanism
+// here: the pen does not move, so the mark overprints the
+// base.  Nothing checks that you did this: omitting
+// metrics() compiles warning-free with advance 600 (the ink
+// width), which makes the mark spacing instead of
+// combining, and drawing the same ink at positive x with
+// advance 0 also compiles warning-free, overprinting what
+// follows instead of what precedes (both measured).
+// Negative lsb is normally warning TH201 (MetricOverlap),
+// with one exception: an explicit advance == 0 whose rsb is
+// omitted or equals the geometric rsb (-xMax, here 100) is
+// treated as a zero-width combining mark and stays silent.
+// Writing advance = 0 alone is enough (hmtx reads back
+// (0, -700)); this example spells lsb/rsb out.  A wrong rsb
+// (300) or a positive advance (512) with the same negative
+// lsb brings back TH201 plus TH202 (InconsistentRsb),
+// though output is still generated (both measured).
+// Names are the AGL combining names acutecomb/gravecomb,
+// so the cmap (Format 4 and 12) binds U+0301/U+0300 (plus
+// U+0020 -> space).  Naming the glyph "acute" instead binds
+// the spacing codepoint U+00B4 even at advance 0 (measured):
+// the name, not the metrics, decides the codepoint.  The
+// literal combining character as a name also binds U+0301
+// (post name uni0301), but declaring it next to
+// "acutecomb" stops with TH040 (duplicate mapping, both
+// measured).  Pick one name per codepoint.
+// Anchors: the marks float far above the baseline, so
+// Baseline stops with TH004 (band 0 +/- 20, nearest edge
+// y = 1250), and the slanted parallelogram has neither a
+// vertical stem pair nor a horizontal bar, so
+// VerticalPair.Leftmost and HorizontalBar.Middle also stop
+// with TH004 (all measured).  Anchor the extreme vertices
+// with Contour[0].Extremes instead.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'acutecomb', 'gravecomb', 'space'], bboxes
+// both (-700, 1250, -100, 1550), instruction lengths
+// 14 / 14 bytes, hmtx acutecomb = (0, -700),
+// gravecomb = (0, -700), space = (512, 0), head bbox
+// (-700, 0, 924, 1550) -- xMin is the marks' left edge,
+// xMax and yMin come from the automatic .notdef -- hhea
+// ascent/descent 1550/0, OS/2 sTypoAscender/Descender
+// 1550/0, usWinAscent/usWinDescent 1550/0, sxHeight and
+// sCapHeight both 0.  The output has no GPOS or GDEF
+// table: no mark-attachment positioning is generated, so
+// placement rests entirely on advance 0 plus the
+// negative-x ink.  Overall checksum 0xB1B0AFBA.
+// Rendering and text shaping (a base letter plus mark in a
+// real shaper/rasterizer) were not verified.
+metrics("acutecomb") {
+  advance = 0.funits;
+  lsb = -700.funits;
+  rsb = 100.funits;
+}
+metrics("gravecomb") {
+  advance = 0.funits;
+  lsb = -700.funits;
+  rsb = 100.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("acutecomb") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("gravecomb") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

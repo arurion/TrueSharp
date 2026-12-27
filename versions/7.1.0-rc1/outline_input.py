@@ -208,6 +208,12 @@ def _vertex_detail(p: dict) -> str | None:
                 value.strip().lstrip("+-").isdigit():
             return (f"{axis} must be an integer, got str "
                     f"{value!r}; write {int(value)} without quotes")
+        if isinstance(value, bool):
+            return (f"{axis} must be an integer, got bool "
+                    f"{value}; true/false is not a coordinate")
+        if value is None:
+            return (f"{axis} must be an integer, got null; "
+                    "give an integer coordinate")
         return (f"{axis} must be an integer, got "
                 f"{_typename(value)} {value!r}")
     on_curve = p["onCurve"]
@@ -217,10 +223,20 @@ def _vertex_detail(p: dict) -> str | None:
                     f"{on_curve}; write "
                     f"{'true' if on_curve else 'false'}")
         if isinstance(on_curve, str) and \
-                on_curve.strip().lower() in ("true", "false"):
+                on_curve.strip().lower() in ("true", "false",
+                                             "yes", "no",
+                                             "on", "off"):
+            word = on_curve.strip().lower()
+            value = word if word in ("true", "false") else \
+                "true" if word in ("yes", "on") else "false"
             return (f"onCurve must be a boolean, got str "
-                    f"{on_curve!r}; write "
-                    f"{on_curve.strip().lower()} without quotes")
+                    f"{on_curve!r}; write {value} without quotes")
+        if on_curve is None:
+            return ("onCurve must be a boolean, got null; "
+                    "write true or false")
+        if isinstance(on_curve, int):
+            return (f"onCurve must be a boolean, got int "
+                    f"{on_curve}; write true or false")
         return (f"onCurve must be a boolean, got "
                 f"{_typename(on_curve)} {on_curve!r}")
     return None
@@ -239,8 +255,9 @@ _SFNT_MAGICS = (b"\x00\x01\x00\x00", b"true", b"typ1", b"OTTO",
                 b"ttcf", b"wOFF", b"wOF2")
 
 
-_PY_LITERAL = re.compile(r"True|False|None|nan|inf(?:inity)?",
-                         re.IGNORECASE)
+_PY_LITERAL = re.compile(
+    r"(?:True|False|None|yes|no|on|off|nan|inf(?:inity)?)"
+    r"(?![A-Za-z0-9_])", re.IGNORECASE)
 
 
 def _json_syntax_hint(text: str, e: json.JSONDecodeError) -> str:
@@ -329,16 +346,35 @@ def _json_syntax_hint(text: str, e: json.JSONDecodeError) -> str:
     literal = _PY_LITERAL.match(text, pos)
     if literal and e.msg.startswith("Expecting value"):
         word = literal.group(0)
-        if word in ("True", "False"):
+        if word.lower() in ("true", "false"):
             return (f"; JSON booleans are lowercase: write "
                     f"{word.lower()}, not {word}")
-        if word == "None":
+        if word.lower() in ("yes", "no", "on", "off"):
+            value = "true" if word.lower() in ("yes", "on") \
+                else "false"
+            return (f"; JSON booleans are true/false: write "
+                    f"{value}, not {word}")
+        if word.lower() == "none":
             return "; JSON spells it null, not None"
         return (f"; {word} is not valid JSON; coordinates and "
                 "unitsPerEm must be integers")
+    if e.msg.startswith("Expecting value") and \
+            not text[:pos].strip() and re.match(
+                r"[A-Za-z_][A-Za-z0-9_.-]*\s*=", text[pos:]):
+        # A TOML config passed as the outline JSON
+        # (compiler138): the bare position says nothing
+        # about the expected shape.
+        return ('; this looks like TOML key = value; the '
+                'outline file is one JSON object: '
+                '{"unitsPerEm": 2048, "glyphs": {...}}')
     if e.msg.startswith("Expecting ':' delimiter"):
+        if ch == "=":
+            return ("; JSON uses ':' between the property "
+                    "name and its value, not '='")
         return ("; a ':' belongs between the property name "
                 "and its value")
+    if e.msg.startswith("Expecting ',' delimiter") and ch == ";":
+        return ("; JSON separates items with ',', not ';'")
     if e.msg.startswith("Expecting ',' delimiter") and ch and \
             ch in '"{[-0123456789tfn':
         return "; a ',' is probably missing before this"
@@ -622,19 +658,28 @@ def _agl2uv():
     return _AGL2UV
 
 
-def _resolve_in_font(name: str, order: set, cmap: dict):
+_AGL_UNSET = object()
+
+
+def _resolve_in_font(name: str, order: set, cmap: dict,
+                     agl=_AGL_UNSET):
     """Glyph name in the outline font for a declared name, or None
     (compiler then reports TH071).  Exact post name and cmap
     character (single-char name, AGL name, uniXXXX/uXXXXX) must
-    agree when both resolve, else TH072."""
+    agree when both resolve, else TH072.  A many-glyph borrow
+    passes the AGL table it fetched once (compiler138); the
+    uniXXXX/uXXXXX pattern only runs for names starting with
+    'u', the only ones it can match."""
     result = name if name in order else None
     cps = []
     if len(name) == 1:
         cps.append(ord(name))
-    m = _UNI_NAME.fullmatch(name)
-    if m:
-        cps.append(int(m.group(1) or m.group(2), 16))
-    agl = _agl2uv()
+    if name[:1] == "u":
+        m = _UNI_NAME.fullmatch(name)
+        if m:
+            cps.append(int(m.group(1) or m.group(2), 16))
+    if agl is _AGL_UNSET:
+        agl = _agl2uv()
     if agl is not None and name in agl:
         cps.append(agl[name])
     for cp in cps:
@@ -718,10 +763,11 @@ def load_outline_font(path, declared) -> dict:
         order = set(font.getGlyphOrder())
         cmap = font.getBestCmap() or {}
         glyf = font["glyf"]
+        agl = _agl2uv()
         for name, composite in declared:
             if composite or name in out:
                 continue
-            gname = _resolve_in_font(name, order, cmap)
+            gname = _resolve_in_font(name, order, cmap, agl)
             if gname is None:
                 continue  # missing item: compiler reports TH071
             g = glyf[gname]
@@ -733,6 +779,17 @@ def load_outline_font(path, declared) -> dict:
             coords, end_pts, flags = g.getCoordinates(glyf)
             contours, start = [], 0
             contours_append = contours.append
+            # Range validation fused into the conversion
+            # (compiler138): the filter drops an out-of-range
+            # point (after the same int() truncation as
+            # before), so a short contour -- or a count past
+            # uint16 -- redoes the unfiltered conversion and
+            # lets _check_counts raise its exact diagnostic
+            # in its exact order (count before coordinate).
+            # The agreeing path saves _check_counts' second
+            # walk over every point.
+            points = 0
+            bad = False
             for end in end_pts:
                 # zip over the contour's slice instead of
                 # indexing coords/flags point by point
@@ -740,15 +797,34 @@ def load_outline_font(path, declared) -> dict:
                 # already int and pass through; int()
                 # truncation of a scaled composite coordinate
                 # is kept for the float case (compiler137).
-                contours_append(
-                    [(x if type(x) is int else int(x),
-                      y if type(y) is int else int(y),
-                      flag & 1)
-                     for (x, y), flag in zip(
-                         coords[start:end + 1],
-                         flags[start:end + 1])])
+                seg = [(xi, yi, flag & 1)
+                       for (x, y), flag in zip(
+                           coords[start:end + 1],
+                           flags[start:end + 1])
+                       for xi in (x if type(x) is int
+                                  else int(x),)
+                       for yi in (y if type(y) is int
+                                  else int(y),)
+                       if -32768 <= xi <= 32767
+                       and -32768 <= yi <= 32767]
+                if len(seg) != end - start + 1:
+                    bad = True
+                points += end - start + 1
+                contours_append(seg)
                 start = end + 1
-            _check_counts(name, contours)
+            if bad or len(contours) > 65535 or points > 65535:
+                contours, start = [], 0
+                contours_append = contours.append
+                for end in end_pts:
+                    contours_append(
+                        [(x if type(x) is int else int(x),
+                          y if type(y) is int else int(y),
+                          flag & 1)
+                         for (x, y), flag in zip(
+                             coords[start:end + 1],
+                             flags[start:end + 1])])
+                    start = end + 1
+                _check_counts(name, contours)
             out[name] = contours
         return out
     finally:

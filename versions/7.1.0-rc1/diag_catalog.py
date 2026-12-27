@@ -334,6 +334,158 @@ def _inside_named_block(source: str, line: int | None,
     return depth > 0
 
 
+def floor_div_comment_position(source: str, line: int | None,
+                               column: int | None):
+    """Cause ``(line, column, text)`` of a ``//`` lookalike.
+
+    ``7 // 2`` / ``x //= 2`` is a line comment here, so the
+    rest of the line (including ``;`` / ``}``) is swallowed.
+    The parser then reports TH001 either at the first token
+    of a following line or, at end of file, at the last code
+    token before the ``//``.  Return the ``//`` position
+    only when that shape is unambiguous; the caller keeps
+    the parser's reported position separately.  This is the
+    single conservative criterion shared by the contextual
+    hint below and the CLI display layer (compiler137
+    position relocation, compiler138 hint narrowing): a
+    ``//`` inside a string or block comment, a
+    semicolon-terminated trailing comment, intervening code
+    lines, and a mid-line error after a continuation all
+    return None, so neither the hint nor the relocated
+    position fires for an unrelated error.
+
+    Identifier right-hand sides (``7 // y;``) are accepted
+    only when the whole comment text is the swallowed code
+    tail ``y;`` plus closing brackets -- a bare ``// y`` or
+    ``// y is the divisor`` is ordinary prose and stays
+    unrelocated.  The EOF form additionally requires no
+    code after the candidate line, the reported column on
+    the single last code token before the ``//`` (preceded
+    by an operator / ``=`` / ``;`` / ``return`` or itself a
+    closing bracket), and a comment tail of exactly
+    ``operand;`` plus closing brackets, so a prose comment
+    after an unfinished expression (``7 // TODO``,
+    ``7 // 2 counters``) is not relocated either.
+    """
+    try:
+        if not source or not line or line < 1 \
+                or not column or column < 1:
+            return None
+        lines = source.splitlines()
+        if line > len(lines):
+            return None
+        # Per line: code with strings/block comments masked
+        # to spaces (columns preserved), the column of the
+        # first code-context ``//``, and whether a string
+        # literal occurs in code context.
+        masked = []
+        comment_col = []
+        has_string = []
+        in_block = False
+        for raw_line in lines:
+            chars = []
+            found = None
+            string = False
+            i = 0
+            while i < len(raw_line):
+                if in_block:
+                    if raw_line.startswith("*/", i):
+                        in_block = False
+                        chars.append("  ")
+                        i += 2
+                    else:
+                        chars.append(" ")
+                        i += 1
+                elif raw_line.startswith("/*", i):
+                    in_block = True
+                    chars.append("  ")
+                    i += 2
+                elif raw_line.startswith("//", i):
+                    found = i + 1
+                    break
+                elif raw_line[i] == '"':
+                    string = True
+                    chars.append(" ")
+                    i += 1
+                    while i < len(raw_line) \
+                            and raw_line[i] != '"':
+                        if raw_line[i] == "\\" \
+                                and i + 1 < len(raw_line):
+                            chars.append("  ")
+                            i += 2
+                        else:
+                            chars.append(" ")
+                            i += 1
+                    if i < len(raw_line):
+                        chars.append(" ")
+                        i += 1
+                else:
+                    chars.append(raw_line[i])
+                    i += 1
+            masked.append("".join(chars))
+            comment_col.append(found)
+            has_string.append(string)
+
+        def candidate(cand: int):
+            """``//`` column on ``cand`` if it follows an
+            expression-like token, else None."""
+            c_col = comment_col[cand - 1]
+            if c_col is None:
+                return None
+            before = masked[cand - 1][:c_col - 1].rstrip()
+            if not before or not (before[-1].isalnum()
+                                  or before[-1] in "_])"):
+                return None
+            return c_col
+
+        # Following-line report: TH001 at the first
+        # non-whitespace character of its line, and the
+        # nearest preceding code line carries the ``//``.
+        if line > 1 and not lines[line - 1][:column - 1].strip():
+            prev = None
+            for cand in range(line - 1, 0, -1):
+                if masked[cand - 1].strip() \
+                        or has_string[cand - 1]:
+                    prev = cand
+                    break
+            if prev is not None:
+                c_col = candidate(prev)
+                if c_col is not None:
+                    after = lines[prev - 1][c_col + 1:]
+                    if re.match(r"(?:=|\s*-?\d)", after) or \
+                            re.fullmatch(
+                                r"\s*-?[A-Za-z_]\w*\s*;"
+                                r"(?:\s*[})])*\s*", after):
+                        return prev, c_col, lines[prev - 1]
+        # EOF report: the candidate is the reported line
+        # itself, with no code after it.
+        c_col = candidate(line)
+        if c_col is None or column >= c_col:
+            return None
+        if any(masked[i].strip() or has_string[i]
+               for i in range(line, len(lines))):
+            return None
+        token = masked[line - 1][column - 1:c_col - 1].strip()
+        if not re.fullmatch(
+                r"[A-Za-z_]\w*|\d+(?:\.\d+)?"
+                r"(?:\.[A-Za-z]+)?|[)\]]", token):
+            return None
+        if token not in (")", "]"):
+            before = masked[line - 1][:column - 1].rstrip()
+            if not before or not (
+                    before[-1] in "=+-*/%(<[,;{"
+                    or re.search(r"\breturn$", before)):
+                return None
+        after = lines[line - 1][c_col + 1:]
+        if not re.fullmatch(
+                r"\s*(?:=\s*)?-?(?:\d+|[A-Za-z_]\w*)\s*;"
+                r"(?:\s*[})])*\s*", after):
+            return None
+        return line, c_col, lines[line - 1]
+    except Exception:
+        return None
+
+
 def contextual_hint(code: str, line_text: str = "",
                     detail: str = "",
                     column: int | None = None,
@@ -451,9 +603,17 @@ def contextual_hint(code: str, line_text: str = "",
         # VerticalPair members, bowls/counters are contours.
         # Counter also used to did-you-mean to Contour.
         m = re.search(r"\b(LeftStem|RightStem|Stem|Bowl|Counter"
-                      r"|Aperture|Shoulder|Diagonal|Serif)\b", text)
+                      r"|Aperture|Shoulder|Diagonal|Serif|Crossbar"
+                      r"|HorizontalStem|VerticalStem|Curve|Tail"
+                      r"|Loop|Hook|Terminal)\b", text)
         if m and code == "TH004":
-            alt = ("ステムは VerticalPair.Leftmost / "
+            # Crossbar/HorizontalStem/Curve/Tail on Greek
+            # alpha/beta/pi (compiler138 real-use) fell through
+            # to the raw_pt generic hint.
+            alt = ("横棒は HorizontalBar.Middle、その上端・下端は "
+                   "Contour[i].Extremes.Top / .Bottom"
+                   if m.group(1) in ("Crossbar", "HorizontalStem")
+                   else "ステムは VerticalPair.Leftmost / "
                    ".Rightmost" if "Stem" in m.group(1) else
                    "その部位は Contour[i].Extremes.Left / "
                    ".Bottom 等（iは0始まりの輪郭番号。内側の"
@@ -547,6 +707,34 @@ def contextual_hint(code: str, line_text: str = "",
                 return (f"辺に `.{m.group(1)}` は付きません。"
                         "辺そのものへ AlignToGrid() / ShiftX(...) / "
                         "ShiftY(...) を直接付けてください。")
+            # Translate/Offset/MoveTo/Link/SetWidth guesses
+            # (compiler138 real-use, OpenSymbol alpha/beta):
+            # all bare TH014, and SetWidth did-you-meaned to
+            # Width, dropping the verb.
+            m = re.search(r"\.(TranslateX|TranslateY|OffsetX"
+                          r"|OffsetY|DeltaX|DeltaY|MoveTo)\s*\(",
+                          text)
+            if m:
+                axis = "Y" if m.group(1).endswith("Y") else "X"
+                return (f"`{m.group(1)}()` メソッドはありません。"
+                        f"変位は Shift{axis}(...) で、向きは量の"
+                        "符号で表してください"
+                        f"（例: Shift{axis}(-0.5.px)）。")
+            m = re.search(r"\.(Link|Tie|AnchorTo|ConnectTo)"
+                          r"\s*\(", text)
+            if m:
+                return (f"`{m.group(1)}()` メソッドはありません。"
+                        "2つの拘束済み点の間へ置くなら "
+                        "InterpolateBetween(a, b)、辺をグリッドへ"
+                        "合わせるなら AlignToGrid() です。")
+            m = re.search(r"\.(SetWidth|SetHeight|ConstrainWidth"
+                          r"|ConstrainHeight)\s*\(", text)
+            if m:
+                dim = "Height" if "Height" in m.group(1) \
+                    else "Width"
+                return (f"`{m.group(1)}()` メソッドはありません。"
+                        f"寸法の固定は .{dim}.ConstrainTo"
+                        "(Tokens.<名前>) です。")
             # Directional/pin method guesses (137): ShiftLeft
             # used to did-you-mean to Shift, which drops the
             # direction the user meant.
@@ -637,6 +825,82 @@ def contextual_hint(code: str, line_text: str = "",
         # These keywords parse as plain identifiers, so the
         # diagnostic lands on the token after them; look behind.
         tail = before.rstrip()
+        # Habits from other languages, batch 7 (compiler138
+        # real-use: a 3-state busy-beaver machine in prep,
+        # OpenSymbol alpha/beta/pi, Modify oslash/sterling).
+        # Each was a bare generic TH001; when-case was actively
+        # misdiagnosed as switch/case, and if-then as a missing
+        # brace although the braces were present.
+        if word == "case" and _inside_named_block(
+                source, line, column, r"\bwhen\s*\("):
+            return ("when (ppem) のアームに case は要りません。"
+                    "`in 9..11 => ...;` の形で帯を書いて"
+                    "ください。")
+        if at.startswith("[") and re.search(r"\bin\s*$", before):
+            return ("when (ppem) の帯に角括弧は付きません。"
+                    "`in 9..11 => ...;` の形で書いてください。")
+        if word in ("function", "def") or re.search(
+                r"\b(?:function|def)$", tail):
+            kw = word if word in ("function", "def") else \
+                re.search(r"\b(function|def)$", tail).group(1)
+            return (f"`{kw}` はありません。関数は fpgm 内に "
+                    "fn 名前(...) -> 型 { ... } と定義して"
+                    "ください。")
+        if word in ("void", "int", "px", "funits", "bool") and \
+                re.match(r"[A-Za-z_][A-Za-z0-9_]*\s+"
+                         r"[A-Za-z_][A-Za-z0-9_]*\s*\(", at):
+            return ("関数の戻り値型を名前の前に書く形は"
+                    "ありません。fpgm { fn 名前(...) -> 型 "
+                    "{ ... } } の形で、値を返さない関数は "
+                    "-> 型 自体を省略してください"
+                    "（void型はありません）。")
+        if word == "async" or re.search(r"\basync$", tail):
+            return ("`async` / `await` はありません。処理は"
+                    "同期的に順に実行されます。")
+        if re.search(r"\b(global|local)$", tail):
+            kw = re.search(r"\b(global|local)$", tail).group(1)
+            return (f"`{kw}` 宣言はありません。prep の "
+                    "var がグローバル、ブロック内の var が"
+                    "ローカルです（例: var x: int = 0;）。")
+        if re.search(r"\byield$", tail):
+            return ("`yield` はありません。値は tape の要素へ"
+                    "書いて呼び出し側で読んでください。")
+        if word == "end" or re.search(r"\bend$", tail):
+            return ("`end` で閉じる形はありません。ブロックは "
+                    "{ ... } で閉じてください。")
+        if word == "then" or re.search(r"\bthen$", tail):
+            return ("`then` はありません。if (条件) { ... } "
+                    "の形で書いてください。")
+        if word == "token" and re.match(
+                r"token\s+[A-Za-z_]", at):
+            return ("トークン宣言は tokens ブロックの中です"
+                    "（例: tokens { val stem = 110.funits; }。"
+                    "単数形の token 宣言はありません）。")
+        if at.startswith("<>") or (at.startswith(">")
+                                   and tail.endswith("<")):
+            return ("不等号に `<>` はありません。`!=` を"
+                    "使ってください。")
+        if re.search(r"(?:==|!=)$", tail) and \
+                at.startswith("=") and not at.startswith("=="):
+            return ("`===` / `!==` はありません。等値比較は "
+                    "`==`、不等は `!=` です。")
+        if word == "as" and re.search(r"[\w\]]\s*$", before):
+            return ("`as` キャストはありません。"
+                    "`cast<px>(...)` のように cast<型>(式) と"
+                    "書いてください。")
+        m = re.match(r"\(\s*(px|int|funits|bool)\s*\)", at) \
+            or (re.match(r"(px|int|funits|bool)\s*\)", at)
+                if before.rstrip().endswith("(") else None)
+        if m:
+            return ("C形式のキャストはありません。"
+                    f"`cast<{m.group(1)}>(...)` と書いて"
+                    "ください。")
+        if re.search(r"\bcast\s*\(\s*$", before) or \
+                (at.startswith("(")
+                 and re.search(r"\bcast\s*$", before)):
+            return ("cast の型は山括弧で書きます"
+                    "（cast<px>(式) の形です。cast(px, 式) "
+                    "ではありません）。")
         if word in ("switch", "case") or re.search(
                 r"\b(?:switch\s*\([^)]*\)|case\s+\S+)$", tail):
             return ("`switch` / `case` はありません。if / else if "
@@ -720,13 +984,18 @@ def contextual_hint(code: str, line_text: str = "",
         # real-use: a two-counter Minsky machine in prep,
         # @/%/& hinting, Modify W+4).  Each was a bare generic
         # TH001, and // floor division was reported on the
-        # following line because // starts a comment.
-        if source and line and line > 1 and re.search(
-                r"[\w\]]\s*//(?:=|\s*\d)",
-                "\n".join(source.splitlines()[:line - 1])):
+        # following line because // starts a comment.  The
+        # hint used to search every preceding line's raw
+        # text, so a //2 inside a string or block comment, or
+        # an unrelated error after a continuation line, also
+        # drew it (compiler137 handoff).  It now shares the
+        # display layer's conservative shape test
+        # (floor_div_comment_position), so the hint appears
+        # exactly when the position is relocated to the //.
+        if floor_div_comment_position(source, line, column):
             return ("`//` は行コメントで、床除算・複合代入では"
-                    "ありません（行の残りがコメント化して次の行で"
-                    "報告されます）。除算は `/`、複合代入は "
+                    "ありません（行の残りがコメント化しています）。"
+                    "除算は `/`、複合代入は "
                     "`x /= 2;` と書いてください。")
         # Habits from other languages, batch 6 (compiler137
         # real-use: an abelian sandpile in prep, cmr10 $/?/#,
@@ -1182,6 +1451,10 @@ def contextual_hint(code: str, line_text: str = "",
         # as side-effect-free expression statements, whose
         # generic hint says to delete the statement.
         bare = re.sub(r"//.*$|\"([^\"\\]|\\.)*\"", " ", text)
+        if "<-" in bare:
+            return ("`<-` 代入はありません。代入は `x = 2;`、"
+                    "複合代入は `x += 1;` 等と書いてください"
+                    "（この行は比較式として読まれています）。")
         if "++" in bare:
             return ("`++` はありません（前置・後置とも）。"
                     "`x += 1;` と書いてください。")
@@ -1202,6 +1475,15 @@ def contextual_hint(code: str, line_text: str = "",
             delta = "+= 1" if m.group(1) == "increment" else "-= 1"
             return (f"`{m.group(1)}()` はありません。"
                     f"`x {delta};` と書いてください。")
+    if code == "TH008":
+        # Width = Tokens.stem (compiler138, beta stem): the
+        # generic hint talks about tape.length, not the
+        # ConstrainTo form the user was reaching for.
+        m = re.search(r"\.(Width|Height)\s*=(?!=)", text)
+        if m:
+            return (f"`.{m.group(1)}` へは代入できません。"
+                    f"寸法の固定は .{m.group(1)}.ConstrainTo"
+                    "(Tokens.<名前>) です。")
     if code == "TH018":
         m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\(", text)
         if m:
@@ -1318,6 +1600,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
                     ".Bottom で拘束してください。")
+        if word in ("halt", "pass"):
+            return (f"`{word}` 文はありません。ループを止める"
+                    "なら break、条件で止めるならフラグ変数を"
+                    "立てて while の条件で見てください。")
+        if word in ("nil", "undefined"):
+            return ("nil / undefined に当たる値はなく、変数は"
+                    "必ず初期値を持ちます。番兵が要るなら 0 や "
+                    "-1 など通常の値で表してください。")
+        if word in ("StemPair", "VerticalStemPair",
+                    "HorizontalStemPair", "PointRef", "EdgeRef",
+                    "Selector", "TokenRef"):
+            return (f"`{word}` は型の名前で、セレクタとして"
+                    "直接は使えません。ステムは "
+                    "VerticalPair.Leftmost / .Rightmost、横棒は "
+                    "HorizontalBar.Middle、辺は "
+                    "Contour[i].Extremes.* で指定してください。")
         if word in ("None", "null"):
             return ("null / None に当たる値はなく、変数は必ず"
                     "初期値を持ちます。番兵が要るなら 0 や -1 "
@@ -1459,6 +1757,18 @@ def contextual_hint(code: str, line_text: str = "",
                 return (f"unsafe フラグ `{w}` は未知です。"
                         f"もしかして `{fix}` ですか。")
     if code == "TH059":
+        m = re.search(r"\.(toPx|toInt|toFunits|toString|"
+                      r"toFloat)\s*\(", text)
+        if m:
+            target = {"toPx": "px", "toInt": "int",
+                      "toFunits": "funits"}.get(m.group(1))
+            if target:
+                return (f"`.{m.group(1)}()` 変換はありません。"
+                        f"`cast<{target}>(...)` と書いて"
+                        "ください。")
+            return (f"`.{m.group(1)}()` はありません。"
+                    "文字列型自体が無く、数値はそのまま"
+                    "計算に使ってください。")
         # tape length member guesses (compiler135 real-use:
         # counting black cells on the ant grid).
         m = re.search(r"\b([A-Za-z_]\w*)\."
@@ -1739,6 +2049,24 @@ def contextual_hint(code: str, line_text: str = "",
                        "oe": ("œ", "oe"), "th": ("þ", "thorn")}
             if name in digraph and name != digraph[name][1]:
                 char, post = digraph[name]
+                return (f"`{name}` というグリフ名は解決され"
+                        f"ません。{char} なら glyph(\"{char}\") "
+                        f"か post 名 glyph(\"{post}\") で書いて"
+                        "ください。")
+            # Currency/Greek alias guesses (compiler138
+            # Modify oslash/sterling, OpenSymbol alpha):
+            # pound/GBP/o-slash/Greek_alpha were generic.
+            alias = {"pound": ("£", "sterling"),
+                     "GBP": ("£", "sterling"),
+                     "o-slash": ("ø", "oslash"),
+                     "slash-o": ("ø", "oslash"),
+                     "Greek_alpha": ("α", "alpha"),
+                     "Greek_beta": ("β", "beta"),
+                     "Greek_pi": ("π", "pi"),
+                     "Greek_lambda": ("λ", "lambda"),
+                     "Greek_gamma": ("γ", "gamma")}
+            if name in alias:
+                char, post = alias[name]
                 return (f"`{name}` というグリフ名は解決され"
                         f"ません。{char} なら glyph(\"{char}\") "
                         f"か post 名 glyph(\"{post}\") で書いて"
