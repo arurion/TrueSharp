@@ -1,0 +1,76 @@
+// Punctuation: period, comma, and hyphen.
+//   python3 truesharp.py examples/punctuation.tsharp \
+//     --outline-json examples/outline-punctuation.json \
+//     -o punctuation.ttf
+// The outlines are blocky demonstration shapes, not drawn
+// letterforms: "period" is a square sitting on the baseline
+// (x = 150..450, y = 0..300), "comma" is the same head with a
+// tail descending to y = -300, and "hyphen" is a bar floating
+// at y = 600..800.  Each glyph therefore wants a different
+// Y anchor, and there is no punctuation-specific selector:
+//   period  Baseline finds its bottom edge at y = 0.
+//   comma   Baseline stops with TH004 (measured): no horizontal
+//           edge lies in the band 0 +/- 20; the nearest edges
+//           are at y = -300 and y = 300, 280 funits outside the
+//           band on each side.  Anchor the tail bottom and the
+//           head top with Contour[0].Extremes instead.
+//   hyphen  Baseline also stops with TH004 (measured; nearest
+//           edge y = 600).  HorizontalBar.Middle names the bar
+//           itself, which is the constraint that matches what
+//           a hyphen is.  Extremes.Left/Bottom would also
+//           compile, but then nothing ties the bar's thickness
+//           or its height above the baseline as a pair.
+// Glyph names are the AGL names period/comma/hyphen, so the
+// cmap (Format 4 and 12) binds U+002E, U+002C and U+002D (plus
+// U+0020 -> space).  Declaring the literal "." as well would
+// bind the same codepoint twice and stop with TH040
+// (measured); pick one name per codepoint.
+// Advances are explicit and small: period and comma share
+// advance 600 so they align in text, hyphen is 800.  Without
+// metrics() the completion rules would instead mirror the lsb
+// as the rsb (measured: period 600, comma 550, hyphen 800).
+// Verified by reading the output back: glyph order
+// ['.notdef', 'period', 'comma', 'hyphen', 'space'], bboxes
+// period (150, 0, 450, 300), comma (100, -300, 450, 300),
+// hyphen (100, 600, 700, 800), hmtx period = (600, 150),
+// comma = (600, 100), hyphen = (800, 100), space = (512, 0),
+// head bbox (100, -300, 924, 1400) and hhea ascent/descent
+// 1400/-300 -- the ascent and xMax come from the automatic
+// .notdef, not from the punctuation, whose highest point is
+// the hyphen top at 800.  OS/2 sTypoAscender/Descender are
+// 1400/-300, usWinAscent/usWinDescent 1400/300, and sxHeight
+// and sCapHeight stay 0.  Overall checksum 0xB1B0AFBA.
+// Rendering in a rasterizer was not verified.
+metrics("period") {
+  advance = 600.funits;
+  lsb = 150.funits;
+  rsb = 150.funits;
+}
+metrics("comma") {
+  advance = 600.funits;
+  lsb = 100.funits;
+  rsb = 150.funits;
+}
+metrics("hyphen") {
+  advance = 800.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("period") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Baseline.AlignToGrid();
+}
+glyph("comma") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("hyphen") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+}
+glyph("space") {}

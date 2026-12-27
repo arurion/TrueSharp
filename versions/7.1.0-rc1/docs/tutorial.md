@@ -390,6 +390,48 @@ python3 truesharp.py examples/lowercase-i-p.tsharp \
   は0のままで、`i`／`p` からは導出されません。
   ラスタライザでの見え方は未検証です。
 
+### 2.9 約物: グリフごとに違う軸アンカー `punctuation.tsharp`
+
+約物には専用セレクタが無く、ベースラインとの位置関係で
+合うアンカーが変わります。
+[`examples/punctuation.tsharp`](../examples/punctuation.tsharp)
+は実演輪郭（`period`: y = 0〜300 の四角、`comma`: 尾が
+y = −300 まで下がる多角形、`hyphen`: y = 600〜800 の横棒）
+でその3形を示します。
+
+```sh
+python3 truesharp.py examples/punctuation.tsharp \
+  --outline-json examples/outline-punctuation.json \
+  -o punctuation.ttf
+```
+
+- `period` は下辺がベースライン上にあるので
+  `Baseline.AlignToGrid()` が使えます。
+- `comma` は頭（y = 0〜300）と尾（y = −300 まで）で
+  ベースラインを跨ぎますが、y = 0 に水平辺が無いため
+  `Baseline` は帯域 0±20 に候補が無く `TH004` です
+  （実測。最近辺は −300 と300）。跨いでいることと
+  帯域内に辺があることは別です。尾の下端と頭の上端を
+  `Contour[0].Extremes.Bottom`／`.Top` で拘束してください。
+- `hyphen` はベースラインから離れて浮く横棒なので
+  `Baseline` は `TH004`（実測。最近辺600）で、棒そのものを
+  指す `HorizontalBar.Middle.AlignToGrid()` が合います。
+  メンバーは `Middle` のみで、`HorizontalBar.Top` は
+  `TH014` です（実測）。上端・下端そのものなら
+  `Extremes.Top`／`.Bottom` です。
+- 名前は AGL 名（`period`／`comma`／`hyphen`）で
+  U+002E／U+002C／U+002D へバインドされます。字面の
+  `"."` でも同じですが、両方宣言すると重複で `TH040`
+  です（実測）。
+- 送り幅は `metrics` で明示しています。省略すると
+  `rsb` は `lsb` と同値に補完され、`comma` の送り幅は
+  `period` と揃わず550になります（実測）。
+- 読み戻し確認済み: `hmtx` は `period = (600, 150)`、
+  `comma = (600, 100)`、`hyphen = (800, 100)`、cmap は
+  U+0020／U+002C／U+002D／U+002E の4件です。`hhea` の
+  ascent 1400 は約物ではなく自動 `.notdef` 由来です。
+  ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

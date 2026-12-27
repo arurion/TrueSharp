@@ -1,0 +1,96 @@
+{
+  "unitsPerEm": 2048,
+  "glyphs": {
+    "period": {
+      "contours": [
+        [
+          {
+            "x": 150,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 450,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 450,
+            "y": 300,
+            "onCurve": true
+          },
+          {
+            "x": 150,
+            "y": 300,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "comma": {
+      "contours": [
+        [
+          {
+            "x": 200,
+            "y": 300,
+            "onCurve": true
+          },
+          {
+            "x": 450,
+            "y": 300,
+            "onCurve": true
+          },
+          {
+            "x": 450,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 250,
+            "y": -300,
+            "onCurve": true
+          },
+          {
+            "x": 100,
+            "y": -300,
+            "onCurve": true
+          },
+          {
+            "x": 250,
+            "y": 0,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "hyphen": {
+      "contours": [
+        [
+          {
+            "x": 100,
+            "y": 600,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 600,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 800,
+            "onCurve": true
+          },
+          {
+            "x": 100,
+            "y": 800,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "space": {
+      "contours": []
+    }
+  }
+}

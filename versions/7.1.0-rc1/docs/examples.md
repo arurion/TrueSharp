@@ -40,6 +40,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-O.json`](../examples/outline-O.json) | 輪郭 JSON | `round-O.tsharp` の曲線輪郭（`O`／`space`、off-curve 頂点含む） |
 | [`../examples/lowercase-i-p.tsharp`](../examples/lowercase-i-p.tsharp) | Standalone ソース | 小文字の分離輪郭（`i` の点）とディセンダー（`p`） |
 | [`../examples/outline-lowercase.json`](../examples/outline-lowercase.json) | 輪郭 JSON | `lowercase-i-p.tsharp` の矩形輪郭（`i`／`p`／`space`） |
+| [`../examples/punctuation.tsharp`](../examples/punctuation.tsharp) | Standalone ソース | 約物の軸アンカー（`Baseline`／`Extremes`／`HorizontalBar.Middle`） |
+| [`../examples/outline-punctuation.json`](../examples/outline-punctuation.json) | 輪郭 JSON | `punctuation.tsharp` の実演輪郭（`period`／`comma`／`hyphen`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -392,6 +394,72 @@ y = 0〜1000。上が x-height）と分離した点の輪郭
 ただし `sxHeight` と `sCapHeight` はどちらも0のままで、
 `i`／`p` の宣言からは導出されません（それぞれ宣言した
 `x`／`H` の輪郭からのみ決まります）。全体チェックサムは
+`0xB1B0AFBA` です。ラスタライザでの描画は未検証です。
+
+## punctuation.tsharp と outline-punctuation.json
+
+```sh
+python3 truesharp.py examples/punctuation.tsharp \
+  --outline-json examples/outline-punctuation.json \
+  -o punctuation.ttf
+```
+
+既存例が文字（大文字・曲線・小文字）中心なのに対し、
+こちらは約物の例です。輪郭は実演用の図形で、`period` は
+ベースラインに座る四角（x = 150〜450、y = 0〜300）、
+`comma` は同じ頭に y = −300 まで下がる尾を付けた多角形、
+`hyphen` は y = 600〜800 に浮く横棒です。約物専用の
+セレクタは無く、グリフごとに合う Y 軸アンカーが違います。
+
+- `period` は下辺が y = 0 にあるため `Baseline` がそのまま
+  使えます。
+- `comma` へ `Baseline` を書くと `TH004` です（実測）。
+  帯域 0±20 の中に水平候補辺が無く、最も近い辺は
+  y = −300 と y = 300 で、どちらも帯域から280 funits
+  外れています（診断の `実測:` 行に両側が出ます）。尾の
+  下端と頭の上端を `Contour[0].Extremes.Bottom`／`.Top` で
+  直接拘束してください。
+- `hyphen` へ `Baseline` を書いても `TH004` です（実測。
+  最近辺は下辺 y = 600）。横棒そのものを指す
+  `HorizontalBar.Middle` が合います。メンバーは `Middle`
+  だけです（`HorizontalBar.Top`／`.Bottom` は `TH014`。
+  実測）。`Extremes.Left`／`.Bottom` だけでも通りますが
+  （実測）、棒の厚みや浮き高さを対として拘束する形には
+  なりません。
+- `CapHeight` も約物には使えません。`H` の宣言が無い状態
+  では帯域中心は自動 `.notdef` の ymax 1400 で、3グリフ
+  とも `TH004` です（実測。最近辺は `period`／`comma` が
+  300、`hyphen` が800）。
+
+名前は AGL 名の `period`／`comma`／`hyphen` で、cmap は
+Format 4／12 とも `U+0020 → space`、`U+002C → comma`、
+`U+002D → hyphen`、`U+002E → period` です。字面の `"."` 等
+の単一文字名でも同じコードポイントへバインドされますが
+（実測）、`period` と `"."` の両方を宣言すると同一
+コードポイントの重複で `TH040` です（実測）。どちらか
+一方にしてください。
+
+送り幅は明示しています（`period`／`comma` とも600で
+揃え、`hyphen` は800）。`metrics` を全て省略すると補完
+規則で `lsb` と同じ値が `rsb` になり、送り幅は
+`period` 600、`comma` 550、`hyphen` 800 になります
+（実測）。`comma` の送り幅を `period` と揃えたい場合は
+明示が要ります。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'period', 'comma', 'hyphen', 'space']`、
+外接矩形は `period` (150, 0, 450, 300)、
+`comma` (100, −300, 450, 300)、`hyphen` (100, 600, 700, 800)、
+命令列は16／14／25バイト、`hmtx` は `period = (600, 150)`、
+`comma = (600, 100)`、`hyphen = (800, 100)`、
+`space = (512, 0)` です。垂直メトリクスは
+`head` 矩形 (100, −300, 924, 1400)、`hhea` の
+ascent／descent 1400／−300、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1400／−300、
+`usWinAscent`／`usWinDescent` 1400／300で、
+ascent と xMax 924 は約物（最高点は `hyphen` 上端800）
+ではなく自動 `.notdef` から来ています。`sxHeight` と
+`sCapHeight` はどちらも0です。全体チェックサムは
 `0xB1B0AFBA` です。ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example

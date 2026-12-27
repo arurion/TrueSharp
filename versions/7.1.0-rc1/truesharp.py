@@ -608,6 +608,169 @@ def _th002_note(src: str, pos, profile: str,
     return None
 
 
+def _th068_note(src: str, pos):
+    """Candidate counterpart statements for a TH068, or None.
+
+    The diagnostic position names one side of the conflict
+    (the later static-constraint statement, or the
+    InterpolateBetween statement), but a Diagnostic carries
+    code+pos only, so the other constraint, the vertex, and
+    the axis never reach the CLI (compiler134 handoff:
+    "TH068は競合した頂点・軸・相手の拘束を名指ししない").
+    Exact naming needs the checker's constraint records
+    (vertex/axis/kind/other pos), which is core work
+    outside this presentation layer.  What the presentation
+    layer can do safely -- the same labelled-candidate
+    shape as the positionless-TH004 band list -- is
+    enumerate the other static-constraint statements
+    (AlignToGrid / ConstrainTo / InterpolateBetween at
+    glyph top level or in an unsafe chain) in the same
+    glyph whose receiver axis cues (VerticalPair/Left/
+    Right vs HorizontalBar/Baseline/CapHeight/Top/Bottom,
+    raw_pt = both, one-step aliases resolved) overlap the
+    diagnostic statement's, explicitly without claiming
+    which one is the counterpart.  If axis filtering would
+    empty the list while other static statements exist,
+    they are listed unfiltered rather than risk hiding the
+    counterpart behind a cue this layer misread.  No other
+    static statement at all means the conflict is within
+    the diagnostic statement itself (constituent overlap /
+    degenerate interpolation), which is worth saying
+    instead of leaving the user hunting for a counterpart.
+    A position that names no static statement here returns
+    None: no guessing.  Text lists ten candidates; the
+    JSON form carries all under constraint_conflict.
+    Diagnostic code, exit code, and bytes are untouched.
+    """
+    try:
+        if not isinstance(pos, int) or pos < 0:
+            return None
+        glyphs = _parse_glyphs(src)
+        if not glyphs:
+            return None
+        glyph = _glyph_at(glyphs, pos)
+        if glyph is None:
+            return None
+        name, body, _decl = glyph
+        raw = src.encode("utf-8", "surrogatepass")
+        static_methods = {"AlignToGrid", "ConstrainTo",
+                          "InterpolateBetween"}
+        excluded_blocks = {"compute", "when", "if", "else",
+                           "while", "for", "stab", "asm", "fn"}
+        aliases = {}
+        ops = []
+        stack = []
+        segment = []  # tokens since the last ; { } boundary
+
+        def axes(texts, depth=0):
+            # Receiver axis cues, resolved against the
+            # aliases in scope at the statement (snapshot
+            # per op below, so a later redefinition cannot
+            # rewrite an earlier statement's axis).
+            found = set()
+            for text in texts:
+                if text in ("VerticalPair", "Left", "Right"):
+                    found.add("x")
+                elif text in ("HorizontalBar", "Baseline",
+                              "CapHeight", "Top", "Bottom"):
+                    found.add("y")
+                elif text == "raw_pt":
+                    found |= {"x", "y"}
+                elif text in aliases and depth < 4:
+                    found |= axes(aliases[text], depth + 1)
+            return found
+        for tok in body:
+            if tok.text == "{":
+                kinds = [t.text for t in segment
+                         if t.text in excluded_blocks
+                         or t.text == "unsafe"]
+                stack.append(kinds[-1] if kinds else "block")
+                segment = []
+                continue
+            if tok.text == "}":
+                if stack:
+                    stack.pop()
+                segment = []
+                continue
+            if tok.text == ";":
+                texts = [t.text for t in segment]
+                if len(texts) >= 4 and texts[0] in ("val", "var") \
+                        and "=" in texts:
+                    eq = texts.index("=")
+                    if eq >= 2:
+                        aliases[texts[1]] = texts[eq + 1:]
+                if not excluded_blocks & set(stack):
+                    for i, seg_tok in enumerate(segment):
+                        if seg_tok.text in static_methods \
+                                and i >= 2 \
+                                and segment[i - 1].text == ".":
+                            statement = raw[
+                                segment[0].pos:tok.pos + 1
+                            ].decode("utf-8", "replace")
+                            statement = " ".join(
+                                statement.split())
+                            if len(statement) > 100:
+                                statement = statement[:97] + "..."
+                            ops.append({
+                                "start": segment[0].pos,
+                                "method_pos": seg_tok.pos,
+                                "axes": axes(texts[:i - 1]),
+                                "line": _line_col(
+                                    src, segment[0].pos)[0],
+                                "statement": statement,
+                            })
+                segment = []
+                continue
+            segment.append(tok)
+
+        target = None
+        for op in ops:
+            if op["start"] <= pos <= op["method_pos"]:
+                target = op
+        if target is None:
+            return None
+        target_axes = target["axes"]
+        others = [op for op in ops if op is not target]
+        candidates = [
+            op for op in others
+            if not target_axes
+            or not op["axes"]
+            or target_axes & op["axes"]]
+        if not candidates and others:
+            candidates = others
+        info = {
+            "glyph": name,
+            "statement_line": target["line"],
+            "candidate_count": len(candidates),
+            "candidates": [
+                {"line": op["line"],
+                 "statement": op["statement"]}
+                for op in candidates],
+        }
+        if not candidates:
+            return (
+                f"glyph {name!r} 内に他の静的拘束文は"
+                "ありません。同一文内の構成頂点重なり、"
+                "または退化した補間拘束として、この文"
+                "自体を見直してください。", info)
+        listed = "、".join(
+            f"{op['line']}行目 `{op['statement']}`"
+            for op in candidates[:10])
+        if len(candidates) > 10:
+            listed += (f"、他{len(candidates) - 10}件"
+                       "（全件は JSON diagnostics[]."
+                       "constraint_conflict.candidates）")
+        return (
+            f"glyph {name!r} で診断位置の静的拘束文と"
+            f"競合し得る候補は {listed} です（表示層の"
+            "候補列挙であり、どの文が相手かの断定では"
+            "ありません。同一文内の構成頂点重なり・"
+            "退化した補間では相手文がない場合が"
+            "あります）。", info)
+    except Exception:
+        return None
+
+
 def _band_diagnostic_fallback(src: str, msg: str, profile: str,
                               outline_contours, input_font,
                               selector_band_arg, pos=None):
@@ -783,7 +946,9 @@ def _output_warning(out_path) -> str | None:
 def _inert_cli_flag_warnings(cli_flags: dict, profile: str,
                              components: dict,
                              effective_mode: str,
-                             list_references: bool) -> list[str]:
+                             list_references: bool,
+                             effective_format: str = "text") \
+        -> list[str]:
     """Warnings for CLI options that cannot take effect.
 
     compiler133 warned about inert [modify] *config* settings
@@ -808,9 +973,28 @@ def _inert_cli_flag_warnings(cli_flags: dict, profile: str,
     a --list-references listing (which deliberately never
     removes), so giving it under keep-append/keep or with
     --list-references warns instead of silently doing
-    nothing.  Warnings never change acceptance, exit codes,
-    or generated bytes.
+    nothing.  compiler135 adds the remaining CLI-given
+    combinations of the same class that are not deliberate
+    silence: --quiet under the JSON format (quiet suppresses
+    only the text success summary; the JSON summary is
+    always emitted), --check with --list-references (the
+    listing already writes no output and determines the
+    exit code), and --mode when [modify.components]
+    overrides fpgm/prep/cvt/glyph_instr -- every component
+    mode --mode would default (gasp never follows --mode),
+    so the CLI value cannot move anything despite CLI
+    normally winning over config.  Config-sourced quiet /
+    check / mode in the same combinations stay silent
+    (shared config, as above), as do the deliberate cases:
+    -o under --check/--list-references, negation forms
+    (--no-... / --selector-band none, whose intent is
+    satisfied or which override a config value), and
+    conditional options (--verbose, --stab-host-time,
+    --allow-checksum-mismatch, --selector-band) whose
+    condition simply did not arise.  Warnings never change
+    acceptance, exit codes, or generated bytes.
     """
+    warnings = []
     if profile == "standalone":
         named = []
         if cli_flags.get("mode") is not None:
@@ -829,40 +1013,66 @@ def _inert_cli_flag_warnings(cli_flags: dict, profile: str,
             named.append(
                 "--auto-remove-referencing-glyphs" if auto_remove
                 else "--no-auto-remove-referencing-glyphs")
-        if not named:
-            return []
-        warning = (
-            f"CLI option(s) {', '.join(named)} have no effect "
-            "under the standalone profile (Modify-only; no "
-            "input font is read")
-        if "--selector-band" in named:
-            warning += (" and the Standalone selector band is "
-                        "fixed at 20 funits")
-        warning += ("). Give --input-font to run Modify, or "
-                    "drop the option(s) if Standalone is "
-                    "intended")
-        return [warning]
-    if profile == "modify" and \
-            cli_flags.get("auto_remove_referencing_glyphs"):
-        glyph_instr = (components or {}).get(
-            "glyph_instr", effective_mode)
-        reasons = []
-        if glyph_instr != "replace":
-            reasons.append(
-                f"glyph instructions are {glyph_instr}, "
-                "not replace")
-        if list_references:
-            reasons.append(
-                "--list-references only lists references and "
-                "never removes them")
-        if reasons:
-            return [
-                "CLI option --auto-remove-referencing-glyphs "
-                "has no effect in this run ("
-                + "; ".join(reasons)
-                + "); no referencing glyph instructions will "
-                "be removed automatically"]
-    return []
+        if named:
+            warning = (
+                f"CLI option(s) {', '.join(named)} have no "
+                "effect under the standalone profile "
+                "(Modify-only; no input font is read")
+            if "--selector-band" in named:
+                warning += (" and the Standalone selector band "
+                            "is fixed at 20 funits")
+            warning += ("). Give --input-font to run Modify, "
+                        "or drop the option(s) if Standalone "
+                        "is intended")
+            warnings.append(warning)
+    if profile == "modify":
+        if cli_flags.get("auto_remove_referencing_glyphs"):
+            glyph_instr = (components or {}).get(
+                "glyph_instr", effective_mode)
+            reasons = []
+            if glyph_instr != "replace":
+                reasons.append(
+                    f"glyph instructions are {glyph_instr}, "
+                    "not replace")
+            if list_references:
+                reasons.append(
+                    "--list-references only lists references "
+                    "and never removes them")
+            if reasons:
+                warnings.append(
+                    "CLI option "
+                    "--auto-remove-referencing-glyphs has no "
+                    "effect in this run ("
+                    + "; ".join(reasons)
+                    + "); no referencing glyph instructions "
+                    "will be removed automatically")
+        mode_components = ("fpgm", "prep", "cvt", "glyph_instr")
+        if cli_flags.get("mode") is not None and all(
+                key in (components or {})
+                for key in mode_components):
+            overrides = ", ".join(
+                f"{key}={components[key]}"
+                for key in mode_components)
+            warnings.append(
+                f"CLI option --mode {cli_flags['mode']} has "
+                "no effect in this run ([modify.components] "
+                f"overrides {overrides} -- every component "
+                "mode --mode would default, and gasp does "
+                "not follow --mode); change or remove the "
+                "component override(s) if --mode is intended")
+    if cli_flags.get("quiet") and effective_format == "json":
+        warnings.append(
+            "CLI option --quiet has no effect with "
+            "--format json (quiet suppresses only the text "
+            "success summary; the JSON summary is always "
+            "emitted)")
+    if cli_flags.get("check") and list_references:
+        warnings.append(
+            "CLI option --check has no additional effect "
+            "with --list-references (--list-references "
+            "already writes no output and determines the "
+            "exit code)")
+    return warnings
 
 
 def _explain(catalog, code: str, line_text: str = "",
@@ -897,7 +1107,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line=None, column=None, detail=None,
                 line_text: str = "", references=None,
                 target_gids=None, source: str = "",
-                band_note=None, note_text: str = "") -> dict:
+                band_note=None, note_text: str = "",
+                conflict_note=None) -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -933,6 +1144,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
         entry["context_hint"] = ctx
     if band_note:
         entry["selector_band"] = band_note
+    if conflict_note:
+        entry["constraint_conflict"] = conflict_note
     if note_text:
         entry["cli_note"] = note_text
     return entry
@@ -1614,15 +1827,17 @@ def main(argv: list[str] | None = None) -> int:
     explicit_standalone = args.profile == "standalone" or (
         args.profile is None
         and cfg["top"].get("profile") == "standalone")
-    # Pre-merge snapshot of the Modify-only CLI flags (None =
-    # not given on the CLI), for the inert-option warning
-    # below; merge() fills these from config/defaults, after
+    # Pre-merge snapshot of the CLI flags the inert-option
+    # warning below reasons about (None = not given on the
+    # CLI); merge() fills these from config/defaults, after
     # which CLI-given and config-sourced values are
-    # indistinguishable (compiler134).
+    # indistinguishable (compiler134; check/quiet added in
+    # compiler135).
     cli_modify_flags = {
         key: getattr(args, key) for key in (
             "mode", "allow_checksum_mismatch", "selector_band",
-            "stab_host_time", "auto_remove_referencing_glyphs")}
+            "stab_host_time", "auto_remove_referencing_glyphs",
+            "check", "quiet")}
     profile, components, config_glyphs = cli_config.merge(args, cfg, cli_format)
     if args.selector_band is False:  # --selector-band none
         args.selector_band = None
@@ -1666,7 +1881,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg, profile, explicit_standalone)
     cli_warnings += _inert_cli_flag_warnings(
         cli_modify_flags, profile, components, args.mode,
-        args.list_references)
+        args.list_references, args.format)
     if cli_warnings:
         summary["warnings"] = list(cli_warnings)
         if args.format == "text":
@@ -1776,6 +1991,10 @@ def main(argv: list[str] | None = None) -> int:
                 note = _th002_note(
                     src, d.pos, profile, bool(outline_path)) \
                     if d.code == "TH002" else None
+                conflict = _th068_note(src, d.pos) \
+                    if d.code == "TH068" else None
+                if conflict:
+                    note = conflict[0]
                 if args.format == "json":
                     summary["diagnostics"].append(_diag_entry(
                         catalog, d.code,
@@ -1783,7 +2002,9 @@ def main(argv: list[str] | None = None) -> int:
                         phase=d.phase, line=line, column=col,
                         line_text=_txt, source=src,
                         band_note=band[1] if band else None,
-                        note_text=note or ""))
+                        note_text=note or "",
+                        conflict_note=conflict[1]
+                        if conflict else None))
                 else:
                     print(_format_diag(
                         src_name, src, d, catalog,
@@ -1912,6 +2133,10 @@ def main(argv: list[str] | None = None) -> int:
                     args.selector_band, pos=diag_pos)
             note = _th002_note(src, diag_pos, profile, False) \
                 if code == "TH002" else None
+            conflict = _th068_note(src, diag_pos) \
+                if code == "TH068" else None
+            if conflict:
+                note = conflict[0]
             if args.format == "json":
                 # The summary is emitted only in JSON mode;
                 # building its entry (contextual-hint
@@ -1925,7 +2150,9 @@ def main(argv: list[str] | None = None) -> int:
                     target_gids=target_gids,
                     source=src,
                     band_note=band[1] if band else None,
-                    note_text=note or ""))
+                    note_text=note or "",
+                    conflict_note=conflict[1]
+                    if conflict else None))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)

@@ -175,7 +175,8 @@ import difflib as _difflib
 _SELECTOR_HEADS = ["VerticalPair", "HorizontalBar", "Baseline",
                    "CapHeight", "Contour", "Tokens"]
 _SELECTOR_MEMBERS = ["Leftmost", "Rightmost", "Middle", "Top",
-                     "Bottom", "Extremes", "Width", "Height",
+                     "Bottom", "Left", "Right", "Inner", "Outer",
+                     "Extremes", "Width", "Height",
                      "AlignToGrid", "ConstrainTo", "Shift", "ShiftX",
                      "ShiftY", "Touch", "InterpolateBetween"]
 _TYPE_NAMES = ["int", "px", "funits", "bool", "frames", "void",
@@ -393,6 +394,43 @@ def contextual_hint(code: str, line_text: str = "",
                         "ありません。フォント単位は `.funits`"
                         "（例: 180.funits）、ピクセルは `.px`"
                         "（例: 0.5.px）です。")
+        # Nested tape index grid[y][x] is reported as TH004 at
+        # the tape declaration (1:1), nowhere near the index
+        # (compiler135 real-use, Langton's ant grid).  A `][`
+        # sequence is never valid syntax here, so its presence
+        # in the source identifies the cause.
+        if code == "TH004" and source and re.search(
+                r"\]\s*\[",
+                re.sub(r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\"",
+                       " ", source, flags=re.DOTALL)):
+            return ("2次元 tape / 多重インデックス `grid[y][x]` "
+                    "はありません。1次元 tape に平坦化して"
+                    "ください（例: tape<int, 225> grid; "
+                    "grid[y * 15 + x] = 1;）。")
+        # Named letter-part selectors a hinting user guesses
+        # (compiler135 real-use, lowercase e/g/r): stems are
+        # VerticalPair members, bowls/counters are contours.
+        # Counter also used to did-you-mean to Contour.
+        m = re.search(r"\b(LeftStem|RightStem|Stem|Bowl|Counter"
+                      r"|Aperture|Shoulder|Diagonal|Serif)\b", text)
+        if m and code == "TH004":
+            alt = ("ステムは VerticalPair.Leftmost / "
+                   ".Rightmost" if "Stem" in m.group(1) else
+                   "その部位は Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号。内側の"
+                   "カウンターも独立した輪郭です）")
+            return (f"`{m.group(1)}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        # Snap/Align/Round method guesses (compiler135): the
+        # did-you-mean used to blame the valid Extremes.Left
+        # and suggest Leftmost, because Left was missing from
+        # _SELECTOR_MEMBERS.
+        m = re.search(r"\.(SnapToGrid|RoundToGrid|Snap|Align"
+                      r"|Round)\s*\(", text)
+        if m and code in ("TH014", "TH059"):
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "グリッドへ合わせるのは `AlignToGrid()` "
+                    "です。")
         for c in chain:
             parts = c.split(".")
             fix = _close(parts[0], _SELECTOR_HEADS)
@@ -458,6 +496,71 @@ def contextual_hint(code: str, line_text: str = "",
         if word == "mut" or re.search(r"\bmut$", tail):
             return ("`mut` はありません。var が可変、val が不変"
                     "です（例: var x: int = 0;）。")
+        # Habits from other languages, batch 4 (compiler135
+        # real-use: Langton's ant state/grid in prep, ppem
+        # bands on lowercase e/g/r, Modify Z+7).  Each was a
+        # bare generic TH001, and the comma cases below were
+        # actively misdiagnosed as trailing commas.
+        if word in ("enum", "struct", "class", "interface",
+                    "trait", "impl"):
+            return (f"`{word}` はありません。方向などの定数は "
+                    "int の val（例: prep { val north: int = 0; "
+                    "}）、状態は個別の var か tape の要素で"
+                    "持ってください。")
+        if word == "repeat" or re.search(r"\brepeat$", tail):
+            return ("`repeat` はありません。回数ループは "
+                    "for (var i: int = 0; i < N; i += 1) "
+                    "{ ... } と書いてください。")
+        if word == "static" or re.search(r"\bstatic$", tail):
+            return ("`static` はありません。状態を持ち越すなら "
+                    "tape の要素へ保存してください（prep で"
+                    "初期化し、compute から読めます）。")
+        if word == "const" and not text.strip().startswith(
+                "const"):
+            return ("prep / compute 内の定数は const ではなく "
+                    "val です（例: val n: int = 3;）。const が"
+                    "使えるのは tokens { const 名前 = 値; } "
+                    "だけです。")
+        if at.startswith("(") and before.rstrip().endswith("->"):
+            return ("タプル戻り値はありません。関数の戻り値は"
+                    "1つだけです。複数値は tape の要素へ書いて"
+                    "呼び出し側で読んでください。")
+        if at.startswith("[") and re.search(
+                r"\btape\s*<[^>]*>\s+[A-Za-z_]\w*\s*$", before):
+            return ("2次元 tape はありません。1次元に平坦化"
+                    "してください（例: tape<int, 225> grid; "
+                    "grid[y * 15 + x] = 1;）。")
+        if at.startswith(",") and re.search(
+                r"[A-Za-z_]\w*\s*\[[^\]]*$", before):
+            return ("多次元インデックス `grid[y, x]` は"
+                    "ありません。1次元 tape を平坦化して"
+                    "ください（例: grid[y * 15 + x]）。")
+        if at.startswith(",") and re.search(
+                r"(?:^|[;{]\s*)[A-Za-z_]\w*\s*$", before):
+            return ("タプル代入・分割代入はありません。"
+                    "1つずつ代入してください（交換は一時変数"
+                    "経由です）。")
+        if re.search(r"\bfor\s*\(?\s*(?:var\s+)?[A-Za-z_]\w*"
+                     r"\s+in\b", text):
+            return ("for-in / 範囲ループはありません。C形式の "
+                    "for (var i: int = 0; i < 3; i += 1) "
+                    "{ ... } と書いてください。")
+        m = re.search(r"\bwhen\s*\(\s*ppem\s*(<=|>=|<|>|==)",
+                      text)
+        if m:
+            return ("when の条件は ppem の帯だけです"
+                    "（when (ppem) { in 9..12 => ...; }）。"
+                    "不等号の条件式は書けません。下限・上限を"
+                    "帯で明示してください。")
+        if re.search(r"\bin\s+\d+\.\.\.\d+", text):
+            return ("when (ppem) の帯の範囲は `..`（ドット"
+                    "2つ）です（例: in 9..12 => ...;）。"
+                    "`...` ではありません。")
+        if re.match(r'"?\\u[0-9A-Fa-f]{4}', at):
+            return ("グリフ名に \\u エスケープはありません。"
+                    "post 名か文字そのもので書いてください"
+                    "（例: glyph(\"Z\") / glyph(\"7\") / "
+                    "glyph(\"seven\")）。")
         if re.match(r"0[bB][01]", at):
             return ("2進リテラル `0b...` はありません。10進か"
                     "16進（例: 0x2A）で書いてください。")
@@ -577,9 +680,13 @@ def contextual_hint(code: str, line_text: str = "",
         if at.startswith(";") and before.rstrip().endswith("}"):
             return ("ブロックの閉じ括弧 `}` の後にセミコロンは"
                     "付けません（文の末尾だけに付けます）。")
-        if (at.startswith(",") and before.rstrip()[-1:] not in
-                ("(", ",", "[")) or \
-                (at[:1] in ")]" and before.rstrip().endswith(",")):
+        # Only a comma directly before a closer/semicolon is a
+        # trailing comma; grid[y, x] and x, y = ... also stop
+        # at a comma and used to get this hint (compiler135).
+        if (at.startswith(",") and re.match(r",\s*[)\]};]", at)
+                and before.rstrip()[-1:] not in ("(", ",", "[")) \
+                or (at[:1] in ")]" and
+                    before.rstrip().endswith(",")):
             return ("末尾カンマは書けません。最後の要素の後の "
                     "`,` を取り除いてください。")
         if word == "in" and re.search(r"\bfor\b", before):
@@ -672,6 +779,18 @@ def contextual_hint(code: str, line_text: str = "",
                             "欠けている可能性があります"
                             "（不足は次の文の先頭で報告されます）。")
     if code == "TH011":
+        # compute/for/inner-block locals collide with prep
+        # globals too (compiler135 real-use: prep var black,
+        # then compute var black).  Name the variable and the
+        # scopes involved instead of a generic scope list.
+        m = re.search(r"\b(?:var|val)\s+([A-Za-z_]\w*)", text)
+        if m:
+            return (f"`{m.group(1)}` は既に宣言されています。"
+                    "シャドーイングは全面禁止で、compute 内・"
+                    "for の初期化・内側ブロックの宣言も prep の"
+                    "グローバル等と同名にはできません。"
+                    "どちらかを改名してください"
+                    f"（例: {m.group(1)}s）。")
         # Shadowing is banned across every visible scope, including
         # a parameter vs a prep global of the same name -- the
         # natural fn f(n) + prep var n shape.  The diagnostic
@@ -709,6 +828,17 @@ def contextual_hint(code: str, line_text: str = "",
             return ("null / None に当たる値はなく、変数は必ず"
                     "初期値を持ちます。番兵が要るなら 0 や -1 "
                     "など通常の値で表してください。")
+        # A token referenced bare inside tokens itself
+        # (val half = stem / 2) is not a variable; the derived
+        # token form is Tokens.stem (compiler135 real-use,
+        # halving a stem token for lowercase r).
+        if word and source and word in \
+                _declared_names(source)["tokens"] and \
+                re.search(r"\btokens\s*\{", text):
+            return (f"トークン `{word}` の参照は裸の名前では"
+                    f"なく `Tokens.{word}` です（tokens 内の"
+                    "派生トークンでも同じです。例: "
+                    f"val half = Tokens.{word} / 2;）。")
         if word and re.search(r"\bfor\s*\(\s*" + re.escape(word) +
                               r"\s*=", text):
             return (f"for のループ変数 `{word}` は宣言が要ります。"
@@ -767,6 +897,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "戻り値型の宣言（-> 型）自体を省略し、値を"
                     "返す関数は `-> int` のように実在の型を"
                     "書いてください。")
+        # Types from other languages (compiler135 real-use:
+        # direction/state variables for Langton's ant).  uint
+        # used to did-you-mean to int with no word that the
+        # signedness/width choice does not exist.
+        if w in ("char", "string", "str"):
+            return (f"`{w}` 型はありません。1文字は int の"
+                    "コード（例: 65）で持ち、文字列リテラルは "
+                    "glyph(\"...\") 等の名前指定だけに使えます。")
+        if w in ("uint", "unsigned", "long", "short", "byte",
+                 "u8", "u16", "u32", "i32", "i64"):
+            return (f"`{w}` 型はありません。整数は符号付き"
+                    "32ビットの int だけです。")
+        if w in ("float", "double", "real"):
+            return (f"`{w}` 型はありません。計算は int"
+                    "（固定小数点として使う）、変位は px、"
+                    "フォント単位は funits で書いてください。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -778,6 +924,43 @@ def contextual_hint(code: str, line_text: str = "",
             if fix:
                 return (f"unsafe フラグ `{w}` は未知です。"
                         f"もしかして `{fix}` ですか。")
+    if code == "TH059":
+        # tape length member guesses (compiler135 real-use:
+        # counting black cells on the ant grid).
+        m = re.search(r"\b([A-Za-z_]\w*)\."
+                      r"(size|count|capacity|len)\b", text)
+        if m and source and re.search(
+                r"\btape\s*<[^>]*>\s+" + re.escape(m.group(1))
+                + r"\b", source):
+            return (f"tape `{m.group(1)}` の長さは "
+                    f"`{m.group(1)}.length` で読めます"
+                    f"（`.{m.group(2)}` はありません）。")
+    if code == "TH024":
+        # !cell to flip an int cell (compiler135 real-use):
+        # ! is bool-only, the flip is arithmetic.
+        if re.search(r"!(?!=)", text):
+            return ("`!` は bool 専用で、int の反転には"
+                    "使えません。0/1 の反転は `1 - x` か "
+                    "`x ^= 1;` で書いてください。")
+    if code == "TH103":
+        # tape<tape<...>> grid (compiler135 real-use).
+        if re.search(r"\btape\s*<\s*tape\s*<", text):
+            return ("tape の要素型に tape は使えません。"
+                    "2次元は1次元に平坦化してください"
+                    "（例: tape<int, 225> grid; "
+                    "grid[y * 15 + x]）。")
+        m = re.search(r"\btape\s*<\s*([A-Za-z_]\w*)", text)
+        if m:
+            return (f"tape の要素型 `{m.group(1)}` は使え"
+                    "ません。要素型は int / px / funits / "
+                    "bool 等のスカラ型だけです。")
+    if code == "TH020":
+        m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\(", text)
+        if m:
+            return (f"関数 `{m.group(1)}` に return しない"
+                    "制御パスがあります（if の中だけで return "
+                    "している形が典型です）。else 側や関数末尾"
+                    "にも return を追加してください。")
     if code == "TH016":
         # Selector methods have fixed arity and no overloads:
         # AlignToGrid(1.px) / ShiftX(a, b) read as a generic
@@ -879,6 +1062,19 @@ def contextual_hint(code: str, line_text: str = "",
                 if fix:
                     return (f"グリフ `{name}` は宣言されていません。"
                             f"もしかして `{fix}` ですか。")
+        # pair("Z", "7") before/without glyph declarations
+        # (compiler135 real-use, Modify Z+7): kerning names
+        # must be declared glyphs (or input-font glyphs in
+        # Modify), which the generic hint never stated.
+        missing = [n for n in names if n not in declared]
+        if missing:
+            listed = "・".join(f"`{n}`" for n in missing)
+            return (f"{listed} は宣言済みグリフにありません。"
+                    "kerning / metrics の名前は、同じソースで "
+                    "glyph(\"...\") 宣言したグリフ（Modify "
+                    "では入力フォント内グリフ）でなければ"
+                    "なりません。宣言を追加するか綴りを確認"
+                    "してください。")
     if code == "TH032":
         return ("複合グリフ自体ではなく、コンポーネント側の単純"
                 "グリフを対象に宣言してください。")
@@ -1025,6 +1221,18 @@ def contextual_hint(code: str, line_text: str = "",
                     f"（例: {m.group(2)}.{m.group(1)}）。"
                     "int の式なら cast<" + m.group(1) +
                     ">(...) で変換してください。")
+        # ConstrainTo(Tokens.stem / 2): only a bare token
+        # reference is accepted; derive a token first
+        # (compiler135 real-use, halving the stem for r).
+        m = re.search(r"\.ConstrainTo\s*\(\s*Tokens\.(\w+)\s*"
+                      r"[-+*/%]", text)
+        if m:
+            return ("ConstrainTo に渡せるのはトークン参照"
+                    "そのものだけで、演算式は渡せません。"
+                    "派生トークンを宣言してください"
+                    f"（例: tokens {{ val half = "
+                    f"Tokens.{m.group(1)} / 2; }} として "
+                    "ConstrainTo(Tokens.half)）。")
         m = re.search(r"\.ConstrainTo\s*\(\s*([^)]*)\)", text)
         if m and not m.group(1).strip().startswith("Tokens."):
             return ("ConstrainTo には数値リテラルを直接渡せません。"

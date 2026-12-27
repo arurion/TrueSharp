@@ -32,4 +32,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-O.json` | `round-O.tsharp` 用の輪郭 JSON（`O`／`space`） |
 | `lowercase-i-p.tsharp` | 小文字: `i` の分離した点と `p` のディセンダー |
 | `outline-lowercase.json` | `lowercase-i-p.tsharp` 用の輪郭 JSON（`i`／`p`／`space`） |
+| `punctuation.tsharp` | 約物: `period`／`comma`／`hyphen` の軸アンカーの違い |
+| `outline-punctuation.json` | `punctuation.tsharp` 用の輪郭 JSON（`period`／`comma`／`hyphen`／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

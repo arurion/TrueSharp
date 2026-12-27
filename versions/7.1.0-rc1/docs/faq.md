@@ -319,6 +319,44 @@ Standalone で `H` を宣言せず `E` だけに `CapHeight` を
   `x`／`H` の輪郭からのみ決まるため、この例ではどちらも
   0です。`i`／`p` を宣言しても埋まりません。
 
+### 約物（`period`／`comma`／`hyphen`）で詰まる
+
+実例は
+[`../examples/punctuation.tsharp`](../examples/punctuation.tsharp)
+（`period` は y = 0〜300、`comma` は尾が y = −300 まで、
+`hyphen` は y = 600〜800。輪郭は
+[`../examples/outline-punctuation.json`](../examples/outline-punctuation.json)）
+で、次を実測しています。
+
+- 約物専用のセレクタはありません。`period` のように下辺が
+  ベースライン上にあるグリフは `Baseline` が使えますが、
+  `comma` はベースラインを跨いでいても y = 0 に水平辺が
+  無いため `Baseline` は `TH004` です（帯域 0±20、最近辺は
+  −300 と300で両側とも280 funits 外）。`hyphen` も
+  `Baseline` は `TH004` です（最近辺600）。診断の
+  `実測:` 行で最近辺を確認し、尾の下端・頭の上端は
+  `Contour[i].Extremes.Bottom`／`.Top`、横棒は
+  `HorizontalBar.Middle` で拘束してください。
+- `HorizontalBar` のメンバーは `Middle` だけです。
+  `HorizontalBar.Top`／`.Bottom` は `TH014` で、具体策が
+  `Extremes.Top`／`.Bottom` を案内します（実測）。
+- `CapHeight` は約物の高さ合わせには使えません。`H` の
+  宣言が無いと帯域中心は自動 `.notdef` の ymax 1400 で、
+  `period`／`comma`（上端300）も `hyphen`（上端800）も
+  `TH004` です（実測）。
+- 名前は AGL 名（`period`／`comma`／`hyphen`）でも字面
+  （`"."`／`","`／`"-"`）でも同じコードポイント
+  （U+002E／U+002C／U+002D）へバインドされますが、両方を
+  宣言すると重複バインドで `TH040` です（実測）。
+- 送り幅を省略すると `rsb` は `lsb` と同値に補完されます
+  （この例では `period` 600、`comma` 550、`hyphen` 800。
+  実測）。`period` と `comma` の送り幅を揃えるような
+  意図がある場合は `metrics` で明示してください。
+- 約物だけのフォントでは `hhea` の ascent や `head` の
+  xMax が自動 `.notdef`（ymax 1400、xMax 924）由来に
+  なります（実測）。約物の最高点（`hyphen` 上端800）より
+  大きい値が出ても、それ自体は異常ではありません。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

@@ -111,13 +111,25 @@ def _fail(path: Path, msg: str) -> ConfigError:
     return ConfigError(f"config {path}: {msg}")
 
 
+def _normalized_key(key: str) -> str:
+    return key.strip().lower().replace("-", "_").replace(" ", "_")
+
+
 def _unknown(path: Path, where: str, keys: set, allowed: set,
              aliases: dict | None = None) -> None:
     for key in sorted(keys - allowed):
         # A known alias (codepoint for unicode, ...) is a surer
         # suggestion than edit distance, which finds nothing for
         # exactly those renames a user guesses from other tools.
+        # A case/separator-only variant (FORMAT, FPGM, NAME,
+        # outline-json) is just as sure, and edit distance finds
+        # nothing for the short all-caps spellings (compiler135).
         alias = (aliases or {}).get(key)
+        if not alias:
+            exact = [name for name in allowed
+                     if _normalized_key(name)
+                     == _normalized_key(key)]
+            alias = exact[0] if len(exact) == 1 else None
         close = [alias] if alias else \
             difflib.get_close_matches(key, sorted(allowed), n=1)
         hint = f" (did you mean '{close[0]}'?)" if close else ""
@@ -362,17 +374,17 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         if key.lower() == "modify":
             raise _fail(path, f"unknown key '{key}'; the table name "
                               "is lowercase [modify]")
-        if key in ("input_font", "input-font"):
+        # Hyphenated CLI-flag spelling of a [modify] key
+        # (stab-host-time), or a case variant of one (Mode), is
+        # the same misplacement as the exact key at top level.
+        canonical = _normalized_key(key)
+        if canonical == "input_font":
             # The CLI flag is --input-font, but in the config the
             # Modify input font is [modify] input; edit distance
             # alone misleadingly suggests outline_font here.
             raise _fail(path, f"unknown key '{key}'; the Modify "
                               "input font belongs in the [modify] "
                               "table as 'modify.input'")
-        # Hyphenated CLI-flag spelling of a [modify] key
-        # (stab-host-time) is the same misplacement as the exact
-        # key at top level.
-        canonical = key.replace("-", "_")
         if canonical in _MODIFY_KEYS:
             raise _fail(path, f"unknown key '{key}'; it belongs in "
                               f"the [modify] table as "
@@ -402,11 +414,11 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             raise _fail(path, f"'modify' must be a table ([modify]), "
                               f"got {_typename(section)} {_safe_repr(section)}")
         for key in sorted(set(section) - _MODIFY_KEYS):
-            if key in ("input_font", "input-font"):
+            canonical = _normalized_key(key)
+            if canonical == "input_font":
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify input font is "
                                   "'modify.input'")
-            canonical = key.replace("-", "_")
             if canonical in _TOP_KEYS - {"output"}:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"'{canonical}' is a top-level "
@@ -510,12 +522,14 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   f"{_typename(comps)} "
                                   f"{_safe_repr(comps)}{hint}")
             for key in sorted(set(comps) - set(_COMPONENT_VALUES)):
-                if key in _MODIFY_KEYS - {"components", "glyphs"}:
+                canonical = _normalized_key(key)
+                if canonical in _MODIFY_KEYS - {"components",
+                                                "glyphs"}:
                     raise _fail(path, "unknown key "
                                       f"'modify.components.{key}'; "
-                                      f"'{key}' belongs in the "
-                                      f"[modify] table as "
-                                      f"'modify.{key}'")
+                                      f"'{canonical}' belongs in "
+                                      "the [modify] table as "
+                                      f"'modify.{canonical}'")
             _unknown(path, "modify.components.", set(comps),
                      set(_COMPONENT_VALUES))
             modify["components"] = {

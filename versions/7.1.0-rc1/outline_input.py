@@ -104,8 +104,15 @@ def _field_detail(got: set, required: set) -> str:
     if missing:
         parts.append(f"missing: {', '.join(missing)}")
     for key in sorted(got - required):
-        close = difflib.get_close_matches(
-            key, sorted(required), n=1)
+        # A case/separator-only variant (X for x, ONCURVE or
+        # on_curve for onCurve) is a sure suggestion that edit
+        # distance misses for the one-letter field (compiler135).
+        norm = key.lower().replace("_", "").replace("-", "")
+        exact = [name for name in required
+                 if name.lower().replace("_", "").replace("-", "")
+                 == norm]
+        close = exact[:1] if len(exact) == 1 else \
+            difflib.get_close_matches(key, sorted(required), n=1)
         hint = f" (did you mean {close[0]!r}?)" if close else ""
         parts.append(f"unexpected: {key!r}{hint}")
     return "; " + "; ".join(parts) if parts else ""
@@ -219,6 +226,15 @@ def _vertex_detail(p: dict) -> str | None:
     return None
 
 
+def _is_vertex_like(obj) -> bool:
+    """A vertex object where a list level was expected: the
+    exporter dropped one [...] level (contours: [vertex, ...]
+    or contours: vertex), which the plain type message does
+    not say (compiler135)."""
+    return isinstance(obj, _Obj) and bool(obj) and \
+        all(k in ("x", "y", "onCurve") for k, _v in obj)
+
+
 _SFNT_MAGICS = (b"\x00\x01\x00\x00", b"true", b"typ1", b"OTTO",
                 b"ttcf", b"wOFF", b"wOF2")
 
@@ -258,7 +274,11 @@ def load_outline_json(path) -> dict:
         # not an internal error (compiler125).
         raise OutlineError("TH070", f"outline JSON is malformed: {e}") \
             from e
-    top = _obj_dict(raw, "outline JSON")
+    top = _obj_dict(
+        raw, "outline JSON",
+        hint='; expected {"unitsPerEm": 2048, "glyphs": {...}}'
+             if isinstance(raw, list)
+             and not isinstance(raw, _Obj) else "")
     if set(top) != {"unitsPerEm", "glyphs"}:
         raise OutlineError(
             "TH070", "outline JSON must have exactly the fields "
@@ -290,10 +310,17 @@ def load_outline_json(path) -> dict:
              if isinstance(top["glyphs"], list)
              and not isinstance(top["glyphs"], _Obj) else "")
     out = {}
+    obj_type = _Obj
     for name, item in glyphs.items():
         item = _obj_dict(
             item, f"glyph {name!r} item",
-            hint='; an item is {"contours": [...]}'
+            hint='; an item is {"contours": [...]}, so wrap the '
+                 'contour list: {"contours": [[...]]}'
+                 if isinstance(item, list)
+                 and not isinstance(item, _Obj) and item
+                 and isinstance(item[0], list)
+                 and not isinstance(item[0], _Obj)
+                 else '; an item is {"contours": [...]}'
                  if isinstance(item, list)
                  and not isinstance(item, _Obj) else "")
         if set(item) != {"contours"}:
@@ -304,27 +331,70 @@ def load_outline_json(path) -> dict:
         raw_contours = item["contours"]
         if not isinstance(raw_contours, list) or \
                 isinstance(raw_contours, _Obj):
+            hint = ('; a single vertex still needs both list '
+                    'levels: "contours": [[{"x": int, "y": int, '
+                    '"onCurve": bool}]]'
+                    if _is_vertex_like(raw_contours) else "")
             raise OutlineError(
                 "TH070", f"glyph {name!r}: contours must be a list "
                          "of contours, got "
-                         f"{_typename(raw_contours)}; a blank glyph "
-                         'is "contours":[] (spec 1.1.2(2))')
+                         f"{_typename(raw_contours)}{hint}; a blank "
+                         'glyph is "contours":[] (spec 1.1.2(2))')
         contours = []
+        # Count/range validation fused into the vertex loop
+        # (compiler135): _check_counts re-walked every point.
+        # Only the first out-of-range point is remembered and
+        # raised after the whole glyph, in _check_counts'
+        # order (count overflow first), so a schema error later
+        # in the glyph still wins exactly as before.
+        points = 0
+        first_bad = None
         for ci, contour in enumerate(raw_contours):
             if not isinstance(contour, list) or \
                     isinstance(contour, _Obj):
+                hint = ('; contours is a list of contours, so '
+                        'wrap the vertices of one contour in '
+                        '[...]: "contours": [[vertex, ...]]'
+                        if _is_vertex_like(contour) else "")
                 raise OutlineError(
                     "TH070", f"glyph {name!r}: contour {ci} must "
                              "be a list of vertices, got "
-                             f"{_typename(contour)}")
+                             f"{_typename(contour)}{hint}")
             if not contour:
                 raise OutlineError(
                     "TH070", f"glyph {name!r}: empty contour is a "
                              "schema violation; a blank glyph is "
                              '"contours":[] (spec 1.1.2(2)) '
                              f"(contour {ci})")
+            points += len(contour)
             pts = []
+            append = pts.append
             for pi, p in enumerate(contour):
+                # Fast path for the well-formed vertex every
+                # exporter emits (compiler135): exact fields in
+                # any order, int coordinates, bool onCurve.
+                # Anything else falls through to the detailed
+                # checks below, messages unchanged.  type() is
+                # int excludes bool coordinates, as _is_int did.
+                if type(p) is obj_type and len(p) == 3:
+                    (k1, v1), (k2, v2), (k3, v3) = p
+                    if k1 == "x" and k2 == "y" \
+                            and k3 == "onCurve":
+                        x, y, on = v1, v2, v3
+                    elif {k1, k2, k3} == {"x", "y", "onCurve"}:
+                        vals = {k1: v1, k2: v2, k3: v3}
+                        x, y, on = (vals["x"], vals["y"],
+                                    vals["onCurve"])
+                    else:
+                        x = y = on = None
+                    if type(x) is int and type(y) is int \
+                            and type(on) is bool:
+                        append((x, y, int(on)))
+                        if first_bad is None and not (
+                                -32768 <= x <= 32767
+                                and -32768 <= y <= 32767):
+                            first_bad = (ci, pi, x, y)
+                        continue
                 where = (f"glyph {name!r} contour {ci} "
                          f"point {pi}")
                 p = _obj_dict(
@@ -341,9 +411,25 @@ def load_outline_json(path) -> dict:
                                  "(onCurve must not be omitted) "
                                  f"at contour {ci} point {pi}: "
                                  f"{detail}")
-                pts.append((p["x"], p["y"], int(p["onCurve"])))
+                x, y = p["x"], p["y"]
+                append((x, y, int(p["onCurve"])))
+                if first_bad is None and not (
+                        -32768 <= x <= 32767
+                        and -32768 <= y <= 32767):
+                    first_bad = (ci, pi, x, y)
             contours.append(pts)
-        _check_counts(name, contours)
+        if len(contours) > 65535 or points > 65535:
+            raise OutlineError(
+                "TH063", f"glyph {name!r}: contour/point count "
+                         "exceeds uint16 maxp field (got "
+                         f"{len(contours)} contours, {points} "
+                         "points; max 65535 each)")
+        if first_bad is not None:
+            ci, pi, x, y = first_bad
+            raise OutlineError(
+                "TH063", f"glyph {name!r}: coordinate ({x}, {y}) "
+                         "outside int16 (spec 1.1.2(1)) "
+                         f"at contour {ci} point {pi}")
         out[name] = contours
     return out
 
