@@ -48,6 +48,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-kana.json`](../examples/outline-kana.json) | 輪郭 JSON | `fullwidth-kana.tsharp` の実演輪郭（`あ`／`ー`／`space`） |
 | [`../examples/combining-marks.tsharp`](../examples/combining-marks.tsharp) | Standalone ソース | 結合記号の送り幅0・負の lsb・原点左のインク |
 | [`../examples/outline-marks.json`](../examples/outline-marks.json) | 輪郭 JSON | `combining-marks.tsharp` の実演輪郭（`acutecomb`／`gravecomb`／`space`） |
+| [`../examples/whitespace.tsharp`](../examples/whitespace.tsharp) | Standalone ソース | 空白類の送り幅（明示 `metrics`）とエスケープ名の cmap バインド |
+| [`../examples/outline-whitespace.json`](../examples/outline-whitespace.json) | 輪郭 JSON | `whitespace.tsharp` の空白輪郭（全グリフ `contours: []`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -642,6 +644,77 @@ x = −700〜−100、y = 1250〜1550、つまりインクはグリフ
 ません。配置は送り幅0と原点左のインクだけに依ります。
 全体チェックサムは `0xB1B0AFBA` です。基底文字＋結合記号の
 シェーピングとラスタライザでの描画は未検証です。
+
+## whitespace.tsharp と outline-whitespace.json
+
+```sh
+python3 truesharp.py examples/whitespace.tsharp \
+  --outline-json examples/outline-whitespace.json \
+  -o whitespace.ttf
+```
+
+`space` と Unicode の空白類（NBSP U+00A0、en space
+U+2002、em space U+2003、figure space U+2007、
+punctuation space U+2008、thin space U+2009、zero width
+space U+200B）の例です。全グリフにインクが無く、輪郭
+JSON は全件 `"contours": []`、グリフ本体は空です。空白
+グリフが持つのは送り幅だけなので、`metrics` が例の
+本体です。値は UPEM 2048 での慣用値（実演値）で、
+`space`／NBSP が512、en が半角1024、em が全角2048、
+figure は `tabular-digits.tsharp` の等幅数字と同じ1200、
+punctuation は `punctuation.tsharp` の `period` と同じ
+600、thin は約1/5 em の410、ZWSP は0です。
+
+- **慣用値は強制されません。** em space を送り幅512や
+  4096にしても警告なしで生成されます（実測）。
+- **省略時の既定は粗いです。** `metrics` を全て省略
+  しても警告なしで生成されますが、値が残るのは
+  `space`／NBSP の512と ZWSP の0だけで、en／figure／
+  punctuation／thin は全て空白グリフの汎用既定2048に
+  なります（実測）。意図した字幅は明示してください。
+- **名前が罠です。** `space` は AGL 名で U+0020 へ
+  バインドされますが、`nbspace`／`emspace` は TrueSharp
+  が使う AGL 表に無く、警告なしで生成されても cmap へ
+  入りません。`uni00A0` も入りません（いずれも実測）。
+  エスケープ書き `"\u{00A0}"` はソースと輪郭 JSON の
+  キーの両方でその形にすればバインドされますが、post
+  名は `uni00A0` にならず文字列 `"\u{00A0}"` のまま
+  残ります（実測）。字面の文字もバインドされます
+  （U+2003 は post 名 `uni2003`、NBSP は字面そのもの。
+  実測）が、ソース上で見えないため、この例はエスケープ
+  書きにしています。字面とエスケープの両宣言は重複で
+  `TH050`、`nbspace` と `"\u{00A0}"` の併存は警告なしで
+  通り、バインドされるのはエスケープ側だけです
+  （実測）。バインドされない同名風グリフは重複では
+  なく、ただの死にグリフです。
+- 空白グリフに拘束や副作用は書けません。`Baseline` は
+  `TH004`、`compute` は `TH069` です（実測）。輪郭入力
+  なしでは空のグリフ本体は空白にならず、プレース
+  ホルダ輪郭のため `TH002` で止まり、輪郭 JSON に宣言
+  グリフの項目が欠けると `TH071` です（実測）。
+  `lsb`／`rsb` はインクが無いと意味を持たず、送り幅
+  だけ書けば `lsb` は0で読み戻ります。em space に
+  `lsb = 100`／`rsb = 100` と書くと `TH202` が出ますが
+  生成はされます（実測。空白グリフの幾何 rsb は
+  送り幅 − lsb です）。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'space', '\u{00A0}', '\u{2002}', '\u{2003}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200B}']`、
+空白グリフは全て輪郭数0で `glyf` レコードは空
+（`loca` オフセットが全て同一）、cmap は Format 4／12
+とも上記8コードポイント、`hmtx` の送り幅は
+512／512／1024／2048／1200／600／410／0で `lsb` は全て
+0です。垂直メトリクスは `head` 矩形 (100, 0, 924, 1400)
+と `hhea` の ascent／descent 1400／0が自動 `.notdef`
+由来（`advanceWidthMax` 2048 は em space）、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1400／0、
+`usWinAscent`／`usWinDescent` 1400／0で、`sxHeight` と
+`sCapHeight` はどちらも0です。出力に `prep`／`fpgm`／
+GPOS／GDEF テーブルはありません。全体チェックサムは
+`0xB1B0AFBA` です。改行可否（NBSP で改行しない、ZWSP
+が改行機会になる等）・両端揃え・シェーピングと
+ラスタライザでの描画は未検証です。これらはフォントの
+宣言ではなくシェーパ側の振る舞いです。
 
 ## truesharp.toml.example
 

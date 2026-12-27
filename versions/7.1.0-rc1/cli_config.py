@@ -220,14 +220,39 @@ def _choice_hint(value, choices) -> str:
 def _str(path, where, value, choices=None) -> str:
     if not isinstance(value, str) or not value.strip():
         if choices is not None:
+            # A non-string enum (profile = true, fpgm = 1) and
+            # an empty one (profile = "") are different slips
+            # from a near-miss spelling: name the quoted form
+            # / the remove-the-key way back (compiler139).
+            if isinstance(value, str):
+                hint = ("; remove the key to use its default, "
+                        "or give one of the values above")
+            else:
+                key = where.rsplit(".", 1)[-1]
+                hint = (f'; values are quoted strings, e.g. '
+                        f'{key} = "{choices[0]}"')
             raise _fail(path, f"'{where}' must be one of "
                               f"{'|'.join(choices)}, got "
-                              f"{_typename(value)} {_safe_repr(value)}")
+                              f"{_typename(value)} "
+                              f"{_safe_repr(value)}{hint}")
         hint = ""
         if isinstance(value, dict):
             hint = "; it takes a plain string, not a table"
         elif isinstance(value, list):
             hint = "; it takes a plain string, not an array"
+        elif isinstance(value, str):
+            # Empty/blank path: the way back to the default
+            # is removing the key, as with selector_band.
+            # A glyph name has no default to fall back to.
+            hint = ("; give the glyph name"
+                    if where.endswith(".name") else
+                    "; remove the key to use its default, "
+                    "or give a path")
+        elif _typename(value) in ("date", "time", "datetime"):
+            # An unquoted TOML date/time where a path/name
+            # belongs (output = 2026-01-01).
+            hint = ("; a TOML date/time is not a string -- "
+                    "quote it if that text was meant")
         raise _fail(path, f"'{where}' must be a non-empty string, "
                           f"got {_typename(value)} "
                           f"{_safe_repr(value)}{hint}")
@@ -251,11 +276,21 @@ def _bool(path, where, value) -> bool:
             word = value.strip().lower()
             if word in ("true", "false"):
                 hint = f"; write {word} without quotes"
+            elif word in ("1", "0"):
+                hint = (f"; write "
+                        f"{'true' if word == '1' else 'false'} "
+                        "without quotes")
             # yes/no/on/off keep the plain message: it already
             # names true/false, and that exact wording is pinned
             # by test_compiler125_residual_c.
         elif isinstance(value, int) and value in (0, 1):
             hint = f"; write {'true' if value else 'false'}"
+        elif isinstance(value, float) and value in (0.0, 1.0):
+            hint = f"; write {'true' if value else 'false'}"
+        elif isinstance(value, (int, float)):
+            hint = "; there is no numeric truthiness here"
+        elif isinstance(value, (dict, list)):
+            hint = "; it takes a single true/false"
         raise _fail(path, f"'{where}' must be a boolean (true/false), "
                           f"got {_typename(value)} "
                           f"{_safe_repr(value)}{hint}")
@@ -263,16 +298,43 @@ def _bool(path, where, value) -> bool:
 
 
 def _int_hint(value) -> str:
-    """Concrete fix for a quoted/float/bool integer, else ''."""
+    """Concrete fix for a quoted/float/bool integer, else ''.
+
+    Every caller takes a non-negative integer, so a negative
+    spelling is never suggested back (compiler139: "-5" and
+    -5.0 used to be told to write -5, still invalid).  The
+    quoted spellings other tools emit -- a unit ("20px"), a
+    hex prefix ("0x14"), a decimal point ("20.0"), digit
+    separators ("2_0") -- name the plain integer instead.
+    """
     if isinstance(value, bool):
         return "; true/false is not an integer"
     if isinstance(value, str):
         text = value.strip()
         digits = text[1:] if text[:1] in "+-" else text
         if digits.isdigit():
+            if int(text) < 0:
+                return "; it must not be negative"
             return f"; write {int(text)} without quotes"
+        match = re.fullmatch(r"(\d+)(?:px|pt|funits?)", text)
+        if match:
+            return (f"; write {int(match.group(1))} "
+                    "without the unit or quotes")
+        match = re.fullmatch(r"0[xX]([0-9A-Fa-f]+)", text)
+        if match:
+            return (f"; write {int(match.group(1), 16)} "
+                    "in decimal, without quotes")
+        match = re.fullmatch(r"(\d+)\.0+", text)
+        if match:
+            return (f"; write {int(match.group(1))} "
+                    "without a decimal point or quotes")
+        if re.fullmatch(r"\d(?:_?\d)+", text):
+            return (f"; write {int(text.replace('_', ''))} "
+                    "without separators or quotes")
     if isinstance(value, float):
         if value.is_integer() and abs(value) < 1e15:
+            if value < 0:
+                return "; it must not be negative"
             return f"; write {int(value)} without a decimal point"
         return "; it must be a whole number"
     return ""
@@ -285,9 +347,35 @@ def _unicode_hint(value) -> str:
                 "surrogates 0xD800..0xDFFF")
     if isinstance(value, str):
         text = value.strip()
+        if not text:
+            return ("; give a code point, or remove the "
+                    "unicode key from this entry")
+        # Glyph-name and HTML-entity spellings of a code
+        # point (compiler139): uni0041 / u0041 / &#65; /
+        # &#x41; name the integer instead of falling through
+        # to the plain message.
+        match = re.fullmatch(
+            r"(?:uni([0-9A-Fa-f]{4})|u([0-9A-Fa-f]{4,6})"
+            r"|&#(\d+);|&#[xX]([0-9A-Fa-f]+);)", text)
+        if match:
+            cp = int(match.group(1) or match.group(2)
+                     or match.group(4), 16) \
+                if match.group(3) is None \
+                else int(match.group(3))
+            if cp <= 0x10FFFF and not 0xD800 <= cp <= 0xDFFF:
+                return (f"; write unicode = {cp} "
+                        f"(0x{cp:X}) without quotes")
+            return ("; code points run 0..0x10FFFF, excluding "
+                    "surrogates 0xD800..0xDFFF")
         if len(text) == 1:
             return (f"; for the character {text!r} write "
                     f"unicode = {ord(text)} (0x{ord(text):X})")
+        if re.fullmatch(r"[A-Za-z_.][A-Za-z0-9_.]+", text) \
+                and text[:2].lower() not in ("u+", "0x"):
+            # A word under unicode is usually the glyph name
+            # meant, under the other key (compiler139).
+            return (f"; one code point per entry -- for the "
+                    f"glyph name write name = {text!r} instead")
         if text[:2].lower() in ("u+", "0x"):
             body = text[2:]
             if body and all(c in "0123456789abcdefABCDEF"
@@ -348,9 +436,40 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
         lineno, column = int(match.group(1)), int(match.group(2))
         line = lines[lineno - 1] if 1 <= lineno <= len(lines) else ""
     else:
-        line, column = "", 1
+        # "(at end of document)": the last non-empty line is
+        # where the slip is (a bare key, an unclosed string
+        # or array); column past its end keeps the branches
+        # below reading an empty rest, as before.
+        line = next((ln for ln in reversed(lines) if ln.strip()),
+                    "")
+        column = len(line) + 1
     stripped = line.strip()
     char = line[column - 1:column]
+    if message.startswith("Unterminated string"):
+        return "; a quoted string is not closed on this line"
+    if message.startswith("Unclosed array"):
+        return ("; separate array elements with commas and "
+                "close the array with ']'")
+    if message.startswith("Expected '=' after a key"):
+        if char == ":":
+            return "; TOML uses key = value, not key: value"
+        # selector band = 20 / profile "standalone" / a bare
+        # profile at end of file (compiler139).
+        words = stripped.split()
+        if len(words) >= 2:
+            joined = "_".join(words[:2]).lower()
+            if joined in _TOP_KEYS | _MODIFY_KEYS:
+                return (f"; keys have no spaces: write "
+                        f"{joined} = ...")
+            return ("; write key = value -- an '=' belongs "
+                    "between the key and its value")
+        return ("; write key = value, or remove the line to "
+                "use its default")
+    if message.startswith("Invalid initial character") \
+            and char in "].":
+        return ("; a table header names its table, e.g. "
+                "[modify] or [[modify.glyphs]], and a dotted "
+                "key needs a name after each '.'")
     if stripped.startswith("//") or stripped.startswith("/*"):
         return "; TOML comments start with #, not //"
     if stripped.startswith("{"):
@@ -388,6 +507,29 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
         # bracket too many on a header.  tomllib's "Expected
         # newline or end of document" names none of these.
         rest = line[column - 1:].strip()
+        if stripped.startswith("[") and \
+                re.match(r"[A-Za-z][A-Za-z0-9_-]*\s*=", rest):
+            # [modify] input = "x.ttf" (compiler139): the
+            # generic second-assignment wording below reads
+            # as if a first assignment preceded it.
+            return ("; a table header stands alone on its "
+                    "line; put the settings on the following "
+                    "lines")
+        if rest[:1].isdigit() and \
+                re.search(r"(?<![0-9A-Za-z_.])0$", line[:column - 1]):
+            # selector_band = 020: tomllib reads the 0 and
+            # stops at the next digit (compiler139).
+            whole = "0" + re.match(r"[0-9]+", rest).group(0)
+            return (f"; TOML integers have no leading zero; "
+                    f"write {int(whole)}")
+        bool_word = re.search(r"(true|false)$", line[:column - 1])
+        if bool_word and rest[:1].isalpha():
+            # check = truee: tomllib reads true and stops
+            # (compiler139).
+            whole = bool_word.group(1) + \
+                _BARE_WORD.match(rest).group(0)
+            return (f"; write {bool_word.group(1)}, "
+                    f"not {whole}")
         if rest.startswith(("//", "/*")):
             return "; TOML comments start with #, not //"
         if rest.startswith(","):
@@ -427,6 +569,32 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
             # profile = yes still gets the quoting advice.
             key = line[:column - 1].rsplit("=", 1)[0].strip() \
                 .strip("\"'").rsplit(".", 1)[-1].strip()
+            bool_keys = ("check", "quiet", "verbose",
+                         "allow_checksum_mismatch",
+                         "auto_remove_referencing_glyphs")
+            if key in bool_keys:
+                # check = tru: quoting advice would be wrong
+                # for a boolean key (compiler139).
+                close = difflib.get_close_matches(
+                    word.lower(), ["true", "false"], n=1)
+                if close:
+                    return (f"; TOML booleans are true/false: "
+                            f"write {close[0]}, not {word}")
+            enum_choices = {
+                "profile": ("auto", "standalone", "modify"),
+                "format": ("text", "json"),
+                "mode": ("keep-append", "replace"),
+                "stab_host_time": ("forbid", "relocate"),
+                **_COMPONENT_VALUES}
+            if key in enum_choices:
+                # profile = standalon / format = json: the
+                # intended quoted value, not just "add
+                # quotes" around the typo (compiler139).
+                hint = _choice_hint(word, enum_choices[key])
+                if hint:
+                    choice = hint.rsplit("'", 2)[-2]
+                    return (f'; strings need quotes: write '
+                            f'"{choice}"')
             if word.lower() in ("yes", "no", "on", "off") and \
                     key in ("check", "quiet", "verbose",
                             "allow_checksum_mismatch",
@@ -453,6 +621,14 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
                 else rest
             return f'; paths need quotes: write "{token}"'
         if not rest.strip() or rest.lstrip().startswith("#"):
+            if stripped.endswith("["):
+                return ("; the array is not closed -- add its "
+                        "elements and a closing ']', or remove "
+                        "the line")
+            if stripped.endswith("{"):
+                return ("; the inline table is not closed -- "
+                        "add its entries and a closing '}', or "
+                        "remove the line")
             return ("; give the key a value after '=', or "
                     "remove the line to use its default")
     return ""
@@ -571,6 +747,22 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "(Modify input font, in [modify]) or "
                               "'outline_font' (Standalone outline "
                               "borrowing, top level)")
+        if canonical in ("outfile", "outputfile"):
+            # Edit distance misleadingly suggests 'profile'
+            # for outfile (compiler139).
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "output path key is 'output' "
+                              "(or 'modify.output' in [modify])")
+        if canonical == "outline":
+            raise _fail(path, f"unknown key '{key}'; name the "
+                              "outline input meant: "
+                              "'outline_json' (canonical JSON) "
+                              "or 'outline_font' (borrow from "
+                              "a TrueType font)")
+        if canonical in ("silent", "dry_run", "dryrun"):
+            target = "quiet" if canonical == "silent" else "check"
+            raise _fail(path, f"unknown key '{key}'; the "
+                              f"closest setting is '{target}'")
         if canonical in ("components", "modify_components"):
             raise _fail(path, f"unknown key '{key}'; component "
                               "modes go under the "
@@ -634,6 +826,16 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "component modes go under the "
                                   "[modify.components] table "
                                   "header (plural)")
+            if canonical in ("outfile", "outputfile",
+                             "output_path"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the Modify output path is "
+                                  "'modify.output'")
+            if canonical in ("input_file", "input_path",
+                             "font_file", "font_path"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the Modify input font is "
+                                  "'modify.input'")
             if canonical in _TOP_KEYS - {"output"}:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"'{canonical}' is a top-level "
@@ -709,9 +911,27 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                     # general path below re-derives the exact
                     # established diagnostic.
                 if not isinstance(entry, dict) or not entry:
+                    # glyphs = [65] / ["A"] / [{}]: the entry
+                    # form for the value given (compiler139).
+                    if type(entry) is int and \
+                            0 <= entry <= 0x10FFFF \
+                            and not 0xD800 <= entry <= 0xDFFF:
+                        hint = (f"; write [[modify.glyphs]] "
+                                f"then unicode = {entry}")
+                    elif type(entry) is str and re.fullmatch(
+                            r"[A-Za-z_.][A-Za-z0-9_.]*", entry):
+                        hint = (f'; write [[modify.glyphs]] '
+                                f'then name = "{entry}"')
+                    elif isinstance(entry, dict):
+                        hint = ("; give unicode, name, and/or "
+                                "gid, or remove this entry")
+                    else:
+                        hint = ("; write one [[modify.glyphs]] "
+                                "entry per glyph, with unicode, "
+                                "name, and/or gid")
                     raise _fail(path, f"'modify.glyphs[{i}]' must be "
                                       "a table with unicode, name, "
-                                      "and/or gid")
+                                      f"and/or gid{hint}")
                 if not entry.keys() <= _GLYPH_ENTRY_KEYS:
                     _unknown(path, f"modify.glyphs[{i}].",
                              set(entry), _GLYPH_ENTRY_KEYS,
@@ -736,7 +956,8 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                             path,
                             f"'modify.glyphs[{i}].gid' must be a "
                             "non-negative integer, got "
-                            f"{_safe_repr(v)}{_int_hint(v)}")
+                            f"{_safe_repr(v)}"
+                            f"{'; glyph ids run from 0' if type(v) is int and v < 0 else _int_hint(v)}")
                     item["gid"] = v
                 if "name" in entry:
                     v = entry["name"]
@@ -794,6 +1015,9 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                         "key to use the default band"
                         if isinstance(value, str)
                         and value.strip().lower() == "none"
+                        else "; use 0 or more, or remove this "
+                             "key to use the default band"
+                        if type(value) is int and value < 0
                         else _int_hint(value))
                 raise _fail(path, "'modify.selector_band' must be a "
                                   "non-negative integer, got "

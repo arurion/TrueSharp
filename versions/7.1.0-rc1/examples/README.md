@@ -40,4 +40,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-kana.json` | `fullwidth-kana.tsharp` 用の輪郭 JSON（`あ`／`ー`／`space`） |
 | `combining-marks.tsharp` | 結合記号: `acutecomb`／`gravecomb` の送り幅0と原点左のインク |
 | `outline-marks.json` | `combining-marks.tsharp` 用の輪郭 JSON（`acutecomb`／`gravecomb`／`space`） |
+| `whitespace.tsharp` | 空白類: `space`／NBSP／en・em・figure・punctuation・thin space／ZWSP の送り幅と名前 |
+| `outline-whitespace.json` | `whitespace.tsharp` 用の輪郭 JSON（全グリフ `contours: []`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

@@ -1,0 +1,102 @@
+// Whitespace glyphs: space and its Unicode relatives, all blank.
+//   python3 truesharp.py examples/whitespace.tsharp \
+//     --outline-json examples/outline-whitespace.json \
+//     -o whitespace.ttf
+// Every glyph here has no ink at all; the outline JSON gives
+// each one "contours": [] and the glyph body stays empty.  The
+// only thing a whitespace glyph contributes is its advance, so
+// metrics() is the whole example.  The values are the usual
+// conventions at unitsPerEm 2048, as demonstration values:
+// space and no-break space (U+00A0) share 512, en space
+// (U+2002) is half an em (1024), em space (U+2003) is a full
+// em (2048), figure space (U+2007) matches the tabular digit
+// advance of tabular-digits.tsharp (1200), punctuation space
+// (U+2008) matches the period advance of punctuation.tsharp
+// (600), thin space (U+2009) is 410 (about a fifth of an em),
+// and zero width space (U+200B) is 0.  Nothing enforces any
+// of this: an em space at advance 512, or at 4096, also
+// compiles warning-free (both measured).
+// Explicit metrics matter because the completion defaults are
+// coarse.  Omitting every metrics() block still compiles
+// warning-free, but only space / U+00A0 (512) and U+200B (0)
+// keep the values above; en, figure, punctuation and thin
+// space all default to 2048, the generic blank-glyph advance
+// (measured).  Declare the advance you mean.
+// Naming is the trap.  "space" is an AGL name and binds
+// U+0020, but the familiar names "nbspace" / "emspace" are
+// not in the AGL table TrueSharp uses: glyphs so named compile
+// warning-free yet bind no codepoint at all, and "uni00A0"
+// binds nothing either (all measured).  The escape form
+// "\u{00A0}" does bind, in both the source and the outline
+// JSON key, but the output post name stays the literal string
+// "\u{00A0}" instead of uni00A0 (measured).  The literal
+// character also binds (post name uni2003 for U+2003, but the
+// literal U+00A0 character itself for NBSP; both measured);
+// it is invisible in the source, so this example writes the
+// escapes.  Literal and escape forms of one codepoint together
+// stop with TH050 (duplicate declaration, measured), while
+// "nbspace" next to "\u{00A0}" compiles warning-free and only
+// the escape binds (measured) -- an unbound look-alike glyph
+// is not a duplicate, it is just dead weight.
+// Blank glyphs take no constraints and no side effects:
+// Baseline inside one stops with TH004 (no such element), and
+// a compute block stops with TH069 (empty-glyph side effect;
+// both measured).  Without outline input an empty glyph body
+// is not blank either: the placeholder contour makes it stop
+// with TH002, and an outline JSON missing one declared glyph
+// stops with TH071 (both measured).  lsb/rsb are meaningless
+// without ink: advance alone reads back lsb 0, and declaring
+// lsb = 100 / rsb = 100 on the em space warns TH202 (the
+// geometric rsb of a blank glyph is advance - lsb) while
+// still building (measured).
+// Verified by reading the output back: glyph order
+// ['.notdef', 'space', '\u{00A0}', '\u{2002}', '\u{2003}',
+// '\u{2007}', '\u{2008}', '\u{2009}', '\u{200B}'], every
+// whitespace glyph has 0 contours and an empty glyf record
+// (all loca offsets equal), cmap Format 4 and 12 bind the
+// eight codepoints above, hmtx advances are 512 / 512 / 1024 /
+// 2048 / 1200 / 600 / 410 / 0 with lsb 0 throughout, head
+// bbox (100, 0, 924, 1400) and hhea ascent/descent 1400/0
+// come entirely from the automatic .notdef (advanceWidthMax
+// 2048 is the em space), OS/2 sTypoAscender/Descender 1400/0,
+// usWinAscent/usWinDescent 1400/0, sxHeight and sCapHeight
+// both 0.  The output has no prep, fpgm, GPOS or GDEF table.
+// Overall checksum 0xB1B0AFBA.
+// Line breaking (NBSP not breaking, ZWSP offering a break),
+// justification and shaping in a real text engine, and
+// rendering in a rasterizer were not verified; those
+// behaviours belong to the shaper, not to anything this
+// font declares.
+metrics("space") {
+  advance = 512.funits;
+}
+metrics("\u{00A0}") {
+  advance = 512.funits;
+}
+metrics("\u{2002}") {
+  advance = 1024.funits;
+}
+metrics("\u{2003}") {
+  advance = 2048.funits;
+}
+metrics("\u{2007}") {
+  advance = 1200.funits;
+}
+metrics("\u{2008}") {
+  advance = 600.funits;
+}
+metrics("\u{2009}") {
+  advance = 410.funits;
+}
+metrics("\u{200B}") {
+  advance = 0.funits;
+}
+
+glyph("space") {}
+glyph("\u{00A0}") {}
+glyph("\u{2002}") {}
+glyph("\u{2003}") {}
+glyph("\u{2007}") {}
+glyph("\u{2008}") {}
+glyph("\u{2009}") {}
+glyph("\u{200B}") {}

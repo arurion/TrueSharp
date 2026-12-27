@@ -605,16 +605,27 @@ def contextual_hint(code: str, line_text: str = "",
         m = re.search(r"\b(LeftStem|RightStem|Stem|Bowl|Counter"
                       r"|Aperture|Shoulder|Diagonal|Serif|Crossbar"
                       r"|HorizontalStem|VerticalStem|Curve|Tail"
-                      r"|Loop|Hook|Terminal)\b", text)
+                      r"|Loop|Hook|Terminal|Bar|DoubleBar|Slash"
+                      r"|Stroke|VerticalBar|HorizontalStroke"
+                      r"|VerticalStroke|Arm|Leg|Spine|LeftBar"
+                      r"|RightBar|DiagonalStroke|DiagonalBar)\b",
+                      text)
         if m and code == "TH004":
             # Crossbar/HorizontalStem/Curve/Tail on Greek
             # alpha/beta/pi (compiler138 real-use) fell through
             # to the raw_pt generic hint.
             alt = ("横棒は HorizontalBar.Middle、その上端・下端は "
                    "Contour[i].Extremes.Top / .Bottom"
-                   if m.group(1) in ("Crossbar", "HorizontalStem")
+                   if m.group(1) in ("Crossbar", "HorizontalStem",
+                                     "HorizontalStroke", "Arm")
+                   else "横棒なら HorizontalBar.Middle、縦ステム"
+                   "なら VerticalPair.Leftmost / .Rightmost"
+                   if m.group(1) in ("Bar", "DoubleBar", "Stroke")
                    else "ステムは VerticalPair.Leftmost / "
-                   ".Rightmost" if "Stem" in m.group(1) else
+                   ".Rightmost" if "Stem" in m.group(1) or
+                   m.group(1) in ("VerticalBar", "VerticalStroke",
+                                  "Leg", "Spine", "LeftBar",
+                                  "RightBar") else
                    "その部位は Contour[i].Extremes.Left / "
                    ".Bottom 等（iは0始まりの輪郭番号。内側の"
                    "カウンターも独立した輪郭です）")
@@ -774,6 +785,38 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{m.group(1)}()` メソッドはありません。"
                     "グリッドへ合わせるのは `AlignToGrid()` "
                     "です。")
+        if code == "TH014":
+            # Currency-glyph method guesses (compiler139
+            # real-use, Liberation Mono Bold yen/euro/cent):
+            # GridFit was bare, Constrain did-you-meaned to
+            # ConstrainTo without the .Width it hangs off, and
+            # Contour.length (counting cent's contours) was
+            # bare although there is no count query at all.
+            m = re.search(r"\.(GridFit|FitToGrid)\s*\(", text)
+            if m:
+                return (f"`{m.group(1)}()` メソッドはありません。"
+                        "グリッドへ合わせるのは `AlignToGrid()` "
+                        "です。")
+            m = re.search(r"\.(Constrain|FixWidth|SetStem|FixStem)"
+                          r"\s*\(", text)
+            if m:
+                return (f"`{m.group(1)}()` メソッドはありません。"
+                        "寸法の固定は .Width.ConstrainTo"
+                        "(Tokens.<名前>) です。")
+            m = re.search(r"\.(Width|Height)\.(Set|Fix)\s*\(",
+                          text)
+            if m:
+                return (f"`.{m.group(1)}.{m.group(2)}()` は"
+                        "ありません。寸法の固定は "
+                        f".{m.group(1)}.ConstrainTo"
+                        "(Tokens.<名前>) です。")
+            m = re.search(r"\bContour\.(length|count|size)\b",
+                          text)
+            if m:
+                return ("輪郭数を数える指定はありません。"
+                        "輪郭ごとに Contour[0]、Contour[1]、…と"
+                        "両軸を書いてください（iは0始まり。"
+                        "輪郭数はフォント側の輪郭で決まります）。")
         for c in chain:
             parts = c.split(".")
             fix = _close(parts[0], _SELECTOR_HEADS)
@@ -901,6 +944,103 @@ def contextual_hint(code: str, line_text: str = "",
             return ("cast の型は山括弧で書きます"
                     "（cast<px>(式) の形です。cast(px, 式) "
                     "ではありません）。")
+        # Habits from other languages, batch 8 (compiler139
+        # real-use: an explicit-stack Tower of Hanoi in prep,
+        # yen/euro/cent hinting, Modify section/paragraph).
+        # Each was a bare generic TH001, and #define was
+        # actively misdiagnosed as a #-comment.
+        if re.match(r"\s*#(define|include|pragma)\b", text):
+            return ("プリプロセッサ（#define / #include 等）は"
+                    "ありません。定数は prep 内の val か "
+                    "tokens { const 名前 = 値; }、関数は同じ"
+                    "ソースの fpgm 内に定義してください。")
+        if word in ("using", "namespace", "module", "package") \
+                and re.search(r"(?:^|[{;]\s*)$", before):
+            return (f"`{word}` はありません。ソースは単一"
+                    "ファイルで、名前空間もありません。関数・"
+                    "tape・グリフはそのままトップレベルに"
+                    "宣言してください。")
+        m = re.search(r"[};]\s*(fi|done|esac|od)$", tail)
+        if m:
+            return (f"`{m.group(1)}` で閉じる形はありません。"
+                    "ブロックは { ... } で閉じてください。")
+        if re.search(r"\btape\s*<\s*[A-Za-z_]\w*\s*>\s*"
+                     r"[A-Za-z_]\w*\s*;", text):
+            return ("tape 宣言には長さが要ります"
+                    "（tape<int, 160> stack; の形です。"
+                    "tape<int> stack; ではありません）。")
+        if re.search(r"\btape\s+[A-Za-z_]\w*\s*<", text):
+            return ("tape 宣言は tape<型, 長さ> 名前; の順です"
+                    "（例: tape<int, 160> stack;）。")
+        if re.search(r":\s*tape\s*<", text):
+            return ("tape は var の型ではありません。"
+                    "tape<int, 160> stack; と独立に宣言して"
+                    "ください（要素は prep で添字ごとに"
+                    "代入します）。")
+        if word in ("int", "px", "funits", "bool") and \
+                re.match(r"[A-Za-z_][A-Za-z0-9_]*\s+"
+                         r"[A-Za-z_][A-Za-z0-9_]*\s*[=;]", at):
+            return ("C形式の変数宣言はありません。"
+                    f"`var 名前: {word} = ...;` の形で"
+                    "宣言してください。")
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*:\s*"
+                     r"(int|px|funits|bool)\s*=", at)
+        if not m:
+            # Diagnostic lands on the colon: x: int = 1;
+            m2 = re.search(r"(?:^|[{;]\s*)([A-Za-z_]\w*)\s*$",
+                           before)
+            m3 = re.match(r":\s*(int|px|funits|bool)\s*=", at)
+            if m2 and m3:
+                return ("変数宣言には var / val が要ります"
+                        f"（例: var {m2.group(1)}: "
+                        f"{m3.group(1)} = 0;）。")
+        if m and re.search(r"(?:^|[{;]\s*)$", before):
+            return ("変数宣言には var / val が要ります"
+                    f"（例: var {m.group(1)}: {m.group(2)}"
+                    " = 0;）。")
+        if at.startswith("*") and re.search(
+                r"\bfn\s+[A-Za-z_]\w*\s*\([^)]*:\s*$", before):
+            return ("ポインタ型・参照引数はありません。"
+                    "関数は値を受け取って値を返すだけです。"
+                    "配列状の状態はトップレベルの tape に置き、"
+                    "添字や長さを引数で渡してください。")
+        if at.startswith("[]") and re.search(
+                r"\bfn\s+[A-Za-z_]\w*\s*\([^)]*:\s*"
+                r"[A-Za-z_]\w*\s*$", before):
+            return ("配列型の引数はありません。tape は"
+                    "トップレベルに宣言して関数から直接参照し、"
+                    "添字や長さだけを引数で渡してください。")
+        m = re.search(r"\.cast\s*<\s*(int|px|funits|bool)\s*>",
+                      text)
+        if m:
+            return ("メソッド形式のキャストはありません。"
+                    f"`cast<{m.group(1)}>(式)` と書いて"
+                    "ください。")
+        m = re.search(r"\bglyph\s*\(\s*0[xX]([0-9A-Fa-f]+)",
+                      text)
+        if m:
+            cp = int(m.group(1), 16)
+            shown = (f'glyph("{chr(cp)}")'
+                     if 0x20 < cp < 0x110000 else "cmap の文字")
+            return ("グリフ名に数値は書けません。post 名か "
+                    f"cmap の文字で書いてください"
+                    f"（U+{cp:04X} なら {shown}）。")
+        m = re.search(r"\bglyph\s*\(\s*U\+([0-9A-Fa-f]{4,6})",
+                      text)
+        if m:
+            cp = int(m.group(1), 16)
+            shown = (f'glyph("{chr(cp)}")'
+                     if 0x20 < cp < 0x110000 else "cmap の文字")
+            return ("グリフ名に U+ 表記は書けません"
+                    "（引用符の中でも解決されません）。post 名か "
+                    f"cmap の文字で書いてください"
+                    f"（U+{cp:04X} なら {shown}）。")
+        if re.search(r"\bin\s+(?:\.\.\d+|\d+\.\.)\s*=>",
+                     text):
+            return ("when (ppem) の帯は両端を明示します"
+                    "（開いた範囲は書けません。例: "
+                    "in 9..13 => ...; / in 14..56 => ...;。"
+                    "9未満まで含めると TH206 警告が出ます）。")
         if word in ("switch", "case") or re.search(
                 r"\b(?:switch\s*\([^)]*\)|case\s+\S+)$", tail):
             return ("`switch` / `case` はありません。if / else if "
@@ -1461,6 +1601,15 @@ def contextual_hint(code: str, line_text: str = "",
         if "--" in bare:
             return ("`--` はありません（前置・後置とも）。"
                     "`x -= 1;` と書いてください。")
+        m = re.search(r"\.(AlignToGrid|ShiftX|ShiftY|Shift|"
+                      r"ConstrainTo|Touch)\s*;", text)
+        if m:
+            return (f"`{m.group(1)}` はメソッドです。削除"
+                    "ではなく呼び出し形にしてください"
+                    f"（例: ...{m.group(1)}(...);。"
+                    "AlignToGrid / Touch は引数なし、"
+                    "ShiftX 等は変位量、ConstrainTo は "
+                    "Tokens.<名前> を渡します）。")
         m = re.search(r"\b([A-Za-z_]\w*)\."
                       r"(push|append|pop|insert|remove|clear|fill)"
                       r"\s*\(", text)
@@ -1475,6 +1624,15 @@ def contextual_hint(code: str, line_text: str = "",
             delta = "+= 1" if m.group(1) == "increment" else "-= 1"
             return (f"`{m.group(1)}()` はありません。"
                     f"`x {delta};` と書いてください。")
+    if code == "TH065":
+        # t.length(): length is a property, and the generic
+        # hint ("rename the variable to a function") sends
+        # the user the wrong way (compiler139 Hanoi stack).
+        m = re.search(r"\b([A-Za-z_]\w*)\.(length|size|count)"
+                      r"\s*\(", text)
+        if m:
+            return (f"tape の長さは `{m.group(1)}.length` "
+                    "で読めます（括弧は付きません）。")
     if code == "TH008":
         # Width = Tokens.stem (compiler138, beta stem): the
         # generic hint talks about tape.length, not the
@@ -1484,6 +1642,21 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`.{m.group(1)}` へは代入できません。"
                     f"寸法の固定は .{m.group(1)}.ConstrainTo"
                     "(Tokens.<名前>) です。")
+    if code == "TH019":
+        # Hanoi-style recursion: the generic "use a loop"
+        # hint does not say where the call frames go
+        # (compiler139 explicit-stack Hanoi).
+        return ("再帰呼び出しは禁止です。呼び出しフレームは "
+                "tape の要素へ平坦化して明示スタックにし、"
+                "while ループで回してください（例: "
+                "tape<int, 160> stack; に n・from・to・aux・"
+                "stage を5要素1フレームで積み、stage で"
+                "再開位置を表します）。")
+    if code == "TH015":
+        return ("return は fn ブロック内だけです。prep の"
+                "結果は tape の要素へ書いて compute から読み、"
+                "グリフ側の結果は変位など観測できる形に"
+                "変えてください。")
     if code == "TH018":
         m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\(", text)
         if m:
@@ -1616,6 +1789,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "VerticalPair.Leftmost / .Rightmost、横棒は "
                     "HorizontalBar.Middle、辺は "
                     "Contour[i].Extremes.* で指定してください。")
+        if word in ("token", "Token") and column and re.match(
+                r"(?:token|Token)\.[A-Za-z_]",
+                text[column - 1:]):
+            return ("トークン参照は大文字始まりの複数形 "
+                    "`Tokens.<名前>` です（宣言側の "
+                    "tokens { ... } は小文字）。")
+        if word == "length" and re.search(
+                r"\blength\s*\(", text):
+            return ("`length(...)` はありません。tape の長さは "
+                    "`t.length` で読めます。")
+        if word in ("AlignToGrid", "ShiftX", "ShiftY",
+                    "ConstrainTo", "InterpolateBetween",
+                    "Touch"):
+            return (f"`{word}()` はセレクタのメソッドで、"
+                    "単独では呼べません。対象を付けてください"
+                    "（例: Contour[0].Extremes.Left."
+                    "AlignToGrid();）。")
         if word in ("None", "null"):
             return ("null / None に当たる値はなく、変数は必ず"
                     "初期値を持ちます。番兵が要るなら 0 や -1 "
@@ -1683,6 +1873,20 @@ def contextual_hint(code: str, line_text: str = "",
         if word in ("exit", "panic", "abort"):
             return (f"`{word}` はありません。早期終了は"
                     "フラグ変数を立てて while の条件で見て"
+                    "ください。")
+        if word in ("sign", "gcd", "lcm"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "fpgm 内に fn として定義してください"
+                    "（if/else と while で書けます）。")
+        if word == "swap":
+            return ("`swap(...)` はありません（参照引数が"
+                    "無いため）。一時変数経由で交換して"
+                    "ください（例: var t: int = a; a = b; "
+                    "b = t;）。")
+        m = re.fullmatch(r"to_(px|int|funits)", word or "")
+        if m:
+            return (f"`{word}(...)` 変換はありません。"
+                    f"`cast<{m.group(1)}>(...)` と書いて"
                     "ください。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
@@ -1833,6 +2037,13 @@ def contextual_hint(code: str, line_text: str = "",
                              source)
             if decl:
                 n = int(decl.group(1))
+                if int(m.group(2)) < 0:
+                    return (f"tape `{m.group(1)}` の添字は "
+                            f"0..{n - 1} で、負の添字"
+                            "（末尾から数える指定）は"
+                            "ありません。最後の要素は "
+                            f"`{m.group(1)}[{m.group(1)}.length"
+                            " - 1]` と書いてください。")
                 return (f"tape `{m.group(1)}` の長さは {n} で、"
                         f"添字は 0..{n - 1} です"
                         f"（{m.group(2)} は範囲外）。長くするなら"
@@ -2064,7 +2275,23 @@ def contextual_hint(code: str, line_text: str = "",
                      "Greek_beta": ("β", "beta"),
                      "Greek_pi": ("π", "pi"),
                      "Greek_lambda": ("λ", "lambda"),
-                     "Greek_gamma": ("γ", "gamma")}
+                     "Greek_gamma": ("γ", "gamma"),
+                     "Yen": ("¥", "yen"),
+                     "YenSign": ("¥", "yen"),
+                     "yen-sign": ("¥", "yen"),
+                     "euro": ("€", "Euro"),
+                     "EUR": ("€", "Euro"),
+                     "EuroSign": ("€", "Euro"),
+                     "euro-sign": ("€", "Euro"),
+                     "cents": ("¢", "cent"),
+                     "cent-sign": ("¢", "cent"),
+                     "section-sign": ("§", "section"),
+                     "Section": ("§", "section"),
+                     "sect": ("§", "section"),
+                     "pilcrow": ("¶", "paragraph"),
+                     "paragraph-sign": ("¶", "paragraph"),
+                     "Paragraph": ("¶", "paragraph"),
+                     "para": ("¶", "paragraph")}
             if name in alias:
                 char, post = alias[name]
                 return (f"`{name}` というグリフ名は解決され"
@@ -2090,6 +2317,24 @@ def contextual_hint(code: str, line_text: str = "",
                     "入力フォントと一致するか確認してください"
                     "（併記時は全指定が同一 gid 必須）。")
     if code == "TH104":
+        # ConstrainTo(Token.stem): singular/capitalised
+        # namespace, reported as a type mismatch at the glyph
+        # (compiler139 yen stem).
+        m = re.search(r"\b(?:Token|token)\.([A-Za-z_]\w*)",
+                      text)
+        if m and "ConstrainTo" in text:
+            return ("トークン参照は大文字始まりの複数形 "
+                    f"`Tokens.{m.group(1)}` です（宣言側の "
+                    "tokens { ... } は小文字）。")
+        # kerning pair value is funits: pair(...) => -40 got
+        # the generic "cast it" hint (compiler139 yen/euro).
+        m = re.search(r"\bpair\s*\([^)]*\)\s*=>\s*"
+                      r"(-?\d+)\s*;", text)
+        if m:
+            return ("kerning の値は funits 型です。"
+                    f"`pair(\"¥\", \"€\") => {m.group(1)}"
+                    ".funits;` のように `.funits` を付けて"
+                    "ください。")
         # tokens hold CVT (funits) values only: a px/int/bool
         # token used to get the generic cast hint, which cannot
         # fix it (compiler134 real-use).

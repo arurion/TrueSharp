@@ -551,6 +551,50 @@ python3 truesharp.py examples/combining-marks.tsharp \
   結合記号のシェーピングとラスタライザでの見え方は
   未検証です。
 
+### 2.13 空白類: インクの無いグリフと送り幅 `whitespace.tsharp`
+
+空白グリフは輪郭が無く、送り幅だけが仕事です。
+[`examples/whitespace.tsharp`](../examples/whitespace.tsharp)
+は `space`／NBSP（U+00A0）／en space（U+2002）／
+em space（U+2003）／figure space（U+2007）／
+punctuation space（U+2008）／thin space（U+2009）／
+zero width space（U+200B）を、全件 `"contours": []` の
+輪郭（[`examples/outline-whitespace.json`](../examples/outline-whitespace.json)）と
+明示 `metrics` で宣言します。送り幅は慣用値（実演値）
+で 512／512／1024／2048／1200／600／410／0 です
+（figure は第2.10節の等幅数字、punctuation は第2.9節の
+`period` と同じ値）。
+
+```sh
+python3 truesharp.py examples/whitespace.tsharp \
+  --outline-json examples/outline-whitespace.json \
+  -o whitespace.ttf
+```
+
+- 慣用値は強制されません。em space を512や4096に
+  しても警告なしで通ります（実測）。逆に `metrics` を
+  省略すると、`space`／NBSP の512と ZWSP の0だけが
+  残り、en／figure／punctuation／thin は全て汎用既定
+  2048になります（実測）。字幅は明示してください。
+- 名前に注意してください。`nbspace`／`emspace`／
+  `uni00A0` は警告なしで生成されても cmap へ入りません
+  （実測）。エスケープ書き `"\u{00A0}"` をソースと輪郭
+  JSON のキーの両方に書けばバインドされますが、post 名
+  はその文字列のまま残ります（実測）。字面の空白文字も
+  バインドされますがソース上で見えないため、エスケープ
+  書きが無難です。字面とエスケープの両宣言は `TH050`、
+  `nbspace` との併存は警告なしで通りエスケープ側だけが
+  バインドされます（実測）。
+- 空白グリフに拘束・計算は書けません（`Baseline` は
+  `TH004`、`compute` は `TH069`。実測）。輪郭入力なしの
+  空本体は空白ではなく `TH002`、輪郭項目の欠落は
+  `TH071` です（実測）。
+- 読み戻し確認済み: 全グリフ輪郭数0・空の `glyf`
+  レコード、cmap は8コードポイント、`hmtx` は上記の
+  送り幅で `lsb` は全て0、`head`／`hhea` の垂直値は
+  自動 `.notdef` 由来です。改行可否・両端揃え・
+  シェーピングとラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

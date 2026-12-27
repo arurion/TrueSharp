@@ -33,6 +33,7 @@ include examples/punctuation.tsharp examples/outline-punctuation.json
 include examples/tabular-digits.tsharp examples/outline-digits.json
 include examples/fullwidth-kana.tsharp examples/outline-kana.json
 include examples/combining-marks.tsharp examples/outline-marks.json
+include examples/whitespace.tsharp examples/outline-whitespace.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

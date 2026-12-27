@@ -1205,7 +1205,8 @@ def _explain(catalog, code: str, line_text: str = "",
              detail: str = "", references=None,
              target_gids=None, column=None, source: str = "",
              line=None, band_text: str = "",
-             note_text: str = "") -> list[str]:
+             note_text: str = "",
+             context_hint: str = "") -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -1220,6 +1221,13 @@ def _explain(catalog, code: str, line_text: str = "",
     ctx = diag_catalog.contextual_hint(code, line_text, detail,
                                        column=column, source=source,
                                        line=line)
+    if not ctx:
+        # compiler139: floor-division shapes the display layer
+        # relocates beyond diag_catalog's current tail test
+        # carry the same hint text, derived there (see
+        # _floor_div_comment_position); an existing contextual
+        # hint still wins.
+        ctx = context_hint
     if ctx:
         lines.append(f"  具体策: {ctx}")
     if band_text:
@@ -1234,7 +1242,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line_text: str = "", references=None,
                 target_gids=None, source: str = "",
                 band_note=None, note_text: str = "",
-                conflict_note=None, position_override=None) -> dict:
+                conflict_note=None, position_override=None,
+                context_hint: str = "") -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -1277,6 +1286,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
     ctx = diag_catalog.contextual_hint(code, line_text, detail or "",
                                        column=column, source=source,
                                        line=line)
+    if not ctx:
+        ctx = context_hint  # compiler139, see _explain
     if ctx:
         entry["context_hint"] = ctx
     if band_note:
@@ -1325,7 +1336,8 @@ def _caret_line(text: str, col: int) -> str:
 
 def _format_diag(src_name: str, src: str, d, catalog,
                  band_text: str = "", note_text: str = "",
-                 position=None, display_position=None) -> str:
+                 position=None, display_position=None,
+                 context_hint: str = "") -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
     label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
     # position: a caller-computed _line_col result for d.pos.
@@ -1347,7 +1359,8 @@ def _format_diag(src_name: str, src: str, d, catalog,
         out.append(_caret_line(d_text, d_col))
     out.extend(_explain(catalog, d.code, text, column=col,
                         source=src, line=line, band_text=band_text,
-                        note_text=note_text))
+                        note_text=note_text,
+                        context_hint=context_hint))
     return "\n".join(out)
 
 
@@ -1377,6 +1390,207 @@ def _source_diag_pos(exc, code: str, msg: str) -> int | None:
     return None
 
 
+_FLOOR_DIV_TAIL_TOKEN_RE = re.compile(
+    r"\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)"
+    r"|([-+*/%.,;()\[\]{}=]))")
+
+
+def _floor_div_expr_tail(tail: str) -> bool:
+    """Whole comment tail is a swallowed code tail (compiler139).
+
+    Accepts exactly ``[=] expr ; closers*`` or, without the
+    semicolon, ``[=] expr closers+``, where expr is a strict
+    arithmetic expression (identifiers, numbers with an
+    optional unit/member suffix, calls, indexes, member
+    access, parentheses, unary minus, ``+ - * / %``) and
+    closers are ``}`` / ``)`` only.  The semicolon form is
+    the expression right-hand side compiler138 left
+    unrelocated (``7 // y + 1; }``, ``7 // f(y); }``): the
+    whole tail being code-shaped, with no prose word
+    sequence, is what makes it uniquely identifiable, the
+    same criterion as compiler138's ``7 // y; }``.  The
+    semicolon-less form additionally requires a closer and
+    a compound expression, a numeric operand, or the
+    compound-assignment ``=`` (``7 // y + 1 }``,
+    ``7 // 2 }`` at EOF, ``x //= 2 }``); a bare identifier
+    plus closer (``7 // y }``, ``7 // TODO }``) is still
+    indistinguishable from a prose note and stays
+    unrelocated, as does a bare tail with no closer at EOF
+    (``7 // 2``).  Anything else -- quotes, comparison or
+    logical operators, consecutive operands, a trailing
+    operator, extra semicolons -- is rejected.
+    """
+    if not tail or len(tail) > 200:
+        return False
+    tokens = []
+    pos = 0
+    while pos < len(tail):
+        if not tail[pos:].strip():
+            break
+        m = _FLOOR_DIV_TAIL_TOKEN_RE.match(tail, pos)
+        if not m:
+            return False
+        pos = m.end()
+        if m.group(1) is not None:
+            tokens.append(("num", m.group(1)))
+        elif m.group(2) is not None:
+            tokens.append(("ident", m.group(2)))
+        else:
+            tokens.append((m.group(3), m.group(3)))
+    if not tokens or len(tokens) > 64:
+        return False
+    index = 0
+
+    def peek():
+        return tokens[index][0] if index < len(tokens) else None
+
+    def take(kind=None):
+        nonlocal index
+        if index < len(tokens) and (kind is None
+                                    or tokens[index][0] == kind):
+            index += 1
+            return True
+        return False
+
+    # Each parse returns (compound, simple) or None: compound
+    # marks an operator/call/index/member/parenthesised
+    # expression, simple is "ident"/"num" for a bare operand
+    # (unary minus and a numeric unit suffix keep it simple).
+    def parse_expr():
+        left = parse_term()
+        if left is None:
+            return None
+        while peek() in ("+", "-"):
+            take()
+            if parse_term() is None:
+                return None
+            left = (True, None)
+        return left
+
+    def parse_term():
+        left = parse_factor()
+        if left is None:
+            return None
+        while peek() in ("*", "/", "%"):
+            take()
+            if parse_factor() is None:
+                return None
+            left = (True, None)
+        return left
+
+    def parse_factor():
+        if take("-"):
+            inner = parse_factor()
+            return inner
+        return parse_primary()
+
+    def parse_primary():
+        if take("num"):
+            simple = "num"
+            if peek() == ".":
+                take()
+                if not take("ident"):
+                    return None
+            return (False, simple)
+        if take("("):
+            if parse_expr() is None or not take(")"):
+                return None
+            result = (True, None)
+        elif take("ident"):
+            result = (False, "ident")
+        else:
+            return None
+        while True:
+            if peek() == ".":
+                take()
+                if not take("ident"):
+                    return None
+                result = (True, None)
+            elif peek() == "(":
+                take()
+                if peek() != ")":
+                    if parse_expr() is None:
+                        return None
+                    while take(","):
+                        if parse_expr() is None:
+                            return None
+                if not take(")"):
+                    return None
+                result = (True, None)
+            elif peek() == "[":
+                take()
+                if parse_expr() is None or not take("]"):
+                    return None
+                result = (True, None)
+            else:
+                return result
+
+    leading_eq = take("=")
+    parsed = parse_expr()
+    if parsed is None:
+        return False
+    compound, simple = parsed
+    if take(";"):
+        while peek() in ("}", ")"):
+            take()
+        return index == len(tokens)
+    closers = 0
+    while peek() in ("}", ")"):
+        take()
+        closers += 1
+    return (index == len(tokens) and closers >= 1
+            and (compound or leading_eq or simple == "num"))
+
+
+def _floor_div_extended_position(src: str, line: int, col: int):
+    """compiler139 extension of the ``//`` cause position.
+
+    diag_catalog.floor_div_comment_position owns every guard
+    except the comment-tail shape (string/block-comment
+    masking, candidate token, following-line and EOF report
+    shapes); its tail test still accepts only a single
+    operand.  Rather than duplicating those guards here
+    while diag_catalog.py is being edited by another system
+    this round, a tail accepted by _floor_div_expr_tail is
+    re-checked by substituting the canonical accepted tail
+    ``y; }`` on that one line and asking diag_catalog: the
+    guards then fire exactly as for compiler138's shape,
+    and the contextual hint is derived there from the same
+    substituted source, so hint and relocation stay in
+    step.  The proper home for the wider tail grammar is
+    diag_catalog.floor_div_comment_position itself; when it
+    moves there, this bridge and the hint override in
+    _explain/_diag_entry can be deleted.  Preceding lines
+    are tried before the reported line so a following-line
+    report keeps pointing at the earlier ``//``; at most
+    four grammar-accepted candidates are checked.
+    """
+    lines = src.splitlines()
+    if line < 1 or line > len(lines):
+        return None
+    attempts = 0
+    for cand in list(range(line - 1, 0, -1)) + [line]:
+        text = lines[cand - 1]
+        idx = text.find("//")
+        if idx < 0 or not _floor_div_expr_tail(text[idx + 2:]):
+            continue
+        attempts += 1
+        if attempts > 4:
+            break
+        canonical = list(lines)
+        canonical[cand - 1] = text[:idx + 2] + " y; }"
+        canonical_src = "\n".join(canonical)
+        found = diag_catalog.floor_div_comment_position(
+            canonical_src, line, col)
+        if found is not None and found[0] == cand \
+                and found[1] == idx + 1:
+            hint = diag_catalog.contextual_hint(
+                "TH001", "", "", column=col,
+                source=canonical_src, line=line)
+            return cand, idx + 1, text, hint or ""
+    return None
+
+
 def _floor_div_comment_position(src: str, code: str, pos):
     """Cause position for a `//` floor-division lookalike.
 
@@ -1386,11 +1600,14 @@ def _floor_div_comment_position(src: str, code: str, pos):
     TH001 at the first token of a following line (or, at
     end of file, at the last code token before the `//`).
     When the shape is unambiguous enough, return
-    ((line, column, text), note) naming the `//` itself;
-    the caller keeps the parser's reported position in
-    the note (text) and in JSON
+    ((line, column, text), note, hint) naming the `//`
+    itself; the caller keeps the parser's reported
+    position in the note (text) and in JSON
     reported_line/reported_column.  Diagnostic code,
-    semantics, and exit code are untouched.
+    semantics, and exit code are untouched.  hint is empty
+    except for the compiler139 extension below, whose
+    shapes diag_catalog's contextual hint does not cover
+    yet.
 
     The conservative shape test itself lives in
     diag_catalog.floor_div_comment_position so the
@@ -1404,6 +1621,17 @@ def _floor_div_comment_position(src: str, code: str, pos):
     is the swallowed tail (`7 // y; }`) and to the EOF
     report whose comment tail is exactly `operand;` plus
     closing brackets; prose comments stay unrelocated.
+    compiler139 extends the tail, within the same
+    whole-tail-is-code criterion, to an expression
+    right-hand side (`7 // y + 1; }`, call/index/member
+    forms) and to a semicolon-less tail ending in a closer
+    when the expression is compound, numeric, or a
+    compound assignment (`7 // y + 1 }`, EOF `7 // 2 }`);
+    a bare identifier without semicolon (`7 // y }`) and a
+    bare EOF tail with no closer (`7 // 2`) remain
+    prose-ambiguous and stay unrelocated.  See
+    _floor_div_extended_position for why the extension
+    lives here this round.
     """
     try:
         if code != "TH001" or not isinstance(pos, int) \
@@ -1412,16 +1640,22 @@ def _floor_div_comment_position(src: str, code: str, pos):
         line, col, _text = _line_col(src, pos)
         found = diag_catalog.floor_div_comment_position(
             src, line, col)
+        hint = ""
         if found is None:
-            return None
-        prev, c_col, prev_text = found
+            extended = _floor_div_extended_position(
+                src, line, col)
+            if extended is None:
+                return None
+            prev, c_col, prev_text, hint = extended
+        else:
+            prev, c_col, prev_text = found
         note = (f"診断位置は原因の `//`（{prev}行目）へ"
                 f"寄せました（パーサの報告位置は{line}行目"
                 f"{col}列目です）。`//` は行コメントで"
                 "床除算・複合代入ではないため、行の残りが"
                 "コメント化しています。除算は `/`、"
                 "複合代入は `x /= 2;` と書いてください。")
-        return (prev, c_col, prev_text), note
+        return (prev, c_col, prev_text), note, hint
     except Exception:
         return None
 
@@ -2312,7 +2546,9 @@ def main(argv: list[str] | None = None) -> int:
                         if conflict else None,
                         position_override=(
                             floordiv[0][0], floordiv[0][1],
-                            line, col) if floordiv else None))
+                            line, col) if floordiv else None,
+                        context_hint=floordiv[2]
+                        if floordiv else ""))
                 else:
                     print(_format_diag(
                         src_name, src, d, catalog,
@@ -2320,7 +2556,9 @@ def main(argv: list[str] | None = None) -> int:
                         note_text=note or "",
                         position=(line, col, _txt),
                         display_position=floordiv[0]
-                        if floordiv else None),
+                        if floordiv else None,
+                        context_hint=floordiv[2]
+                        if floordiv else ""),
                         file=sys.stderr)
             if not result.ok:
                 if args.format == "text":
@@ -2472,7 +2710,9 @@ def main(argv: list[str] | None = None) -> int:
                     position_override=(
                         floordiv[0][0], floordiv[0][1],
                         diag_line, diag_col)
-                    if floordiv else None))
+                    if floordiv else None,
+                    context_hint=floordiv[2]
+                    if floordiv else ""))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)
@@ -2520,7 +2760,9 @@ def main(argv: list[str] | None = None) -> int:
                                         source=src, line=diag_line,
                                         band_text=band[0]
                                         if band else "",
-                                        note_text=note or "")),
+                                        note_text=note or "",
+                                        context_hint=floordiv[2]
+                                        if floordiv else "")),
                         file=sys.stderr)
                 else:
                     print("\n".join(

@@ -18,8 +18,13 @@ semantics, exit-code, or generated-byte change anywhere):
   the reported column must sit on the single last code token
   before the `//` with no code after that line.  Prose
   comments (`// y is the divisor`, `// TODO`, `// 2
-  counters`), a missing semicolon, and a compound identifier
-  expression (`// y + 1; }`) stay unrelocated and hint-free.
+  counters`) and a bare identifier without semicolon stay
+  unrelocated and hint-free.  (compiler139 extended this:
+  a compound identifier expression (`// y + 1; }`) and a
+  semicolon-less numeric tail ending in a closer at EOF
+  (`// 2 }`) now relocate; the two pins below follow the
+  new behaviour.  A bare identifier without semicolon and
+  a bare EOF tail with no closer still do not.)
 - Multiple compose statements (TH050), TH068 exact
   counterpart naming, TH002 reclassification, height
   selectors, string/character literals, and tokens px values
@@ -171,9 +176,6 @@ def main():
                 ("7 // y } (no semicolon) not relocated",
                  "prep { var y: int = 2; "
                  "var x: int = 7 // y }\n" + H),
-                ("7 // y + 1; } (expression) not relocated",
-                 "prep { var y: int = 2; "
-                 "var x: int = 7 // y + 1; }\n" + H),
                 ("7 // y is the divisor (prose) not relocated",
                  "prep { var x: int = 7 // y is the divisor\n"
                  "@@@\n" + H)]:
@@ -184,6 +186,17 @@ def main():
                   and HINT not in err
                   and "寄せました" not in err,
                   err.strip()[:240])
+
+        # compiler139: expression RHS now relocates (was pinned
+        # unrelocated above in compiler138).
+        path = src("expr139.tsharp",
+                   "prep { var y: int = 2; "
+                   "var x: int = 7 // y + 1; }\n" + H)
+        rc, stdout, err = run(["--no-config", path, "--check"])
+        check("7 // y + 1; } (expression) relocated (compiler139)",
+              rc == 1 and ":1:39: error: TH001" in err
+              and HINT in err and "寄せました" in err,
+              err.strip()[:240])
 
         # --- EOF report: exact swallowed tail only ---
         eof = src("eof.tsharp", "prep { var x: int = 7 // 2; }")
@@ -212,7 +225,9 @@ def main():
                  "prep { var x: int = (7) // 2; }", ":1:25:"),
                 ("EOF tail with trailing comment lines",
                  "prep { var x: int = 7 // 2; }\n// end\n",
-                 ":1:23:")]:
+                 ":1:23:"),
+                ("EOF tail without semicolon relocated (compiler139)",
+                 "prep { var x: int = 7 // 2 }", ":1:23:")]:
             path = src(f"eof-{len(RESULTS)}.tsharp", text)
             rc, stdout, err = run(["--no-config", path, "--check"])
             check(name,
@@ -226,8 +241,6 @@ def main():
                 ("EOF numeric prose not relocated",
                  "prep { var x: int = 7 // 2 counters",
                  ":1:21:"),
-                ("EOF tail without semicolon not relocated",
-                 "prep { var x: int = 7 // 2 }", ":1:21:"),
                 ("EOF juxtaposition 7 8 // 2; } not relocated",
                  "prep { var x: int = 7 8 // 2; }", ":1:23:")]:
             path = src(f"eof-{len(RESULTS)}.tsharp", text)

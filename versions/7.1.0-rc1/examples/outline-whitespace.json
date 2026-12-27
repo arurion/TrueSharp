@@ -1,0 +1,29 @@
+{
+  "unitsPerEm": 2048,
+  "glyphs": {
+    "space": {
+      "contours": []
+    },
+    "\\u{00A0}": {
+      "contours": []
+    },
+    "\\u{2002}": {
+      "contours": []
+    },
+    "\\u{2003}": {
+      "contours": []
+    },
+    "\\u{2007}": {
+      "contours": []
+    },
+    "\\u{2008}": {
+      "contours": []
+    },
+    "\\u{2009}": {
+      "contours": []
+    },
+    "\\u{200B}": {
+      "contours": []
+    }
+  }
+}
