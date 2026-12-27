@@ -334,6 +334,128 @@ def _inside_named_block(source: str, line: int | None,
     return depth > 0
 
 
+_BLOCK_SCAN_RE = re.compile(r"//|/\*|\"")
+_STRING_SCAN_RE = re.compile(
+    r'"(?:[^"\\\n]|\\[^\n])*\\?(?:"|$)', re.MULTILINE)
+
+
+def _mask_one_line(raw_line: str, in_block: bool):
+    """Mask one line exactly as the original whole-source
+    mask did: strings/block comments become spaces (columns
+    preserved), scanning stops at the first code-context
+    ``//``.  Returns ``(masked, comment_col, has_string,
+    in_block_at_end)``."""
+    chars = []
+    found = None
+    string = False
+    i = 0
+    while i < len(raw_line):
+        if in_block:
+            if raw_line.startswith("*/", i):
+                in_block = False
+                chars.append("  ")
+                i += 2
+            else:
+                chars.append(" ")
+                i += 1
+        elif raw_line.startswith("/*", i):
+            in_block = True
+            chars.append("  ")
+            i += 2
+        elif raw_line.startswith("//", i):
+            found = i + 1
+            break
+        elif raw_line[i] == '"':
+            string = True
+            chars.append(" ")
+            i += 1
+            while i < len(raw_line) \
+                    and raw_line[i] != '"':
+                if raw_line[i] == "\\" \
+                        and i + 1 < len(raw_line):
+                    chars.append("  ")
+                    i += 2
+                else:
+                    chars.append(" ")
+                    i += 1
+            if i < len(raw_line):
+                chars.append(" ")
+                i += 1
+        else:
+            chars.append(raw_line[i])
+            i += 1
+    return "".join(chars), found, string, in_block
+
+
+def _line_scan(raw_line: str, in_block: bool):
+    """``(has_code_or_string, in_block_at_end)`` for one line,
+    where has_code_or_string is the original whole-source
+    mask's ``masked.strip() or has_string``.  Fast paths cover
+    blank / line-comment / plain-code lines and lines wholly
+    inside a block comment; anything involving a quote or a
+    block delimiter falls back to the exact one-line mask."""
+    if in_block:
+        if "*/" not in raw_line:
+            return False, True
+    else:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("//"):
+            return False, False
+        if '"' not in raw_line and "/*" not in raw_line:
+            return bool(
+                raw_line.split("//", 1)[0].strip()), False
+    masked, _found, string, end_block = _mask_one_line(
+        raw_line, in_block)
+    return bool(masked.strip() or string), end_block
+
+
+def _block_segments(prefix_lines: list[str]):
+    """Block-comment state changes in the lines before the
+    reported line, as ``(offset, in_block_after)`` pairs in
+    the reconstructed ``"\\n"``-joined prefix text.
+
+    Masking a single line needs the block state at its start,
+    which in principle depends on every earlier line.  The
+    state only changes at code-context ``/*`` / ``*/``, so a
+    token scan that skips line comments and strings (and, in
+    block context, everything up to ``*/``) reproduces the
+    per-line mask's state exactly without masking each line.
+    Sources with no ``/*`` before the reported line -- the
+    common case -- skip the scan entirely.
+    """
+    if not prefix_lines:
+        return []
+    text = "\n".join(prefix_lines)
+    if "/*" not in text:
+        return []
+    segments = []
+    pos = 0
+    in_block = False
+    while pos < len(text):
+        if in_block:
+            end = text.find("*/", pos)
+            if end < 0:
+                break
+            pos = end + 2
+            in_block = False
+            segments.append((pos, False))
+            continue
+        m = _BLOCK_SCAN_RE.search(text, pos)
+        if m is None:
+            break
+        tok = m.group(0)
+        if tok == "//":
+            nl = text.find("\n", m.end())
+            pos = len(text) if nl < 0 else nl + 1
+        elif tok == "/*":
+            pos = m.end()
+            in_block = True
+            segments.append((pos, True))
+        else:
+            pos = _STRING_SCAN_RE.match(text, m.start()).end()
+    return segments
+
+
 def floor_div_comment_position(source: str, line: int | None,
                                column: int | None):
     """Cause ``(line, column, text)`` of a ``//`` lookalike.
@@ -366,6 +488,17 @@ def floor_div_comment_position(source: str, line: int | None,
     ``operand;`` plus closing brackets, so a prose comment
     after an unfinished expression (``7 // TODO``,
     ``7 // 2 counters``) is not relocated either.
+
+    compiler143: only the reported line, the nearest
+    preceding code line, and (for the EOF form) lines after
+    the reported line up to the first code line are masked;
+    the original masked every line of the source character
+    by character, which dominated TH001 display on large
+    ``//``-commented sources (compiler142 D handoff).  The
+    criterion and every return value are unchanged: block
+    state at a line start comes from _block_segments, and
+    per-line code presence from _line_scan, both exact
+    reproductions of the whole-source mask.
     """
     try:
         if not source or not line or line < 1 \
@@ -374,65 +507,31 @@ def floor_div_comment_position(source: str, line: int | None,
         lines = source.splitlines()
         if line > len(lines):
             return None
-        # Per line: code with strings/block comments masked
-        # to spaces (columns preserved), the column of the
-        # first code-context ``//``, and whether a string
-        # literal occurs in code context.
-        masked = []
-        comment_col = []
-        has_string = []
-        in_block = False
-        for raw_line in lines:
-            chars = []
-            found = None
-            string = False
-            i = 0
-            while i < len(raw_line):
-                if in_block:
-                    if raw_line.startswith("*/", i):
-                        in_block = False
-                        chars.append("  ")
-                        i += 2
-                    else:
-                        chars.append(" ")
-                        i += 1
-                elif raw_line.startswith("/*", i):
-                    in_block = True
-                    chars.append("  ")
-                    i += 2
-                elif raw_line.startswith("//", i):
-                    found = i + 1
-                    break
-                elif raw_line[i] == '"':
-                    string = True
-                    chars.append(" ")
-                    i += 1
-                    while i < len(raw_line) \
-                            and raw_line[i] != '"':
-                        if raw_line[i] == "\\" \
-                                and i + 1 < len(raw_line):
-                            chars.append("  ")
-                            i += 2
-                        else:
-                            chars.append(" ")
-                            i += 1
-                    if i < len(raw_line):
-                        chars.append(" ")
-                        i += 1
-                else:
-                    chars.append(raw_line[i])
-                    i += 1
-            masked.append("".join(chars))
-            comment_col.append(found)
-            has_string.append(string)
+        segments = _block_segments(lines[:line - 1])
+        seg_offsets = [off for off, _state in segments]
+        starts = []
+        if segments:
+            offset = 0
+            for ln in lines[:line]:
+                starts.append(offset)
+                offset += len(ln) + 1
 
-        def candidate(cand: int):
-            """``//`` column on ``cand`` if it follows an
-            expression-like token, else None."""
-            c_col = comment_col[cand - 1]
+        def state_at(line_no: int) -> bool:
+            """Block-comment state at the start of a line at
+            or before the reported line."""
+            if not segments:
+                return False
+            from bisect import bisect_right
+            idx = bisect_right(seg_offsets,
+                               starts[line_no - 1])
+            return segments[idx - 1][1] if idx else False
+
+        def candidate(masked: str, c_col):
+            """``//`` column if it follows an expression-like
+            token, else None."""
             if c_col is None:
                 return None
-            before = masked[cand - 1][:c_col - 1].rstrip()
+            before = masked[:c_col - 1].rstrip()
             if not before or not (before[-1].isalnum()
                                   or before[-1] in "_])"):
                 return None
@@ -444,12 +543,14 @@ def floor_div_comment_position(source: str, line: int | None,
         if line > 1 and not lines[line - 1][:column - 1].strip():
             prev = None
             for cand in range(line - 1, 0, -1):
-                if masked[cand - 1].strip() \
-                        or has_string[cand - 1]:
+                if _line_scan(lines[cand - 1],
+                              state_at(cand))[0]:
                     prev = cand
                     break
             if prev is not None:
-                c_col = candidate(prev)
+                masked, found, _string, _end = _mask_one_line(
+                    lines[prev - 1], state_at(prev))
+                c_col = candidate(masked, found)
                 if c_col is not None:
                     after = lines[prev - 1][c_col + 1:]
                     if re.match(r"(?:=|\s*-?\d)", after) or \
@@ -459,19 +560,23 @@ def floor_div_comment_position(source: str, line: int | None,
                         return prev, c_col, lines[prev - 1]
         # EOF report: the candidate is the reported line
         # itself, with no code after it.
-        c_col = candidate(line)
+        masked, found, _string, end_block = _mask_one_line(
+            lines[line - 1], state_at(line))
+        c_col = candidate(masked, found)
         if c_col is None or column >= c_col:
             return None
-        if any(masked[i].strip() or has_string[i]
-               for i in range(line, len(lines))):
-            return None
-        token = masked[line - 1][column - 1:c_col - 1].strip()
+        state = end_block
+        for i in range(line, len(lines)):
+            has_code, state = _line_scan(lines[i], state)
+            if has_code:
+                return None
+        token = masked[column - 1:c_col - 1].strip()
         if not re.fullmatch(
                 r"[A-Za-z_]\w*|\d+(?:\.\d+)?"
                 r"(?:\.[A-Za-z]+)?|[)\]]", token):
             return None
         if token not in (")", "]"):
-            before = masked[line - 1][:column - 1].rstrip()
+            before = masked[:column - 1].rstrip()
             if not before or not (
                     before[-1] in "=+-*/%(<[,;{"
                     or re.search(r"\breturn$", before)):
@@ -484,6 +589,7 @@ def floor_div_comment_position(source: str, line: int | None,
         return line, c_col, lines[line - 1]
     except Exception:
         return None
+
 
 
 def contextual_hint(code: str, line_text: str = "",
@@ -949,6 +1055,53 @@ def contextual_hint(code: str, line_text: str = "",
                        "各輪郭に両軸）")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Math-relation / infinity / radical / multiply part
+        # selectors (compiler143 real-use: DejaVu Sans Mono
+        # Bold lessequal/greaterequal/notequal/infinity,
+        # Modify Noto Sans Mono radical/multiply).  All fell
+        # through to the raw_pt generic hint.
+        m = re.search(r"\b(LessEqual|GreaterEqual|NotEqual"
+                      r"|LessThanOrEqualTo"
+                      r"|GreaterThanOrEqualTo|EqualSign"
+                      r"|Infinity|Lemniscate|FigureEight"
+                      r"|Angle|Diagonal|Radical|SquareRoot"
+                      r"|RootSign|Times|Multiply"
+                      r"|MultiplicationSign)\b", text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("LessEqual", "GreaterEqual",
+                        "LessThanOrEqualTo",
+                        "GreaterThanOrEqualTo", "Angle",
+                        "Diagonal"):
+                alt = ("不等号の山形も下の横棒も独立した"
+                       "輪郭です。Contour[i].Extremes.Left / "
+                       ".Bottom 等（iは0始まりの輪郭番号、"
+                       "複数輪郭では各輪郭に両軸）。ステムの"
+                       "太さなら VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            elif name in ("NotEqual", "EqualSign"):
+                alt = ("等号の横棒も斜線も独立した輪郭"
+                       "です。Contour[i].Extremes.Left / "
+                       ".Bottom 等（iは0始まりの輪郭番号、"
+                       "複数輪郭では各輪郭に両軸）")
+            elif name in ("Infinity", "Lemniscate",
+                          "FigureEight"):
+                alt = ("無限大の左右の輪も内側のカウンター"
+                       "も独立した輪郭です。Contour[i]."
+                       "Extremes.Left / .Bottom 等（iは"
+                       "0始まりの輪郭番号、複数輪郭では各"
+                       "輪郭に両軸）")
+            elif name in ("Radical", "SquareRoot",
+                          "RootSign"):
+                alt = ("根号の各部は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）")
+            else:
+                alt = ("乗算記号の斜線は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1020,7 +1173,8 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|capacity|len|indexOf|find|contains"
                           r"|startsWith|endsWith|slice|reverse"
                           r"|sort|fill|copy|push|pop|join"
-                          r"|has|includes|add)"
+                          r"|has|includes|add|weight|value"
+                          r"|cost|price)"
                           r"\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1040,6 +1194,18 @@ def contextual_hint(code: str, line_text: str = "",
                 # has/includes/add are the visited-set
                 # spellings from a Dijkstra scan (compiler142):
                 # has/includes were bare TH059.
+                # Record-field guesses (compiler143 knapsack
+                # items): data.weight did-you-meaned to the
+                # Height selector, data.value was bare.
+                if meth in ("weight", "value", "cost",
+                            "price"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（構造体・レコード型は"
+                            "無く、要素はスカラだけです）。"
+                            "重さと価値のような組は、別の "
+                            "tape か同じ tape の離れた区画に"
+                            f"分けてください（例: {name}[i] と "
+                            f"{name}[10 + i]）。")
                 if meth == "add":
                     return (f"tape に集合の `.{meth}()` は"
                             "ありません（長さ固定です）。"
@@ -2112,6 +2278,18 @@ def contextual_hint(code: str, line_text: str = "",
                     "実在の値より十分大きい通常の整数で"
                     "表してください（例: 999。加算で溢れない"
                     "範囲にしてください）。")
+        # Math.max/min in a knapsack DP transition
+        # (compiler143): bare TH010, although max/min as
+        # plain functions already explain themselves.
+        if word == "Math" and column and re.match(
+                r"Math\.([A-Za-z_]\w*)", text[column - 1:]):
+            meth = re.match(r"Math\.([A-Za-z_]\w*)",
+                            text[column - 1:]).group(1)
+            return (f"`Math.{meth}` はありません（名前空間は"
+                    "無く、組み込み関数もありません）。"
+                    "大きい方・小さい方は if/else で選び、"
+                    "必要な計算は fpgm 内に fn として定義"
+                    "してください。")
         if word in ("Inner", "Outer"):
             return (f"`{word}` セレクタはありません。内側・"
                     "外側も独立した輪郭です。Contour[i]."
@@ -2274,6 +2452,13 @@ def contextual_hint(code: str, line_text: str = "",
                     "for ループで未確定要素を走査して最小を"
                     "選んでください（集合は tape 要素の 0/1 "
                     "で表します）。")
+        # range(...) for a DP table scan (compiler143):
+        # bare TH057.
+        if word in ("range", "xrange", "enumerate", "zip"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "走査は添字の for ループで書いてください"
+                    "（例: for (var i: int = 0; i < 5; "
+                    "i += 1) { ... }）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -2346,6 +2531,15 @@ def contextual_hint(code: str, line_text: str = "",
             if fix:
                 return (f"unsafe フラグ `{w}` は未知です。"
                         f"もしかして `{fix}` ですか。")
+    if code == "TH066":
+        # dp[i][c] two-dimensional indexing (compiler143
+        # knapsack DP table): bare TH066, although the
+        # comma form dp[i, c] already explains flattening.
+        if re.search(r"\]\s*\[", text):
+            return ("2次元インデックス `dp[i][c]` は"
+                    "ありません。1次元 tape を平坦化して"
+                    "ください（例: tape<int, 66> dp; "
+                    "dp[i * 11 + c]。11 は列数です）。")
     if code == "TH059":
         m = re.search(r"\.(toPx|toInt|toFunits|toString|"
                       r"toFloat)\s*\(", text)
@@ -2759,7 +2953,34 @@ def contextual_hint(code: str, line_text: str = "",
                      "trade-mark": ("™", "trademark"),
                      "trademark-sign": ("™", "trademark"),
                      "(tm)": ("™", "trademark"),
-                     "tm": ("™", "trademark")}
+                     "tm": ("™", "trademark"),
+                     # Math-relation / infinity / radical /
+                     # multiply guesses (compiler143).
+                     "less-equal": ("≤", "lessequal"),
+                     "less-than-or-equal": ("≤", "lessequal"),
+                     "leq": ("≤", "lessequal"),
+                     "le": ("≤", "lessequal"),
+                     "<=": ("≤", "lessequal"),
+                     "greater-equal": ("≥", "greaterequal"),
+                     "greater-than-or-equal":
+                         ("≥", "greaterequal"),
+                     "geq": ("≥", "greaterequal"),
+                     "ge": ("≥", "greaterequal"),
+                     ">=": ("≥", "greaterequal"),
+                     "not-equal": ("≠", "notequal"),
+                     "neq": ("≠", "notequal"),
+                     "ne": ("≠", "notequal"),
+                     "!=": ("≠", "notequal"),
+                     "inf": ("∞", "infinity"),
+                     "infinity-sign": ("∞", "infinity"),
+                     "sqrt": ("√", "radical"),
+                     "root": ("√", "radical"),
+                     "radical-sign": ("√", "radical"),
+                     "square-root": ("√", "radical"),
+                     "times": ("×", "multiply"),
+                     "multiply-sign": ("×", "multiply"),
+                     "multiplication-sign":
+                         ("×", "multiply")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

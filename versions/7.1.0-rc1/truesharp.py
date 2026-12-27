@@ -1085,6 +1085,17 @@ def _output_warning(out_path) -> str | None:
     """
     if out_path is None:
         return None
+    if str(out_path) == "-":
+        # "-o -" is the stdout spelling in other tools; here
+        # it writes a file literally named "-" in the cwd
+        # (stdout carries the summary), which silently
+        # stranded the font where nobody looks for it
+        # (compiler143).  Bytes/exit code unchanged; an
+        # explicit "./-" path is intentional and silent.
+        return ("output path - is a file literally named "
+                "'-' in the current directory, not stdout; "
+                "give a .ttf path unless that name is "
+                "intentional")
     suffix = Path(out_path).suffix.lower()
     implied = {
         ".otf": "CFF-flavoured OpenType",
@@ -1493,6 +1504,20 @@ def _floor_div_expr_tail(tail: str) -> bool:
     """
     if not tail or len(tail) > 200:
         return False
+    # Cheap necessary conditions (compiler143): every
+    # accepted tail contains a semicolon, a closer, or a
+    # condition opener; no accepted tail contains a
+    # quote (the token grammar has none) or two operands
+    # in a row (the expression grammar has no
+    # juxtaposition).  Prose comments usually fail one
+    # of these in C-speed scans, where tokenizing and
+    # parsing each one dominated the extension's scan
+    # of a large commented source.  Result identical.
+    if not re.search(r"[;})\]{]", tail) \
+            or '"' in tail or "'" in tail \
+            or re.search(r"(?:[A-Za-z_]\w*|\d+(?:\.\d+)?)"
+                         r"\s+(?:[A-Za-z_]\w*|\d)", tail):
+        return False
     tokens = []
     pos = 0
     while pos < len(tail):
@@ -1708,6 +1733,69 @@ def _floor_div_extended_position(src: str, line: int, col: int):
     return None
 
 
+def _floor_div_prev_is_prose(lines: list, line: int) -> bool:
+    """True when no preceding line can be the ``//`` cause.
+
+    compiler143: diag_catalog now masks only near the
+    reported line, but the extension below still scans
+    every preceding line and tail-parses every ``//``
+    comment in it -- on a large prose-commented source
+    that scan, not the masking, dominated TH001 display
+    (~66ms at 150KB, measured).  The extension can only
+    succeed on the nearest preceding code line (its
+    canonical re-check returns that line or the reported
+    one; any other candidate is rejected by the
+    found-line check) or on the reported line itself.
+    When the source has no block comment anywhere, that
+    nearest line is identifiable from raw text alone:
+    blank and ``//``-only lines are never code lines,
+    and the first other line is the nearest code line
+    exactly (a string-only line still counts, through
+    diag_catalog's has-string side).  Its first
+    code-context ``//`` is found by skipping string
+    literals the way the mask does; if it carries none,
+    or a tail that is neither diag_catalog's shape
+    (``=`` / numeric / ``ident;``) nor the extension's
+    expression tail, neither test can fire on it; the
+    caller has already excluded the reported-line
+    (EOF) shape.  A ``/*`` anywhere up to that line
+    could put it inside a block comment, so that --
+    and anything else less certain -- returns False
+    and the full tests run as before.
+    """
+    for cand in range(line - 1, 0, -1):
+        text = lines[cand - 1]
+        stripped = text.strip()
+        if not stripped or stripped.startswith("//"):
+            continue
+        if any("/*" in ln for ln in lines[:cand]):
+            return False
+        idx = -1
+        i = 0
+        while True:
+            sl = text.find("//", i)
+            if sl < 0:
+                break
+            dq = text.find('"', i)
+            if dq < 0 or sl < dq:
+                idx = sl
+                break
+            j = dq + 1
+            while j < len(text) and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            if j >= len(text):
+                break  # unterminated string masks the rest
+            i = j + 1
+        if idx < 0:
+            return True
+        tail = text[idx + 2:]
+        if re.match(r"(?:=|\s*-?\d|\s*-?[A-Za-z_]\w*\s*;)",
+                    tail):
+            return False
+        return not _floor_div_expr_tail(tail)
+    return True
+
+
 def _floor_div_comment_position(src: str, code: str, pos):
     """Cause position for a `//` floor-division lookalike.
 
@@ -1769,6 +1857,32 @@ def _floor_div_comment_position(src: str, code: str, pos):
             # (compiler142).  Result identical.
             return None
         line, col, _text = _line_col(src, pos)
+        cache = _LINE_COL_CACHE
+        lines = cache[2] if cache is not None \
+            and cache[0] is src else src.splitlines()
+        if line > len(lines):
+            return None
+        if "//" not in _text[col:]:
+            # No code-context // can start after the
+            # reported column on this line, so the EOF
+            # shape (candidate on the reported line) and
+            # an extension candidate on it are both out
+            # (compiler143).  What remains is the
+            # following-line shape, which needs a
+            # whitespace-only prefix and a // on a
+            # preceding line; a mid-line report, a source
+            # whose comments all sit after the error, and
+            # a nearest preceding line with only a prose
+            # comment are each a foregone None that used
+            # to pay the extension's whole-prefix scan.
+            # Result identical in each case.
+            if _text[:col - 1].strip():
+                return None
+            if not any("//" in ln
+                       for ln in lines[:line - 1]):
+                return None
+            if _floor_div_prev_is_prose(lines, line):
+                return None
         found = diag_catalog.floor_div_comment_position(
             src, line, col)
         hint = ""
@@ -2061,6 +2175,12 @@ def _selector_band(text: str):
                           stripped, re.IGNORECASE):
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
+        elif stripped.lower() in ("default", "auto"):
+            # The default band is spelled 'none' on the CLI
+            # (it clears a config value back to it); the
+            # words for the default itself drew the bare
+            # message (compiler143).
+            hint = "; give 'none' for the default band"
         elif not stripped:
             hint = "; give an integer or 'none'"
         raise argparse.ArgumentTypeError(
@@ -2250,6 +2370,16 @@ class _Parser(argparse.ArgumentParser):
         # buries the one-character fix.  Appended only when a close
         # option exists, so unrelated usage errors (and the JSON
         # "error" text for them) stay byte-for-byte as before.
+        # An ambiguous abbreviation (--out matches
+        # --output and both outline inputs) lists the
+        # candidates but not which one is the output
+        # (compiler143); other ambiguous prefixes keep
+        # the stock message.
+        if message.startswith("ambiguous option: --out "):
+            message += (" (write the full option; the "
+                        "output option is -o/--output, the "
+                        "outline inputs are --outline-json "
+                        "and --outline-font)")
         m = re.search(r"unrecognized arguments: (--[A-Za-z0-9_-]+)",
                       message)
         if m:
@@ -2352,6 +2482,25 @@ class _Parser(argparse.ArgumentParser):
                           "single-process",
                 "--watch": "there is no watch mode; rerun to "
                            "recompile",
+                # compiler143: an output directory (the
+                # did-you-mean sent --output-dir to
+                # --output), stdin/traceback/settings
+                # spellings other tools use.
+                "--output-dir": "there is no output-dir "
+                                "option; -o/--output gives "
+                                "the full output path, "
+                                "directory included",
+                "--outdir": "there is no output-dir option; "
+                            "-o/--output gives the full "
+                            "output path, directory "
+                            "included",
+                "--stdin": "read the source from stdin by "
+                           "giving - as the source file",
+                "--traceback": "the traceback flag is "
+                               "--verbose (traceback on "
+                               "internal error)",
+                "--settings": "the config option is "
+                              "--config PATH",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -2411,6 +2560,10 @@ class _Parser(argparse.ArgumentParser):
                     ("--format", "machine"): "json",
                     ("--stab-host-time", "move"): "relocate",
                     ("--stab-host-time", "shift"): "relocate",
+                    # compiler143: a new font is Standalone,
+                    # plain-text diagnostics are text.
+                    ("--profile", "new"): "standalone",
+                    ("--format", "plain-text"): "text",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -3387,7 +3540,12 @@ def main(argv: list[str] | None = None) -> int:
     # write nothing and stay silent).  Exit code and bytes are
     # unchanged; JSON carries the same text as output_warning
     # (and in warnings) instead of a fabricated diagnostic.
-    output_warning = _output_warning(out_path)
+    # Pass the raw -o/config spelling when there is one:
+    # Path("./-") normalizes to "-", but only the bare
+    # "-" spelling is the stdout lookalike warned about.
+    output_warning = _output_warning(
+        (args.output if args.output else out_path)
+        if out_path is not None else None)
     if output_warning:
         summary["output_warning"] = output_warning
         summary.setdefault("warnings", []).append(output_warning)

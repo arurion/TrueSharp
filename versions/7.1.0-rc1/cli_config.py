@@ -297,11 +297,12 @@ def _str(path, where, value, choices=None) -> str:
                     "'modify' (with [modify] input), "
                     "synthesizing one is 'standalone'")
         elif where == "format" and norm in (
-                "human", "plain", "console", "terminal"):
+                "human", "plain", "console", "terminal",
+                "plain-text"):
             hint = "; did you mean 'text'?"
         elif where == "profile" and norm in (
                 "generate", "synthesis", "synthesize",
-                "create"):
+                "create", "new"):
             # Synthesizing a font from source is Standalone;
             # edit distance reaches none of these spellings
             # (compiler142).
@@ -974,6 +975,31 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         if canonical == "json":
             raise _fail(path, f"unknown key '{key}'; for JSON "
                               'diagnostics write format = "json"')
+        # compiler143: an output directory, and the
+        # stdin/traceback/settings names other tools use;
+        # edit distance sent output_dir to 'output' and
+        # found nothing for the rest.
+        if canonical in ("output_dir", "outdir"):
+            raise _fail(path, f"unknown key '{key}'; there "
+                              "is no output-directory "
+                              "setting -- 'output' gives the "
+                              "full output path, directory "
+                              "included")
+        if canonical == "stdin":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "source is the CLI positional "
+                              "argument ('-' reads stdin), "
+                              "not a config key")
+        if canonical == "traceback":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "closest setting is 'verbose' "
+                              "(traceback on internal error)")
+        if canonical == "settings" and \
+                not isinstance(raw[key], dict):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "config file itself is chosen "
+                              "with --config PATH, not a "
+                              "key inside it")
         # Settings other tools have that this config does
         # not (compiler141): name the absence instead of
         # leaving the allowed list to imply a rename.
@@ -1094,6 +1120,13 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify output path is "
                                   "'modify.output'")
+            if canonical in ("output_dir", "outdir"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "there is no "
+                                  "output-directory setting "
+                                  "-- 'modify.output' gives "
+                                  "the full output path, "
+                                  "directory included")
             if canonical == "band":
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the selector band key is "
@@ -1411,6 +1444,12 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                         "key to use the default band"
                         if isinstance(value, str)
                         and value.strip().lower() == "none"
+                        else "; remove this key to use the "
+                             "default band (there is no "
+                             "'default'/'auto' value)"
+                        if isinstance(value, str)
+                        and value.strip().lower()
+                        in ("default", "auto")
                         else "; use 0 or more, or remove this "
                              "key to use the default band"
                         if type(value) is int and value < 0

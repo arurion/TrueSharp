@@ -56,6 +56,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-arrows.json`](../examples/outline-arrows.json) | 輪郭 JSON | `arrows.tsharp` の実演輪郭（矢印4種／`space`） |
 | [`../examples/greek-letters.tsharp`](../examples/greek-letters.tsharp) | Standalone ソース | ギリシャ文字の名前バインド（`Delta`／`Omega`／`mu` はブロック外）と字面との共存 |
 | [`../examples/outline-greek.json`](../examples/outline-greek.json) | 輪郭 JSON | `greek-letters.tsharp` の実演輪郭（ギリシャ8種／`space`） |
+| [`../examples/math-operators.tsharp`](../examples/math-operators.tsharp) | Standalone ソース | 数学演算子の名前バインド（`minus` は U+2212、U+002D は不在）と浮いたインクのアンカー |
+| [`../examples/outline-math.json`](../examples/outline-math.json) | 輪郭 JSON | `math-operators.tsharp` の実演輪郭（演算子8種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -983,6 +985,103 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 ギリシャ本文の整形・語末シグマの扱い・U+2126／U+00B5
 の正規化・フォールバックとラスタライザでの描画は
 未検証です。
+
+## math-operators.tsharp と outline-math.json
+
+```sh
+python3 truesharp.py examples/math-operators.tsharp \
+  --outline-json examples/outline-math.json \
+  -o math.ttf
+```
+
+数学演算子 `plus`／`minus`／`multiply`／`divide`／
+`equal`／`less`／`greater`／`plusminus` の例です。輪郭は
+実演用多角形で、インクは数学軸の周りに浮いています
+（`plus` y = 100〜1100、`minus` y = 500〜700、
+`multiply`／`less`／`greater` y = 250〜950、`divide`
+y = 150〜1050、`equal` y = 350〜850、`plusminus`
+y = 200〜1100。ベースラインに乗るものはありません）。
+送り幅は全演算子1400、`plusminus` だけ1500（lsb／rsb
+200／300 と意図的に非対称）、`space` 512 です。
+
+- **名前の罠: `minus` は U+002D へ入りません。**
+  `plus`（U+002B）／`equal`（U+003D）／`less`
+  （U+003C）／`greater`（U+003E）は ASCII、
+  `multiply`（U+00D7）／`divide`（U+00F7）／
+  `plusminus`（U+00B1）は Latin-1 へバインドされますが、
+  `minus` は U+2212（MINUS SIGN）です。この例の cmap
+  には U+002D が一切ありません（読み戻し実測）。
+  ASCII ハイフンマイナスで打った本文は `minus` へ
+  届きません。
+- **字面 `-` は欠けた側を埋め、名前と共存できます。**
+  字面の `-` は U+002D へ post 名 `-` で入り、
+  `minus` と警告なしで共存します（実測）。名前と字面が
+  一致する側では両宣言が重複マッピングで `TH040`
+  です（字面 `+`＋`plus`、字面 −＋`minus`、字面
+  ×＋`multiply`、字面 ±＋`plusminus`、字面
+  `=`＋`equal`。実測）。似た名前 `minusplus`／
+  `hyphenminus`／`times`／`division`／`notsign`／
+  `not`／`uni2212`／`uni00D7` は警告なしで生成されても
+  cmap に入らず、`uni2212` を `minus` の隣に置いても
+  死にグリフとして共存します（実測）。他の演算子名で
+  実測したもの（`notequal` U+2260、`lessequal` U+2264、
+  `greaterequal` U+2265、`approxequal` U+2248、
+  `infinity` U+221E、`radical` U+221A、`summation`
+  U+2211、`product` U+220F、`integral` U+222B、
+  `element` U+2208、`emptyset` U+2205、`asteriskmath`
+  U+2217、`proportional` U+221D、`logicalnot` U+00AC）
+  は入りますが、`exists`／`forall` は入りません。
+- `OS/2` の `ulUnicodeRange` は 0x00000003／0／0／0、
+  `ulCodePageRange` は 0x20000001／0 ですが、`minus`
+  はどちらにも寄与しません。`minus` 単独では
+  0／0／0／0 と0／0、`plus` 単独で 0x1 ビットと
+  コードページ全体、`multiply` 単独で 0x2 ビットと
+  コードページ1、`space`＋`minus` では 0x1 ビット
+  だけでコードページ0です（いずれも実測）。収録範囲の
+  申告には使えません。
+- **`metrics` 省略は非対称な `plusminus` だけ
+  ずれます。** 全て省略しても警告なしで生成され、
+  他の送り幅は再現されますが、`plusminus` は rsb 300
+  が lsb 200 の鏡像でないため1500から1400へ落ちます
+  （実測）。`plusminus` の送り幅4096は `TH202`、
+  1100は `TH201`＋`TH202` でどちらも生成されます
+  （実測）。意図した字幅は明示してください。
+- アンカーは形に合わせます。どの演算子も y = 0 に
+  水平辺が無いため `Baseline` は `plus` でも `minus`
+  でも `TH004`、`plus` では `CapHeight` も `TH004`
+  です（実測）。浮いたインクは `Extremes` と、水平の
+  バーが1本だけある場合の `HorizontalBar.Middle` で
+  拘束します（`plus`／`minus`／`divide` は可）。
+  バーが2本ある `equal` では `HorizontalBar.Middle`
+  が曖昧で `TH067`、バー自体が無い `multiply`／
+  `less` では `TH004` です（実測）。多輪郭グリフ
+  （`divide` 3輪郭、`equal`／`plusminus` 2輪郭）は
+  輪郭ごとにアンカーします。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'plus', 'minus', 'multiply', 'divide', 'equal', 'less', 'greater', 'plusminus', 'space']`、
+cmap は Format 4／12 とも U+0020／U+002B／U+003C／
+U+003D／U+003E／U+00B1／U+00D7／U+00F7／U+2212 の
+9件、外接矩形は `plus` (200, 100, 1200, 1100)、
+`minus` (200, 500, 1200, 700)、`multiply`／`less`／
+`greater` (300, 250, 1100, 950)、`divide`
+(200, 150, 1200, 1050)、`equal` (200, 350, 1200, 850)、
+`plusminus` (200, 200, 1200, 1100)、命令長は `plus`
+37／`minus` 29／`multiply` 14／`divide` 41／`equal`
+18／`less` 14／`greater` 14／`plusminus` 22バイト、
+`hmtx` は (1400, 200)／(1400, 200)／(1400, 300)／
+(1400, 200)／(1400, 200)／(1400, 300)／(1400, 300)／
+(1500, 200)／`space` (512, 0) です。`head` 矩形は
+(100, 0, 1200, 1400)（xMin と yMax は自動 `.notdef`
+由来、他は演算子由来）、`hhea` の ascent／descent
+1400／0、`advanceWidthMax` 1500、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1400／0、
+`usWinAscent`／`usWinDescent` 1400／0で、`sxHeight`
+と `sCapHeight` はどちらも0です。出力に GSUB／GPOS／
+GDEF／COLR／CPAL テーブルはありません。全体
+チェックサムは `0xB1B0AFBA` です。実シェーパでの
+ハイフンマイナスの置換・演算子の間隔・フォールバックと
+ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 

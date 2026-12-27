@@ -48,4 +48,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-arrows.json` | `arrows.tsharp` 用の輪郭 JSON（矢印4種／`space`） |
 | `greek-letters.tsharp` | ギリシャ文字: `Delta`／`Omega`／`mu` がギリシャブロック外（U+2206／U+2126／U+00B5）へ入る名前の罠 |
 | `outline-greek.json` | `greek-letters.tsharp` 用の輪郭 JSON（ギリシャ8種／`space`） |
+| `math-operators.tsharp` | 数学演算子: `minus` が U+002D でなく U+2212 へ入る名前の罠と浮いたインクのアンカー |
+| `outline-math.json` | `math-operators.tsharp` 用の輪郭 JSON（演算子8種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

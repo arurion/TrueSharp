@@ -760,6 +760,73 @@ python3 truesharp.py examples/greek-letters.tsharp \
   ギリシャ本文・語末シグマ・U+2126／U+00B5 の正規化・
   フォールバックとラスタライザでの見え方は未検証です。
 
+### 2.17 数学演算子: `minus` は U+002D でない `math-operators.tsharp`
+
+数学演算子は名前で宣言できますが、`minus` だけ行き先が
+違います。[`examples/math-operators.tsharp`](../examples/math-operators.tsharp)
+は `plus`／`minus`／`multiply`／`divide`／`equal`／
+`less`／`greater`／`plusminus` を輪郭
+（[`examples/outline-math.json`](../examples/outline-math.json)）
+と送り幅（全演算子1400、`plusminus` だけ1500、
+`space` 512）で宣言します。インクは数学軸の周りに
+浮いており（`plus` y = 100〜1100、`minus`
+y = 500〜700、`multiply`／`less`／`greater`
+y = 250〜950、`divide` y = 150〜1050、`equal`
+y = 350〜850、`plusminus` y = 200〜1100）、
+ベースラインに乗るものはありません。
+
+```sh
+python3 truesharp.py examples/math-operators.tsharp \
+  --outline-json examples/outline-math.json \
+  -o math.ttf
+```
+
+- `plus`（U+002B）／`equal`（U+003D）／`less`
+  （U+003C）／`greater`（U+003E）は ASCII、
+  `multiply`（U+00D7）／`divide`（U+00F7）／
+  `plusminus`（U+00B1）は Latin-1 へ入りますが、
+  `minus` は U+2212（MINUS SIGN）で、この例の cmap
+  （Format 4／12 とも9件、読み戻し実測）に U+002D は
+  ありません。字面の `-` は U+002D へ post 名 `-` で
+  入り、`minus` と共存できます（警告なし。実測）。
+  名前と字面が一致する `+`＋`plus`、−＋`minus`、
+  ×＋`multiply`、±＋`plusminus`、`=`＋`equal` の
+  両宣言は `TH040` です（実測）。`minusplus`／
+  `hyphenminus`／`times`／`division`／`uni2212` 等は
+  cmap に入らない死にグリフです（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000003／0／0／0 と
+  `ulCodePageRange` 0x20000001／0 に `minus` は
+  寄与しません。`minus` 単独ではどちらも0で、0x1
+  ビットとコードページ全体は `plus` 単独、0x2 ビット
+  とコードページ1は `multiply` 単独で立ちます
+  （実測）。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `plusminus`（lsb／rsb 200／300）だけ送り幅が1500
+  から1400へ落ちます（実測）。`plusminus` の送り幅
+  4096は `TH202`、1100は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。y = 0 に水平辺が無いため
+  `Baseline` は `plus` でも `minus` でも `TH004`、
+  `plus` では `CapHeight` も `TH004` です（実測）。
+  浮いたインクは `Extremes` と、水平バーが1本だけの
+  `plus`／`minus`／`divide` では `HorizontalBar.Middle`
+  で拘束します。バーが2本の `equal` では曖昧で
+  `TH067`、バーが無い `multiply`／`less` では
+  `TH004` です（実測）。多輪郭グリフは輪郭ごとに
+  アンカーします。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'plus', 'minus', 'multiply', 'divide', 'equal', 'less', 'greater', 'plusminus', 'space']`、
+  `hmtx` は (1400, 200)／(1400, 200)／(1400, 300)／
+  (1400, 200)／(1400, 200)／(1400, 300)／(1400, 300)／
+  (1500, 200)／(512, 0)、命令長は `plus` 37／
+  `minus` 29／`multiply` 14／`divide` 41／`equal`
+  18／`less` 14／`greater` 14／`plusminus` 22バイト、
+  `head` 矩形 (100, 0, 1200, 1400)、`hhea`
+  ascent／descent 1400／0、出力に GSUB／GPOS／GDEF／
+  COLR／CPAL はありません。実シェーパでの
+  ハイフンマイナスの置換・演算子の間隔・フォールバックと
+  ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

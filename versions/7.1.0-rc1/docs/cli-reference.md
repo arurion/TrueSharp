@@ -33,7 +33,10 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   コンテナ、コレクションのいずれにもなりません。終了
   コードは 0 のまま、JSON では `output_warning` と
   `warnings` に入ります。`--check`／`--list-references` は
-  書かないので警告も出ません）。
+  書かないので警告も出ません）。`-o -` も標準出力ではなく
+  カレントディレクトリの `-` という名前のファイルに書き、
+  同様に警告が出ます（意図した場合は `./-` と書けば警告は
+  出ません）。
 - 空ソース・コメントのみ・`prep` のみのソースは成功します
   が、`glyph(...)` 宣言が無い旨の警告が出ます（JSON では
   `warnings`。対象を `[[modify.glyphs]]` のみで指定する
@@ -374,7 +377,7 @@ name = ".notdef"
 | `output` | 出力パス（`--check` 等では出ない場合あり） |
 | `glyphs` | Standalone: 生成グリフ名の配列 |
 | `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`、読み替え提案があれば `glyph_name_suggestions`） |
-| `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合のみ |
+| `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合、または `-o -` で `-` という名前のファイルに書いた場合のみ |
 | `warnings` | CLI 警告の配列（出力名の拡張子、グリフ宣言なし、効いていない設定・オプション。ある場合のみ） |
 | `input_font`／`mode` | Modify: 入力フォントとモード |
 | `glyph_gids`／`target_gids` | Modify: グリフ名→gid、対象 gid 列 |
@@ -432,7 +435,7 @@ CLI 側の問題は終了コード 2 になります。理由は
 | 状況 | 例 |
 |---|---|
 | ソース・入力フォント・輪郭入力・設定ファイルが読めない | パスの誤り（同ディレクトリに近い名前があれば `did you mean ...?` 付き）、権限、UTF-8 でないソース。ディレクトリを指定した場合は「not found」ではなく `is not a file` |
-| 未知のオプション／値の誤り | `--bogus`、`--mode` の列挙値違い（`keep_append` のような近い綴りは `did you mean 'keep-append'?` 付き）、`--selector-band` の負数、大文字小文字を間違えた短縮形（`-Q` → `-q` の提案付き） |
+| 未知のオプション／値の誤り | `--bogus`、`--mode` の列挙値違い（`keep_append` のような近い綴りは `did you mean 'keep-append'?` 付き）、`--selector-band` の負数、大文字小文字を間違えた短縮形（`-Q` → `-q` の提案付き）。値必須オプションの値欠落は値の形を、ファイル必須の場所へのディレクトリ指定はその旨を名指しします |
 | プロファイルとオプションの矛盾 | `--profile standalone` と `--input-font` の併用、`--profile modify` で入力フォントなし、`--outline-json` と `--outline-font` の併用、輪郭入力と Modify の組み合わせ |
 | 標準入力で出力先が無い | `-` に対して `-o` なし（`--check`／`--list-references` を除く） |
 | 出力先が入力と同じパス | ソース／入力フォント／輪郭入力／設定ファイルと同一の `-o` |

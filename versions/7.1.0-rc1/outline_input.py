@@ -115,12 +115,19 @@ def _field_detail(got: set, required: set) -> str:
         # upem for unitsPerEm, points/paths for contours.
         alias = {"upem": "unitsPerEm", "points": "contours",
                  "outline": "contours", "outlines": "contours",
-                 "paths": "contours"}.get(
+                 "paths": "contours",
+                 "on": "onCurve"}.get(
                      key.lower().replace("_", ""))
         if alias in required:
             exact = [alias]
         close = exact[:1] if len(exact) == 1 else \
             difflib.get_close_matches(key, sorted(required), n=1)
+        if norm == "offcurve" and "onCurve" in required:
+            # offCurve is the boolean opposite, not a
+            # spelling of onCurve: suggesting the rename
+            # would flip every point (compiler143).  The
+            # vertex detail names the flipped conversion.
+            close = []
         hint = f" (did you mean {close[0]!r}?)" if close else ""
         parts.append(f"unexpected: {key!r}{hint}")
     return "; " + "; ".join(parts) if parts else ""
@@ -213,10 +220,35 @@ def _vertex_detail(p: dict) -> str | None:
         # vertex did not (compiler142).  A missing field
         # keeps the plain field diff.
         extra = set(p) - {"x", "y", "onCurve"}
+        missing = {"x", "y", "onCurve"} - set(p)
         hint = ("; a vertex holds only x, y, and onCurve -- "
                 "remove the extra field(s)"
-                if extra and not {"x", "y", "onCurve"} - set(p)
-                else "")
+                if extra and not missing else "")
+        if "onCurve" in missing:
+            # Exporter point-kind spellings in place of
+            # onCurve (compiler143): offCurve carries the
+            # opposite boolean, and a type string names
+            # the kind directly.  Naming the conversion
+            # beats the bare field diff, which for
+            # offCurve even suggested the flipping rename.
+            if isinstance(p.get("offCurve"), bool):
+                hint = ("; write \"onCurve\": "
+                        f"{str(not p['offCurve']).lower()} "
+                        "instead of 'offCurve' (the boolean "
+                        "flips)")
+            elif isinstance(p.get("type"), str):
+                kind = p["type"].strip().lower()
+                on = {"line": True, "curve": True,
+                      "qcurve": True, "move": True,
+                      "oncurve": True, "on-curve": True,
+                      "on": True, "offcurve": False,
+                      "off-curve": False,
+                      "off": False}.get(kind)
+                if on is not None:
+                    hint = (f"; a {kind!r} point is "
+                            f"\"onCurve\": "
+                            f"{str(on).lower()} -- write "
+                            "that instead of 'type'")
         return ("fields are " + f"{sorted(p)}"
                 + _field_detail(set(p), {"x", "y", "onCurve"})
                 + hint)

@@ -653,6 +653,68 @@ U+2191、`arrowdown` U+2193。輪郭は
   語末シグマの扱い・U+2126／U+00B5 の正規化・
   フォールバックとラスタライザでの描画は未検証です。
 
+### 数学演算子（−／×／÷）で詰まる
+
+実例は [`../examples/math-operators.tsharp`](../examples/math-operators.tsharp)
+（`plus`／`minus`／`multiply`／`divide`／`equal`／
+`less`／`greater`／`plusminus`。輪郭は
+[`../examples/outline-math.json`](../examples/outline-math.json)）で、
+次を実測しています。
+
+- **`minus` は U+002D へ入りません。** `minus` は
+  U+2212（MINUS SIGN）へバインドされ、cmap
+  （Format 4／12 とも）に U+002D はありません。
+  `plus`（U+002B）／`equal`（U+003D）／`less`
+  （U+003C）／`greater`（U+003E）は ASCII、
+  `multiply`（U+00D7）／`divide`（U+00F7）／
+  `plusminus`（U+00B1）は Latin-1 です。ASCII
+  ハイフンマイナスの本文を出すなら字面の `-` で
+  宣言してください（post 名は `-`）。字面と名前は
+  コードポイントが違うため共存でき（警告なし）、
+  名前と字面が一致する `+`＋`plus`、−＋`minus`、
+  ×＋`multiply`、±＋`plusminus`、`=`＋`equal` の
+  両宣言は `TH040` です。
+- **似た名前は死にグリフです。** `minusplus`／
+  `hyphenminus`／`times`／`division`／`notsign`／
+  `not`／`uni2212`／`uni00D7` は警告なしで生成
+  されても cmap に入らず、`uni2212` は `minus` の
+  隣で共存します。他の演算子名で実測したもの
+  （`notequal` U+2260、`lessequal` U+2264、
+  `greaterequal` U+2265、`approxequal` U+2248、
+  `infinity` U+221E、`radical` U+221A、`summation`
+  U+2211、`product` U+220F、`integral` U+222B、
+  `element` U+2208、`emptyset` U+2205、
+  `asteriskmath` U+2217、`proportional` U+221D、
+  `logicalnot` U+00AC）は入りますが、`exists`／
+  `forall` は入りません。
+- `OS/2` の `ulUnicodeRange` 0x00000003／0／0／0 と
+  `ulCodePageRange` 0x20000001／0 に `minus` は
+  寄与しません。`minus` 単独ではどちらも0で、0x1
+  ビットとコードページ全体は `plus` 単独、0x2
+  ビットとコードページ1は `multiply` 単独で立ち、
+  `space`＋`minus` では 0x1 ビットだけでコード
+  ページ0です。収録範囲の申告には使えません。
+- **`metrics` 省略は非対称な字幅だけずれます。**
+  全省略でも生成され、対称なグリフの送り幅は再現
+  されますが、`plusminus`（lsb／rsb 200／300）は
+  1500から1400へ落ちます。送り幅4096は `TH202`、
+  1100は `TH201`＋`TH202` でどちらも生成されます。
+  字幅は明示してください。
+- アンカーは形で選びます。インクが数学軸の周りに
+  浮き y = 0 に水平辺が無いため、`Baseline` は
+  `plus` でも `minus` でも `TH004`、`plus` では
+  `CapHeight` も `TH004` です。水平バーが1本だけの
+  `plus`／`minus`／`divide` は `HorizontalBar.Middle`
+  が使えますが、バーが2本の `equal` では曖昧で
+  `TH067`、バーが無い `multiply`／`less` では
+  `TH004` です。多輪郭グリフ（`divide` 3輪郭、
+  `equal`／`plusminus` 2輪郭）は輪郭ごとに
+  アンカーしてください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでのハイフンマイナスの
+  置換・演算子の間隔・フォールバックとラスタライザでの
+  描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

@@ -1,0 +1,179 @@
+// Math operators: plus / minus / multiply / divide /
+// equal / less / greater / plusminus.
+//   python3 truesharp.py examples/math-operators.tsharp \
+//     --outline-json examples/outline-math.json \
+//     -o math.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// operator forms.  The ink floats around the math axis:
+// plus y = 100..1100, minus y = 500..700, multiply / less /
+// greater y = 250..950, divide y = 150..1050, equal
+// y = 350..850, plusminus y = 200..1100, and nothing sits
+// on the baseline.  Every operator is advance 1400 except
+// plusminus at 1500 (lsb/rsb 200/300, deliberately
+// asymmetric); space is 512.
+// The trap is minus.  plus binds U+002B, equal U+003D,
+// less U+003C and greater U+003E (ASCII), multiply U+00D7,
+// divide U+00F7 and plusminus U+00B1 (Latin-1), but minus
+// binds U+2212 (MINUS SIGN), not U+002D -- so the cmap of
+// this example contains no U+002D at all (read back), and
+// text typed with an ASCII hyphen-minus will not reach the
+// minus glyph.  The literal '-' binds U+002D with post
+// name '-' and coexists warning-free next to minus
+// (measured), while literal '+', the literal minus sign,
+// 'x'-like multiplication sign, plus-minus sign and '='
+// each duplicate their name binding and stop with TH040
+// (all measured).  The look-alike names minusplus,
+// hyphenminus, times, division, notsign, not, uni2212 and
+// uni00D7 bind nothing, and a uni2212 next to minus
+// coexists warning-free as a dead glyph (all measured).
+// Other operator names measured bind theirs (notequal
+// U+2260, lessequal U+2264, greaterequal U+2265,
+// approxequal U+2248, infinity U+221E, radical U+221A,
+// summation U+2211, product U+220F, integral U+222B,
+// element U+2208, emptyset U+2205, asteriskmath U+2217,
+// proportional U+221D, logicalnot U+00AC), while exists
+// and forall bind nothing.  OS/2 ulUnicodeRange reads
+// back 0x00000003 / 0 / 0 / 0 and ulCodePageRange
+// 0x20000001 / 0, but minus contributes neither: minus
+// alone gives 0 / 0 / 0 / 0 and 0 / 0, plus alone gives
+// the 0x1 bit and the whole 0x20000001, multiply alone
+// gives the 0x2 bit and codepage 1, and space + minus
+// gives only the 0x1 bit with codepage 0 (all measured).
+// Do not rely on the range bits to advertise math
+// coverage.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except plusminus, which
+// drops 1500 -> 1400 because its rsb 300 is not the
+// mirror of its lsb 200 (measured); declare the advance
+// you mean.  plusminus at advance 4096 still builds with
+// warning TH202, at advance 1100 with TH201 + TH202
+// (measured).
+// Anchors follow the geometry.  No operator has a
+// horizontal edge at y = 0, so Baseline is TH004 on plus
+// and on minus, and CapHeight is TH004 on plus (all
+// measured): anchor the floating ink with Extremes and,
+// where a single horizontal bar exists, HorizontalBar.
+// Middle -- plus, minus and divide take it, but equal
+// has two bars and HorizontalBar.Middle there stops with
+// TH067 (ambiguous), while multiply and less have no
+// horizontal bar at all and it is TH004 (all measured).
+// The multi-contour glyphs (divide 3 contours, equal and
+// plusminus 2) anchor each contour separately.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'plus', 'minus', 'multiply', 'divide',
+// 'equal', 'less', 'greater', 'plusminus', 'space'], cmap
+// Format 4 and 12 both bind U+0020, U+002B, U+003C,
+// U+003D, U+003E, U+00B1, U+00D7, U+00F7 and U+2212
+// (9 entries), bboxes (200, 100, 1200, 1100) plus,
+// (200, 500, 1200, 700) minus, (300, 250, 1100, 950)
+// multiply / less / greater, (200, 150, 1200, 1050)
+// divide, (200, 350, 1200, 850) equal, (200, 200, 1200,
+// 1100) plusminus, instruction lengths plus 37, minus 29,
+// multiply 14, divide 41, equal 18, less 14, greater 14,
+// plusminus 22 bytes, hmtx (1400, 200) / (1400, 200) /
+// (1400, 300) / (1400, 200) / (1400, 200) / (1400, 300) /
+// (1400, 300) / (1500, 200) / space (512, 0), head bbox
+// (100, 0, 1200, 1400) -- xMin and yMax from the automatic
+// .notdef, the rest from the operators -- hhea
+// ascent/descent 1400/0 and advanceWidthMax 1500, OS/2
+// sTypoAscender/Descender 1400/0, usWinAscent/usWinDescent
+// 1400/0, sxHeight and sCapHeight both 0.  The output has
+// no GSUB, GPOS, GDEF, COLR or CPAL table.  Overall
+// checksum 0xB1B0AFBA.
+// Shaping in a real text engine (whether hyphen-minus
+// text is ever substituted with U+2212, operator spacing,
+// fallback) and rendering in a rasterizer were not
+// verified.
+metrics("plus") {
+  advance = 1400.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("minus") {
+  advance = 1400.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("multiply") {
+  advance = 1400.funits;
+  lsb = 300.funits;
+  rsb = 300.funits;
+}
+metrics("divide") {
+  advance = 1400.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("equal") {
+  advance = 1400.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("less") {
+  advance = 1400.funits;
+  lsb = 300.funits;
+  rsb = 300.funits;
+}
+metrics("greater") {
+  advance = 1400.funits;
+  lsb = 300.funits;
+  rsb = 300.funits;
+}
+metrics("plusminus") {
+  advance = 1500.funits;
+  lsb = 200.funits;
+  rsb = 300.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("plus") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("minus") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+}
+glyph("multiply") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("divide") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[2].Extremes.Left.AlignToGrid();
+  Contour[2].Extremes.Bottom.AlignToGrid();
+}
+glyph("equal") {
+  // Two bars: HorizontalBar.Middle is ambiguous (TH067),
+  // so each contour is anchored on its own.
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+}
+glyph("less") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("greater") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("plusminus") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+}
+glyph("space") {}
