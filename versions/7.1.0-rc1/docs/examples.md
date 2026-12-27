@@ -36,6 +36,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/explicit-points.tsharp`](../examples/explicit-points.tsharp) | Standalone ソース | `Contour[i].Extremes`／`unsafe(RawPoints)` の明示指定 |
 | [`../examples/compose-acute.tsharp`](../examples/compose-acute.tsharp) | Standalone ソース | `compose` による複合グリフと cmap バインド |
 | [`../examples/outline-compose.json`](../examples/outline-compose.json) | 輪郭 JSON | `compose-acute.tsharp` の成分輪郭（`A`／`acute`／`space`） |
+| [`../examples/round-O.tsharp`](../examples/round-O.tsharp) | Standalone ソース | 曲線字形のオーバーシュート／カウンターと `Extremes` 拘束 |
+| [`../examples/outline-O.json`](../examples/outline-O.json) | 輪郭 JSON | `round-O.tsharp` の曲線輪郭（`O`／`space`、off-curve 頂点含む） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -295,6 +297,49 @@ List の名前）はコードポイントへバインドされますが、
 フォントの既存成分列（名前とオフセット）と一致する場合
 だけ受理されます（不一致は `TH073`。DejaVu Sans の
 `Aacute` で実測）。
+
+## round-O.tsharp と outline-O.json
+
+```sh
+python3 truesharp.py examples/round-O.tsharp \
+  --outline-json examples/outline-O.json -o O.ttf
+```
+
+既存例が直線字形（`H`／`A`）中心なのに対し、こちらは
+曲線字形の例です。`outline-O.json` の `O` は外形と
+カウンター（内側の穴）の2輪郭・各12頂点で、極値の
+on-curve 頂点の間に off-curve 制御点を置いた二次ベジェ
+輪郭です。外形は x = 100〜1300、y = −25〜1425 で、
+丸字形らしくベースライン（0）と平らな大文字高（1400）を
+上下とも25 funits オーバーシュートしています。
+
+この形では `Baseline`／`CapHeight` がそのまま使えません
+（実測）。`Baseline` の帯域は 0±20 で、最も近い水平候補辺の
+平均Yは −25（帯域下限より5下）のため `TH004` です。
+`CapHeight` も、ymax 1400 の `H` を宣言した状態では帯域
+1400±20 に対して上端1425が5上に出て `TH004` です
+（診断の `実測:` 行に帯域と最近辺が出ます）。そこで例では
+各輪郭の極値頂点を `Contour[i].Extremes.*` で直接拘束します。
+
+拘束は輪郭ごとに両軸必要です。外形（輪郭0）だけ拘束して
+カウンター（輪郭1）を放置すると `TH002` で止まります
+（実測）。各輪郭へ `Left` と `Bottom` を付けるだけでも
+コンパイルは通りますが（実測）、例では上下左右すべての
+極値を `AlignToGrid()` し、オーバーシュート頂点自体も
+グリッドへ合わせる形にしています。`Extremes` は単一頂点の
+指定でステム対ではないため、幅拘束の意味論は持ちません。
+なおこの輪郭では `VerticalPair.Leftmost` も抽出できて
+コンパイルが通りましたが（実測）、カウンター側の拘束は
+別途必要であり、例では決定的な極値指定に統一しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'O', 'space']`、`O` は2輪郭・24頂点
+（輪郭終端は `[11, 23]`）、外接矩形は (100, −25, 1300, 1425)、
+グリフ命令列は34バイト、`hmtx` は `O = (1400, 100)`、
+`space = (512, 0)`、cmap は Format 4／12 とも
+`U+0020 → space` と `U+004F → O`、全体チェックサムは
+`0xB1B0AFBA` です。ラスタライザでの描画（小サイズでの
+見え方）は未検証です。
 
 ## truesharp.toml.example
 

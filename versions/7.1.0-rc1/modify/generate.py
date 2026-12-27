@@ -522,11 +522,14 @@ def _check_outline_maxp_overflow(font) -> None:
     glyphs = font["glyf"].glyphs
     cap = 65536
     base_cache: dict[str, tuple] = {}
+    base_glyphs_get = glyphs.get if type(glyphs) is dict else None
 
     def base(name):
-        if name in base_cache:
-            return base_cache[name]
-        glyph = glyphs.get(name)
+        info = base_cache.get(name)
+        if info is not None:
+            return info
+        glyph = base_glyphs_get(name) \
+            if base_glyphs_get is not None else glyphs.get(name)
         info = ("unknown", 0, 0, None)
         if glyph is not None:
             raw = glyph.__dict__.get("data")
@@ -657,44 +660,56 @@ def _check_outline_maxp_overflow(font) -> None:
 
     # compiler131 系統C (性能、結果不変): 超過判定を展開し、
     # base の保持命中は呼出なしで読む。欄の優先順は従来どおり。
+    # compiler133 系統C: 単純・空・不明の生グリフはその場で
+    # 判定する (情報の保持は従来どおり行い、後段の複合参照
+    # でも同じ情報を使う。保持済みの情報がある場合はそれを
+    # 優先する)。
     glyphs_get = glyphs.get if type(glyphs) is dict else None
-    for name in order:
-        info = base_cache.get(name)
+    if glyphs_get is not None and type(order) in (list, tuple):
+        pairs = zip(order, map(glyphs_get, order),
+                    map(base_cache.get, order))
+    else:
+        pairs = ((name, None, base_cache.get(name))
+                 for name in order)
+    for name, glyph, info in pairs:
         if info is None:
-            # compiler132 系統C: 単純・空の生グリフ (通常形) は
-            # base 呼出なしに数える。複合・展開済み・壊れた形は
-            # 従来の base へ戻す (modify_proto 側と同形)。
-            glyph = glyphs_get(name) if glyphs_get is not None \
-                else None
             glyph_dict = getattr(glyph, "__dict__", None) \
                 if glyph is not None else None
             raw = glyph_dict.get("data") \
                 if type(glyph_dict) is dict else None
             if type(raw) is bytes:
-                if not raw:
-                    info = ("empty", 0, 0, None)
-                elif len(raw) < 10:
-                    info = ("unknown", 0, 0, None)
-                else:
-                    n_contours = (raw[0] << 8) | raw[1]
-                    if n_contours == 0:
-                        info = ("empty", 0, 0, None)
-                    elif n_contours < 32768:
-                        if 10 + 2 * n_contours <= len(raw):
-                            last = (raw[8 + 2 * n_contours] << 8) \
-                                | raw[9 + 2 * n_contours]
-                            info = ("simple", last + 1,
-                                    n_contours, None)
-                        else:
-                            info = ("unknown", 0, 0, None)
-                if info is not None:
-                    base_cache[name] = info
-            if info is None:
-                info = base(name)
+                if len(raw) < 10:
+                    base_cache[name] = (
+                        "empty" if not raw else "unknown",
+                        0, 0, None)
+                    continue    # 空・不明は数えない
+                n_contours = (raw[0] << 8) | raw[1]
+                if n_contours == 0:
+                    base_cache[name] = ("empty", 0, 0, None)
+                    continue
+                if n_contours < 32768:
+                    if 10 + 2 * n_contours > len(raw):
+                        base_cache[name] = (
+                            "unknown", 0, 0, None)
+                        continue    # 切断形は不明として数えない
+                    points = ((raw[8 + 2 * n_contours] << 8)
+                              | raw[9 + 2 * n_contours]) + 1
+                    base_cache[name] = (
+                        "simple", points, n_contours, None)
+                    if points > 65535:
+                        raise GenerateError(
+                            "TH063",
+                            f"グリフ {name!r} の実態 maxPoints が "
+                            "uint16 上限 65535 を超える")
+                    if n_contours > 65535:
+                        raise GenerateError(
+                            "TH063",
+                            f"グリフ {name!r} の実態 maxContours が "
+                            "uint16 上限 65535 を超える")
+                    continue
+            info = base(name)
         kind, points, contours, comps = info
         if kind == "simple":
-            # compiler132: 値タプルと内側ループを作らず判定する
-            # (欄の優先順は従来どおり)。
             if points > 65535:
                 raise GenerateError(
                     "TH063",
@@ -707,7 +722,29 @@ def _check_outline_maxp_overflow(font) -> None:
                     "uint16 上限 65535 を超える")
             continue
         elif kind == "composite":
-            result = flatten(name)
+            # compiler133 系統C: modify_proto 側と同形の直接計算
+            # (構成先が複合を含む形は従来の flatten へ戻す)。
+            if name in flat:
+                result = flat[name]
+            else:
+                direct_points = direct_contours = 0
+                result = None
+                for comp in comps:
+                    ckind, cpoints, ccontours, _ccomps = base(comp)
+                    if ckind == "simple" or ckind == "empty":
+                        direct_points = min(
+                            65536, direct_points + cpoints)
+                        direct_contours = min(
+                            65536, direct_contours + ccontours)
+                    elif ckind == "composite":
+                        result = flatten(name)
+                        break
+                    else:
+                        flat[name] = None
+                        break
+                else:
+                    result = (direct_points, direct_contours, 1)
+                    flat[name] = result
             values = (("maxCompositePoints",
                        result[0] if result else 0),
                       ("maxCompositeContours",

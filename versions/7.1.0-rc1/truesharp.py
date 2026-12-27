@@ -445,6 +445,213 @@ def _band_diagnostic(src: str, pos, profile: str,
         return None
 
 
+def _parse_glyphs(src: str):
+    """[(name, body_tokens, decl_pos), ...] or None.
+
+    Presentation-layer re-parse for diagnostic notes (the
+    same route _band_diagnostic uses); any failure returns
+    None and the diagnostic is shown without a note.
+    """
+    try:
+        for p in (str(ROOT), str(PATCHED)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import fullpath
+        raw = src.encode("utf-8", "surrogatepass")
+        lexed = fullpath.refparser.lex(raw)
+        if lexed.errors:
+            return None
+        bad, grammar = fullpath.validate_grammar(lexed.tokens)
+        if bad is not None:
+            return None
+        comp = fullpath.Compiler(src)
+        if not comp.parse(grammar.toks):
+            return None
+        return [(name, body, decl_pos)
+                for name, body, _text, decl_pos in comp.glyphs]
+    except Exception:
+        return None
+
+
+def _glyph_at(glyphs, pos):
+    """Glyph declaration containing byte offset pos, or None."""
+    if not isinstance(pos, int) or pos < 0:
+        return None
+    found = None
+    for glyph in glyphs:
+        if glyph[2] <= pos:
+            found = glyph
+        else:
+            break
+    return found
+
+
+def _axis_shift_selector(body) -> str | None:
+    """Baseline/CapHeight whose ShiftX is used in body, or None.
+
+    Direct (Baseline.ShiftX) and one-step alias
+    (val b = Baseline; b.ShiftX) forms.
+    """
+    texts = [t.text for t in body]
+    aliases = {}
+    for i in range(len(texts) - 3):
+        if texts[i] == "val" and texts[i + 2] == "=" and \
+                texts[i + 3] in ("Baseline", "CapHeight"):
+            aliases[texts[i + 1]] = texts[i + 3]
+    for i in range(len(texts) - 2):
+        if texts[i + 1] == "." and texts[i + 2] == "ShiftX":
+            if texts[i] in ("Baseline", "CapHeight"):
+                return texts[i]
+            if texts[i] in aliases:
+                return aliases[texts[i]]
+    return None
+
+
+def _th002_note(src: str, pos, profile: str,
+                has_outline: bool) -> str | None:
+    """Why a TH002 is TH002, for the two confusing shapes.
+
+    compiler132 handoffs, both kept as TH002 (no diagnostic
+    code or semantics change; this is a presentation note):
+
+    - Baseline.ShiftX: Baseline/CapHeight are horizontal
+      (Y-axis) edges, and ShiftX displaces points in X -- it
+      is a valid operation (with a Y anchor elsewhere it
+      compiles), but it is not itself a Y anchor, so the
+      unresolved axis is reported as TH002 rather than the
+      axis-mismatch TH014 that e.g. HorizontalBar.ShiftX
+      gets.  Reclassifying it would break the compiling
+      form, so the note explains the distinction instead.
+    - Standalone glyph("space") { compute { ... } } (or an
+      empty body) without outline input: the placeholder
+      contour means the glyph is not contour-less, so it is
+      TH002 (unanchored), not TH069 (empty-glyph side
+      effect, which the same source gets in Modify or with
+      an explicit "contours": [] outline item).
+    """
+    glyphs = _parse_glyphs(src)
+    if not glyphs:
+        return None
+    glyph = _glyph_at(glyphs, pos)
+    candidates = [glyph] if glyph is not None else glyphs
+    for name, body, _decl in candidates:
+        selector = _axis_shift_selector(body)
+        if selector is not None:
+            return (f"{selector} は水平辺（Y軸）のセレクタです。"
+                    "ShiftX は対象点をX方向へ変位させる操作で、"
+                    "Y軸アンカーにはなりません（ShiftY／"
+                    "AlignToGrid はなります）。軸不整合の TH014 "
+                    "ではなく未拘束の TH002 になるのはこのため"
+                    f"です。{selector} 自体を動かす意図なら "
+                    "ShiftY、点を横へずらす意図なら ShiftX の"
+                    f"まま {selector}.AlignToGrid() 等のY拘束も"
+                    "追加してください。")
+    if glyph is None and len(glyphs) != 1:
+        return None
+    name, body, _decl = candidates[0]
+    texts = [t.text for t in body]
+    geo_ops = {"AlignToGrid", "ShiftX", "ShiftY", "ConstrainTo",
+               "InterpolateBetween", "raw_pt", "compose"}
+    if geo_ops & set(texts):
+        return None
+    if "compute" in texts:
+        if profile == "standalone" and not has_outline:
+            return (f"glyph {name!r} は compute のみで幾何拘束が"
+                    "ありません。輪郭入力なしの Standalone では"
+                    "このグリフにもプレースホルダ輪郭があるため、"
+                    "輪郭数0グリフの TH069 ではなく未拘束の "
+                    "TH002 になります。空白グリフとして扱うなら"
+                    "輪郭入力で \"contours\": [] を与えて compute "
+                    "を外す（輪郭数0では compute は TH069 です）"
+                    "か、compute を輪郭のあるグリフ／prep へ移し"
+                    "てください。プレースホルダのまま通すなら"
+                    "幾何アンカーの追加か unsafe(IgnoreDof) です。")
+        return (f"glyph {name!r} は compute のみで幾何拘束が"
+                "ありません。compute は命令列を生成しますが"
+                "幾何アンカーにはならないため TH002 です。"
+                "AlignToGrid 等の拘束を追加するか、意図的に"
+                "未拘束でよい場合は unsafe(IgnoreDof) で明示"
+                "してください。")
+    if not texts:
+        if profile == "standalone" and not has_outline:
+            return (f"glyph {name!r} の本体が空です。輪郭入力"
+                    "なしの Standalone ではプレースホルダ輪郭が"
+                    "あるため、空白グリフとして素通りせず未拘束の "
+                    "TH002 になります。空白グリフなら輪郭入力で "
+                    "\"contours\": [] を与えてください。")
+        return (f"glyph {name!r} の本体が空で、幾何拘束が"
+                "ありません。輪郭のあるグリフは空宣言でも"
+                "両軸アンカーが要ります（輪郭数0のグリフは"
+                "例外です）。")
+    return None
+
+
+def _band_diagnostic_fallback(src: str, msg: str, profile: str,
+                              outline_contours, input_font,
+                              selector_band_arg, pos=None):
+    """Band note for a TH004 whose position names no selector.
+
+    Generation-stage Modify TH004s (\"セレクタ未定義:
+    Baseline\" etc.) carry no source position, so the
+    position-based _band_diagnostic cannot attach the
+    measured band (compiler132 handoff).  This scans the
+    declared glyphs for Baseline/CapHeight uses (direct or
+    one-step alias), re-derives the band for each through
+    _band_diagnostic itself (which stays silent unless that
+    band is actually empty), and attaches the note only when
+    exactly one (selector, glyph) candidate remains -- a
+    selector named in msg, or the glyph containing pos when
+    pos is known, narrows the scan first.  Ambiguous or
+    band-nonempty cases stay silent, as before.
+    """
+    try:
+        glyphs = _parse_glyphs(src)
+        if not glyphs:
+            return None
+        named = [name for name in ("Baseline", "CapHeight")
+                 if name in (msg or "")]
+        at = _glyph_at(glyphs, pos)
+        found = {}
+        for name, body, _decl in glyphs:
+            if at is not None and name != at[0]:
+                continue
+            texts = [t.text for t in body]
+            aliases = {}
+            for i in range(len(texts) - 3):
+                if texts[i] == "val" and texts[i + 2] == "=" and \
+                        texts[i + 3] in ("Baseline", "CapHeight"):
+                    aliases[texts[i + 1]] = texts[i + 3]
+            for i, tok in enumerate(body):
+                selector = None
+                if tok.text in ("Baseline", "CapHeight"):
+                    # A use (Baseline.<method>) or an alias
+                    # definition whose alias is used; a bare
+                    # mention must not claim the diagnostic.
+                    if i + 1 < len(texts) and texts[i + 1] == ".":
+                        selector = tok.text
+                    elif i >= 2 and texts[i - 1] == "=" and \
+                            texts[i - 2] in aliases and \
+                            any(texts[j] == texts[i - 2] and
+                                j + 1 < len(texts) and
+                                texts[j + 1] == "."
+                                for j in range(len(texts))):
+                        selector = tok.text
+                if selector is None or \
+                        (named and selector not in named):
+                    continue
+                band = _band_diagnostic(
+                    src, tok.pos, profile, outline_contours,
+                    input_font, selector_band_arg)
+                if band is not None:
+                    found[(band[1]["selector"],
+                           band[1]["glyph"])] = band
+        if len(found) == 1:
+            return next(iter(found.values()))
+        return None
+    except Exception:
+        return None
+
+
 def _name_list(names, field: str, cap: int = 10) -> str:
     shown = ", ".join(names[:cap])
     if len(names) > cap:
@@ -482,29 +689,42 @@ def _outline_note_lines(summary: dict) -> list[str]:
 
 
 def _output_warning(out_path) -> str | None:
-    """Warning for a .otf output name, or None.
+    """Warning for a misleading font-container output name.
 
     TrueSharp always writes TrueType (glyf) bytes; an .otf
     name silently implied CFF-flavoured OpenType to every
-    downstream tool (compiler131 real-use).  The bytes, the
-    exit code (0), and the file itself are unchanged -- only
-    the silence ends.  Other extensions keep their existing
-    unchecked behavior.
+    downstream tool (compiler131 real-use), and .woff/.woff2/
+    .ttc/.otc names likewise imply a container/collection
+    TrueSharp does not write (compiler132 handoff).  The
+    bytes, the exit code (0), and the file itself are
+    unchanged -- only the silence ends.  Other extensions
+    keep their existing unchecked behavior.
     """
-    if out_path is not None and \
-            Path(out_path).suffix.lower() == ".otf":
-        return (f"output path {out_path} ends in .otf, but "
-                "TrueSharp writes TrueType (glyf) bytes, not "
-                "CFF-flavoured OpenType; the file is a TrueType "
-                "font under an .otf name (rename to .ttf unless "
-                "the .otf name is intentional)")
-    return None
+    if out_path is None:
+        return None
+    suffix = Path(out_path).suffix.lower()
+    implied = {
+        ".otf": "CFF-flavoured OpenType",
+        ".woff": "a WOFF container",
+        ".woff2": "a WOFF2 container",
+        ".ttc": "a TrueType Collection",
+        ".otc": "an OpenType Collection",
+    }.get(suffix)
+    if implied is None:
+        return None
+    article = "an" if suffix in (".otf", ".otc") else "a"
+    return (f"output path {out_path} ends in {suffix}, but "
+            "TrueSharp writes TrueType (glyf) bytes, not "
+            f"{implied}; the file is a TrueType "
+            f"font under {article} {suffix} name (rename to .ttf "
+            f"unless the {suffix} name is intentional)")
 
 
 def _explain(catalog, code: str, line_text: str = "",
              detail: str = "", references=None,
              target_gids=None, column=None, source: str = "",
-             line=None, band_text: str = "") -> list[str]:
+             line=None, band_text: str = "",
+             note_text: str = "") -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -523,6 +743,8 @@ def _explain(catalog, code: str, line_text: str = "",
         lines.append(f"  具体策: {ctx}")
     if band_text:
         lines.append(f"  実測: {band_text}")
+    if note_text:
+        lines.append(f"  注記: {note_text}")
     return lines
 
 
@@ -530,7 +752,7 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line=None, column=None, detail=None,
                 line_text: str = "", references=None,
                 target_gids=None, source: str = "",
-                band_note=None) -> dict:
+                band_note=None, note_text: str = "") -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -566,6 +788,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
         entry["context_hint"] = ctx
     if band_note:
         entry["selector_band"] = band_note
+    if note_text:
+        entry["cli_note"] = note_text
     return entry
 
 
@@ -605,7 +829,7 @@ def _caret_line(text: str, col: int) -> str:
 
 
 def _format_diag(src_name: str, src: str, d, catalog,
-                 band_text: str = "") -> str:
+                 band_text: str = "", note_text: str = "") -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
     label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
     line, col, text = _line_col(src, getattr(d, "pos", 0) or 0)
@@ -614,7 +838,8 @@ def _format_diag(src_name: str, src: str, d, catalog,
         out.append(f"  {text.rstrip()}")
         out.append(_caret_line(text, col))
     out.extend(_explain(catalog, d.code, text, column=col,
-                        source=src, line=line, band_text=band_text))
+                        source=src, line=line, band_text=band_text,
+                        note_text=note_text))
     return "\n".join(out)
 
 
@@ -995,8 +1220,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("source", help="TrueSharp source file (.tsharp or .trs), or - for stdin")
     p.add_argument("-o", "--output",
                    help="output .ttf (default: <source-stem>.ttf; "
-                        "required when source is -; a .otf name "
-                        "still gets TrueType bytes and warns)")
+                        "required when source is -; a .otf/.woff/"
+                        ".woff2/.ttc/.otc name still gets TrueType "
+                        "bytes and warns)")
     # default=None marks "not given on CLI" so config values can
     # fill in; built-in defaults are applied after config merging.
     p.add_argument("--config", metavar="PATH",
@@ -1131,6 +1357,9 @@ def main(argv: list[str] | None = None) -> int:
                     args.format = "json"
                 return usage_error(str(e))
             summary["config"] = _summary_path(cfg_path)
+    explicit_standalone = args.profile == "standalone" or (
+        args.profile is None
+        and cfg["top"].get("profile") == "standalone")
     profile, components, config_glyphs = cli_config.merge(args, cfg, cli_format)
     if args.selector_band is False:  # --selector-band none
         args.selector_band = None
@@ -1162,6 +1391,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_references and profile != "modify":
         return usage_error("--list-references requires the modify "
                            "profile (--input-font FONT)")
+    # Config settings that cannot take effect under the
+    # effective profile (compiler133): warn, never reject.
+    # JSON carries them as summary["warnings"]; text prints
+    # them on stderr (not suppressed by --quiet, like the
+    # output-extension warning).  Normal runs gain neither.
+    cli_warnings = cli_config.inert_config_warnings(
+        cfg, profile, explicit_standalone)
+    if cli_warnings:
+        summary["warnings"] = list(cli_warnings)
+        if args.format == "text":
+            for warning in cli_warnings:
+                print(f"truesharp: warning: {warning}",
+                      file=sys.stderr)
     if args.list_references:
         summary["references"] = []
         summary["reference_count"] = 0
@@ -1244,16 +1486,25 @@ def main(argv: list[str] | None = None) -> int:
                 band = _band_diagnostic(
                     src, d.pos, profile, contours, None, None) \
                     if d.code == "TH004" else None
+                if d.code == "TH004" and band is None:
+                    band = _band_diagnostic_fallback(
+                        src, "", profile, contours, None, None,
+                        pos=d.pos)
+                note = _th002_note(
+                    src, d.pos, profile, bool(outline_path)) \
+                    if d.code == "TH002" else None
                 summary["diagnostics"].append(_diag_entry(
                     catalog, d.code,
                     "warning" if d.is_warning else "error",
                     phase=d.phase, line=line, column=col,
                     line_text=_txt, source=src,
-                    band_note=band[1] if band else None))
+                    band_note=band[1] if band else None,
+                    note_text=note or ""))
                 if args.format == "text":
                     print(_format_diag(
                         src_name, src, d, catalog,
-                        band_text=band[0] if band else ""),
+                        band_text=band[0] if band else "",
+                        note_text=note or ""),
                         file=sys.stderr)
             if not result.ok:
                 if args.format == "text":
@@ -1360,11 +1611,23 @@ def main(argv: list[str] | None = None) -> int:
                 args.selector_band) \
                 if code == "TH004" and profile == "modify" \
                 and diag_pos is not None else None
+            if code == "TH004" and profile == "modify" \
+                    and band is None:
+                # Positionless generation-stage TH004 (or a
+                # position that names no selector): attach the
+                # measured band only when one candidate is
+                # unambiguous (see _band_diagnostic_fallback).
+                band = _band_diagnostic_fallback(
+                    src, msg, profile, None, args.input_font,
+                    args.selector_band, pos=diag_pos)
+            note = _th002_note(src, diag_pos, profile, False) \
+                if code == "TH002" else None
             summary["diagnostics"].append(_diag_entry(
                 catalog, code, "error", line=diag_line,
                 column=diag_col, detail=msg, line_text=diag_text,
                 references=references, target_gids=target_gids,
-                source=src, band_note=band[1] if band else None))
+                source=src, band_note=band[1] if band else None,
+                note_text=note or ""))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)
@@ -1403,7 +1666,8 @@ def main(argv: list[str] | None = None) -> int:
                                         column=diag_col,
                                         source=src, line=diag_line,
                                         band_text=band[0]
-                                        if band else "")),
+                                        if band else "",
+                                        note_text=note or "")),
                         file=sys.stderr)
                 else:
                     print("\n".join(
@@ -1411,7 +1675,9 @@ def main(argv: list[str] | None = None) -> int:
                         + _explain(catalog, code, detail=msg,
                                    references=references,
                                    target_gids=target_gids,
-                                   source=src)),
+                                   source=src,
+                                   band_text=band[0] if band else "",
+                                   note_text=note or "")),
                         file=sys.stderr)
                 for note in _outline_note_lines(summary):
                     print(note, file=sys.stderr)
@@ -1470,14 +1736,37 @@ def main(argv: list[str] | None = None) -> int:
         return emit(3)
 
     summary["ok"] = True
-    # .otf name, TrueType bytes: warn once the file is actually
-    # written (out_path is None under --check/--list-references,
-    # which write nothing and stay silent).  Exit code and bytes
-    # are unchanged; JSON carries the same text as
-    # output_warning instead of a fabricated diagnostic code.
+    # No glyph declaration at all (empty / comment-only /
+    # prep-only source) used to succeed in silence, so a wrong
+    # or truncated source file was indistinguishable from an
+    # intentional prep-only run (compiler132 handoff).  Warn
+    # on success only; a Modify run whose targets come from
+    # [[modify.glyphs]] config entries is intentional and
+    # stays silent.  Exit code and bytes are unchanged.
+    no_glyph = not summary.get("glyphs") if \
+        profile == "standalone" else (
+            not summary.get("glyph_gids")
+            and not summary.get("target_gids"))
+    if no_glyph:
+        warning = ("source declares no glyph(...), so no glyph "
+                   "instructions were added or replaced; check "
+                   "for an empty or wrong source file "
+                   "(prep/fpgm/tape declarations, if any, "
+                   "still apply)")
+        summary.setdefault("warnings", []).append(warning)
+        if args.format == "text":
+            print(f"truesharp: warning: {warning}",
+                  file=sys.stderr)
+    # Misleading container name (.otf/.woff/.woff2/.ttc/.otc),
+    # TrueType bytes: warn once the file is actually written
+    # (out_path is None under --check/--list-references, which
+    # write nothing and stay silent).  Exit code and bytes are
+    # unchanged; JSON carries the same text as output_warning
+    # (and in warnings) instead of a fabricated diagnostic.
     output_warning = _output_warning(out_path)
     if output_warning:
         summary["output_warning"] = output_warning
+        summary.setdefault("warnings", []).append(output_warning)
         if args.format == "text":
             print(f"truesharp: warning: {output_warning}",
                   file=sys.stderr)

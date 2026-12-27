@@ -256,6 +256,51 @@ def contextual_hint(code: str, line_text: str = "",
                         text)
     words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text)
     if code in ("TH004", "TH014", "TH059", "TH067"):
+        if code == "TH014":
+            # Extremes.Leftmost: Leftmost is a VerticalPair member,
+            # so the did-you-mean below saw a known name and said
+            # nothing (compiler133 real-use).  Extremes names the
+            # four sides directly.
+            m = re.search(r"\.Extremes\.(Leftmost|Rightmost|"
+                          r"Topmost|Bottommost)\b", text)
+            if m:
+                side = m.group(1)[:-4]
+                return (f"Extremes の辺は Left/Right/Top/Bottom "
+                        f"です。`Extremes.{m.group(1)}` ではなく "
+                        f"`Extremes.{side}` と書いてください"
+                        "（Leftmost/Rightmost は VerticalPair 側の"
+                        "名前です）。")
+            # Shifting a stem edge needs .Inner: the pair itself
+            # is not a point (compiler133 real-use).
+            m = re.search(r"\b(VerticalPair\.(?:Leftmost|Rightmost)"
+                          r"|HorizontalBar\.Middle)"
+                          r"\.(ShiftX|ShiftY|Shift)\b", text)
+            if m:
+                return (f"`{m.group(1)}` 自体は点ではないため "
+                        f"{m.group(2)} できません。内側の辺を動かす"
+                        f"なら `{m.group(1)}.Inner.{m.group(2)}"
+                        "(...)` と書いてください。")
+            m = re.search(r"\bHorizontalBar\.(Top|Bottom|Left|"
+                          r"Right)\b", text)
+            if m:
+                return ("HorizontalBar のメンバーは Middle です"
+                        f"（`HorizontalBar.{m.group(1)}` は"
+                        "ありません）。上端・下端そのものを拘束"
+                        "するなら Contour[i].Extremes.Top / "
+                        ".Bottom を使ってください。")
+        if code == "TH059":
+            # Unit-suffix slips on a numeric literal: 180.funit /
+            # 180.pt / 1.pixels (compiler133 real-use).  The
+            # diagnostic points at the number, and the generic
+            # hint never names the two real suffixes.
+            m = re.search(r"\b\d+(?:\.\d+)?\."
+                          r"(funit|pt|pixel|pixels|em|units|unit)\b",
+                          text)
+            if m:
+                return (f"単位サフィックス `.{m.group(1)}` は"
+                        "ありません。フォント単位は `.funits`"
+                        "（例: 180.funits）、ピクセルは `.px`"
+                        "（例: 0.5.px）です。")
         for c in chain:
             parts = c.split(".")
             fix = _close(parts[0], _SELECTOR_HEADS)
@@ -299,6 +344,74 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{m.group(1)}` は言語の予約語で、関数・変数・"
                     "tape の名前には使えません。別名にしてください。")
         word = _word_at(text, column)
+        at = text[column - 1:] if column else ""
+        before = text[:column - 1] if column else ""
+        # Habits from other languages, batch 2 (compiler133
+        # real-use): each was a bare generic TH001 at a position
+        # that does not name the actual problem.
+        # elif is reported at the "{" after its condition (it
+        # parses as a call until then), so look behind the column.
+        if word == "elif" or re.search(r"\belif\b", before):
+            return ("`elif` はありません。`else if (...) { ... }` "
+                    "と書いてください。")
+        if at.startswith("#"):
+            return ("`#` コメントはありません。行コメントは "
+                    "`//`、ブロックコメントは `/* ... */` です。")
+        if at.startswith("?"):
+            return ("三項演算子 `? :` はありません。if/else で"
+                    "分岐して代入してください。")
+        if at.startswith("**") or (at.startswith("*") and
+                                   before.rstrip().endswith("*")):
+            return ("累乗演算子 `**` はありません。乗算を繰り返す"
+                    "か、ループで累乗してください。")
+        if re.match(r"\d[\d_]*_", at):
+            return ("数値リテラルに `_` 区切りは使えません。"
+                    "区切りなしで書いてください（例: 1000）。")
+        if word == "fn" and "fpgm" not in before:
+            return ("関数定義は fpgm ブロックの中だけです"
+                    "（トップレベルや prep 内には書けません）。"
+                    "fpgm { fn 名前(...) -> 型 { ... } } の形に"
+                    "移してください。")
+        if word in ("int", "px", "funits", "bool") and \
+                at[len(word):].lstrip().startswith("("):
+            return (f"`{word}(...)` 形式の変換はありません。"
+                    f"`cast<{word}>(...)` と書いてください。")
+        if re.search(r"\bglyph\s*\($", before.rstrip()) and word:
+            return ("グリフ名は文字列で書きます"
+                    f"（例: glyph(\"{word}\")）。")
+        if re.search(r"\bglyph\s*$", before) and \
+                at.startswith('"'):
+            return ("グリフ宣言は glyph(\"名前\") { ... } の形"
+                    "です（名前を括弧で囲んでください）。")
+        if at.startswith(":") and re.search(
+                r"\b(?:advance|lsb|rsb)\s*$", before):
+            return ("metrics のプロパティは `advance = "
+                    "1400.funits;` のように `=` で代入します"
+                    "（`:` ではありません）。")
+        if at.startswith("=") and not at.startswith("==") and \
+                "pair(" in before:
+            return ("kerning ペアは pair(\"H\", \"H\") => "
+                    "-40.funits; の形です（`=` ではなく `=>`）。")
+        if at.startswith('"') and before.rstrip().endswith("="):
+            return ("文字列型はありません。文字列リテラルは "
+                    "glyph(\"...\") / metrics(\"...\") / "
+                    "pair(\"...\", \"...\") 等の名前指定だけに"
+                    "使えます。")
+        if at.startswith(";") and before.rstrip().endswith("}"):
+            return ("ブロックの閉じ括弧 `}` の後にセミコロンは"
+                    "付けません（文の末尾だけに付けます）。")
+        if (at.startswith(",") and before.rstrip()[-1:] not in
+                ("(", ",", "[")) or \
+                (at[:1] in ")]" and before.rstrip().endswith(",")):
+            return ("末尾カンマは書けません。最後の要素の後の "
+                    "`,` を取り除いてください。")
+        if word == "in" and re.search(r"\bfor\b", before):
+            return ("for-in / 範囲ループはありません。C形式の "
+                    "for (var i: int = 0; i < 3; i += 1) { ... } "
+                    "と書いてください。")
+        if re.search(r"\b(?:if|while)\s+$", before):
+            return ("if / while の条件は括弧で囲みます"
+                    "（例: if (x > 0) { ... }）。")
         # Misplaced unsafe: glyph("R") unsafe(...) / bare
         # unsafe(...) statement inside the glyph body.
         if word == "unsafe":
@@ -390,6 +503,36 @@ def contextual_hint(code: str, line_text: str = "",
                 "関数名・仮引数・保護識別子を含む外側スコープと"
                 "同名の宣言はできないため、どちらかを改名して"
                 "ください。")
+    if code == "TH010":
+        # Python spellings and the undeclared C-style loop
+        # variable (compiler133 real-use): all read as a plain
+        # "undeclared variable" with no next step.
+        word = _word_at(text, column)
+        if word in ("True", "False"):
+            return (f"真偽値は小文字の `{word.lower()}` です"
+                    f"（`{word}` という変数はありません）。")
+        if word in ("None", "null"):
+            return ("null / None に当たる値はなく、変数は必ず"
+                    "初期値を持ちます。番兵が要るなら 0 や -1 "
+                    "など通常の値で表してください。")
+        if word and re.search(r"\bfor\s*\(\s*" + re.escape(word) +
+                              r"\s*=", text):
+            return (f"for のループ変数 `{word}` は宣言が要ります。"
+                    f"for (var {word}: int = 0; {word} < N; "
+                    f"{word} += 1) の形で宣言してください。")
+    if code == "TH057":
+        # Assumed builtins (compiler133 real-use).
+        word = _word_at(text, column)
+        if word == "len":
+            return ("`len(...)` はありません。tape の長さは "
+                    "`t.length` で読めます。")
+        if word in ("min", "max", "abs", "print"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    + ("出力手段自体が無いため、結果はグリフの"
+                       "変位など観測できる形に変えてください。"
+                       if word == "print" else
+                       "fpgm 内に fn として定義してください"
+                       "（if/else で書けます）。"))
     if code in ("TH005", "TH010", "TH057") and source:
         # Did-you-mean against the source's own declarations.
         # TH010/TH057 point at the offending name; TH005 points
@@ -481,7 +624,35 @@ def contextual_hint(code: str, line_text: str = "",
     if code == "TH032":
         return ("複合グリフ自体ではなく、コンポーネント側の単純"
                 "グリフを対象に宣言してください。")
+    if code == "TH050":
+        m = re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
+        if m:
+            return (f"グリフ `{m.group(1)}` の宣言が重複して"
+                    "います。1つの glyph ブロックへ統合して"
+                    "ください（同名グリフを分けて書く形は"
+                    "ありません）。")
+    if code == "TH107":
+        m = re.search(r"\b(?:if|while)\s*\(\s*([A-Za-z_]\w*)\s*\)",
+                      text)
+        if m:
+            return (f"条件は bool でなければならず、`{m.group(1)}`"
+                    " の真偽判定はありません。比較で書いて"
+                    f"ください（例: if ({m.group(1)} != 0)）。")
     if code == "TH002":
+        # Name the glyph: the diagnostic position is wherever
+        # the glyph block ends (a statement, a when arm, the
+        # closing brace), so in a multi-glyph source the user
+        # had to count blocks to learn which glyph failed
+        # (compiler133 real-use, Liberation Sans Italic "a").
+        glyph_name = None
+        if source and line:
+            upto = "\n".join(source.splitlines()[:line])
+            decls = re.findall(r'glyph\(\s*"([^"]*)"\s*\)', upto)
+            if decls:
+                glyph_name = decls[-1]
+        prefix = (f"グリフ `{glyph_name}` で未拘束の軸が"
+                  "残っています。" if glyph_name else
+                  "未拘束の軸が残っています。")
         # Per-contour, not per-glyph: zero/o/eight already had
         # VerticalPair (X) + Baseline (Y) and still failed,
         # because the inner counter contour had no anchor of its
@@ -489,7 +660,7 @@ def contextual_hint(code: str, line_text: str = "",
         # outside the Baseline band (compiler131 real-use on
         # Liberation Serif).  The old hint only said "add the
         # missing axis", which the user had already done.
-        return ("未拘束の軸が残っています。X軸・Y軸の両方に"
+        return (prefix + "X軸・Y軸の両方に"
                 "アンカーが要り、複数輪郭のグリフでは輪郭ごとに"
                 "両軸が必要です（Baseline/CapHeight/HorizontalBar "
                 "はY軸、VerticalPair はX軸の拘束）。0・o・8 の"
@@ -568,6 +739,27 @@ def contextual_hint(code: str, line_text: str = "",
                     "入力フォントと一致するか確認してください"
                     "（併記時は全指定が同一 gid 必須）。")
     if code == "TH104":
+        # metrics advance/lsb/rsb are funits: a bare number or a
+        # .px literal used to get no hint, or the misleading
+        # generic "cast it" one (compiler133 real-use).
+        m = re.search(r"\b(advance|lsb|rsb)\s*=\s*([^;]*)", text)
+        if m and re.match(r"\s*-?\d", m.group(2)) and \
+                ".funits" not in m.group(2):
+            return (f"metrics の {m.group(1)} は funits 型です。"
+                    f"`{m.group(1)} = 1400.funits;` のように"
+                    " `.funits` を付けてください"
+                    "（素の整数や .px では渡せません）。")
+        # var x: px = 1 / var x: funits = 180: the annotation
+        # already says the unit, the literal just lacks it.
+        m = re.search(r"\b(?:var|val)\s+[A-Za-z_]\w*\s*:\s*"
+                      r"(px|funits)\s*=\s*(-?\d+(?:\.\d+)?)\s*;",
+                      text)
+        if m:
+            return (f"{m.group(1)} 型へは素の数値を代入できません。"
+                    f"リテラルに単位を付けてください"
+                    f"（例: {m.group(2)}.{m.group(1)}）。"
+                    "int の式なら cast<" + m.group(1) +
+                    ">(...) で変換してください。")
         m = re.search(r"\.ConstrainTo\s*\(\s*([^)]*)\)", text)
         if m and not m.group(1).strip().startswith("Tokens."):
             return ("ConstrainTo には数値リテラルを直接渡せません。"

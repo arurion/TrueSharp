@@ -1,0 +1,136 @@
+{
+  "unitsPerEm": 2048,
+  "glyphs": {
+    "O": {
+      "contours": [
+        [
+          {
+            "x": 700,
+            "y": -25,
+            "onCurve": true
+          },
+          {
+            "x": 350,
+            "y": -25,
+            "onCurve": false
+          },
+          {
+            "x": 100,
+            "y": 300,
+            "onCurve": false
+          },
+          {
+            "x": 100,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 100,
+            "y": 1100,
+            "onCurve": false
+          },
+          {
+            "x": 350,
+            "y": 1425,
+            "onCurve": false
+          },
+          {
+            "x": 700,
+            "y": 1425,
+            "onCurve": true
+          },
+          {
+            "x": 1050,
+            "y": 1425,
+            "onCurve": false
+          },
+          {
+            "x": 1300,
+            "y": 1100,
+            "onCurve": false
+          },
+          {
+            "x": 1300,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 1300,
+            "y": 300,
+            "onCurve": false
+          },
+          {
+            "x": 1050,
+            "y": -25,
+            "onCurve": false
+          }
+        ],
+        [
+          {
+            "x": 700,
+            "y": 275,
+            "onCurve": true
+          },
+          {
+            "x": 900,
+            "y": 275,
+            "onCurve": false
+          },
+          {
+            "x": 1000,
+            "y": 450,
+            "onCurve": false
+          },
+          {
+            "x": 1000,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 1000,
+            "y": 950,
+            "onCurve": false
+          },
+          {
+            "x": 900,
+            "y": 1125,
+            "onCurve": false
+          },
+          {
+            "x": 700,
+            "y": 1125,
+            "onCurve": true
+          },
+          {
+            "x": 500,
+            "y": 1125,
+            "onCurve": false
+          },
+          {
+            "x": 400,
+            "y": 950,
+            "onCurve": false
+          },
+          {
+            "x": 400,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 400,
+            "y": 450,
+            "onCurve": false
+          },
+          {
+            "x": 500,
+            "y": 275,
+            "onCurve": false
+          }
+        ]
+      ]
+    },
+    "space": {
+      "contours": []
+    }
+  }
+}

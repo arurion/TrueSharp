@@ -1,0 +1,46 @@
+// Round glyph with overshoot and a counter (outline-O.json):
+//   python3 truesharp.py examples/round-O.tsharp \
+//     --outline-json examples/outline-O.json -o O.ttf
+// The outer contour spans y = -25..1425: the round shape
+// overshoots the baseline (0) and the flat cap height (1400)
+// by 25 funits, as round letters do.  That puts its nearest
+// horizontal edges outside the Baseline band (0 +/- 20) and,
+// when an "H" with ymax 1400 is declared, outside the
+// CapHeight band (1400 +/- 20) too, so Baseline/CapHeight
+// stop with TH004 on this glyph (measured; the diagnostic's
+// measured line shows the band and the nearest edge).
+// Constrain the extreme on-curve vertices of each contour
+// instead.  Both contours need anchors on both axes: with
+// only the outer contour constrained, compilation stops with
+// TH002 because the counter (contour 1) is unconstrained.
+// Left+Bottom on each contour already compiles; this example
+// aligns all four extremes of both contours so the overshoot
+// vertices themselves are grid-fitted.  Extremes names a
+// single vertex, not a stem pair, so it carries no width
+// semantics (see explicit-points.tsharp).
+// Verified by reading the output back: glyph order
+// ['.notdef', 'O', 'space'], O has 2 contours / 24 points,
+// bbox (100, -25, 1300, 1425), hmtx O = (1400, 100) and
+// space = (512, 0), cmap Format 4/12 bind U+0020 -> space
+// and U+004F -> O, and the overall checksum is 0xB1B0AFBA.
+// Rendering in a rasterizer was not verified.
+metrics("O") {
+  advance = 1400.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("O") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Right.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

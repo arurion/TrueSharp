@@ -311,6 +311,42 @@ python3 truesharp.py examples/compose-acute.tsharp \
   できません。宣言が入力フォントの既存成分列と一致する
   場合だけ受理され、不一致は `TH073` です（第3節）。
 
+### 2.7 曲線字形とオーバーシュート: `round-O.tsharp`
+
+`H` のような直線字形では `Baseline`／`CapHeight` が
+そのまま使えましたが、`O`・`0`・`C` のような丸字形は
+ベースラインと大文字高を少しはみ出す（オーバーシュート）
+のが普通で、帯域セレクタが合わなくなります。
+[`examples/round-O.tsharp`](../examples/round-O.tsharp) は
+外形 y = −25〜1425（上下25 funits のオーバーシュート）と
+カウンターを持つ2輪郭の `O` の例です。
+
+```sh
+python3 truesharp.py examples/round-O.tsharp \
+  --outline-json examples/outline-O.json -o O.ttf
+```
+
+- この `O` へ `Baseline.AlignToGrid()` を書くと `TH004`
+  です（実測）。帯域は 0±20 で、最も近い水平候補辺は
+  平均Y −25 と、帯域下限より5 funits 下にあります。
+  `CapHeight` も、ymax 1400 の `H` を宣言した状態では
+  帯域 1400±20 に対して上端1425が外れて `TH004` です。
+  診断の `実測:` 行が帯域と最近辺を示すので、まずそこを
+  読んでください。
+- 代わりに各輪郭の極値頂点を
+  `Contour[i].Extremes.(Left|Right|Bottom|Top)` で拘束
+  します。例では外形（輪郭0）とカウンター（輪郭1）の
+  上下左右すべてを `AlignToGrid()` しています。
+- 拘束アンカーは輪郭ごとに両軸必要です。外形だけ拘束
+  するとカウンターが未拘束で `TH002` になります（実測）。
+  各輪郭へ `Left` と `Bottom` だけでも通りますが、
+  オーバーシュート頂点自体を合わせたい場合は `Top`／
+  `Bottom` の極値も明示してください。
+- 読み戻し確認済み: `O` は2輪郭・24頂点、外接矩形
+  (100, −25, 1300, 1425)、`hmtx` は `O = (1400, 100)`、
+  cmap は `U+0020 → space` と `U+004F → O` です。
+  ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

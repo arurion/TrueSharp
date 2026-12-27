@@ -27,12 +27,17 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   も同様です。二重 BOM はエラーです）。
   UTF-8 でない場合は終了コード 2 です。
 - 出力は TrueType フォント（`.ttf`）です。拡張子自体は
-  検査されませんが、出力名が `.otf` で終わる場合は
-  TrueType（`glyf`）バイトを書く旨の警告が出ます
-  （CFF 輪郭の OpenType にはなりません。終了コードは
-  0 のまま、JSON では `output_warning` に入ります。
-  `--check`／`--list-references` は書かないので警告も
-  出ません）。
+  検査されませんが、出力名が `.otf`／`.woff`／`.woff2`／
+  `.ttc`／`.otc` で終わる場合は、TrueType（`glyf`）バイトを
+  書く旨の警告が出ます（CFF 輪郭の OpenType、WOFF
+  コンテナ、コレクションのいずれにもなりません。終了
+  コードは 0 のまま、JSON では `output_warning` と
+  `warnings` に入ります。`--check`／`--list-references` は
+  書かないので警告も出ません）。
+- 空ソース・コメントのみ・`prep` のみのソースは成功します
+  が、`glyph(...)` 宣言が無い旨の警告が出ます（JSON では
+  `warnings`。対象を `[[modify.glyphs]]` のみで指定する
+  Modify 実行では出ません）。
 
 ## プロファイルの決まり方
 
@@ -181,6 +186,12 @@ Modify は一時ファイルへの実生成まで行って捨てるので、
 - 未知キー・型不正・列挙値不正は、キー名と候補（did-you-mean
   含む）付きで終了コード 2 です。黙って無視されません。
 - 単一の UTF-8 BOM（Windows エディタ等）は許容されます。
+- 明示した Standalone（`--profile standalone` または設定の
+  `profile = "standalone"`）の下では `[modify]` 設定は効かず、
+  効いていないキーを名指しする警告が出ます（テキストは
+  標準エラー、JSON は `warnings`。終了コード・生成バイトは
+  不変）。`auto` のまま `[modify]` だけがある場合は警告は
+  出ません（Modify 実行と共用する設定のためです）。
 
 雛形は
 [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example)
@@ -253,15 +264,22 @@ name = ".notdef"
 - 成功: `ok: <ソース> -> <出力> (<プロファイル>, N bytes)`
   を標準出力へ1行。`--quiet` で抑止できます。輪郭入力の
   余分な項目（`ignored_glyphs`）がある場合は続けて
-  `note:` 行が出ます（`--quiet` で抑止）。出力名が
-  `.otf` の場合の警告は標準エラーへ出て、`--quiet` でも
-  抑止されません。
+  `note:` 行が出ます（`--quiet` で抑止）。CLI 警告
+  （出力名の拡張子、グリフ宣言なし、効いていない設定）は
+  標準エラーへ出て、`--quiet` でも抑止されません。
 - 診断: 標準エラーへ
   `ファイル:行:列: error: TH004 UndefinedSelector [geometry]`
   形式で、ソース行・キャレット・`説明:`（仕様 7.1 節の本文）・
   `修正提案:`・`具体策:`（文脈で確定できる場合）を続けます。
   Modify 側の診断は位置を持たない場合があり、その場合は
   理由文に続けて説明・提案・具体策を表示します。
+  `Baseline.ShiftX` 等の軸の紛らわしい `TH002` と、
+  輪郭入力なし Standalone の `space` compute／空本体の
+  `TH002` には、理由を説明する `注記:` 行が付きます
+  （JSON では `diagnostics[].cli_note`。診断コード自体は
+  変わりません）。位置を持たない `Baseline`／`CapHeight`
+  帯域外 `TH004` でも、候補が1件に定まれば `実測:` 行が
+  付きます。
   `TH073` の孤立参照では、原因保持コードの全件列挙と
   貼り付け可能な対象リスト（件数が多い場合は
   `--list-references` への誘導）を含みます。
@@ -287,7 +305,8 @@ name = ".notdef"
 | `output` | 出力パス（`--check` 等では出ない場合あり） |
 | `glyphs` | Standalone: 生成グリフ名の配列 |
 | `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`） |
-| `output_warning` | 出力名が `.otf` で TrueType バイトを書いた場合のみ |
+| `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合のみ |
+| `warnings` | CLI 警告の配列（出力名の拡張子、グリフ宣言なし、効いていない設定。ある場合のみ） |
 | `input_font`／`mode` | Modify: 入力フォントとモード |
 | `glyph_gids`／`target_gids` | Modify: グリフ名→gid、対象 gid 列 |
 | `components`／`config_glyphs` | 設定で指定された場合のみ |
@@ -311,7 +330,8 @@ name = ".notdef"
 | `context_hint` | 文脈依存の具体策（ある場合） |
 | `detail` | Modify 側の具体的理由（ある場合） |
 | `references`／`reference_count`／`target_gids`／`glyphs_snippet` | `TH073` 孤立参照の場合（内訳の `glyph_reference_count` 等も付く） |
-| `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲） |
+| `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲。位置なしでも候補が1件に定まれば付く） |
+| `cli_note` | 軸の紛らわしい `TH002`（`Baseline.ShiftX` 等）と輪郭入力なし Standalone の compute のみ／空本体 `TH002` の理由説明（ある場合） |
 
 診断コードは仕様 7.1 節の全92コード分の説明・提案を同梱し、
 網羅をテストで機械確認しています。ただし全診断の発火条件の

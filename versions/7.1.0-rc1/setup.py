@@ -83,6 +83,7 @@ EXAMPLES = [
     "turing-sieve.trs", "hint-ppem.tsharp", "modify-capitals.tsharp",
     "font-metrics.tsharp", "explicit-points.tsharp",
     "compose-acute.tsharp", "outline-compose.json",
+    "round-O.tsharp", "outline-O.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

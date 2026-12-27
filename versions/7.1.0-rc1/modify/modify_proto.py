@@ -27,7 +27,7 @@ from array import array
 from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import repeat as _repeat_absent
-from operator import is_ as _is_identical
+from operator import is_ as _is_identical, le as _le
 from pathlib import Path
 
 from fontTools import agl as _agl
@@ -118,6 +118,50 @@ SUPPORTED_SFNT = {"\x00\x01\x00\x00", "true", "typ1"}
 # STAT は静的フォントにも正当に存在するため対象外。
 UNSUPPORTED_TAGS = ("CFF ", "CFF2", "fvar", "gvar", "cvar", "avar",
                     "HVAR", "VVAR", "MVAR")
+
+
+def _all_str_names(order) -> bool:
+    """全要素が str (サブクラス含む) か (compiler133 系統C)。
+
+    正確型 str だけの通常形は型集合の一括判定で済ませ、型が
+    混ざる形は従来の isinstance 走査で判定する (受理範囲は
+    従来と同一)。
+    """
+    if type(order) in (list, tuple) \
+            and set(map(type, order)) <= {str}:
+        return True
+    return all(isinstance(name, str) for name in order)
+
+
+def _names_latin1_short(names) -> bool:
+    """正確型の名列が全て255文字以下の latin-1 文字列かを
+    一括判定する (compiler133 系統C)。
+
+    結合した文字列の encode 1回で全名を判定する。正確型で
+    ない名・空名を含む場合は False を返し、呼出側が従来の
+    1件ずつの判定で最初の不正と文面を決める (空名は呼出側
+    の条件で別に見る)。
+    """
+    if type(names) not in (list, tuple) or not names:
+        return False
+    if set(map(type, names)) != {str}:
+        return False
+    if max(map(len, names)) > 255:
+        return False
+    try:
+        "".join(names).encode("latin-1")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _all_nonempty_str_names(order) -> bool:
+    """全要素が空でない str か (compiler133 系統C、同上)。"""
+    if type(order) in (list, tuple) \
+            and set(map(type, order)) <= {str}:
+        return "" not in order
+    return all(isinstance(name, str) and name
+               for name in order)
 
 
 @dataclass
@@ -414,13 +458,11 @@ def _scan_zero_contour_embedded(data: bytes) -> dict[int, bytes]:
         raise ModifyError(TH070, "loca テーブルが numGlyphs に対して短い")
     # compiler8: loca は一括 unpack (値は従来の逐次 unpack と同一)。
     if loc_format == 0:
-        loca = [v * 2 for v in struct.unpack(
-            f">{num_glyphs + 1}H",
-            data[loca_off:loca_off + 2 * (num_glyphs + 1)])]
+        loca = list(map((2).__mul__, _packed_struct(
+            f">{num_glyphs + 1}H").unpack_from(data, loca_off)))
     else:
-        loca = list(struct.unpack(
-            f">{num_glyphs + 1}I",
-            data[loca_off:loca_off + 4 * (num_glyphs + 1)]))
+        loca = list(_packed_struct(
+            f">{num_glyphs + 1}I").unpack_from(data, loca_off))
     embedded: dict[int, bytes] = {}
     for gid in range(num_glyphs):
         start, end = loca[gid], loca[gid + 1]
@@ -4301,6 +4343,22 @@ _FLAG_COORD_LEN_TABLE = bytes(
     (1 if i & 0x02 else 0 if i & 0x10 else 2)
     + (1 if i & 0x04 else 0 if i & 0x20 else 2)
     for i in range(256))
+# compiler133 系統C (性能、結果不変): フラグ repeat 展開で
+# bytes((flag,)) を毎回作らないための1バイト列の保持。
+_SINGLE_BYTES = tuple(bytes((i,)) for i in range(256))
+# compiler133 系統C: loca 等の件数依存書式の Struct 保持
+# (書式文字列の生成・解析を入口ごとに繰り返さない)。
+_PACKED_STRUCTS: dict[str, struct.Struct] = {}
+
+
+def _packed_struct(fmt: str) -> struct.Struct:
+    cached = _PACKED_STRUCTS.get(fmt)
+    if cached is None:
+        if len(_PACKED_STRUCTS) >= 1024:
+            _PACKED_STRUCTS.clear()
+        cached = struct.Struct(fmt)
+        _PACKED_STRUCTS[fmt] = cached
+    return cached
 
 
 def _glyf_raw_bytes(font: TTFont, source):
@@ -4386,67 +4444,81 @@ def _check_loca_intervals(font: TTFont, values, source,
            tuple(values))
     if key in _LOCA_INTERVAL_CACHE:
         return
-    unpack_from = struct.unpack_from
+    # compiler133 系統C (性能、結果不変): 区間スライスの複製と
+    # グリフごとの fail 関数生成をやめ、glyf への絶対位置で
+    # 読む。判定・文面・優先順は従来どおりである。
+    def fail(gid, start, end, reason):
+        raise ModifyError(
+            TH070,
+            f"gid={gid} の {label} 区間 [{start}, {end}) が "
+            f"glyf データと一致せず構造として読めない "
+            f"({reason})")
+
+    coord_len_table = _FLAG_COORD_LEN_TABLE
     for gid in range(len(values) - 1):
         start, end = values[gid], values[gid + 1]
         length = end - start
         if length == 0:
             continue
-        raw = glyf[start:end]
-
-        def fail(reason):
-            raise ModifyError(
-                TH070,
-                f"gid={gid} の {label} 区間 [{start}, {end}) が "
-                f"glyf データと一致せず構造として読めない "
-                f"({reason})")
-
         if length < 10:
-            if any(raw):
-                fail(f"ヘッダ長未満の非ゼロデータ {length}B")
+            if any(glyf[start:end]):
+                fail(gid, start, end,
+                     f"ヘッダ長未満の非ゼロデータ {length}B")
             continue
-        n_contours = unpack_from(">h", raw, 0)[0]
-        if n_contours > 0:
-            pos = 10 + 2 * n_contours
-            if pos + 2 > length:
-                fail("endPts・instructionLength が切断")
-            n_points = unpack_from(">H", raw, pos - 2)[0] + 1
-            pos += 2 + unpack_from(">H", raw, pos)[0]
-            if pos > length:
-                fail("命令列が切断")
-            flags = bytearray()
-            while len(flags) < n_points:
-                if pos >= length:
-                    fail("フラグ列が切断")
-                flag = raw[pos]
+        n_contours = (glyf[start] << 8) | glyf[start + 1]
+        if 0 < n_contours < 32768:
+            pos = start + 10 + 2 * n_contours
+            if pos + 2 > end:
+                fail(gid, start, end,
+                     "endPts・instructionLength が切断")
+            n_points = ((glyf[pos - 2] << 8)
+                        | glyf[pos - 1]) + 1
+            pos += 2 + ((glyf[pos] << 8) | glyf[pos + 1])
+            if pos > end:
+                fail(gid, start, end, "命令列が切断")
+            # compiler133 系統C: フラグ列を展開せず座標列長を
+            # 蓄積する (展開後の translate+sum と同値)。
+            remaining = n_points
+            coord_len = 0
+            while remaining > 0:
+                if pos >= end:
+                    fail(gid, start, end, "フラグ列が切断")
+                flag = glyf[pos]
                 pos += 1
                 if flag & 0x08:    # flagRepeat
-                    if pos >= length:
-                        fail("フラグ列が切断")
-                    flags += bytes((flag,)) * (raw[pos] + 1)
+                    if pos >= end:
+                        fail(gid, start, end, "フラグ列が切断")
+                    repeat = glyf[pos] + 1
                     pos += 1
+                    coord_len += coord_len_table[flag] * repeat
+                    remaining -= repeat
                 else:
-                    flags.append(flag)
-            if len(flags) != n_points:
-                fail(f"フラグが点数 {n_points} を超過")
-            pos += sum(flags.translate(_FLAG_COORD_LEN_TABLE))
-            if pos > length:
-                fail("座標列が切断")
+                    coord_len += coord_len_table[flag]
+                    remaining -= 1
+            if remaining != 0:
+                fail(gid, start, end,
+                     f"フラグが点数 {n_points} を超過")
+            pos += coord_len
+            if pos > end:
+                fail(gid, start, end, "座標列が切断")
         elif n_contours == 0:
             if length < 12:
-                if any(raw):
-                    fail("輪郭数0グリフに instructionLength がない")
+                if any(glyf[start:end]):
+                    fail(gid, start, end,
+                         "輪郭数0グリフに instructionLength がない")
                 continue
-            pos = 12 + unpack_from(">H", raw, 10)[0]
-            if pos > length:
-                fail("輪郭数0グリフの命令列が切断")
-        elif n_contours == -1:
-            pos = 10
+            pos = start + 12 + ((glyf[start + 10] << 8)
+                                | glyf[start + 11])
+            if pos > end:
+                fail(gid, start, end,
+                     "輪郭数0グリフの命令列が切断")
+        elif n_contours == 65535:    # 輪郭数 -1 (複合)
+            pos = start + 10
             have_instructions = False
             while True:
-                if pos + 4 > length:
-                    fail("コンポーネント列が切断")
-                flags = unpack_from(">H", raw, pos)[0]
+                if pos + 4 > end:
+                    fail(gid, start, end, "コンポーネント列が切断")
+                flags = (glyf[pos] << 8) | glyf[pos + 1]
                 pos += 4
                 pos += 4 if flags & 0x0001 else 2
                 if flags & 0x0008:        # WE_HAVE_A_SCALE
@@ -4455,26 +4527,28 @@ def _check_loca_intervals(font: TTFont, values, source,
                     pos += 4
                 elif flags & 0x0080:      # WE_HAVE_A_TWO_BY_TWO
                     pos += 8
-                if pos > length:
-                    fail("コンポーネント列が切断")
+                if pos > end:
+                    fail(gid, start, end, "コンポーネント列が切断")
                 have_instructions = have_instructions or bool(
                     flags & 0x0100)       # WE_HAVE_INSTRUCTIONS
                 if not flags & 0x0020:    # MORE_COMPONENTS
                     break
             if have_instructions:
-                if pos + 2 > length:
-                    fail("複合グリフの命令列が切断")
-                pos += 2 + unpack_from(">H", raw, pos)[0]
-                if pos > length:
-                    fail("複合グリフの命令列が切断")
+                if pos + 2 > end:
+                    fail(gid, start, end, "複合グリフの命令列が切断")
+                pos += 2 + ((glyf[pos] << 8) | glyf[pos + 1])
+                if pos > end:
+                    fail(gid, start, end, "複合グリフの命令列が切断")
         else:
             # compiler84: 輪郭数-2以下 (-2 var複合・-3以下
             # 未定義) は対象外構造として TH070 とする。
-            fail(f"輪郭数 {n_contours} が -2以下 "
+            fail(gid, start, end,
+                 f"輪郭数 {n_contours - 65536} が -2以下 "
                  "(var複合・未定義) で対象外")
-        if pos < length and any(raw[pos:]):
-            fail(f"グリフデータの後に非ゼロバイト "
-                 f"{length - pos}B が残り、隣接グリフの"
+        if pos < end and any(glyf[pos:end]):
+            fail(gid, start, end,
+                 f"グリフデータの後に非ゼロバイト "
+                 f"{end - pos}B が残り、隣接グリフの"
                  "データが区間へ混入している")
     if len(_LOCA_INTERVAL_CACHE) >= 4:
         _LOCA_INTERVAL_CACHE.pop(
@@ -4657,15 +4731,16 @@ def _check_loca_values(font: TTFont, values, loc_format: int,
     values_ok = False
     if type(values) in (list, tuple) and values \
             and set(map(type, values)) == {int}:
+        # compiler133 系統C: 単調非減少なら最小・最大は両端で
+        # 定まるため、sorted 複製と min/max 走査を省く。
+        monotonic = all(map(_le, values, values[1:]))
         if loc_format == 0:
-            values_ok = min(values) >= 0 \
-                and max(values) <= 131070 \
-                and not max(map((1).__and__, values)) \
-                and sorted(values) == list(values)
+            values_ok = monotonic and values[0] >= 0 \
+                and values[-1] <= 131070 \
+                and not max(map((1).__and__, values))
         else:
-            values_ok = min(values) >= 0 \
-                and max(values) <= 0xFFFFFFFF \
-                and sorted(values) == list(values)
+            values_ok = monotonic and values[0] >= 0 \
+                and values[-1] <= 0xFFFFFFFF
     if not values_ok:
         _check_loca_values_slow(values, loc_format, label)
     source = _glyf_raw_source(font)
@@ -4989,11 +5064,11 @@ def _check_num_glyphs(font: TTFont) -> None:
                 TH070,
                 "loca テーブルが読めず構造として読めない")
         if loc_format == 0:
-            loca_values = [v * 2 for v in struct.unpack(
-                f">{num_glyphs + 1}H", loca_raw)]
+            loca_values = list(map((2).__mul__, _packed_struct(
+                f">{num_glyphs + 1}H").unpack(loca_raw)))
         else:
-            loca_values = list(struct.unpack(
-                f">{num_glyphs + 1}I", loca_raw))
+            loca_values = list(_packed_struct(
+                f">{num_glyphs + 1}I").unpack(loca_raw))
         _check_loca_values(font, loca_values, loc_format,
                            "loca")
     else:
@@ -5052,7 +5127,7 @@ def _check_num_glyphs(font: TTFont) -> None:
     order = getattr(font, "glyphOrder", None)
     if order is not None:
         if not isinstance(order, (list, tuple)) \
-                or any(not isinstance(name, str) for name in order):
+                or not _all_str_names(order):
             raise ModifyError(
                 TH070,
                 "glyphOrder がグリフ名の列でなく"
@@ -5078,7 +5153,17 @@ def _check_num_glyphs(font: TTFont) -> None:
                 "glyf.glyphs が辞書でなく構造として読めない")
         if order is not None and glyphs is not None \
                 and not isinstance(font, dict):
-            absent = [name for name in order if name not in glyphs]
+            # compiler133 系統C: 欠落なしの通常形は集合包含の
+            # 一括判定で済ませ、欠落がある形だけ従来列挙で
+            # 先頭の文面を作る。
+            if type(glyphs) is dict \
+                    and type(order) in (list, tuple) \
+                    and set(map(type, order)) <= {str} \
+                    and set(order) <= glyphs.keys():
+                absent = []
+            else:
+                absent = [name for name in order
+                          if name not in glyphs]
             if absent:
                 raise ModifyError(
                     TH070,
@@ -5108,11 +5193,60 @@ def _check_num_glyphs(font: TTFont) -> None:
         if glyphs is not None \
                 and isinstance(glyph_order, (list, tuple)) \
                 and len(glyph_order) == num_glyphs \
-                and all(isinstance(name, str)
-                        for name in glyph_order) \
-                and all(name in glyphs for name in glyph_order):
+                and _all_str_names(glyph_order) \
+                and (set(glyph_order) <= glyphs.keys()
+                     if type(glyphs) is dict
+                     and type(glyph_order) in (list, tuple)
+                     and set(map(type, glyph_order)) <= {str}
+                     else all(name in glyphs
+                              for name in glyph_order)):
+            # compiler133 系統C: 正確型 Glyph でクラス側に
+            # data/numberOfContours の既定も属性取得の上書きも
+            # ない通常形は辞書直接読で済ませる。それ以外は
+            # 従来の getattr 経路そのままである。文面で使う
+            # 輪郭数は data 由来を優先する従来順序を保つ。
+            glyph_fast = Glyph.__mro__ == (Glyph, object) \
+                and Glyph.__getattribute__ \
+                is object.__getattribute__ \
+                and "__getattr__" not in vars(Glyph) \
+                and "data" not in vars(Glyph) \
+                and "numberOfContours" not in vars(Glyph)
             for gid, name in enumerate(glyph_order):
                 glyph = glyphs[name]
+                bad = None
+                if glyph_fast and type(glyph) is Glyph:
+                    fields = glyph.__dict__
+                    if type(fields) is dict and (
+                            fields.get("data") is None
+                            or type(fields.get("data"))
+                            in (bytes, bytearray)):
+                        data = fields.get("data")
+                        if data is not None and len(data) >= 2:
+                            count = (data[0] << 8) | data[1]
+                            if 32768 <= count <= 65534:
+                                bad = count - 65536
+                        if bad is None:
+                            value = fields.get(
+                                "numberOfContours")
+                            if type(value) is int \
+                                    and value <= -2:
+                                bad = value
+                            elif value is not None \
+                                    and type(value) is not int:
+                                # int サブクラス等の従来判定へ。
+                                if isinstance(value, int) \
+                                        and not isinstance(
+                                            value, bool) \
+                                        and value <= -2:
+                                    bad = value
+                        if bad is not None:
+                            raise ModifyError(
+                                TH070,
+                                f"gid={gid} のグリフ {name!r} の"
+                                f"輪郭数 {bad} が -2以下 "
+                                "(var複合・未定義) で対象外であり"
+                                "構造として読めない")
+                        continue
                 counts = []
                 data = getattr(glyph, "data", None)
                 if isinstance(data, (bytes, bytearray)) \
@@ -5123,12 +5257,13 @@ def _check_num_glyphs(font: TTFont) -> None:
                 if isinstance(value, int) \
                         and not isinstance(value, bool):
                     counts.append(value)
-                bad = [count for count in counts if count <= -2]
-                if bad:
+                bad_counts = [count for count in counts
+                              if count <= -2]
+                if bad_counts:
                     raise ModifyError(
                         TH070,
                         f"gid={gid} のグリフ {name!r} の輪郭数 "
-                        f"{bad[0]} が -2以下 (var複合・未定義) "
+                        f"{bad_counts[0]} が -2以下 (var複合・未定義) "
                         "で対象外であり構造として読めない")
 
 
@@ -6289,14 +6424,20 @@ def _check_post_content(font: TTFont) -> None:
             TH070,
             f"post.extraNames={extra_names!r} がグリフ名の列で"
             "なく構造として読めない")
-    for name in extra_names:
-        check_name("post.extraNames", name)
-        if name in _POST_STANDARD_NAMES:
-            raise ModifyError(
-                TH070,
-                f"post.extraNames のグリフ名 {name!r} が標準名と"
-                "重なり保存時に黙って正規化され構造として"
-                "読めない")
+    # compiler133 系統C: 正常形は一括判定し、外れたら従来
+    # ループが最初の不正と文面を決める。
+    if not (_names_latin1_short(extra_names)
+            and "" not in extra_names
+            and set(extra_names).isdisjoint(
+                _POST_STANDARD_NAMES)):
+        for name in extra_names:
+            check_name("post.extraNames", name)
+            if name in _POST_STANDARD_NAMES:
+                raise ModifyError(
+                    TH070,
+                    f"post.extraNames のグリフ名 {name!r} が標準名と"
+                    "重なり保存時に黙って正規化され構造として"
+                    "読めない")
     mapping = getattr(table, "mapping", missing)
     if mapping is missing:
         raise ModifyError(
@@ -6344,10 +6485,26 @@ def _check_post_content(font: TTFont) -> None:
             "重複し #連番形のグリフ順と一致せず保存・再読込で"
             "グリフ名が黙って改名されるため構造として読めない")
     # 使われる名前索引の溢れ (保存時の未捕捉 OverflowError)。
-    extra_index = {}
-    for pos, name in enumerate(extra_names):
-        extra_index[name] = pos    # fontTools は最後の出現を使う
+    # fontTools は最後の出現を使う
+    extra_index = {name: pos for pos, name
+                   in enumerate(extra_names)}
     appended = 0
+    # compiler133 系統C: 索引が上限へ届き得ない件数では、
+    # 追加名の件数を集合演算で数える (溢れる形は従来ループ
+    # が最初の溢れと文面を決める)。
+    if 258 + len(extra_names) + len(ps_names) <= 65535:
+        ps_set = set(ps_names)
+        appended = len(ps_set - extra_index.keys()
+                       - _POST_STANDARD_NAMES)
+        if extra_names and not appended \
+                and extra_names[-1] not in ps_set:
+            raise ModifyError(
+                TH070,
+                f"post 形式2.0 の末尾の追加名 {extra_names[-1]!r} が"
+                "どのグリフからも使われず保存した出力が末尾余分"
+                "バイトとして再入力で弾かれるため構造として"
+                "読めない")
+        return
     appended_index = {}
     for ps_name in ps_names:
         if ps_name in extra_index:
@@ -6968,6 +7125,23 @@ def _check_cmap_dict(fmt: int, cmap: dict, order_set: set,
     """実体化済み cmap 辞書のキー形と参照先名を TH070 で
     止める (compiler80)。"""
     max_key = _CMAP_MAX_KEY[fmt]
+    # compiler133 系統C: 正確型 dict の正常形は一括判定する
+    # (キーの正確 int・範囲、値の正確 str・順への包含)。
+    # どれか外れたら従来ループが最初の不正と文面を決める。
+    if type(cmap) is dict:
+        if not cmap:
+            return
+        if set(map(type, cmap)) == {int} \
+                and 0 <= min(cmap) and max(cmap) <= max_key \
+                and set(map(type, cmap.values())) == {str} \
+                and set(cmap.values()) <= order_set:
+            if fmt == 6 and max(cmap) - min(cmap) + 1 > 0xFFFF:
+                raise ModifyError(
+                    TH070,
+                    f"{label} のコード範囲 {min(cmap):#x}.."
+                    f"{max(cmap):#x} が entryCount 欄へ書けず構造"
+                    "として読めない")
+            return
     min_key = max_key_seen = None
     track_range = fmt == 6   # compiler131: 範囲は形式6だけが使う
     for code, name in cmap.items():
@@ -7517,23 +7691,27 @@ def _check_glyph_order(font: TTFont) -> None:
         if isinstance(fmt, float) and fmt == 2.0:
             mapping = getattr(post_table, "mapping", None)
             mapped = mapping if isinstance(mapping, dict) else {}
-            for name in order:
-                if name in mapped:
-                    continue
-                if len(name) > 255:
-                    raise ModifyError(
-                        TH070,
-                        f"{label} のグリフ名 {name!r} が"
-                        "255文字を超え post 形式2.0 へ書けず"
-                        "構造として読めない")
-                try:
-                    name.encode("latin-1")
-                except UnicodeEncodeError:
-                    raise ModifyError(
-                        TH070,
-                        f"{label} のグリフ名 {name!r} が"
-                        "latin-1 で書けず post 形式2.0 へ"
-                        "書けず構造として読めない") from None
+            # compiler133 系統C: 全名が一括判定を通れば
+            # mapping で付け替えられた名も含め正常であり、
+            # 外れたら従来ループが最初の不正と文面を決める。
+            if not _names_latin1_short(order):
+                for name in order:
+                    if name in mapped:
+                        continue
+                    if len(name) > 255:
+                        raise ModifyError(
+                            TH070,
+                            f"{label} のグリフ名 {name!r} が"
+                            "255文字を超え post 形式2.0 へ書けず"
+                            "構造として読めない")
+                    try:
+                        name.encode("latin-1")
+                    except UnicodeEncodeError:
+                        raise ModifyError(
+                            TH070,
+                            f"{label} のグリフ名 {name!r} が"
+                            "latin-1 で書けず post 形式2.0 へ"
+                            "書けず構造として読めない") from None
     # compiler79: 逆引きキャッシュの陳腐化も TH070 とする
     # (順そのものの不正を先に報告するため末尾で見る)。
     _check_reverse_glyph_order(font, order, label)
@@ -8783,8 +8961,8 @@ def _check_glyph_compile(font: TTFont) -> None:
     # 余分な辞書項目は既存の余分項目診断 (compiler93) の
     # 文面を保つ。順が導出できない形は全項目を判定する。
     order = getattr(font, "__dict__", {}).get("glyphOrder")
-    if not isinstance(order, (list, tuple)) or any(
-            not isinstance(name, str) for name in order):
+    if not isinstance(order, (list, tuple)) \
+            or not _all_str_names(order):
         try:
             glyf_fields = object.__getattribute__(
                 glyf_table, "__dict__")
@@ -8792,15 +8970,15 @@ def _check_glyph_compile(font: TTFont) -> None:
             glyf_fields = {}
         order = glyf_fields.get("glyphOrder") \
             if isinstance(glyf_fields, dict) else None
-    if not isinstance(order, (list, tuple)) or any(
-            not isinstance(name, str) for name in order):
+    if not isinstance(order, (list, tuple)) \
+            or not _all_str_names(order):
         try:
             order = font.getGlyphOrder()
         except Exception:
             order = None
     missing_glyph = object()
-    if isinstance(order, (list, tuple)) and all(
-            isinstance(name, str) for name in order):
+    if isinstance(order, (list, tuple)) \
+            and _all_str_names(order):
         # compiler132 系統C: 項目列は zip+map で遅延取得する
         # (辞書に無い名は missing_glyph で飛ばし、従来どおり
         # 余分・欠落の診断は既存判定へ委ねる)。
@@ -8818,6 +8996,21 @@ def _check_glyph_compile(font: TTFont) -> None:
         items = list(glyphs.items())
         order_set = None
         order_valid = False
+    # compiler133 系統C (性能、結果不変): 項目列の反復・取得で
+    # 利用者コードが走り得ない形では、クラス側判定 (属性取得・
+    # 実体の同一性) をグリフごとに繰り返さず、利用者コードが
+    # 走り得たグリフ (影・展開済み副判定・サブクラス等) の後
+    # だけ再検証する。遅延 zip の形は順・辞書キーとも正確型
+    # str の場合だけ対象とし (str サブクラスの __hash__/__eq__
+    # 経由の書換えを捕捉するため)、項目列を実体化した形は
+    # 反復自体では利用者コードが走らない。同一性判定そのもの
+    # は弱めず、再検証時は従来どおり全実体を同一性で比べる。
+    if not order_valid or type(glyphs) is not dict:
+        items_no_user_code = True
+    else:
+        items_no_user_code = type(order) in (list, tuple) \
+            and set(map(type, order)) <= {str} \
+            and set(map(type, glyphs)) <= {str}
     # compiler130 系統C (性能、結果不変): 実在フォントのグリフは
     # 全て Glyph そのもの (type が Glyph) であり、その場合クラス側
     # 判定 (owner 解決と出自) はグリフによらず同一である。従来は
@@ -8891,6 +9084,8 @@ def _check_glyph_compile(font: TTFont) -> None:
     glyph_entities = None
     glyph_first_bad = None
     glyph_snap_module = glyph_snap_qualname = None
+    class_dirty = True
+    glyph_attr_bad = None
     for name, glyph in items:
         if glyph is missing_glyph:
             continue
@@ -8906,23 +9101,31 @@ def _check_glyph_compile(font: TTFont) -> None:
         # compile が読む内容・compile 自体の解決を乖離させ
         # 得る (compiler112 のテーブルと同境界)。
         if exact_glyph and Glyph.__mro__ is glyph_mro_snap:
-            attr_bad = Glyph.__getattribute__ \
-                is not object_getattribute or (
-                    "__getattr__" in glyph_vars
-                    and not Glyph.__module__.startswith(
-                        "fontTools.")) or (
-                    "__getattr__" in object_vars
-                    and not object.__module__.startswith(
-                        "fontTools."))
-            # MRO が (Glyph, object) 以外の形では上記は不足する
-            # ため、その形だけ従来走査で補う。
-            if not attr_bad and len(glyph_mro_snap) > 2:
-                attr_bad = any(
-                    "__getattr__" in vars(cls)
-                    and not cls.__module__.startswith(
-                        "fontTools.")
-                    for cls in glyph_mro_snap[1:-1])
+            if not class_dirty and glyph_attr_bad is not None:
+                attr_bad = glyph_attr_bad
+            else:
+                attr_bad = Glyph.__getattribute__ \
+                    is not object_getattribute or (
+                        "__getattr__" in glyph_vars
+                        and not Glyph.__module__.startswith(
+                            "fontTools.")) or (
+                        "__getattr__" in object_vars
+                        and not object.__module__.startswith(
+                            "fontTools."))
+                # MRO が (Glyph, object) 以外の形では上記は
+                # 不足するため、その形だけ従来走査で補う。
+                if not attr_bad and len(glyph_mro_snap) > 2:
+                    attr_bad = any(
+                        "__getattr__" in vars(cls)
+                        and not cls.__module__.startswith(
+                            "fontTools.")
+                        for cls in glyph_mro_snap[1:-1])
+                glyph_attr_bad = attr_bad
         else:
+            if exact_glyph:
+                # MRO が変わった形はクラス側も再検証する。
+                class_dirty = True
+                glyph_attr_bad = None
             attr_bad = type(glyph).__getattribute__ \
                 is not object_getattribute or any(
                     "__getattr__" in vars(cls)
@@ -8951,7 +9154,10 @@ def _check_glyph_compile(font: TTFont) -> None:
         # 判定する (内部影は compile 系だけであり、
         # _is_internal_glyph_compile は補助メソッドの影を
         # 認めない)。判定ではいずれも呼ばない。
+        raw_data_present = None
         if exact_glyph:
+            fields_exact_str_keys = items_no_user_code \
+                and set(map(type, fields)) <= {str}
             # compiler132: 影なしが通常形であり、集合を作らず
             # isdisjoint で済ませる。影がある形だけ積集合を作る。
             shadowed = None if glyph_method_set.isdisjoint(fields) \
@@ -8981,12 +9187,25 @@ def _check_glyph_compile(font: TTFont) -> None:
                             TH070,
                             f"グリフ {name!r} の {method} が上書き"
                             "されており保存内容が定まらない")
+                class_dirty = True
             else:
-                if glyph_entities is None                         or Glyph.__module__                         is not glyph_snap_module                         or Glyph.__qualname__                         is not glyph_snap_qualname                         or not all(map(
-                                _is_identical,
-                                map(glyph_vars_get, glyph_methods,
-                                    _repeat_absent(glyph_absent)),
-                                glyph_entities)):
+                can_skip_class_check = items_no_user_code \
+                    and not class_dirty \
+                    and fields_exact_str_keys \
+                    and glyph_entities is not None \
+                    and Glyph.__module__ is glyph_snap_module \
+                    and Glyph.__qualname__ is glyph_snap_qualname
+                if not can_skip_class_check and (
+                        glyph_entities is None
+                        or Glyph.__module__
+                        is not glyph_snap_module
+                        or Glyph.__qualname__
+                        is not glyph_snap_qualname
+                        or not all(map(
+                            _is_identical,
+                            map(glyph_vars_get, glyph_methods,
+                                _repeat_absent(glyph_absent)),
+                            glyph_entities))):
                     (glyph_entities, glyph_first_bad,
                      glyph_snap_module,
                      glyph_snap_qualname) = glyph_class_snap()
@@ -8996,6 +9215,14 @@ def _check_glyph_compile(font: TTFont) -> None:
                         TH070,
                         f"グリフ {name!r} の {method} が上書き"
                         "されており保存内容が定まらない")
+                raw_data_present = dict.get(fields, "data") \
+                    is not None
+                # 生データ形でキーも正確型 str なら、この
+                # グリフの処理では利用者コードが走っておらず
+                # 次のグリフでもクラス側判定を再利用できる。
+                # 展開済み形は副判定で利用者コードが走り得る。
+                class_dirty = not (
+                    fields_exact_str_keys and raw_data_present)
         else:
             for method in glyph_methods:
                 if dict.__contains__(fields, method) \
@@ -9031,7 +9258,10 @@ def _check_glyph_compile(font: TTFont) -> None:
                         TH070,
                         f"グリフ {name!r} の {method} が上書き"
                         "されており保存内容が定まらない")
-        if dict.get(fields, "data") is not None:
+            class_dirty = True
+        if raw_data_present is None:
+            raw_data_present = dict.get(fields, "data") is not None
+        if raw_data_present:
             continue      # 生データ形は副判定3件とも冒頭で戻る
         if order_set is None and order_valid:
             order_set = set(order)
@@ -9204,8 +9434,7 @@ def _check_glyph_structure(font: TTFont) -> None:
         # 優先順を変えない。compiler84 の境界と同形)。
         return
     if not isinstance(order, (list, tuple)) \
-            or any(not isinstance(name, str) or not name
-                   for name in order):
+            or not _all_nonempty_str_names(order):
         raise ModifyError(
             TH070, "glyphOrder がグリフ名の列でなく"
             "構造として読めない")
@@ -9273,12 +9502,14 @@ def _check_glyph_structure(font: TTFont) -> None:
                 anchor_glyphs[name] = tuple(
                     (order[g], anchor) for g, anchor in spec_gids)
             return tuple(map(order.__getitem__, comp_gids)), None
-        n_contours = struct.unpack_from(">h", raw, 0)[0]
-        if n_contours <= -2:
+        # compiler133 系統C: ヘッダ・コンポーネント列はバイト
+        # 直接読で済ませる (struct.unpack_from と同値)。
+        n_contours = (raw[0] << 8) | raw[1]
+        if 32768 <= n_contours <= 65534:
             fail(gid, name,
-                 f"輪郭数 {n_contours} が -2以下 "
+                 f"輪郭数 {n_contours - 65536} が -2以下 "
                  "(var複合・未定義) で対象外")
-        if n_contours == -1:
+        if n_contours == 65535:
             comps = []
             comp_gids = []
             specs = []
@@ -9288,8 +9519,8 @@ def _check_glyph_structure(font: TTFont) -> None:
             while True:
                 if pos + 4 > len(raw):
                     fail(gid, name, "コンポーネント列が切断")
-                flags, comp_gid = struct.unpack_from(
-                    ">HH", raw, pos)
+                flags = (raw[pos] << 8) | raw[pos + 1]
+                comp_gid = (raw[pos + 2] << 8) | raw[pos + 3]
                 pos += 4
                 if comp_gid >= len(order):
                     fail(gid, name,
@@ -9320,9 +9551,11 @@ def _check_glyph_structure(font: TTFont) -> None:
                     specs.append((order[comp_gid], None))
                     spec_gids.append((comp_gid, None))
                 else:
-                    anchor = struct.unpack_from(
-                        ">HH" if arg_len == 4 else ">BB",
-                        raw, pos)
+                    anchor = (((raw[pos] << 8) | raw[pos + 1],
+                               (raw[pos + 2] << 8)
+                               | raw[pos + 3])
+                              if arg_len == 4
+                              else (raw[pos], raw[pos + 1]))
                     specs.append((order[comp_gid], anchor))
                     spec_gids.append((comp_gid, anchor))
                 pos += arg_len
@@ -9341,7 +9574,7 @@ def _check_glyph_structure(font: TTFont) -> None:
             if have_instructions:
                 if pos + 2 > len(raw):
                     fail(gid, name, "複合グリフの命令列が切断")
-                pos += 2 + struct.unpack_from(">H", raw, pos)[0]
+                pos += 2 + ((raw[pos] << 8) | raw[pos + 1])
                 if pos > len(raw):
                     fail(gid, name, "複合グリフの命令列が切断")
             if pos < len(raw) and any(raw[pos:]):
@@ -9363,10 +9596,9 @@ def _check_glyph_structure(font: TTFont) -> None:
             if pos + 2 > len(raw):
                 fail(gid, name,
                      "endPts・instructionLength が切断")
-            ends = struct.unpack_from(
-                f">{n_contours}H", raw, 10)
-            if any(ends[i] > ends[i + 1]
-                   for i in range(n_contours - 1)):
+            ends = _end_pts_struct(n_contours).unpack_from(
+                raw, 10)
+            if ends != tuple(sorted(ends)):
                 fail(gid, name,
                      f"endPtsOfContours {list(ends)} が"
                      "単調非減少でない")
@@ -9374,11 +9606,15 @@ def _check_glyph_structure(font: TTFont) -> None:
         else:
             n_points = 0
         if n_contours > 0:
-            pos += 2 + struct.unpack_from(">H", raw, pos)[0]
+            pos += 2 + ((raw[pos] << 8) | raw[pos + 1])
             if pos > len(raw):
                 fail(gid, name, "命令列が切断")
-            flags = bytearray()
-            while len(flags) < n_points:
+            # compiler133 系統C: フラグ列を展開せず座標列長を
+            # 蓄積する (展開後の translate+sum と同値)。
+            remaining = n_points
+            coord_len = 0
+            coord_len_table = _FLAG_COORD_LEN_TABLE
+            while remaining > 0:
                 if pos >= len(raw):
                     fail(gid, name, "フラグ列が切断")
                 flag = raw[pos]
@@ -9386,20 +9622,23 @@ def _check_glyph_structure(font: TTFont) -> None:
                 if flag & 0x08:
                     if pos >= len(raw):
                         fail(gid, name, "フラグ列が切断")
-                    flags += bytes((flag,)) * (raw[pos] + 1)
+                    repeat = raw[pos] + 1
                     pos += 1
+                    coord_len += coord_len_table[flag] * repeat
+                    remaining -= repeat
                 else:
-                    flags.append(flag)
-            if len(flags) != n_points:
+                    coord_len += coord_len_table[flag]
+                    remaining -= 1
+            if remaining != 0:
                 fail(gid, name, "フラグが点数を超過")
-            pos += sum(flags.translate(_FLAG_COORD_LEN_TABLE))
+            pos += coord_len
             if pos > len(raw):
                 fail(gid, name, "座標列が切断")
         else:    # 輪郭数0
             if len(raw) < 12:
                 fail(gid, name,
                      "輪郭数0グリフに instructionLength がない")
-            pos = 12 + struct.unpack_from(">H", raw, 10)[0]
+            pos = 12 + ((raw[10] << 8) | raw[11])
             if pos > len(raw):
                 fail(gid, name, "輪郭数0グリフの命令列が切断")
         if pos < len(raw) and any(raw[pos:]):
@@ -11854,15 +12093,23 @@ def _outline_maxp_actual(font: TTFont,
     # base: name -> (kind, points, contours, components|None)
     # kind は simple / composite / empty / unknown。
     base_cache: dict = {}
+    # compiler133 系統C: 正確型 dict の取得は局所束縛する
+    # (それ以外は従来どおり呼出ごとに hasattr で判定する)。
+    base_glyphs_get = glyphs.get if type(glyphs) is dict else None
 
     def base(name):
-        if name in base_cache:
-            return base_cache[name]
-        glyph = glyphs.get(name) if hasattr(glyphs, "get") else None
+        info = base_cache.get(name)
+        if info is not None:
+            return info
+        glyph = base_glyphs_get(name) \
+            if base_glyphs_get is not None else (
+                glyphs.get(name) if hasattr(glyphs, "get")
+                else None)
         info = ("unknown", 0, 0, None)
         if glyph is not None:
             raw = glyph.__dict__.get("data") \
-                if hasattr(glyph, "__dict__") else None
+                if type(glyph) is Glyph \
+                or hasattr(glyph, "__dict__") else None
             if raw is not None:
                 if isinstance(raw, (bytes, bytearray)):
                     if not raw:
@@ -12018,74 +12265,141 @@ def _outline_maxp_actual(font: TTFont,
             frame[5] = max(frame[5], sub[2])
         return flat[root]
 
-    req = [0, 0, 0, 0, 0, 0]
+    req0 = req1 = req2 = req3 = req4 = req5 = 0
     overflow = None
     # compiler131 系統C (性能、結果不変): 6欄の更新・超過判定を
     # 展開し、base の保持命中は呼出なしで読む。超過欄の優先順と
     # stop_at_overflow 時の途中までの req は従来どおりである。
+    # compiler133 系統C: 単純・空・不明の生グリフはその場で
+    # 数える (情報の保持は従来どおり行い、後段の複合参照でも
+    # 同じ情報を使う。保持済みの情報がある場合はそれを優先
+    # する)。
     glyphs_get = glyphs.get if type(glyphs) is dict else None
-    for name in order:
-        info = base_cache.get(name)
+    fields = _OUTLINE_MAXP_FIELDS
+    # compiler133 系統C: グリフと保持情報の取得は zip+map で
+    # 遅延化する (保持は反復時点の内容を読むため従来と同一)。
+    if glyphs_get is not None and type(order) in (list, tuple):
+        pairs = zip(order, map(glyphs_get, order),
+                    map(base_cache.get, order))
+    else:
+        pairs = ((name, None, base_cache.get(name))
+                 for name in order)
+    for name, glyph, info in pairs:
         if info is None:
-            # compiler132 系統C: 単純・空の生グリフ (通常形) は
-            # base 呼出なしにヘッダと endPts 末尾だけから数える。
-            # 複合・展開済み・壊れた形は従来の base へ戻す。
-            glyph = glyphs_get(name) if glyphs_get is not None \
-                else None
             glyph_dict = getattr(glyph, "__dict__", None) \
                 if glyph is not None else None
             raw = glyph_dict.get("data") \
                 if type(glyph_dict) is dict else None
             if type(raw) is bytes:
-                if not raw:
-                    info = ("empty", 0, 0, None)
-                elif len(raw) < 10:
-                    info = ("unknown", 0, 0, None)
-                else:
-                    n_contours = (raw[0] << 8) | raw[1]
-                    if n_contours == 0:
-                        info = ("empty", 0, 0, None)
-                    elif n_contours < 32768:
-                        if 10 + 2 * n_contours <= len(raw):
-                            last = (raw[8 + 2 * n_contours] << 8) \
-                                | raw[9 + 2 * n_contours]
-                            info = ("simple", last + 1,
-                                    n_contours, None)
-                        else:
-                            info = ("unknown", 0, 0, None)
-                if info is not None:
-                    base_cache[name] = info
-            if info is None:
-                info = base(name)
+                if len(raw) < 10:
+                    base_cache[name] = (
+                        "empty" if not raw else "unknown",
+                        0, 0, None)
+                    continue    # 空・不明は数えない
+                n_contours = (raw[0] << 8) | raw[1]
+                if n_contours == 0:
+                    base_cache[name] = ("empty", 0, 0, None)
+                    continue
+                if n_contours < 32768:
+                    if 10 + 2 * n_contours > len(raw):
+                        base_cache[name] = (
+                            "unknown", 0, 0, None)
+                        continue    # 切断形は不明として数えない
+                    points = ((raw[8 + 2 * n_contours] << 8)
+                              | raw[9 + 2 * n_contours]) + 1
+                    base_cache[name] = (
+                        "simple", points, n_contours, None)
+                    if points > req0:
+                        req0 = min(65536, points)
+                    if overflow is None and points > 65535:
+                        overflow = (name, fields[0])
+                        if stop_at_overflow:
+                            return (req0, req1, req2, req3,
+                                    req4, req5), overflow
+                    if n_contours > req1:
+                        req1 = min(65536, n_contours)
+                    if overflow is None and n_contours > 65535:
+                        overflow = (name, fields[1])
+                        if stop_at_overflow:
+                            return (req0, req1, req2, req3,
+                                    req4, req5), overflow
+                    continue
+            info = base(name)
         kind, points, contours, comps = info
         if kind == "simple":
-            if points > req[0]:
-                req[0] = min(65536, points)
+            if points > req0:
+                req0 = min(65536, points)
             if overflow is None and points > 65535:
-                overflow = (name, _OUTLINE_MAXP_FIELDS[0])
+                overflow = (name, fields[0])
                 if stop_at_overflow:
-                    return tuple(req), overflow
-            if contours > req[1]:
-                req[1] = min(65536, contours)
+                    return (req0, req1, req2, req3,
+                            req4, req5), overflow
+            if contours > req1:
+                req1 = min(65536, contours)
             if overflow is None and contours > 65535:
-                overflow = (name, _OUTLINE_MAXP_FIELDS[1])
+                overflow = (name, fields[1])
                 if stop_at_overflow:
-                    return tuple(req), overflow
+                    return (req0, req1, req2, req3,
+                            req4, req5), overflow
         elif kind == "composite":
-            result = flatten(name)
-            values = (result[0] if result else 0,
-                      result[1] if result else 0,
-                      len(comps),
-                      result[2] if result else 0)
-            for offset, value in enumerate(values):
-                i = offset + 2
-                if value > req[i]:
-                    req[i] = min(65536, value)
-                if overflow is None and value > 65535:
-                    overflow = (name, _OUTLINE_MAXP_FIELDS[i])
-                    if stop_at_overflow:
-                        return tuple(req), overflow
-    return tuple(req), overflow
+            # compiler133 系統C: 構成先が単純・空・不明だけの
+            # 複合は平坦化スタックを作らず直接数える (深さは
+            # 1、合計の飽和・不明時の None は flatten と同一。
+            # 複合の構成先を含む形は従来の flatten へ戻す)。
+            if name in flat:
+                result = flat[name]
+            else:
+                direct_points = direct_contours = 0
+                result = None
+                for comp in comps:
+                    ckind, cpoints, ccontours, _ccomps = base(comp)
+                    if ckind == "simple" or ckind == "empty":
+                        direct_points = min(
+                            65536, direct_points + cpoints)
+                        direct_contours = min(
+                            65536, direct_contours + ccontours)
+                    elif ckind == "composite":
+                        result = flatten(name)
+                        break
+                    else:
+                        flat[name] = None
+                        break
+                else:
+                    result = (direct_points, direct_contours, 1)
+                    flat[name] = result
+            value = result[0] if result else 0
+            if value > req2:
+                req2 = min(65536, value)
+            if overflow is None and value > 65535:
+                overflow = (name, fields[2])
+                if stop_at_overflow:
+                    return (req0, req1, req2, req3,
+                            req4, req5), overflow
+            value = result[1] if result else 0
+            if value > req3:
+                req3 = min(65536, value)
+            if overflow is None and value > 65535:
+                overflow = (name, fields[3])
+                if stop_at_overflow:
+                    return (req0, req1, req2, req3,
+                            req4, req5), overflow
+            value = len(comps)
+            if value > req4:
+                req4 = min(65536, value)
+            if overflow is None and value > 65535:
+                overflow = (name, fields[4])
+                if stop_at_overflow:
+                    return (req0, req1, req2, req3,
+                            req4, req5), overflow
+            value = result[2] if result else 0
+            if value > req5:
+                req5 = min(65536, value)
+            if overflow is None and value > 65535:
+                overflow = (name, fields[5])
+                if stop_at_overflow:
+                    return (req0, req1, req2, req3,
+                            req4, req5), overflow
+    return (req0, req1, req2, req3, req4, req5), overflow
 
 
 def _outline_maxp_requirements(font: TTFont) -> tuple[int, ...]:
@@ -14278,6 +14592,7 @@ def _fast_expand_simple_glyph(glyph) -> bool:
     pos += 2
     n_coords = end_pts[-1] + 1
     flags = bytearray()
+    flags_append = flags.append
     remaining = n_coords
     try:
         while remaining > 0:
@@ -14286,20 +14601,22 @@ def _fast_expand_simple_glyph(glyph) -> bool:
             if flag & 0x08:  # flagRepeat
                 repeat = raw[pos] + 1
                 pos += 1
-                flags += bytes((flag,)) * repeat
+                flags += _SINGLE_BYTES[flag] * repeat
                 remaining -= repeat
             else:
-                flags.append(flag)
+                flags_append(flag)
                 remaining -= 1
     except IndexError:
         return False
-    if len(flags) != n_coords:
+    if remaining != 0:
         return False  # フラグ過剰 (従来経路の assert 診断へ)
     flags_bytes = bytes(flags)
     x_fmt = b">" + flags_bytes.translate(_X_FMT_TABLE).replace(b"\0", b"")
     y_fmt = b">" + flags_bytes.translate(_Y_FMT_TABLE).replace(b"\0", b"")
-    x_len = struct.calcsize(x_fmt)
-    y_len = struct.calcsize(y_fmt)
+    # compiler133 系統C: 書式は B (1B) と h (2B) だけであり、
+    # 長さは文字数-1 + h の件数で定まる (calcsize と同値)。
+    x_len = len(x_fmt) - 1 + x_fmt.count(0x68)
+    y_len = len(y_fmt) - 1 + y_fmt.count(0x68)
     if pos + x_len + y_len > len(raw):
         return False  # 切断形 (従来経路の例外へ)
     x_vals = struct.unpack_from(x_fmt, raw, pos)
@@ -14324,53 +14641,76 @@ def _fast_expand_simple_glyph(glyph) -> bool:
     pack_h = _STRUCT_H.pack
     last_flag = None
     repeat = 0
+    # compiler133 系統C (性能、結果不変): 入力符号化の種別で
+    # 分岐する。短形式のデルタは絶対値がそのまま符号化バイトで
+    # あり (0 のときだけ same へ寄る)、same はデルタ0である
+    # ため、貪欲符号化の範囲判定は int16 入力の場合だけ要る。
+    # 絶対座標・出力フラグ・符号化バイト列は従来ループと同一。
     for flag in flags:
+        out_flag = flag & 0xC1
         if flag & 0x02:        # flagXShort
             v = x_vals[x_index]
             x_index += 1
-            dx = v if flag & 0x10 else -v
+            if v:
+                out_flag |= 0x02
+                compressed_xs_append(v)
+                if flag & 0x10:
+                    out_flag |= 0x10
+                    abs_x += v
+                else:
+                    abs_x -= v
+            else:
+                out_flag |= 0x10
         elif flag & 0x10:      # flagXsame
-            dx = 0
+            out_flag |= 0x10
         else:                  # int16 デルタ
             dx = x_vals[x_index]
             x_index += 1
+            abs_x += dx
+            if dx == 0:
+                out_flag |= 0x10
+            elif -255 <= dx <= 255:
+                out_flag |= 0x02
+                if dx > 0:
+                    out_flag |= 0x10
+                    compressed_xs_append(dx)
+                else:
+                    compressed_xs_append(-dx)
+            else:
+                compressed_xs += pack_h(dx)
         if flag & 0x04:        # flagYShort
             v = y_vals[y_index]
             y_index += 1
-            dy = v if flag & 0x20 else -v
+            if v:
+                out_flag |= 0x04
+                compressed_ys_append(v)
+                if flag & 0x20:
+                    out_flag |= 0x20
+                    abs_y += v
+                else:
+                    abs_y -= v
+            else:
+                out_flag |= 0x20
         elif flag & 0x20:      # flagYsame
-            dy = 0
+            out_flag |= 0x20
         else:
             dy = y_vals[y_index]
             y_index += 1
-        abs_x += dx
-        abs_y += dy
+            abs_y += dy
+            if dy == 0:
+                out_flag |= 0x20
+            elif -255 <= dy <= 255:
+                out_flag |= 0x04
+                if dy > 0:
+                    out_flag |= 0x20
+                    compressed_ys_append(dy)
+                else:
+                    compressed_ys_append(-dy)
+            else:
+                compressed_ys += pack_h(dy)
         coords[coord_index] = abs_x
         coords[coord_index + 1] = abs_y
         coord_index += 2
-        out_flag = flag & 0xC1
-        if dx == 0:
-            out_flag |= 0x10
-        elif -255 <= dx <= 255:
-            out_flag |= 0x02
-            if dx > 0:
-                out_flag |= 0x10
-                compressed_xs_append(dx)
-            else:
-                compressed_xs_append(-dx)
-        else:
-            compressed_xs += pack_h(dx)
-        if dy == 0:
-            out_flag |= 0x20
-        elif -255 <= dy <= 255:
-            out_flag |= 0x04
-            if dy > 0:
-                out_flag |= 0x20
-                compressed_ys_append(dy)
-            else:
-                compressed_ys_append(-dy)
-        else:
-            compressed_ys += pack_h(dy)
         if out_flag == last_flag and repeat != 255:
             repeat += 1
             if repeat == 1:

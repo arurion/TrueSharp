@@ -28,4 +28,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `explicit-points.tsharp` | セレクタが合わない時の明示指定（`Extremes`／`raw_pt`） |
 | `compose-acute.tsharp` | Standalone の複合グリフ（`compose`）と cmap バインド |
 | `outline-compose.json` | `compose-acute.tsharp` 用の輪郭 JSON（`A`／`acute`／`space`） |
+| `round-O.tsharp` | 曲線字形: オーバーシュートとカウンターを `Extremes` で拘束 |
+| `outline-O.json` | `round-O.tsharp` 用の輪郭 JSON（`O`／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |
