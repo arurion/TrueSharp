@@ -99,6 +99,7 @@ EXAMPLES = [
     "cyrillic-letters.tsharp", "outline-cyrillic.json",
     "hebrew-letters.tsharp", "outline-hebrew.json",
     "arabic-letters.tsharp", "outline-arabic.json",
+    "devanagari-letters.tsharp", "outline-devanagari.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

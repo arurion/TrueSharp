@@ -157,6 +157,21 @@ def _field_detail(got: set, required: set) -> str:
             # spelling of glyphs: renaming it would
             # replace the glyph items (compiler148).
             close = []
+        if key == "glyphNames" and \
+                required == {"unitsPerEm", "glyphs"}:
+            # glyphNames is likewise a name list, not
+            # the glyph items (compiler149); renaming
+            # it would replace them.
+            close = []
+        # Renaming to a field that is already present
+        # only duplicates it (compiler149): 'units'
+        # beside unitsPerEm, a second outline field
+        # beside contours, 'color' (edit distance:
+        # contours) beside contours, X beside x.  The
+        # suggestion is kept exactly where the target
+        # field is missing, which is where a rename
+        # is the fix.
+        close = [name for name in close if name not in got]
         hint = f" (did you mean {close[0]!r}?)" if close else ""
         parts.append(f"unexpected: {key!r}{hint}")
     return "; " + "; ".join(parts) if parts else ""
@@ -312,15 +327,29 @@ def _vertex_detail(p: dict) -> str | None:
             hint = ("; coordinates are x/y from the "
                     "glyph origin, not left/top box "
                     "edges -- give the point's x/y")
-        elif "z" in extra:
+        elif extra & {"z", "w", "depth"}:
             # A z coordinate beside (or instead of) the
             # canonical fields drew only the generic
             # remove-the-extra text (compiler148);
             # outlines are 2D, as the four-element array
-            # vertex already names.
+            # vertex already names.  w/depth are the
+            # same third dimension (compiler149).
+            field = next(f for f in ("z", "w", "depth")
+                         if f in extra)
             hint = ("; outlines are 2D -- a vertex holds "
-                    "only x, y, and onCurve, so z has "
-                    "no field; remove it")
+                    "only x, y, and onCurve, so "
+                    f"{field} has no field; remove it")
+        elif extra & {"pressure", "tilt", "angle",
+                      "radius"}:
+            # Pen/geometry fields with no home in a
+            # glyph vertex (compiler149) drew only the
+            # generic remove-the-extra text.
+            field = next(
+                f for f in ("pressure", "tilt", "angle",
+                            "radius") if f in extra)
+            hint = (f"; {field!r} is not part of "
+                    "outline JSON -- a vertex holds "
+                    "only x, y, and onCurve; remove it")
         elif "onCurve" in missing and \
                 isinstance(p.get("off"), bool):
             # 'off' is the boolean opposite, like
@@ -336,12 +365,62 @@ def _vertex_detail(p: dict) -> str | None:
                     "the point is on the curve -- give "
                     "\"onCurve\": true or false "
                     "explicitly")
-        elif "onCurve" in missing and \
-                isinstance(p.get("corner"), bool):
-            hint = ("; 'corner' does not say whether "
+        elif "onCurve" in missing and any(
+                isinstance(p.get(f), bool) for f in
+                ("corner", "tangent", "endpoint",
+                 "start", "end", "close", "closed",
+                 "sharp", "round")):
+            # A boolean kind field in place of onCurve
+            # (compiler148 corner; compiler149 the
+            # rest, which drew the bare field diff):
+            # none of them says whether the point is
+            # on the curve.
+            field = next(
+                f for f in ("corner", "tangent",
+                            "endpoint", "start", "end",
+                            "close", "closed", "sharp",
+                            "round")
+                if isinstance(p.get(f), bool))
+            hint = (f"; {field!r} does not say whether "
                     "the point is on the curve -- give "
                     "\"onCurve\": true or false "
                     "explicitly")
+        elif "onCurve" in missing and any(
+                isinstance(p.get(f), bool) for f in
+                ("controlPoint", "isControl",
+                 "offPoint", "anchorPoint", "isAnchor",
+                 "onPoint", "linePoint", "handle",
+                 "curvePoint")):
+            # A boolean role field in place of onCurve
+            # (compiler149) drew the bare field diff.
+            # A true control/off-point is off the
+            # curve and a true anchor/on/line point is
+            # on it; a false one, and handle/curvePoint
+            # either way, does not pick a value.
+            field = next(
+                f for f in ("controlPoint", "isControl",
+                            "offPoint", "anchorPoint",
+                            "isAnchor", "onPoint",
+                            "linePoint", "handle",
+                            "curvePoint")
+                if isinstance(p.get(f), bool))
+            if p[field] and field in (
+                    "controlPoint", "isControl",
+                    "offPoint"):
+                hint = ("; a control point is "
+                        "\"onCurve\": false -- write "
+                        f"that instead of {field!r}")
+            elif p[field] and field in (
+                    "anchorPoint", "isAnchor",
+                    "onPoint", "linePoint"):
+                hint = ("; an on-curve point is "
+                        "\"onCurve\": true -- write "
+                        f"that instead of {field!r}")
+            else:
+                hint = (f"; {field!r} does not say "
+                        "whether the point is on the "
+                        "curve -- give \"onCurve\": "
+                        "true or false explicitly")
         elif "onCurve" in missing and \
                 extra & {"flag", "flags"}:
             hint = ("; a flag/flags field is not "
@@ -362,7 +441,8 @@ def _vertex_detail(p: dict) -> str | None:
             elif any(isinstance(p.get(f), str) for f in
                      ("type", "kind", "segmentType",
                       "pointType", "segment",
-                      "curveType")):
+                      "curveType", "nodeType", "ptype",
+                      "role")):
                 # 'kind' is the same exporter point-kind
                 # field under another name (compiler144);
                 # segmentType/pointType/segment are the
@@ -371,7 +451,9 @@ def _vertex_detail(p: dict) -> str | None:
                 field = next(
                     f for f in ("type", "kind",
                                 "segmentType", "pointType",
-                                "segment", "curveType")
+                                "segment", "curveType",
+                                "nodeType", "ptype",
+                                "role")
                     if isinstance(p.get(f), str))
                 kind = p[field].strip().lower()
                 on = {"line": True, "curve": True,
@@ -389,7 +471,16 @@ def _vertex_detail(p: dict) -> str | None:
                               "anchor", "control",
                               "corner", "smooth",
                               "tangent", "endpoint",
-                              "start", "end", "close"):
+                              "start", "end", "close",
+                              # compiler149: further
+                              # kind words drew the
+                              # bare field diff.
+                              "closed", "sharp", "round",
+                              "cusp", "inflection",
+                              "extreme", "point",
+                              "node", "vertex",
+                              "segment", "path",
+                              "contour"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -444,7 +535,8 @@ def _vertex_detail(p: dict) -> str | None:
             unit = re.fullmatch(
                 r"[+-]?\d+\s*(em|rem|ex|ch|mm|cm|in|pc"
                 r"|vh|vw|vmin|vmax|svw|svh|q|cap|ic|lh"
-                r"|rlh)", text)
+                r"|rlh|deg|rad|grad|turn|s|ms|hz|dpi"
+                r"|dppx|fr)", text)
             if unit:
                 # A relative/physical/viewport unit is not
                 # a funit count, so name the unit instead
@@ -572,7 +664,16 @@ def _vertex_detail(p: dict) -> str | None:
                 on_curve.strip().lower() in (
                     "cubic", "quadratic", "anchor",
                     "control", "corner", "smooth",
-                    "tangent", "endpoint", "close"):
+                    "tangent", "endpoint", "close",
+                    # compiler149: start/end and the
+                    # further kind words drew the bare
+                    # type text here, although the type
+                    # field already named them.
+                    "start", "end", "closed", "sharp",
+                    "round", "cusp", "inflection",
+                    "extreme", "point", "node",
+                    "vertex", "segment", "path",
+                    "contour"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -586,7 +687,8 @@ def _vertex_detail(p: dict) -> str | None:
         if isinstance(on_curve, str) and \
                 on_curve.strip().lower() in (
                     "on-curve", "oncurve", "line", "curve",
-                    "off-curve", "offcurve", "move"):
+                    "off-curve", "offcurve", "move",
+                    "qcurve"):
             # The point kind written as the onCurve value
             # itself (compiler144) drew the bare type text
             # (move likewise, compiler148; the type field
@@ -987,15 +1089,55 @@ def load_outline_json(path) -> dict:
     if set(top) != {"unitsPerEm", "glyphs"}:
         # An exporter metadata field (version, name, ...)
         # is removed, not renamed (compiler140).
+        top_extra = set(top) - {"unitsPerEm", "glyphs"}
+        # Exporter metadata / table fields beside the
+        # two canonical ones (compiler149) drew only
+        # the generic remove-the-extra text, and
+        # glyphNames/units were mis-suggested as the
+        # rename that would replace/duplicate a field
+        # already present.
         extra = ("; there is no glyphOrder field -- "
                  "remove it; only unitsPerEm and glyphs "
                  "belong here"
-                 if set(top) - {"unitsPerEm", "glyphs"}
-                 == {"glyphOrder"}
+                 if top_extra == {"glyphOrder"}
+                 and not {"unitsPerEm", "glyphs"} - set(top)
+                 else "; glyphNames is a name list, not "
+                 "the glyph items -- remove it; only "
+                 "unitsPerEm and glyphs belong here"
+                 if top_extra == {"glyphNames"}
+                 and not {"unitsPerEm", "glyphs"} - set(top)
+                 else "; exporter metadata is not part "
+                 "of outline JSON -- remove the "
+                 "field(s); only unitsPerEm and "
+                 "glyphs belong here"
+                 if top_extra and top_extra <= {
+                     "version", "format", "name",
+                     "familyName", "fontName",
+                     "metadata", "source", "generator",
+                     "created", "modified", "copyright",
+                     "license", "author", "vendor",
+                     "order"}
+                 and not {"unitsPerEm", "glyphs"} - set(top)
+                 else "; kerning/anchors/layers/tables "
+                 "are not part of outline JSON -- "
+                 "remove the field(s); only "
+                 "unitsPerEm and glyphs belong here"
+                 if top_extra and top_extra <= {
+                     "kerning", "anchors", "layers",
+                     "masters", "components", "cmap",
+                     "post", "head", "OS2"}
+                 and not {"unitsPerEm", "glyphs"} - set(top)
+                 else "; metrics are not part of "
+                 "outline JSON -- set them in the "
+                 "source (metrics()) and remove the "
+                 "field; only unitsPerEm and glyphs "
+                 "belong here"
+                 if top_extra and top_extra <= {
+                     "advanceWidth"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
-                 if set(top) - {"unitsPerEm", "glyphs"}
+                 if top_extra
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "")
         raise OutlineError(
@@ -1151,7 +1293,71 @@ def load_outline_json(path) -> dict:
                         "part of outline JSON -- an "
                         "item holds only contours"
                         if extra and extra <= {
-                            "layer", "layers", "master"}
+                            "layer", "layers", "master",
+                            "masters"}
+                        # compiler149: a second outline
+                        # field beside contours was
+                        # mis-suggested as the contours
+                        # rename (outline/points/paths/
+                        # coords/color), and the
+                        # presentation/editor/metadata/
+                        # hint fields drew only the
+                        # generic remove-the-extra text.
+                        else "; the item already holds "
+                        "its contours -- remove the "
+                        "extra outline field; an item "
+                        "holds only contours"
+                        if extra and extra <= {
+                            "outline", "outlines",
+                            "points", "paths",
+                            "segments", "nodes",
+                            "shape", "coords",
+                            "coordinates"}
+                        else "; height is derived from "
+                        "the contours and is not part "
+                        "of outline JSON -- remove "
+                        "the field; an item holds "
+                        "only contours"
+                        if extra and extra <= {"height"}
+                        else "; presentation fields are "
+                        "not part of outline JSON -- "
+                        "remove the field; an item "
+                        "holds only contours"
+                        if extra and extra <= {
+                            "color", "fill", "stroke",
+                            "opacity"}
+                        else "; editor state is not part "
+                        "of outline JSON -- remove "
+                        "the field; an item holds "
+                        "only contours"
+                        if extra and extra <= {
+                            "visible", "locked"}
+                        else "; glyph metadata is not "
+                        "part of outline JSON -- "
+                        "remove the field; an item "
+                        "holds only contours"
+                        if extra and extra <= {
+                            "note", "comment", "id",
+                            "index", "order", "group",
+                            "groups", "tags",
+                            "category", "script",
+                            "language"}
+                        else "; direction/origin/phantom "
+                        "fields are not part of "
+                        "outline JSON -- remove the "
+                        "field; an item holds only "
+                        "contours"
+                        if extra and extra <= {
+                            "direction", "vertical",
+                            "horizontal", "origin",
+                            "phantom"}
+                        else "; hints/instructions come "
+                        "from the source, not outline "
+                        "JSON -- remove the field; "
+                        "an item holds only contours"
+                        if extra and extra <= {
+                            "hint", "hints",
+                            "instructions"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -1237,7 +1443,13 @@ def load_outline_json(path) -> dict:
                             "points", "vertices",
                             "segments", "path", "nodes",
                             "outline", "contour", "shape",
-                            "coords", "coordinates") and \
+                            "coords", "coordinates",
+                            # compiler149: further
+                            # exporter wrappers drew the
+                            # generic object text.
+                            "data", "items", "children",
+                            "elements", "geometry",
+                            "commands") and \
                         isinstance(contour[0][1], list):
                     # {"points": [vertex, ...]} wrapper
                     # (compiler145; segments/path are the
@@ -1251,11 +1463,27 @@ def load_outline_json(path) -> dict:
                             f'{contour[0][0]!r} wrapper: '
                             '"contours": [[vertex, ...]]')
                 elif isinstance(contour, _Obj) and \
+                        len(contour) == 1 and contour[0][0] in (
+                            "d", "pathData", "svg") and \
+                        isinstance(contour[0][1], str):
+                        # An SVG path string where the
+                        # vertex list belongs
+                        # (compiler149) drew the generic
+                        # object text.
+                        hint = ('; an SVG path string is '
+                                'not a contour -- convert '
+                                'it to vertices in the '
+                                'exporter: "contours": '
+                                '[[vertex, ...]]')
+                elif isinstance(contour, _Obj) and \
                         {k for k, _v in contour} <= {
                             "points", "vertices",
                             "segments", "path", "nodes",
                             "outline", "contour", "shape",
                             "coords", "coordinates",
+                            "data", "items", "children",
+                            "elements", "geometry",
+                            "commands",
                             "closed"} and any(
                             k != "closed"
                             and isinstance(v, list)
@@ -1395,7 +1623,7 @@ def load_outline_json(path) -> dict:
                             "1", "0", "enabled", "disabled",
                             "on-curve", "oncurve", "line",
                             "curve", "off-curve",
-                            "offcurve"):
+                            "offcurve", "move"):
                     # [x, y, "true"] array vertex
                     # (compiler145; enabled/disabled and
                     # the kind words are the object form's
@@ -1410,7 +1638,8 @@ def load_outline_json(path) -> dict:
                                            "enabled",
                                            "on-curve",
                                            "oncurve",
-                                           "line", "curve")
+                                           "line", "curve",
+                                           "move")
                                        else "false"))
                 elif isinstance(p, list) \
                         and not isinstance(p, _Obj) \
@@ -1421,7 +1650,13 @@ def load_outline_json(path) -> dict:
                             "corner", "smooth", "tangent",
                             "endpoint", "cubic",
                             "quadratic", "anchor",
-                            "control"):
+                            "control",
+                            # compiler149: further
+                            # kind words drew the
+                            # generic array text.
+                            "start", "end", "close",
+                            "closed", "sharp", "round",
+                            "cusp", "point", "node"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

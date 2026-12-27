@@ -372,9 +372,27 @@ def _code_brace_depth(source: str, start: int, offset: int):
         # before offset.  The consume scan stops at one, or at
         # a line comment running to EOF (which the scan
         # handles), or reaches the end of the source.
-        stop = _CONSUME_RE.match(source, start).end()
-        if stop < offset and not source.startswith("//", stop):
-            return None
+        # compiler149: the code-context proof of
+        # _code_context_proven (defined below), applied to
+        # the segment as a standalone string, may replace
+        # that consume scan: it fires only when the scan
+        # would reach the segment end, so no unterminated
+        # token starts inside.  The one context the segment
+        # alone cannot see is a trailing ``/`` whose next
+        # character is ``*``: in the full source that slash
+        # may start an unterminated block comment, where the
+        # consume scan stops and this function falls back,
+        # so that shape keeps the consume scan.  When the
+        # proof does not fire the consume scan decides, as
+        # before, so the result is unchanged either way.
+        segment = source[start:offset]
+        if not (_code_context_proven(segment, len(segment))
+                and not (segment.endswith("/")
+                         and source[offset:offset + 1] == "*")):
+            stop = _CONSUME_RE.match(source, start).end()
+            if stop < offset \
+                    and not source.startswith("//", stop):
+                return None
         found = False
         depth = 0
         for m in _BRACE_SCAN_RE.finditer(source, start, offset):
@@ -1657,6 +1675,47 @@ def contextual_hint(code: str, line_text: str = "",
                        "番号、複数輪郭では各輪郭に両軸）")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Dice-face / Georgian-letter part selectors
+        # (compiler149 real-use: Modify Noto Sans Symbols2
+        # dice faces, Modify Noto Sans Georgian ani/bani).
+        # All fell through to the raw_pt generic hint (Corner
+        # did-you-meaned to Contour); a die face is an outer
+        # contour plus one contour per pip, and a Georgian
+        # letter is plain contours.  Generic part names
+        # (Face/Border/...) are gated on a dice glyph on the
+        # same line, like Flag above.
+        m = re.search(r"\b(Die|Dice|Pip|Pips|Face|Border"
+                      r"|Frame|Corner|Rounded)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) in ("Die", "Dice", "Pip", "Pips")
+                or any(c in text for c in "⚀⚁⚂⚃⚄⚅")):
+            name = m.group(1)
+            alt = ("サイコロの面は外枠も目（ピップ）も輪郭の"
+                   "集まりです（面ごとに輪郭数が変わります。"
+                   "目は1個ずつ独立した輪郭です）。"
+                   "Contour[i].Extremes.Left / .Bottom 等"
+                   "（iは0始まりの輪郭番号、複数輪郭では"
+                   "各輪郭に両軸）。外枠の太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Ani|Bani|Gani|Doni|Eni|Vini"
+                      r"|Zeni|Tani|Ini|Kani|Mkhedruli"
+                      r"|Asomtavruli|Nuskhuri|Georgian)\b",
+                      text)
+        if m and code == "TH004":
+            name = m.group(1)
+            alt = ("ジョージア文字はムヘドルリ等の書体名や"
+                   "文字名では選べず、字形は輪郭の集まりです"
+                   "（文字ごとに複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom 等"
+                   "（iは0始まりの輪郭番号、複数輪郭では"
+                   "各輪郭に両軸）。ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1736,7 +1795,10 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|distance|char_at|charAt|substring"
                           r"|real|imag|magnitude|escape"
                           r"|iterations|row|column|diagonal"
-                          r"|solutions|solution|board)"
+                          r"|solutions|solution|board"
+                          r"|bias|weights|epoch|epochs|error"
+                          r"|errors|loss|accuracy|output"
+                          r"|input|activation)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1824,6 +1886,26 @@ def contextual_hint(code: str, line_text: str = "",
                             "衝突は列の差の絶対値と行の差の"
                             "比較、解の個数は数えた変数"
                             "そのもの）。")
+                # Perceptron fields from a training scan
+                # (compiler149): w.bias/weights/epoch/error/
+                # loss etc. were bare TH059 (weights and
+                # epoch did-you-meaned to Height/Touch).
+                # There is no model/record type; weights and
+                # bias are tape elements, epoch/error counts
+                # are plain variables.
+                if meth in ("bias", "weights", "epoch",
+                            "epochs", "error", "errors",
+                            "loss", "accuracy", "output",
+                            "input", "activation"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（モデル・構造体型は"
+                            "無く、要素はスカラだけです）。"
+                            "重みとバイアスは要素そのもの"
+                            f"（例: {name}[0] / {name}[1] / "
+                            f"バイアス {name}[2]、入力・出力は"
+                            "別の tape の区画）、"
+                            "エポック数・誤差数・損失は"
+                            "数えた変数そのものです。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2389,6 +2471,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "tape<int, 8> col; として col[row] が"
                     "その行の列、対角の衝突は列の差の絶対値"
                     "と行の差の比較で判定します）。")
+        # Perceptron / ML declarations from a training
+        # scan (compiler149): neuron w; / Perceptron p; /
+        # tensor/matrix/model/dataset/vector declarations
+        # were bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(neuron|Neuron"
+                      r"|perceptron|Perceptron|tensor|Tensor"
+                      r"|matrix|Matrix|model|Model|dataset"
+                      r"|Dataset|vector|Vector)"
+                      r"(?:\s*<|\s+[A-Za-z_]\w*)", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "モデル・テンソル型自体が無く、重みと"
+                    "バイアスは tape の要素、学習データは"
+                    "tape の区画へ平坦化して持ちます（例: "
+                    "tape<int, 3> w; として w[0] / w[1] が"
+                    "重み、w[2] がバイアス。学習は while "
+                    "ループで誤差のある行だけ更新します）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3262,6 +3361,32 @@ def contextual_hint(code: str, line_text: str = "",
                     "配置は tape<int, 8> col; の col[row]、"
                     "衝突判定は同じ列か、列の差の絶対値が"
                     "行の差と等しいかです）。")
+        # Perceptron builtins assumed while writing a
+        # training loop (compiler149): all bare TH057.
+        # There is no float type, so activations are a
+        # threshold comparison or a fixed-point fn, and
+        # training/prediction are explicit loops.
+        if word in ("sigmoid", "relu", "tanh", "activate",
+                    "activation", "step"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "活性化は閾値比較で書いてください"
+                    "（例: var p: int = 0; if (s > 0) "
+                    "{ p = 1; }。滑らかな関数は固定小数点 "
+                    "int の fn として定義します）。")
+        if word in ("train", "fit", "learn",
+                    "update_weights", "perceptron",
+                    "neuron"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "学習は while ループで書いてください"
+                    "（重みとバイアスは tape の要素、"
+                    "誤差のある行だけ w[i] += d * x[i]; "
+                    "と更新し、誤差0で止めます）。")
+        if word in ("predict", "classify", "dot"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "推論は重み付き和と閾値比較で書いて"
+                    "ください（例: var s: int = w[0] * x1 "
+                    "+ w[1] * x2 + w[2]; var p: int = 0; "
+                    "if (s > 0) { p = 1; }）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3337,6 +3462,16 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{w}` 型はありません。盤面は行ごとの"
                     "列番号を tape の要素で持ちます（例: "
                     "tape<int, 8> col; として col[row]）。")
+        if w in ("neuron", "Neuron", "perceptron",
+                 "Perceptron", "tensor", "Tensor",
+                 "matrix", "Matrix", "model", "Model",
+                 "dataset", "Dataset", "vector", "Vector",
+                 "weights", "Weights"):
+            return (f"`{w}` 型はありません。重みとバイアスは"
+                    " tape の要素で持ちます（例: "
+                    "tape<int, 3> w; として w[2] が"
+                    "バイアス、学習データは tape の区画へ"
+                    "平坦化）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -3913,7 +4048,42 @@ def contextual_hint(code: str, line_text: str = "",
                      "flag-black": ("⚑", "flagblack"),
                      "flag": ("⚑", "flagblack"),
                      "white-flag": ("⚐", "flagwhite"),
-                     "flag-white": ("⚐", "flagwhite")}
+                     "flag-white": ("⚐", "flagwhite"),
+                     # Dice-face / Georgian-letter guesses
+                     # (compiler149).  uni2680 etc. resolve
+                     # as post names in Noto Sans Symbols2
+                     # (FreeSans uses die_1 etc. instead),
+                     # uni10D0 etc. in Noto Sans Georgian.
+                     "die-1": ("⚀", "uni2680"),
+                     "die-2": ("⚁", "uni2681"),
+                     "die-3": ("⚂", "uni2682"),
+                     "die-4": ("⚃", "uni2683"),
+                     "die-5": ("⚄", "uni2684"),
+                     "die-6": ("⚅", "uni2685"),
+                     "dice-1": ("⚀", "uni2680"),
+                     "dice-2": ("⚁", "uni2681"),
+                     "dice-3": ("⚂", "uni2682"),
+                     "dice-4": ("⚃", "uni2683"),
+                     "dice-5": ("⚄", "uni2684"),
+                     "dice-6": ("⚅", "uni2685"),
+                     "die-one": ("⚀", "uni2680"),
+                     "die-face-1": ("⚀", "uni2680"),
+                     "dice-face-1": ("⚀", "uni2680"),
+                     "face-1": ("⚀", "uni2680"),
+                     "die_1": ("⚀", "uni2680"),
+                     "ani": ("ა", "uni10D0"),
+                     "bani": ("ბ", "uni10D1"),
+                     "gani": ("გ", "uni10D2"),
+                     "doni": ("დ", "uni10D3"),
+                     "eni": ("ე", "uni10D4"),
+                     "vini": ("ვ", "uni10D5"),
+                     "zeni": ("ზ", "uni10D6"),
+                     "tani": ("თ", "uni10D7"),
+                     "ini": ("ი", "uni10D8"),
+                     "kani": ("კ", "uni10D9"),
+                     "georgian-ani": ("ა", "uni10D0"),
+                     "mkhedruli-ani": ("ა", "uni10D0"),
+                     "georgian-a": ("ა", "uni10D0")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

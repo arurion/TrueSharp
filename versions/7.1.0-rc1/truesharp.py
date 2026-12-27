@@ -84,12 +84,16 @@ def _catalog() -> _LazyCatalog:
 
 
 def _glyphs_snippet(gids) -> str:
-    # One double-line string per gid in a comprehension
-    # instead of two appends per gid (compiler147); the
-    # joined text is identical.
-    return "\n".join(
-        [f"[[modify.glyphs]]\ngid = {gid}"
-         for gid in sorted(set(gids))])
+    # The header repeats verbatim between gids, so it is
+    # the join separator instead of part of every element
+    # (compiler149); the joined text is identical,
+    # including the empty list.
+    uniq = sorted(set(gids))
+    if not uniq:
+        return ""
+    return ("[[modify.glyphs]]\ngid = "
+            + "\n[[modify.glyphs]]\ngid = ".join(
+                map(str, uniq)))
 
 
 def _references_hint(references, target_gids) -> str:
@@ -133,14 +137,24 @@ def _reference_counts(references, target_gids) -> dict:
     already-collected references, so showing them costs no
     second scan.
     """
-    removable = [r for r in references if r.get("removable")]
+    # Removable gids directly, not the reference dicts:
+    # only their count and gid set are used below
+    # (compiler149).  A categories list of at most one
+    # entry is already its sorted dedup, so the
+    # sorted(set(...)) is paid only where it can change
+    # anything; category insertion order is unchanged.
+    removable = [r["gid"] for r in references
+                 if r.get("removable")]
     categories: dict = {}
     for r in references:
-        for cat in sorted(set(r.get("categories") or [])):
+        cats = r.get("categories") or []
+        if type(cats) not in (list, tuple) or len(cats) > 1:
+            cats = sorted(set(cats))
+        for cat in cats:
             categories[cat] = categories.get(cat, 0) + 1
     paste_gids = sorted(
-        set(target_gids or [])
-        | {r["gid"] for r in removable}) if removable else []
+        set(target_gids or []) | set(removable)) \
+        if removable else []
     return {
         "glyph_reference_count": sum(
             1 for r in references if r.get("kind") == "glyph"),
@@ -1465,6 +1479,9 @@ def _line_col(src: str, byte_pos: int) -> tuple[int, int, str]:
     return line, col, text
 
 
+_CARET_WIDTHS: dict = {}
+
+
 def _caret_line(text: str, col: int) -> str:
     """Caret under column ``col`` of the indented source line.
 
@@ -1484,15 +1501,26 @@ def _caret_line(text: str, col: int) -> str:
         return " " * (2 + len(prefix)) + "^"
     import unicodedata
     width = 2  # the two-space indent of the source line
+    # A character's cell width is fixed for the process,
+    # and a source's diagnostics repeat its characters;
+    # cache widths (bounded, so a source of nothing but
+    # distinct characters cannot grow it without limit)
+    # instead of two unicodedata calls per character per
+    # diagnostic (compiler149).  The tab width depends on
+    # the running column and is never cached.
     for ch in prefix:
         if ch == "\t":
             width += 8 - (width % 8)
-        elif unicodedata.combining(ch):
-            pass
-        elif unicodedata.east_asian_width(ch) in ("W", "F"):
-            width += 2
-        else:
-            width += 1
+            continue
+        try:
+            width += _CARET_WIDTHS[ch]
+        except KeyError:
+            cell = 0 if unicodedata.combining(ch) else \
+                2 if unicodedata.east_asian_width(ch) \
+                in ("W", "F") else 1
+            if len(_CARET_WIDTHS) < 4096:
+                _CARET_WIDTHS[ch] = cell
+            width += cell
     return " " * width + "^"
 
 
@@ -2323,6 +2351,25 @@ def _selector_band(text: str):
                     if value.is_integer()
                     and abs(value) < 1e15 else
                     "; it must be a whole number of funits")
+        elif re.fullmatch(
+                r"[+-]?\d+\s*(?:deg|rad|grad|turn|s|ms|hz"
+                r"|dpi|dppx|fr)",
+                stripped, re.IGNORECASE):
+            # Angle/time/frequency/resolution units
+            # (compiler149): not a funit count either, and
+            # the number must not be suggested back.
+            unit = re.search(r"[A-Za-z]+$", stripped).group(0)
+            hint = (f"; it is a count of funits, not {unit} "
+                    "-- give an integer or 'none'")
+        elif stripped.lower() in ("true", "false", "yes",
+                                  "no", "on"):
+            # A boolean word for a numeric band
+            # (compiler149) drew the bare message; the
+            # band is a width, and 'none'/'off' above
+            # already name the clearing spellings.
+            hint = ("; the band is an integer width in "
+                    "funits, or 'none' for the default "
+                    "band -- not a boolean")
         elif re.fullmatch(r"[+-]?\d+%", stripped):
             # A percentage of what is unknowable, so name
             # the unit instead of suggesting the number
@@ -3203,6 +3250,458 @@ class _Parser(argparse.ArgumentParser):
                              "the output is always "
                              "TrueType bytes",
                 "--extract": "there is no extract option",
+                # compiler149: target-glyph, metrics,
+                # component-mode, table, variable-font,
+                # font-input, metadata/style, glyph-set,
+                # layout, and batch spellings other font
+                # tools have drew the bare text (and
+                # --skip-check/--source-font/--output-name/
+                # --sort/--prefix/--filter/--selection/
+                # --modified/--gasp-mode were mis-suggested
+                # as the option they are not).
+                "--glyph-name": "there is no glyph-name "
+                                "option; target glyphs "
+                                "are [[modify.glyphs]] "
+                                "entries in the config "
+                                "file",
+                "--unicode": "there is no unicode option; "
+                             "target glyphs are "
+                             "[[modify.glyphs]] entries "
+                             "in the config file",
+                "--codepoint": "there is no codepoint "
+                               "option; target glyphs "
+                               "are [[modify.glyphs]] "
+                               "entries in the config "
+                               "file",
+                "--gid": "there is no gid option; target "
+                         "glyphs are [[modify.glyphs]] "
+                         "entries in the config file",
+                "--advance-width": "there is no "
+                                   "advance-width option; "
+                                   "metrics are set in "
+                                   "the source "
+                                   "(metrics())",
+                "--lsb": "there is no lsb option; metrics "
+                         "are set in the source "
+                         "(metrics())",
+                "--rsb": "there is no rsb option; metrics "
+                         "are set in the source "
+                         "(metrics())",
+                "--line-gap": "there is no line-gap "
+                              "option; metrics are set "
+                              "in the source",
+                "--line-height": "there is no line-height "
+                                 "option; metrics are "
+                                 "set in the source",
+                "--baseline": "there is no baseline "
+                              "option; metrics are set "
+                              "in the source",
+                "--capheight": "there is no capheight "
+                               "option; metrics are set "
+                               "in the source "
+                               "(metrics())",
+                "--xheight": "there is no xheight option; "
+                             "metrics are set in the "
+                             "source (metrics())",
+                "--fpgm": "there is no --fpgm flag; the "
+                          "fpgm component mode is "
+                          "[modify.components] fpgm = "
+                          "\"keep\" in the config file",
+                "--prep": "there is no --prep flag; the "
+                          "prep component mode is "
+                          "[modify.components] prep = "
+                          "\"keep\" in the config file",
+                "--cvt": "there is no --cvt flag; the cvt "
+                         "component mode is "
+                         "[modify.components] cvt = "
+                         "\"keep\" in the config file",
+                "--gasp-mode": "the gasp component mode is "
+                               "[modify.components] "
+                               "gasp = \"keep\" in the "
+                               "config file (--mode is "
+                               "the glyph-instruction "
+                               "mode)",
+                "--component": "there is no --component "
+                               "option; component modes "
+                               "are [modify.components] "
+                               "entries in the config "
+                               "file",
+                "--components-mode": "component modes are "
+                                     "[modify.components] "
+                                     "entries in the "
+                                     "config file",
+                "--hinting-mode": "name the mode meant: "
+                                  "--mode "
+                                  "keep-append|replace "
+                                  "(glyph instructions) "
+                                  "or [modify.components] "
+                                  "entries in the config "
+                                  "file (per component)",
+                "--instruction-mode": "name the mode "
+                                      "meant: --mode "
+                                      "keep-append|"
+                                      "replace (glyph "
+                                      "instructions) or "
+                                      "[modify.components] "
+                                      "entries in the "
+                                      "config file (per "
+                                      "component)",
+                "--band-half-width": "the selector band "
+                                     "option is "
+                                     "--selector-band "
+                                     "FUNITS (its "
+                                     "half-width)",
+                "--host-time": "the stab host-time option "
+                               "is --stab-host-time "
+                               "forbid|relocate",
+                "--skip-check": "there is no skip-check "
+                                "flag; --check validates "
+                                "without writing output, "
+                                "--no-check overrides a "
+                                "config check value",
+                "--no-validate": "there is no no-validate "
+                                 "flag; validation "
+                                 "cannot be turned off "
+                                 "(--check validates "
+                                 "without writing "
+                                 "output)",
+                "--validate-font": "the validate-only flag "
+                                   "is --check",
+                "--ignore-errors": "there is no "
+                                   "ignore-errors flag; "
+                                   "diagnostics cannot "
+                                   "be turned off",
+                "--list-glyphs": "there is no list-glyphs "
+                                 "option; target glyphs "
+                                 "are [[modify.glyphs]] "
+                                 "entries in the config "
+                                 "file (--list-references "
+                                 "lists orphan "
+                                 "references, Modify)",
+                "--dump": "there is no dump option; the "
+                          "summary follows --format "
+                          "text|json",
+                "--inspect": "there is no inspect option; "
+                             "the summary follows "
+                             "--format text|json",
+                "--info": "there is no info option; "
+                          "--help prints the usage, "
+                          "--version the version",
+                "--about": "there is no about option; "
+                           "--help prints the usage, "
+                           "--version the version",
+                "--license": "there is no license option",
+                "--os2": "there is no OS/2 table option; "
+                         "only fpgm, prep, cvt, "
+                         "glyph_instr, and gasp have "
+                         "component modes "
+                         "([modify.components] in the "
+                         "config file)",
+                "--head": "there is no head table option; "
+                          "only fpgm, prep, cvt, "
+                          "glyph_instr, and gasp have "
+                          "component modes "
+                          "([modify.components] in "
+                          "the config file)",
+                "--name-table": "there is no name table "
+                                "option",
+                "--post": "there is no post table option",
+                "--cmap": "there is no cmap table option; "
+                          "target glyphs are "
+                          "[[modify.glyphs]] entries "
+                          "in the config file",
+                "--maxp": "there is no maxp table option",
+                "--hmtx": "there is no hmtx table option; "
+                          "metrics are set in the "
+                          "source (metrics())",
+                "--glyf": "there is no glyf table option; "
+                          "the glyph-instruction "
+                          "component mode is "
+                          "[modify.components] "
+                          "glyph_instr in the config "
+                          "file",
+                "--loca": "there is no loca table option",
+                "--kern": "there is no kern table option",
+                "--gpos": "there is no GPOS table option",
+                "--gsub": "there is no GSUB table option",
+                "--variable-font": "there is no "
+                                   "variable-font "
+                                   "option; the output "
+                                   "is a static TrueType "
+                                   "font",
+                "--instances": "there is no instances "
+                               "option; the output is a "
+                               "static TrueType font",
+                "--axes": "there is no axes option; the "
+                          "output is a static TrueType "
+                          "font",
+                "--axis": "there is no axis option; the "
+                          "output is a static TrueType "
+                          "font",
+                "--designspace": "there is no designspace "
+                                 "option; the source is "
+                                 "a .tsharp/.trs file",
+                "--ufo": "there is no UFO option; the "
+                         "source is a .tsharp/.trs file "
+                         "and outlines come from "
+                         "--outline-json/--outline-font",
+                "--opentype": "there is no OpenType "
+                              "option; the output is "
+                              "always TrueType bytes",
+                "--truetype": "there is no TrueType flag; "
+                              "the output is always "
+                              "TrueType bytes",
+                "--cff": "there is no CFF option; the "
+                         "output is always TrueType "
+                         "bytes",
+                "--type1": "there is no Type 1 option; "
+                           "the output is always "
+                           "TrueType bytes",
+                "--postscript": "there is no PostScript "
+                                "option; the output is "
+                                "always TrueType bytes",
+                "--svg": "there is no SVG option; the "
+                         "output is always TrueType "
+                         "bytes",
+                "--colr": "there is no COLR option; the "
+                          "output is a static "
+                          "TrueType font",
+                "--bitmap": "there is no bitmap option; "
+                            "the output is a static "
+                            "TrueType font",
+                "--color-font": "there is no color-font "
+                                "option; the output is "
+                                "a static TrueType font",
+                "--emoji": "there is no emoji option; the "
+                           "output is a static "
+                           "TrueType font",
+                "--glyphs-file": "name the outline input "
+                                 "meant: --outline-json "
+                                 "(canonical JSON) or "
+                                 "--outline-font "
+                                 "(borrow from a "
+                                 "UPEM-2048 font)",
+                "--source-font": "name the font input "
+                                 "meant: --input-font "
+                                 "(Modify) or "
+                                 "--outline-font "
+                                 "(Standalone outline "
+                                 "borrowing)",
+                "--target-font": "name the font input "
+                                 "meant: --input-font "
+                                 "(Modify) or "
+                                 "--outline-font "
+                                 "(Standalone outline "
+                                 "borrowing); -o/--output "
+                                 "is the output path",
+                "--donor-font": "name the font input "
+                                "meant: --input-font "
+                                "(Modify) or "
+                                "--outline-font "
+                                "(Standalone outline "
+                                "borrowing)",
+                "--reference-font": "name the font input "
+                                    "meant: --input-font "
+                                    "(Modify) or "
+                                    "--outline-font "
+                                    "(Standalone outline "
+                                    "borrowing)",
+                "--metrics-font": "there is no metrics "
+                                  "font option; "
+                                  "--outline-font "
+                                  "borrows outlines "
+                                  "only, metrics are "
+                                  "set in the source "
+                                  "(metrics())",
+                "--copy-metrics": "there is no "
+                                  "copy-metrics option; "
+                                  "--outline-font "
+                                  "borrows outlines "
+                                  "only, metrics are "
+                                  "set in the source "
+                                  "(metrics())",
+                "--copy-kerning": "there is no "
+                                  "copy-kerning option; "
+                                  "kerning is not "
+                                  "borrowed",
+                "--remove-hints": "there is no "
+                                  "remove-hints flag; "
+                                  "--mode replace "
+                                  "replaces existing "
+                                  "instructions",
+                "--clear-hints": "there is no clear-hints "
+                                 "flag; --mode replace "
+                                 "replaces existing "
+                                 "instructions",
+                "--deterministic": "there is no "
+                                   "deterministic flag",
+                "--reproducible": "there is no "
+                                  "reproducible flag",
+                "--timestamp": "there is no timestamp "
+                               "option",
+                "--modified": "there is no modified "
+                              "option (--mode is the "
+                              "glyph-instruction mode)",
+                "--seed": "there is no seed option",
+                "--output-name": "name what is meant: "
+                                 "-o/--output is the "
+                                 "output path; there is "
+                                 "no font-name option",
+                "--font-name": "there is no font-name "
+                               "option",
+                "--subfamily": "there is no subfamily "
+                               "option",
+                "--italic": "there is no italic option",
+                "--bold": "there is no bold option",
+                "--oblique": "there is no oblique option",
+                "--condensed": "there is no condensed "
+                               "option",
+                "--expanded": "there is no expanded "
+                              "option",
+                "--width-class": "there is no width-class "
+                                 "option",
+                "--weight-class": "there is no "
+                                  "weight-class option",
+                "--vendor": "there is no vendor option",
+                "--vendor-id": "there is no vendor-id "
+                               "option",
+                "--author-name": "there is no author-name "
+                                 "option",
+                "--embedding": "there is no embedding "
+                               "option",
+                "--panose": "there is no PANOSE option",
+                "--unicode-range": "there is no "
+                                   "unicode-range "
+                                   "option; target "
+                                   "glyphs are "
+                                   "[[modify.glyphs]] "
+                                   "entries in the "
+                                   "config file",
+                "--codepage": "there is no codepage "
+                              "option",
+                "--code-page": "there is no code-page "
+                               "option",
+                "--install": "there is no install option; "
+                             "-o/--output writes the "
+                             "font file",
+                "--uninstall": "there is no uninstall "
+                               "option",
+                "--preview": "there is no preview option",
+                "--render": "there is no render option",
+                "--sample": "there is no sample option",
+                "--glyph-order": "there is no glyph-order "
+                                 "option",
+                "--sort": "there is no sort option "
+                          "(--format text|json is the "
+                          "diagnostic format)",
+                "--order": "there is no order option "
+                           "(--mode keep-append|replace "
+                           "is the glyph-instruction "
+                           "mode)",
+                "--reorder": "there is no reorder option",
+                "--rename-glyphs": "there is no "
+                                   "rename-glyphs "
+                                   "option",
+                "--prefix": "there is no prefix option "
+                            "(--profile "
+                            "auto|standalone|modify "
+                            "picks the profile)",
+                "--suffix": "there is no suffix option",
+                "--exclude": "there is no exclude option; "
+                             "target glyphs are "
+                             "[[modify.glyphs]] "
+                             "entries in the config "
+                             "file",
+                "--exclude-glyphs": "there is no "
+                                    "exclude-glyphs "
+                                    "option; target "
+                                    "glyphs are "
+                                    "[[modify.glyphs]] "
+                                    "entries in the "
+                                    "config file",
+                "--include-glyphs": "there is no "
+                                    "include-glyphs "
+                                    "option; target "
+                                    "glyphs are "
+                                    "[[modify.glyphs]] "
+                                    "entries in the "
+                                    "config file",
+                "--only": "there is no only option; "
+                          "target glyphs are "
+                          "[[modify.glyphs]] entries "
+                          "in the config file",
+                "--filter": "there is no filter option; "
+                            "target glyphs are "
+                            "[[modify.glyphs]] entries "
+                            "in the config file",
+                "--selection": "there is no selection "
+                               "option; target glyphs "
+                               "are [[modify.glyphs]] "
+                               "entries in the config "
+                               "file (--selector-band "
+                               "is the band half-width)",
+                "--range": "there is no range option; "
+                           "target glyphs are "
+                           "[[modify.glyphs]] entries "
+                           "in the config file",
+                "--subset-file": "there is no subset-file "
+                                 "option; target glyphs "
+                                 "are [[modify.glyphs]] "
+                                 "entries in the config "
+                                 "file",
+                "--unicodes": "there is no unicodes "
+                              "option; target glyphs "
+                              "are [[modify.glyphs]] "
+                              "entries in the config "
+                              "file",
+                "--text-file": "there is no text-file "
+                               "option; target glyphs "
+                               "are [[modify.glyphs]] "
+                               "entries in the config "
+                               "file",
+                "--layout-features": "there is no "
+                                     "layout-features "
+                                     "option",
+                "--ligature": "there is no ligature "
+                              "option",
+                "--substitution": "there is no "
+                                  "substitution option",
+                "--positioning": "there is no positioning "
+                                 "option",
+                "--anchors": "there is no anchors option",
+                "--batch": "there is no batch option; "
+                           "exactly one source file "
+                           "is taken",
+                "--recursive": "there is no recursive "
+                               "option; exactly one "
+                               "source file is taken",
+                "--glob": "there is no glob option; "
+                          "exactly one source file is "
+                          "taken",
+                "--compress": "there is no compress "
+                              "option; the output is "
+                              "always TrueType bytes",
+                "--compression": "there is no compression "
+                                 "option; the output "
+                                 "is always TrueType "
+                                 "bytes",
+                "--minify": "there is no minify option; "
+                            "--format json prints one "
+                            "indented JSON object",
+                "--pretty": "there is no pretty option; "
+                            "--format json prints one "
+                            "indented JSON object, "
+                            "--format text is the "
+                            "human-readable form",
+                "--indent": "there is no indent option; "
+                            "--format json prints one "
+                            "indented JSON object",
+                "--sort-keys": "there is no sort-keys "
+                               "option",
+                "--yaml": "there is no YAML option; the "
+                          "diagnostic format is "
+                          "--format text|json and the "
+                          "config file is TOML",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -3327,6 +3826,49 @@ class _Parser(argparse.ArgumentParser):
                         "relocate",
                     ("--stab-host-time", "coexistence"):
                         "relocate",
+                    # compiler149: the -font/-existing/
+                    # -new compounds and the append-*/
+                    # replace-* compounds drew the bare
+                    # listing, as did json-object/
+                    # text-plain and the coexist compounds.
+                    ("--profile", "hint-font"): "modify",
+                    ("--profile", "hint-existing"): "modify",
+                    ("--profile", "patch-font"): "modify",
+                    ("--profile", "edit-font"): "modify",
+                    ("--profile", "synthesize-font"):
+                        "standalone",
+                    ("--profile", "generate-new"):
+                        "standalone",
+                    ("--profile", "create-new"):
+                        "standalone",
+                    ("--format", "json-object"): "json",
+                    ("--format", "text-plain"): "text",
+                    ("--mode", "append-new"): "keep-append",
+                    ("--mode", "keep-existing"):
+                        "keep-append",
+                    ("--mode", "merge-in"): "keep-append",
+                    ("--mode", "append-merge"):
+                        "keep-append",
+                    ("--mode", "replace-existing"):
+                        "replace",
+                    ("--mode", "overwrite-existing"):
+                        "replace",
+                    ("--mode", "replace-instructions"):
+                        "replace",
+                    ("--stab-host-time", "move-aside"):
+                        "relocate",
+                    ("--stab-host-time", "shift-aside"):
+                        "relocate",
+                    ("--stab-host-time", "allow-coexist"):
+                        "relocate",
+                    ("--stab-host-time", "coexist-allow"):
+                        "relocate",
+                    ("--stab-host-time", "forbid-coexist"):
+                        "forbid",
+                    ("--stab-host-time", "reject-coexist"):
+                        "forbid",
+                    ("--stab-host-time",
+                     "error-on-coexist"): "forbid",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -3346,7 +3888,8 @@ class _Parser(argparse.ArgumentParser):
                     suggestion = close[0] if close else None
                 if arg_m and arg_m.group(1) == "--format" \
                         and norm in ("ndjson", "jsonl",
-                                     "json-lines"):
+                                     "json-lines",
+                                     "nd-json"):
                     # Edit distance suggested 'json', but
                     # NDJSON is a different framing: the
                     # json format is one object, not one
@@ -3412,7 +3955,10 @@ class _Parser(argparse.ArgumentParser):
                                 "whether an input font "
                                 "is given)")
                 elif arg_m and arg_m.group(1) == "--format" \
-                        and norm == "plain-text-json":
+                        and norm in ("plain-text-json",
+                                     "plain-json",
+                                     "diagnostic",
+                                     "diagnostics"):
                     # Names both formats, like text-json
                     # (compiler148).
                     message += (" (give one format: "

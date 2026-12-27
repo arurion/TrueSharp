@@ -281,7 +281,10 @@ def main():
                 ("top metadata field",
                  '{"unitsPerEm":2048,"glyphs":{},'
                  '"version":1}',
-                 "remove the extra field(s)"),
+                 # compiler149: metadata fields get the
+                 # specific exporter-metadata wording.
+                 "exporter metadata is not part of "
+                 "outline JSON -- remove the field(s)"),
                 ("item metrics field",
                  doc('{"H":{"contours":[],'
                      '"advanceWidth":500}}'),

@@ -494,6 +494,63 @@ def _str(path, where, value, choices=None) -> str:
                     "'forbid' rejects the coexistence, "
                     "'relocate' allows it by moving "
                     "the host time aside")
+        elif where == "profile" and norm in (
+                "hint-font", "hint-existing",
+                "patch-font", "edit-font"):
+            # The -font/-existing compounds drew the
+            # bare listing, as on the CLI (compiler149).
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input), "
+                    "synthesizing one is 'standalone'")
+        elif where == "profile" and norm in (
+                "synthesize-font", "generate-new",
+                "create-new"):
+            hint = ("; synthesizing a font is "
+                    "'standalone' (hinting an existing "
+                    "one is 'modify')")
+        elif where == "format" and \
+                norm == "json-object":
+            hint = "; did you mean 'json'?"
+        elif where == "format" and \
+                norm == "text-plain":
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "plain-json", "diagnostic",
+                "diagnostics"):
+            # Names both formats / neither (compiler149,
+            # bare listing before).
+            hint = ('; give one format -- format = '
+                    '"text" is the human-readable form, '
+                    'format = "json" prints one JSON '
+                    'object')
+        elif where == "format" and norm == "nd-json":
+            # Edit distance suggested 'json', but NDJSON
+            # is a different framing (compiler149, as
+            # ndjson in compiler144).
+            hint = ('; there is no NDJSON format -- '
+                    'format = "json" prints one JSON '
+                    'object, format = "text" is the '
+                    'human-readable form')
+        elif norm in ("append-new", "keep-existing",
+                      "merge-in", "append-merge") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif norm in ("replace-existing",
+                      "overwrite-existing",
+                      "replace-instructions") and \
+                "replace" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("move-aside", "shift-aside",
+                         "allow-coexist",
+                         "coexist-allow"):
+            hint = ("; allowing coexistence by "
+                    "relocating is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("forbid-coexist",
+                         "reject-coexist",
+                         "error-on-coexist"):
+            hint = "; did you mean 'forbid'?"
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -589,7 +646,8 @@ def _int_hint(value) -> str:
                     "percentage")
         match = re.fullmatch(
             r"\d+\s*(em|rem|ex|ch|mm|cm|in|pc|vh|vw"
-            r"|vmin|vmax|svw|svh|q|cap|ic|lh|rlh)",
+            r"|vmin|vmax|svw|svh|q|cap|ic|lh|rlh"
+            r"|deg|rad|grad|turn|s|ms|hz|dpi|dppx|fr)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -597,7 +655,9 @@ def _int_hint(value) -> str:
             # suggesting the number (compiler146 em;
             # compiler147 the other CSS units, as the CLI
             # selector-band; compiler148 vmin/vmax/q/
-            # cap/lh and kin, and fu above).
+            # cap/lh and kin, and fu above; compiler149
+            # the angle/time/frequency/resolution units,
+            # as the CLI selector-band).
             return ("; give a plain integer count of "
                     f"funits, not {match.group(1)}")
         if re.fullmatch(r"[+-]?\d+[eE][+-]?\d+", text):
@@ -1251,6 +1311,292 @@ def _absent_setting_hint(canonical: str) -> str | None:
                    "the output is always TrueType "
                    "bytes",
         "extract": "there is no extract setting",
+        # compiler149: target-glyph, metrics, table,
+        # variable-font, metadata/style, glyph-set,
+        # layout, and batch settings other tools have,
+        # at both levels (skip_check/reproducible/sort/
+        # prefix/color_font were mis-suggested at top
+        # level, glyph_name/codepoint/gasp_mode/
+        # list_glyphs/inspect/glyf/gpos/modified/
+        # condensed/order/compress in [modify]; the
+        # rest drew the bare allowed list, although the
+        # CLI side now names them).  Component-mode,
+        # selector/stab, font-input, and output-name
+        # spellings are level-specific below.
+        "glyph_name": "there is no glyph-name setting "
+                      "-- target glyphs are "
+                      "[[modify.glyphs]] entries",
+        "unicode": "there is no unicode setting -- "
+                   "target glyphs are "
+                   "[[modify.glyphs]] entries",
+        "codepoint": "there is no codepoint setting "
+                     "-- target glyphs are "
+                     "[[modify.glyphs]] entries",
+        "gid": "there is no gid setting -- target "
+               "glyphs are [[modify.glyphs]] entries",
+        "advance_width": "there is no advance-width "
+                         "setting -- metrics are set "
+                         "in the source (metrics())",
+        "lsb": "there is no lsb setting -- metrics "
+               "are set in the source (metrics())",
+        "rsb": "there is no rsb setting -- metrics "
+               "are set in the source (metrics())",
+        "line_gap": "there is no line-gap setting -- "
+                    "metrics are set in the source",
+        "line_height": "there is no line-height "
+                       "setting -- metrics are set "
+                       "in the source",
+        "baseline": "there is no baseline setting -- "
+                    "metrics are set in the source",
+        "capheight": "there is no capheight setting "
+                     "-- metrics are set in the "
+                     "source (metrics())",
+        "xheight": "there is no xheight setting -- "
+                   "metrics are set in the source "
+                   "(metrics())",
+        "hinting_mode": "name the mode meant: "
+                        "modify.mode "
+                        "(keep-append|replace, glyph "
+                        "instructions) or "
+                        "[modify.components] entries "
+                        "(per component)",
+        "instruction_mode": "name the mode meant: "
+                            "modify.mode "
+                            "(keep-append|replace, "
+                            "glyph instructions) or "
+                            "[modify.components] "
+                            "entries (per component)",
+        "skip_check": "there is no skip-check setting "
+                      "-- 'check' validates without "
+                      "writing output",
+        "no_validate": "there is no no-validate "
+                       "setting -- validation cannot "
+                       "be turned off ('check' "
+                       "validates without writing "
+                       "output)",
+        "validate_font": "the validate-only setting "
+                         "is 'check'",
+        "ignore_errors": "there is no ignore-errors "
+                         "setting -- diagnostics "
+                         "cannot be turned off",
+        "list_glyphs": "there is no list-glyphs "
+                       "setting -- target glyphs are "
+                       "[[modify.glyphs]] entries "
+                       "(--list-references is a CLI "
+                       "flag)",
+        "dump": "there is no dump setting -- the "
+                "summary follows the 'format' key",
+        "inspect": "there is no inspect setting -- "
+                   "the summary follows the 'format' "
+                   "key",
+        "info": "there is no info setting",
+        "about": "there is no about setting",
+        "license": "there is no license setting",
+        "os2": "there is no OS/2 table setting -- "
+               "only fpgm, prep, cvt, glyph_instr, "
+               "and gasp have component modes "
+               "([modify.components])",
+        "head": "there is no head table setting -- "
+                "only fpgm, prep, cvt, glyph_instr, "
+                "and gasp have component modes "
+                "([modify.components])",
+        "name_table": "there is no name table setting",
+        "post": "there is no post table setting",
+        "cmap": "there is no cmap table setting -- "
+                "target glyphs are "
+                "[[modify.glyphs]] entries",
+        "maxp": "there is no maxp table setting",
+        "hmtx": "there is no hmtx table setting -- "
+                "metrics are set in the source "
+                "(metrics())",
+        "glyf": "there is no glyf table setting -- "
+                "the glyph-instruction component "
+                "mode is [modify.components] "
+                "glyph_instr",
+        "loca": "there is no loca table setting",
+        "kern": "there is no kern table setting",
+        "gpos": "there is no GPOS table setting",
+        "gsub": "there is no GSUB table setting",
+        "variable_font": "there is no variable-font "
+                         "setting -- the output is a "
+                         "static TrueType font",
+        "instances": "there is no instances setting "
+                     "-- the output is a static "
+                     "TrueType font",
+        "axes": "there is no axes setting -- the "
+                "output is a static TrueType font",
+        "axis": "there is no axis setting -- the "
+                "output is a static TrueType font",
+        "designspace": "there is no designspace "
+                       "setting -- the source is a "
+                       ".tsharp/.trs file",
+        "ufo": "there is no UFO setting -- the "
+               "source is a .tsharp/.trs file and "
+               "outlines come from 'outline_json'/"
+               "'outline_font'",
+        "opentype": "there is no OpenType setting -- "
+                    "the output is always TrueType "
+                    "bytes",
+        "truetype": "there is no TrueType setting -- "
+                    "the output is always TrueType "
+                    "bytes",
+        "cff": "there is no CFF setting -- the "
+               "output is always TrueType bytes",
+        "type1": "there is no Type 1 setting -- the "
+                 "output is always TrueType bytes",
+        "postscript": "there is no PostScript setting "
+                      "-- the output is always "
+                      "TrueType bytes",
+        "svg": "there is no SVG setting -- the output "
+               "is always TrueType bytes",
+        "colr": "there is no COLR setting -- the "
+                "output is a static TrueType font",
+        "bitmap": "there is no bitmap setting -- the "
+                  "output is a static TrueType font",
+        "color_font": "there is no color-font setting "
+                      "-- the output is a static "
+                      "TrueType font",
+        "emoji": "there is no emoji setting -- the "
+                 "output is a static TrueType font",
+        "copy_metrics": "there is no copy-metrics "
+                        "setting -- 'outline_font' "
+                        "borrows outlines only, "
+                        "metrics are set in the "
+                        "source (metrics())",
+        "copy_kerning": "there is no copy-kerning "
+                        "setting -- kerning is not "
+                        "borrowed",
+        "remove_hints": "there is no remove-hints "
+                        "setting -- modify.mode = "
+                        "\"replace\" replaces "
+                        "existing instructions",
+        "clear_hints": "there is no clear-hints "
+                       "setting -- modify.mode = "
+                       "\"replace\" replaces "
+                       "existing instructions",
+        "deterministic": "there is no deterministic "
+                         "setting",
+        "reproducible": "there is no reproducible "
+                        "setting",
+        "timestamp": "there is no timestamp setting",
+        "modified": "there is no modified setting -- "
+                    "modify.mode picks how existing "
+                    "instructions are treated",
+        "seed": "there is no seed setting",
+        "font_name": "there is no font-name setting",
+        "subfamily": "there is no subfamily setting",
+        "italic": "there is no italic setting",
+        "bold": "there is no bold setting",
+        "oblique": "there is no oblique setting",
+        "condensed": "there is no condensed setting",
+        "expanded": "there is no expanded setting",
+        "width_class": "there is no width-class "
+                       "setting",
+        "weight_class": "there is no weight-class "
+                        "setting",
+        "vendor": "there is no vendor setting",
+        "vendor_id": "there is no vendor-id setting",
+        "author_name": "there is no author-name "
+                       "setting",
+        "embedding": "there is no embedding setting",
+        "panose": "there is no PANOSE setting",
+        "unicode_range": "there is no unicode-range "
+                         "setting -- target glyphs "
+                         "are [[modify.glyphs]] "
+                         "entries",
+        "codepage": "there is no codepage setting",
+        "code_page": "there is no code-page setting",
+        "install": "there is no install setting -- "
+                   "the 'output' key gives the font "
+                   "file path",
+        "uninstall": "there is no uninstall setting",
+        "preview": "there is no preview setting",
+        "render": "there is no render setting",
+        "sample": "there is no sample setting",
+        "glyph_order": "there is no glyph-order "
+                       "setting",
+        "sort": "there is no sort setting -- "
+                "'format' is the diagnostic format",
+        "order": "there is no order setting -- "
+                 "modify.mode picks how existing "
+                 "instructions are treated",
+        "reorder": "there is no reorder setting",
+        "rename_glyphs": "there is no rename-glyphs "
+                         "setting",
+        "prefix": "there is no prefix setting -- "
+                  "'profile' picks the profile",
+        "suffix": "there is no suffix setting",
+        "exclude": "there is no exclude setting -- "
+                   "target glyphs are "
+                   "[[modify.glyphs]] entries",
+        "exclude_glyphs": "there is no "
+                          "exclude-glyphs setting -- "
+                          "target glyphs are "
+                          "[[modify.glyphs]] entries",
+        "include_glyphs": "there is no "
+                          "include-glyphs setting -- "
+                          "target glyphs are "
+                          "[[modify.glyphs]] entries",
+        "only": "there is no only setting -- target "
+                "glyphs are [[modify.glyphs]] "
+                "entries",
+        "filter": "there is no filter setting -- "
+                  "target glyphs are "
+                  "[[modify.glyphs]] entries",
+        "selection": "there is no selection setting "
+                     "-- target glyphs are "
+                     "[[modify.glyphs]] entries "
+                     "(modify.selector_band is the "
+                     "band half-width)",
+        "range": "there is no range setting -- "
+                 "target glyphs are "
+                 "[[modify.glyphs]] entries",
+        "subset_file": "there is no subset-file "
+                       "setting -- target glyphs "
+                       "are [[modify.glyphs]] "
+                       "entries",
+        "unicodes": "there is no unicodes setting -- "
+                    "target glyphs are "
+                    "[[modify.glyphs]] entries",
+        "text_file": "there is no text-file setting "
+                     "-- target glyphs are "
+                     "[[modify.glyphs]] entries",
+        "layout_features": "there is no "
+                           "layout-features setting",
+        "ligature": "there is no ligature setting",
+        "substitution": "there is no substitution "
+                        "setting",
+        "positioning": "there is no positioning "
+                       "setting",
+        "anchors": "there is no anchors setting",
+        "batch": "there is no batch setting -- "
+                 "exactly one source file is taken",
+        "recursive": "there is no recursive setting "
+                     "-- exactly one source file is "
+                     "taken",
+        "glob": "there is no glob setting -- exactly "
+                "one source file is taken",
+        "compress": "there is no compress setting -- "
+                    "the output is always TrueType "
+                    "bytes",
+        "compression": "there is no compression "
+                       "setting -- the output is "
+                       "always TrueType bytes",
+        "minify": "there is no minify setting -- "
+                  'format = "json" prints one '
+                  "indented JSON object",
+        "pretty": "there is no pretty setting -- "
+                  'format = "json" prints one '
+                  'indented JSON object, format = '
+                  '"text" is the human-readable '
+                  "form",
+        "indent": "there is no indent setting -- "
+                  'format = "json" prints one '
+                  "indented JSON object",
+        "sort_keys": "there is no sort-keys setting",
+        "yaml": "there is no YAML setting -- the "
+                "diagnostic format is the 'format' "
+                "key and the config file is TOML",
     }.get(canonical)
 
 
@@ -1571,6 +1917,57 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "machine-readable "
                               "diagnostics write "
                               'format = "json"')
+        # compiler149: component-mode, selector/stab,
+        # font-input, and output-name spellings at top
+        # level (source_font/target_font/donor_font/
+        # output_name were mis-suggested as
+        # 'outline_font'/'output'; the rest drew the
+        # bare allowed list).
+        if canonical in ("fpgm", "prep", "cvt",
+                         "gasp_mode", "component",
+                         "components_mode"):
+            raise _fail(path, f"unknown key '{key}'; "
+                              "component modes go "
+                              "under the "
+                              "[modify.components] "
+                              "table header")
+        if canonical == "band_half_width":
+            raise _fail(path, f"unknown key '{key}'; "
+                              "the selector band "
+                              "belongs in the "
+                              "[modify] table as "
+                              "'modify.selector_band'")
+        if canonical == "host_time":
+            raise _fail(path, f"unknown key '{key}'; "
+                              "the stab setting "
+                              "belongs in the "
+                              "[modify] table as "
+                              "'modify.stab_host_time'")
+        if canonical in ("source_font", "target_font",
+                         "donor_font",
+                         "reference_font"):
+            raise _fail(path, f"unknown key '{key}'; "
+                              "name the font input "
+                              "meant: 'modify.input' "
+                              "(Modify input font, "
+                              "in [modify]) or "
+                              "'outline_font' "
+                              "(Standalone outline "
+                              "borrowing, top level)")
+        if canonical == "metrics_font":
+            raise _fail(path, f"unknown key '{key}'; "
+                              "there is no metrics "
+                              "font setting -- "
+                              "'outline_font' borrows "
+                              "outlines only, metrics "
+                              "are set in the source "
+                              "(metrics())")
+        if canonical == "output_name":
+            raise _fail(path, f"unknown key '{key}'; "
+                              "name what is meant: "
+                              "'output' is the output "
+                              "path; there is no "
+                              "font-name setting")
         absent = _absent_setting_hint(canonical)
         if absent:
             raise _fail(path, f"unknown key '{key}'; {absent}")
@@ -1822,6 +2219,65 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "diagnostics write "
                                   'format = "json" at top '
                                   "level")
+            # compiler149: the [modify] forms of the
+            # component-mode, selector/stab, font-input,
+            # and output-name spellings above
+            # (gasp_mode/components_mode/host_time/
+            # glyphs_file/output_name were
+            # mis-suggested as 'mode'/'components'/
+            # 'stab_host_time'/'glyphs'/'output').
+            if canonical in ("fpgm", "prep", "cvt",
+                             "gasp_mode",
+                             "components_mode"):
+                raise _fail(path, f"unknown key "
+                                  f"'modify.{key}'; "
+                                  "component modes go "
+                                  "under the "
+                                  "[modify.components] "
+                                  "table header")
+            if canonical == "band_half_width":
+                raise _fail(path, f"unknown key "
+                                  f"'modify.{key}'; "
+                                  "the selector band "
+                                  "key is "
+                                  "'modify.selector_band'")
+            if canonical == "host_time":
+                raise _fail(path, f"unknown key "
+                                  f"'modify.{key}'; "
+                                  "the stab setting is "
+                                  "'modify.stab_host_time'")
+            if canonical in ("source_font",
+                             "target_font",
+                             "donor_font",
+                             "reference_font",
+                             "glyphs_file"):
+                raise _fail(path, f"unknown key "
+                                  f"'modify.{key}'; "
+                                  "the Modify input "
+                                  "font is "
+                                  "'modify.input' "
+                                  "(borrowing outlines "
+                                  "is 'outline_font' at "
+                                  "top level)")
+            if canonical == "metrics_font":
+                raise _fail(path, f"unknown key "
+                                  f"'modify.{key}'; "
+                                  "there is no metrics "
+                                  "font setting -- "
+                                  "'outline_font' at "
+                                  "top level borrows "
+                                  "outlines only, "
+                                  "metrics are set in "
+                                  "the source "
+                                  "(metrics())")
+            if canonical == "output_name":
+                raise _fail(path, f"unknown key "
+                                  f"'modify.{key}'; "
+                                  "name what is meant: "
+                                  "'modify.output' is "
+                                  "the output path; "
+                                  "there is no "
+                                  "font-name setting")
             absent = _absent_setting_hint(canonical)
             if absent:
                 raise _fail(path,
@@ -1901,8 +2357,35 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             # specialized -- it is the faster comprehension
             # for that shape, and a name/gid list leaves it
             # by KeyError on its first entry.
+            # A heterogeneous list whose first entries
+            # already prove every whole-list pass must
+            # come up short -- a combined entry among
+            # them (the single-key passes drop it) whose
+            # shape is not the first entry's combined
+            # shape (the combined pass drops it, or is
+            # not tried) -- skips the doomed passes and
+            # goes straight to the per-entry loop
+            # (compiler149).  The sample is bounded; a
+            # list homogeneous at the head takes the
+            # passes exactly as before, and the loop
+            # re-derives every result/diagnostic either
+            # way.
+            sample = glyphs[:8]
+            first_keys = set(glyphs[0]) \
+                if type(glyphs[0]) is dict else None
+            hetero = any(type(e) is dict and len(e) > 1
+                         for e in sample) and (
+                first_keys not in (
+                    {"unicode", "name"},
+                    {"unicode", "gid"},
+                    {"name", "gid"},
+                    {"unicode", "gid", "name"})
+                or any(type(e) is not dict
+                       or set(e) != first_keys
+                       for e in sample))
             try:
-                parsed = [{"unicode": v} for entry in glyphs
+                parsed = [] if hetero else \
+                    [{"unicode": v} for entry in glyphs
                           for v in (entry["unicode"],)
                           if len(entry) == 1
                           and type(v) is int
@@ -1910,7 +2393,7 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                           and not 0xD800 <= v <= 0xDFFF]
             except (KeyError, TypeError):
                 parsed = []
-            if len(parsed) != len(glyphs):
+            if len(parsed) != len(glyphs) and not hetero:
                 try:
                     parsed = [{k: v} for entry in glyphs
                               if len(entry) == 1
@@ -1926,7 +2409,7 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   and v.strip())]
                 except (KeyError, TypeError, AttributeError):
                     parsed = []
-            if len(parsed) != len(glyphs) \
+            if len(parsed) != len(glyphs) and not hetero \
                     and type(glyphs[0]) is dict:
                 # Combined entries (unicode+name and kin,
                 # compiler141): a generated list that pins
@@ -2024,6 +2507,46 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                     # Bad value or unknown/alias key: the
                     # general path below re-derives the exact
                     # established diagnostic.
+                elif type(entry) is dict \
+                        and 2 <= len(entry) <= 3:
+                    # Combined entry in a heterogeneous
+                    # list (compiler149): the whole-list
+                    # passes above only take a list whose
+                    # entries share one shape, so a mixed
+                    # generated list paid the general
+                    # path -- subset test, _unknown call
+                    # setup, where-strings -- for every
+                    # combined entry.  A well-formed
+                    # combined entry converts directly, in
+                    # the canonical key order the general
+                    # path builds; anything else falls
+                    # through to it unchanged.
+                    u = entry.get("unicode", missing)
+                    g = entry.get("gid", missing)
+                    n = entry.get("name", missing)
+                    if (u is missing or (type(u) is int
+                            and 0 <= u <= 0x10FFFF
+                            and not 0xD800 <= u
+                            <= 0xDFFF)) \
+                            and (g is missing
+                                 or (type(g) is int
+                                     and g >= 0)) \
+                            and (n is missing
+                                 or (type(n) is str
+                                     and n.strip())) \
+                            and (u is not missing) \
+                            + (g is not missing) \
+                            + (n is not missing) \
+                            == len(entry):
+                        item = {}
+                        if u is not missing:
+                            item["unicode"] = u
+                        if g is not missing:
+                            item["gid"] = g
+                        if n is not missing:
+                            item["name"] = n
+                        parsed_append(item)
+                        continue
                 if not isinstance(entry, dict) or not entry:
                     # glyphs = [65] / ["A"] / [{}]: the entry
                     # form for the value given (compiler139).
@@ -2209,7 +2732,16 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                         # with no component mode drew the
                         # bare allowed list.
                         "storage", "twilight", "cvar", "fvar",
-                        "gvar", "avar", "hdmx", "bytecode"):
+                        "gvar", "avar", "hdmx", "bytecode",
+                        # compiler149: further tables with
+                        # no component mode drew the bare
+                        # allowed list.
+                        "cff", "cff2", "colr", "cpal",
+                        "sbix", "cbdt", "ebdt", "eblc",
+                        "svg", "meta", "stat", "gdef",
+                        "base", "jstf", "math", "vhea",
+                        "vmtx", "vert", "vrt2", "ltsh",
+                        "vdmx"):
                     # Another sfnt table (or "hinting" in
                     # general) has no component mode here;
                     # the allowed list alone does not say

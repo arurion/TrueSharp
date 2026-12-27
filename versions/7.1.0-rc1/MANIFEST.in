@@ -43,6 +43,7 @@ include examples/currency-symbols.tsharp examples/outline-currency.json
 include examples/cyrillic-letters.tsharp examples/outline-cyrillic.json
 include examples/hebrew-letters.tsharp examples/outline-hebrew.json
 include examples/arabic-letters.tsharp examples/outline-arabic.json
+include examples/devanagari-letters.tsharp examples/outline-devanagari.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

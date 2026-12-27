@@ -1079,6 +1079,113 @@ U+2191、`arrowdown` U+2193。輪郭は
   タトウィールの伸長・フォールバックと、ラスタライザ
   での描画は未検証です。
 
+### デーヴァナーガリー文字（`क`／`क्`／`क्ष`）で詰まる
+
+実例は [`../examples/devanagari-letters.tsharp`](../examples/devanagari-letters.tsharp)
+（字面の `अ`／`क`／`ग`／`त`／`न`／`म`／`र`。輪郭は
+[`../examples/outline-devanagari.json`](../examples/outline-devanagari.json)）で、
+次を実測しています。
+
+- **半形・結合字は作られません。** 7文字は `अ`
+  U+0905、`क` U+0915、`ग` U+0917、`त` U+0924、`न`
+  U+0928、`म` U+092E、`र` U+0930 へ入るだけで、出力に
+  GSUB／GPOS／GDEF テーブルはないため半形・結合字
+  合字・レーフ／ラカール・イー・マトラの並べ替え・
+  ヌクタ合成はこのフォントでは行われません。文字列を
+  グリフ名に書いても入らず、`का`／`कि`／`की`／`कु`／
+  `के`／`कै`／`को`／`कं`／`कः`／`क़` と `क`＋
+  ヴィラーマ＋ZWJ／ZWNJ は post 名 `_0915_093E`／
+  `_0915_093F` 等／`_0915_093C`／`_0915_094D_200D`／
+  `_0915_094D_200C` の死にグリフで、`क्`／`क्ष`／
+  `त्र`／`ज्ञ`／`क्र`／`र्क` も同様です。部品は別々に
+  入ります。`क्` を `क` とヴィラーマ `्` の隣に宣言
+  すると `क्` は死んだまま共存し、`क` と `्` が
+  U+0915 と U+094D へ入ります。
+- **入る転写名がありません。** `a-deva`／`ka-deva`／
+  `ga-deva`／`ta-deva`／`na-deva`／`ma-deva`／
+  `ra-deva`、ハイフンなしの `adeva`／`kadeva`／
+  `gadeva`／`tadeva`／`nadeva`／`madeva`／`radeva`、
+  裸の `ka`／`ga`／`ta`／`na`／`ma`／`ra`、
+  `devanagari`／`devanagariletterka`／`letterka`／
+  `devanagari-ka`／`ka-devanagari`、半形・結合字名
+  `ka.half`／`kadeva.half`／`ka-deva.half`／`halfka`／
+  `ksha`／`kshadeva`／`kSha`／`jnya`／`tra`／`gya`／
+  `dya`／`rka`／`reph`／`rakar`／`halant`／`virama`、
+  マトラ・記号名 `aa-matra`／`aamatra`／`matraaa`／
+  `i-matra`／`u-matra`／`virama-deva`／`nukta`／
+  `anusvara`／`candrabindu`／`visarga`／`danda`／
+  `doubledanda`／`om`／`aum`、数字名 `zero-deva`／
+  `one-deva`／`zerodeva`／`onedeva`／
+  `devanagaridigitone`／`digitone`、`uni0905`／
+  `uni0915`／`u0905`／`u0915`／`uni092E`／`uni0930`
+  は警告なしで生成されても cmap に入りません。
+  バインドされるのは字面だけです（cmap は Format
+  4／12 とも）。post 名は `uni0905` 等になりますが、
+  `glyph("uni0915")` と字面 `क` の両宣言は post 名
+  衝突で `TH050` です。死に名前 `kadeva` は字面 `क`
+  の隣で共存し、接尾辞付き字面 `क.half`／`क.alt`／
+  `अ.alt` は入らず post 名 `_0915.half`／
+  `_0915.alt`／`_0905.alt` で、`क.half` は `क` と
+  共存します。同じ字面の二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。独立母音
+  U+0904〜U+0914 の17件、子音 U+0915〜U+0939 の
+  37件、従属母音記号とヴィラーマ U+093E〜U+094D の
+  16件、記号 U+0900〜U+0903・ヌクタ U+093C・
+  アヴァグラハ U+093D・オーム U+0950・アクセント
+  記号 U+0951〜U+0954、ダンダ U+0964／U+0965 と
+  数字 U+0966〜U+096F、ヌクタ付き合成済み文字
+  U+0958〜U+0961 の10件、追加母音 U+0972〜U+0977、
+  Devanagari Extended の記号（U+A8E0／U+A8F1／
+  U+A8F2／U+A8FE／U+A8FF）は全て `uni09xx`／
+  `uniA8xx` の post 名で入ります。マトラ・記号に
+  送り幅0は自動では付きません。`ा`／`ि`／`ं`／`्`
+  を `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100になりますので、送り幅0は
+  `metrics` に明示してください。Devanagari
+  Extended-A（U+11B00／U+11B09／U+11B5F）は cmap
+  Format 12 のみに `u11Bxx` で入り、
+  `ulUnicodeRange` は第2語に 0x2000000 が立ちます。
+  結合制御 U+200C／U+200D も字面だけが入り、
+  `zwnj`／`zwj` は入りません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、デーヴァナーガリー `क`
+  単独でどちらも0、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 とコード
+  ページ 0x20000001 です。範囲ビットは `space`
+  由来で、デーヴァナーガリーのコードページビットは
+  立ちません。
+- **`metrics` 省略は非対称な `र` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されますが、
+  `र`（lsb／rsb 200／250）は1200から1150へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ग` で止まります。** `Baseline` は
+  `अ`／`क`／`त`／`न`／`म`／`र` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 300 止まりの `क` でも右縦棒が y = 0 に
+  届くため可、中央が −500 まで下りる `म` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `ग` では `TH004` です。`CapHeight` は上端1750が
+  `head.yMax` になる `अ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、頭線の上端
+  1600の他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −500 の `म` でも）。`HorizontalBar.Middle` は
+  `क`／`म`／`र` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、`अ`／
+  `ग` は `TH068`、`त`／`न` は `TH004` です（歯が
+  基部バーの上にあり頭線バーが分離している `न`
+  でも）。`VerticalPair.Leftmost` は7種全てで
+  受け付けられ、`Contour[0].Extremes.Left` の代替に
+  もなります。扱いを揃えるなら全輪郭を `Extremes`
+  の Left／Bottom／Top で拘束してください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの半形・結合字の形成・
+  レーフ／ラカールの配置・イー・マトラの並べ替え・
+  ヌクタ合成・頭線の接続・フォールバックと、
+  ラスタライザでの描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

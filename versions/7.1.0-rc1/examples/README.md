@@ -60,4 +60,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-hebrew.json` | `hebrew-letters.tsharp` 用の輪郭 JSON（ヘブライ7種／`space`） |
 | `arabic-letters.tsharp` | アラビア文字: 結合形は別コードポイントでなく表示形（U+FE8D 等）は別物、`beh`／`beh-ar`／`beh.init` は入らない名前の罠 |
 | `outline-arabic.json` | `arabic-letters.tsharp` 用の輪郭 JSON（アラビア7種／`space`） |
+| `devanagari-letters.tsharp` | デーヴァナーガリー文字: 半形・結合字は GSUB なしでは作られず、`kadeva`／`ka-deva`／`ka.half` は入らない名前の罠 |
+| `outline-devanagari.json` | `devanagari-letters.tsharp` 用の輪郭 JSON（デーヴァナーガリー7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

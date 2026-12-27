@@ -1194,6 +1194,104 @@ python3 truesharp.py examples/arabic-letters.tsharp \
   伸長・フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.23 デーヴァナーガリー文字: 半形・結合字は作られない `devanagari-letters.tsharp`
+
+デーヴァナーガリー文字は結合字と名前選びが罠です。
+[`examples/devanagari-letters.tsharp`](../examples/devanagari-letters.tsharp)
+は字面の `अ`／`क`／`ग`／`त`／`न`／`म`／`र` を輪郭
+（[`examples/outline-devanagari.json`](../examples/outline-devanagari.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`अ` は y = 1750 まで届き、`ग` の下端は350、`म` の
+中央の縦棒は y = −500 まで下ります。
+
+```sh
+python3 truesharp.py examples/devanagari-letters.tsharp \
+  --outline-json examples/outline-devanagari.json \
+  -o devanagari-letters.ttf
+```
+
+- 半形・結合字は作られません。7文字は U+0905／
+  U+0915／U+0917／U+0924／U+0928／U+092E／U+0930 へ
+  入るだけで、出力に GSUB／GPOS／GDEF はないため
+  半形・結合字合字・レーフ／ラカール・イー・マトラの
+  並べ替え・ヌクタ合成はこのフォントでは行われません
+  （実測）。文字列をグリフ名に書いても入らず、`का`／
+  `कि`／`क़`／`क्`／`क्ष` や `क`＋ヴィラーマ＋ZWJ は
+  `_0915_093E`／`_0915_093F`／`_0915_093C`／
+  `_0915_094D`／`_0915_094D_0937`／`_0915_094D_200D`
+  等の死にグリフです（実測）。部品は別々に入り、`क्`
+  は `क`（U+0915）と `्`（U+094D）の隣で死んだまま
+  共存します（実測）。
+- 入る転写名はありません（実測）。`ka-deva`／
+  `kadeva` 等の `-deva` 形とハイフンなし形、裸の
+  `ka`／`ga` 等、`ka.half`／`ksha`／`reph`／`rakar`／
+  `virama` 等の半形・結合字名、`aa-matra`／`nukta`／
+  `anusvara`／`danda`／`om` 等のマトラ・記号名、
+  `zero-deva` 等の数字名、`uni0915`／`u0915` は全て
+  cmap に入らない死にグリフです。字面の7文字は上記の
+  コードポイントへ入り（cmap は Format 4／12 とも
+  8件、読み戻し実測）、post 名は `uni0905` 等に
+  なります。`glyph("uni0915")` と字面 `क` の両宣言は
+  post 名衝突で `TH050`、死に名前 `kadeva` は `क` と
+  共存します（実測）。接尾辞付き字面 `क.half`／
+  `क.alt`／`अ.alt` も入らず `_0915.half` 等になります
+  （実測）。
+- ブロックの残りも字面で入ります。独立母音
+  U+0904〜U+0914 の17件、子音 U+0915〜U+0939 の
+  37件、従属母音記号とヴィラーマ U+093E〜U+094D の
+  16件、記号・ヌクタ・アヴァグラハ・オーム・
+  アクセント記号、ダンダと数字 U+0964〜U+096F、
+  ヌクタ付き合成済み文字 U+0958〜U+0961 の10件、
+  追加母音 U+0972〜U+0977、Devanagari Extended の
+  記号は `uni09xx`／`uniA8xx` の post 名で入ります
+  （実測）。マトラ・記号に送り幅0は自動では付かず、
+  `ा`／`ि`／`ं`／`्` を `metrics` なしで幅800・
+  lsb 150 の輪郭で宣言すると全て送り幅1100です
+  （実測）。Devanagari Extended-A（U+11B00 等）は
+  cmap Format 12 のみに `u11Bxx` で入ります（実測）。
+  結合制御 U+200C／U+200D も字面だけが入り、
+  `zwnj`／`zwj` は入りません（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では
+  デーヴァナーガリー `क` 単独でどちらも0、`space`
+  単独で範囲ビット 0x1、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。範囲ビットは
+  `space` 由来です。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `र`（lsb／rsb 200／250）だけ送り幅が1200から
+  1150へ落ちます（実測）。`र` の送り幅4096は
+  `TH202`、700は `TH201`＋`TH202` で生成はされます
+  （実測）。
+- アンカーは形で選びます。`Baseline` は `अ`／`क`／
+  `त`／`न`／`म`／`र` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が300止まりの `क` でも、中央が −500 まで下りる
+  `म` でも可）、下端350の `ग` では `TH004` です
+  （実測）。`CapHeight` は上端1750が `head.yMax` の
+  `अ` だけ可で、`Contour[0].Extremes.Top` の代替可
+  です。頭線の上端1600の他は `TH004` で、
+  `sCapHeight` は0のままです。`XHeight`／
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −500 の `म` でも）。`HorizontalBar.Middle` は
+  `क`／`म`／`र` で可（`Contour[0].Extremes.Bottom`
+  の代替可）で、`अ`／`ग` は `TH068`、`त`／`न` は
+  `TH004`、`VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni0905', 'uni0915', 'uni0917', 'uni0924', 'uni0928', 'uni092E', 'uni0930', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −500, 1000, 1750)、
+  `hhea` ascent／descent 1750／−500、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの半形・結合字の形成・レーフ／
+  ラカールの配置・イー・マトラの並べ替え・ヌクタ
+  合成・頭線の接続・フォールバックと、ラスタライザ
+  での見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

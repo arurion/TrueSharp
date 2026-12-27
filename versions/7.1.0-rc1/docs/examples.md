@@ -68,6 +68,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-hebrew.json`](../examples/outline-hebrew.json) | 輪郭 JSON | `hebrew-letters.tsharp` の実演輪郭（ヘブライ7種／`space`） |
 | [`../examples/arabic-letters.tsharp`](../examples/arabic-letters.tsharp) | Standalone ソース | アラビア文字の字面バインド（結合形は GSUB なしでは選ばれず、表示形は別コードポイント） |
 | [`../examples/outline-arabic.json`](../examples/outline-arabic.json) | 輪郭 JSON | `arabic-letters.tsharp` の実演輪郭（アラビア7種／`space`） |
+| [`../examples/devanagari-letters.tsharp`](../examples/devanagari-letters.tsharp) | Standalone ソース | デーヴァナーガリー文字の字面バインド（半形・結合字は GSUB なしでは作られず、マトラに送り幅0は自動で付かない） |
+| [`../examples/outline-devanagari.json`](../examples/outline-devanagari.json) | 輪郭 JSON | `devanagari-letters.tsharp` の実演輪郭（デーヴァナーガリー7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1641,6 +1643,152 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 実シェーパでの右横書きの組版・結合形の選択・ラーム・
 アリフ合字の形成・ハラカートの配置・タトウィールの
 伸長・フォールバックと、ラスタライザでの描画は
+未検証です。
+
+## devanagari-letters.tsharp と outline-devanagari.json
+
+```sh
+python3 truesharp.py examples/devanagari-letters.tsharp \
+  --outline-json examples/outline-devanagari.json \
+  -o devanagari-letters.ttf
+```
+
+デーヴァナーガリー文字 `अ`／`क`／`ग`／`त`／`न`／`म`／
+`र`（字面名）の例です。輪郭は実演用多角形です。`अ` は
+カウンター付きの胴が2本の脚で立ち上端1750、`क` は細い
+カウンターとベースラインまで届く右縦棒（左部は y = 300
+止まり）で頭線の上端1600、`ग` は下端350で吊り下がり、
+`त` は頭線・右縦棒・下バー、`न` は基部バーの上の歯
+（y = 0〜700）と分離した頭線バー（y = 1400〜1600）、
+`म` は頭線の下の3本の縦棒で中央だけ y = −500 まで
+下り両側は y = 0 で終わり、`र` は頭線とベースラインへの
+斜め画です。送り幅は7種とも1200（`र` は幅750に対し
+lsb／rsb 200／250 と意図的に非対称、他は幅800に対し
+200／200）、`space` 512 です。
+
+- **半形・結合字は作られません。** 7文字はそれぞれ
+  U+0905／U+0915／U+0917／U+0924／U+0928／U+092E／
+  U+0930 へバインドされるだけで、出力に GSUB／GPOS／
+  GDEF テーブルはないため（実測）、半形・結合字合字・
+  レーフ／ラカール・イー・マトラの並べ替え・ヌクタ合成は
+  このフォントでは行われません。文字列をそのまま
+  グリフ名に書いても入らず、`का`／`कि`／`की`／`कु`／
+  `के`／`कै`／`को`／`कं`／`कः`／`क़`（`क`＋ヌクタ）と
+  `क`＋ヴィラーマ＋ZWJ／ZWNJ は post 名 `_0915_093E`／
+  `_0915_093F` 等／`_0915_093C`／`_0915_094D_200D`／
+  `_0915_094D_200C` の死にグリフです（実測）。`क्`／
+  `क्ष`／`त्र`／`ज्ञ`／`क्र`／`र्क` も同様です。部品は
+  別々に入ります。`क्` を `क` とヴィラーマ `्` の隣に
+  宣言すると `क्` は死んだまま共存し、`क` と `्` が
+  U+0915 と U+094D へ入ります（実測）。
+- **入る転写名がありません。** `a-deva`／`ka-deva`／
+  `ga-deva`／`ta-deva`／`na-deva`／`ma-deva`／`ra-deva`、
+  ハイフンなしの `adeva`／`kadeva`／`gadeva`／`tadeva`／
+  `nadeva`／`madeva`／`radeva`、裸の `ka`／`ga`／`ta`／
+  `na`／`ma`／`ra`、`devanagari`／`devanagariletterka`／
+  `letterka`／`devanagari-ka`／`ka-devanagari`、半形・
+  結合字名 `ka.half`／`kadeva.half`／`ka-deva.half`／
+  `halfka`／`ksha`／`kshadeva`／`kSha`／`jnya`／`tra`／
+  `gya`／`dya`／`rka`／`reph`／`rakar`／`halant`／
+  `virama`、マトラ・記号名 `aa-matra`／`aamatra`／
+  `matraaa`／`i-matra`／`u-matra`／`virama-deva`／
+  `nukta`／`anusvara`／`candrabindu`／`visarga`／
+  `danda`／`doubledanda`／`om`／`aum`、数字名
+  `zero-deva`／`one-deva`／`zerodeva`／`onedeva`／
+  `devanagaridigitone`／`digitone`、`uni0905`／
+  `uni0915`／`u0905`／`u0915`／`uni092E`／`uni0930` は
+  全て cmap に入らない死にグリフです（実測）。入るのは
+  字面だけで、post 名は `uni0905`／`uni0915`／
+  `uni0917`／`uni0924`／`uni0928`／`uni092E`／
+  `uni0930` になります（読み戻し実測）。つまり
+  `uni0915` は字面 `क` の行き先であって宣言して届く
+  名前ではなく、`glyph("uni0915")` と字面 `क` の両宣言は
+  post 名の衝突で `TH050` です（実測）。死に名前
+  `kadeva` は字面 `क` の隣に警告なしで共存します
+  （実測）。接尾辞付き字面 `क.half`／`क.alt`／`अ.alt`
+  も入らず post 名は `_0915.half`／`_0915.alt`／
+  `_0905.alt` で、`क.half` は `क` と共存します
+  （実測）。同じ字面の二重宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。独立母音
+  U+0904〜U+0914 の17件、子音 U+0915〜U+0939 の37件、
+  従属母音記号とヴィラーマ U+093E〜U+094D の16件、
+  記号 U+0900〜U+0903・ヌクタ U+093C・アヴァグラハ
+  U+093D・オーム U+0950・アクセント記号
+  U+0951〜U+0954、ダンダ U+0964／U+0965 と数字
+  U+0966〜U+096F、ヌクタ付き合成済み文字
+  U+0958〜U+0961 の10件、追加母音 U+0972〜U+0977、
+  Devanagari Extended の記号（U+A8E0／U+A8F1／
+  U+A8F2／U+A8FE／U+A8FF）は全て `uni09xx`／
+  `uniA8xx` の post 名で入ります（実測）。マトラや
+  記号に送り幅0はコードポイントから自動では付き
+  ません。`ा`／`ि`／`ं`／`्` を `metrics` なしで
+  幅800・lsb 150 の輪郭で宣言すると全て送り幅1100に
+  なります（実測）ので、送り幅0は `metrics` に明示
+  してください。Devanagari Extended-A（U+11B00／
+  U+11B09／U+11B5F）も字面で入りますが cmap は
+  Format 12 のみで、post 名は `u11Bxx`、
+  `ulUnicodeRange` は第2語に 0x2000000 が立ちます
+  （実測）。結合制御も字面だけです。U+200C／U+200D は
+  字面で宣言すれば入りますが、`zwnj`／`zwj` は
+  入りません（実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では
+  デーヴァナーガリー `क` 単独でどちらも0、`space`
+  単独で範囲ビット 0x1 とコードページ0、ラテン `A`
+  単独で 0x1 とコードページ 0x20000001 です（実測）。
+  範囲ビットは `space` 由来で、デーヴァナーガリーの
+  コードページビットは立ちません。
+- **`metrics` 省略は非対称な `र` だけずれます。** 全て
+  省略しても警告なしで生成され、他の送り幅は再現され
+  ますが、`र` は rsb 250 が lsb 200 の鏡像でないため
+  1200から1150へ落ちます（実測）。`र` の送り幅4096は
+  `TH202`、700は `TH201`＋`TH202` でどちらも生成され
+  ます（実測）。
+- アンカーは文字体系でなく形に合わせます。`Baseline`
+  は `अ`／`क`／`त`／`न`／`म`／`र` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 300 止まりの `क` でも右縦棒が y = 0 に
+  届くため可、中央が −500 まで下りる `म` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `ग` では `TH004` です（実測）。`CapHeight` は上端
+  1750が `head.yMax` になる `अ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、頭線の上端が
+  1600の他は `TH004`、それでも `OS/2` の
+  `sCapHeight` は0のままです（実測）。`XHeight` は
+  7種全て `TH004`、`Descender` も y = −500
+  （`head.yMin`）の `म` を含む7種全てで `TH004` です
+  （実測）。`HorizontalBar.Middle` は `क`／`म`／`र`
+  で受け付けられ（`Contour[0].Extremes.Bottom` の
+  代替可）、`अ`／`ग` は `TH068`、`त`／`न` は `TH004`
+  です（実測）。歯が基部バーの上にあり頭線バーが
+  分離している `न` でも `TH004` です。
+  `VerticalPair.Leftmost` は7種全てで受け付けられ、
+  7種全てで `Contour[0].Extremes.Left` の代替に
+  なります（実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0905', 'uni0915', 'uni0917', 'uni0924', 'uni0928', 'uni092E', 'uni0930', 'space']`、
+cmap は Format 4／12 とも U+0020／U+0905／U+0915／
+U+0917／U+0924／U+0928／U+092E／U+0930 の8件、外接
+矩形は `अ` (200, 0, 1000, 1750)、`क` (200, 0, 1000,
+1600)、`ग` (200, 350, 1000, 1600)、`त` (200, 0, 1000,
+1600)、`न` (200, 0, 1000, 1600)、`म` (200, −500,
+1000, 1600)、`र` (200, 0, 950, 1600)、命令長は
+グリフ順に26／26／14／14／26／14／14バイト、`hmtx`
+は7文字とも (1200, 200)、`space` (512, 0) です。
+`head` 矩形は (100, −500, 1000, 1750)（xMin は
+`.notdef`、yMin は `म`、xMax は幅1000の文字、yMax は
+`अ` 由来）、`hhea` の ascent／descent 1750／−500、
+`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1750／−500、
+`usWinAscent`／`usWinDescent` 1750／500で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1596バイト）です。
+実シェーパでの半形・結合字の形成・レーフ／ラカールの
+配置・イー・マトラの並べ替え・ヌクタ合成・頭線の
+接続・フォールバックと、ラスタライザでの描画は
 未検証です。
 
 ## truesharp.toml.example
