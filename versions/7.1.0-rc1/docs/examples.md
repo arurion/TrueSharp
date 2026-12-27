@@ -66,6 +66,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-cyrillic.json`](../examples/outline-cyrillic.json) | 輪郭 JSON | `cyrillic-letters.tsharp` の実演輪郭（キリル7種／`space`） |
 | [`../examples/hebrew-letters.tsharp`](../examples/hebrew-letters.tsharp) | Standalone ソース | ヘブライ文字の字面バインド（語末形は別コードポイント、`aleph` は U+2135） |
 | [`../examples/outline-hebrew.json`](../examples/outline-hebrew.json) | 輪郭 JSON | `hebrew-letters.tsharp` の実演輪郭（ヘブライ7種／`space`） |
+| [`../examples/arabic-letters.tsharp`](../examples/arabic-letters.tsharp) | Standalone ソース | アラビア文字の字面バインド（結合形は GSUB なしでは選ばれず、表示形は別コードポイント） |
+| [`../examples/outline-arabic.json`](../examples/outline-arabic.json) | 輪郭 JSON | `arabic-letters.tsharp` の実演輪郭（アラビア7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1520,6 +1522,126 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 全体チェックサムは `0xB1B0AFBA`（1536バイト）です。
 実シェーパでの右横書きの組版・語末形の選択・ニクードの
 配置・フォールバックと、ラスタライザでの描画は未検証です。
+
+## arabic-letters.tsharp と outline-arabic.json
+
+```sh
+python3 truesharp.py examples/arabic-letters.tsharp \
+  --outline-json examples/outline-arabic.json \
+  -o arabic-letters.ttf
+```
+
+アラビア文字 `ا`／`ب`／`س`／`ع`／`ل`／`م`／`ه`（字面名）の
+例です。輪郭は実演用多角形です。`ا` は y = 1750 まで届く
+縦棒、`ب` は浅い鉢とその下に分離した点（y = −450〜−250）、
+`س` は基部バーの上の3つの歯、`ع` は上の鉤と y = −650 まで
+届く深い下鉢、`ل` は上端1500の縦棒と下の鉤、`م` は
+カウンター付きの頭と y = −650 まで下りる縦棒、`ه` は
+カウンター付きの輪です。送り幅は `ل` の1150
+（lsb／rsb 200／250 と意図的に非対称）を除き1100、
+`space` 512 です。
+
+- **結合形は別グリフではありません。** 7文字はそれぞれ
+  U+0627／U+0628／U+0633／U+0639／U+0644／U+0645／U+0647
+  へバインドされるだけで、出力に GSUB テーブルはないため
+  （実測）、語頭・語中・語末の形の選択はこのフォントでは
+  行われません。旧来の表示形はまた別コードポイントで、
+  この7文字の独立形・語末形・語頭形・語中形とラーム・
+  アリフ合字形 U+FEFB／U+FEFC を合わせた28件は、字面で
+  宣言すれば `uniFExx` の post 名で入ります（実測）が、
+  通常の文字へ畳み込まれはしません。2文字の字面名 `لا` も
+  入らず、post 名 `_0644_0627` の死にグリフとして `ل` と
+  `ا` の隣に共存します（実測）。合字は2文字を名前に
+  書いても作れません。
+- **入る転写名がありません。** `alef`／`beh`／`seen`／
+  `ain`／`lam`／`meem`／`heh`／`teh`／`jeem`／`dal`／
+  `reh`／`kaf`／`noon`／`waw`／`yeh`、`-ar` 接尾辞形
+  （`alef-ar`／`beh-ar` 等）、結合形名 `beh.init`／
+  `beh.medi`／`beh.fina`／`beh.isol`／`alef.fina`／
+  `beh-ar.init`／`beh-ar.medi`、`lam-alef`／`lam_alef`／
+  `lamalef`、`afii57409`／`afii57410`／`uni0627`／
+  `uni0628`／`u0627`／`uni0644`／`alefarabic`／
+  `arabicalef` は全て cmap に入らない死にグリフです
+  （実測）。入るのは字面だけで、post 名は `uni0627`／
+  `uni0628`／`uni0633`／`uni0639`／`uni0644`／`uni0645`／
+  `uni0647` になります（読み戻し実測）。つまり `uni0627`
+  は字面 `ا` の行き先であって宣言して届く名前ではなく、
+  `glyph("uni0627")` と字面 `ا` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `beh` は字面 `ب`
+  の隣に警告なしで共存します（実測）。接尾辞付き字面
+  `ب.init`／`ب.medi`／`ا.fina` も入らず post 名は
+  `_0628.init`／`_0628.medi`／`_0627.fina` で、`ب.init`
+  は `ب` と共存します（実測）。同じ字面の二重宣言は
+  `TH050` です（実測）。
+- ブロックの残りも字面で入ります。U+0621〜U+064A の
+  42件（タトウィール U+0640 を含む）、ハラカート
+  U+064B〜U+0652、数字2系統 U+0660〜U+0669 と
+  U+06F0〜U+06F9、約物・記号（U+060C／U+061B／U+061F／
+  U+066A〜U+066C／U+06DD／U+06DE／U+06E9／U+FDF2／
+  U+FDFD）、ペルシア語・ウルドゥー語の拡張文字
+  （`پ`／`چ`／`گ`／`ڧ`／`ڭ`／`ڨ`／`ٹ`／`ڈ`／`ڑ`／
+  `ے`／`ھ`）は全て `uni06xx`／`uniFDxx` の post 名で
+  入ります（実測）。結合制御も字面だけです。U+200C／
+  U+200D は字面で宣言すれば入りますが、`zwnj`／`zwj`／
+  `zerowidthnonjoiner` は入りません（実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測ではアラビア
+  `ا` 単独でどちらも0、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 とコードページ
+  0x20000001 です（実測）。範囲ビットは `space` 由来で、
+  アラビアのコードページビットは立ちません。
+- **`metrics` 省略は非対称な `ل` だけずれます。** 全て
+  省略しても警告なしで生成され、他の送り幅は再現され
+  ますが、`ل` は rsb 250 が lsb 200 の鏡像でないため
+  1150から1100へ落ちます（実測）。`ل` の送り幅4096は
+  `TH202`、650は `TH201`＋`TH202` でどちらも生成され
+  ます（実測）。
+- アンカーは文字体系でなく形に合わせます。`Baseline` は
+  `ا`／`ب`／`س`／`ل`／`ه` で受け付けられ（5種とも
+  `Contour[0].Extremes.Bottom` の代替可。点がベース
+  ライン下にある `ب` でも鉢の底に y = 0 の辺があるため
+  可）、鉢・縦棒が y = 0 に辺を持たず通過する `ع`／`م`
+  では `TH004` です（実測）。`CapHeight` は上端1750が
+  `head.yMax` になる `ا` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1500の `ل`
+  を含む他は `TH004`、それでも `OS/2` の `sCapHeight`
+  は0のままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −650（`head.yMin`）の `ع`／`م` を
+  含む7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `س` だけ受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、`ا`／`ب`／
+  `م`／`ه` は `TH068`、`ع`／`ل` は `TH004` です
+  （実測）。`VerticalPair.Leftmost` は `م`（`TH068`）
+  以外で受け付けられますが、`Contour[0].Extremes.Left`
+  の代替としては `ا`／`ب`／`س`／`ل`／`ه` で使え、`ع`
+  は上の鉤が未拘束（`TH002`）になります（実測）。例では
+  扱いを揃えるため全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0627', 'uni0628', 'uni0633', 'uni0639', 'uni0644', 'uni0645', 'uni0647', 'space']`、
+cmap は Format 4／12 とも U+0020／U+0627／U+0628／
+U+0633／U+0639／U+0644／U+0645／U+0647 の8件、外接矩形は
+`ا` (400, 0, 700, 1750)、`ب` (150, −450, 950, 550)、
+`س` (150, 0, 950, 700)、`ع` (200, −650, 900, 1400)、
+`ل` (200, 0, 900, 1500)、`م` (300, −650, 800, 1400)、
+`ه` (200, 0, 900, 1100)、命令長はグリフ順に
+14／26／14／26／14／26／26バイト、`hmtx` は
+(1100, 400)／(1100, 150)／(1100, 150)／(1100, 200)／
+(1150, 200)／(1100, 300)／(1100, 200)／`space` (512, 0)
+です。`head` 矩形は (100, −650, 950, 1750)（xMin は
+`.notdef`、yMin は `ع`／`م`、xMax は `ب`／`س`、yMax は
+`ا` 由来）、`hhea` の ascent／descent 1750／−650、
+`advanceWidthMax` 1150（`.notdef` の1024ではなく `ل`
+由来）、`OS/2` の `sTypoAscender`／`sTypoDescender`
+1750／−650、`usWinAscent`／`usWinDescent` 1750／650で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1564バイト）です。
+実シェーパでの右横書きの組版・結合形の選択・ラーム・
+アリフ合字の形成・ハラカートの配置・タトウィールの
+伸長・フォールバックと、ラスタライザでの描画は
+未検証です。
 
 ## truesharp.toml.example
 

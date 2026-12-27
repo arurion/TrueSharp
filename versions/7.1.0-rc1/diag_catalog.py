@@ -407,6 +407,71 @@ def _code_brace_depth(source: str, start: int, offset: int):
     return found, depth
 
 
+def _code_context_proven(source: str, pos: int,
+                         _blocker_state: list | None = None) -> bool:
+    """True only when C-speed scans of ``source[:pos]`` prove
+    the consume scan would reach ``pos`` (the position is in
+    code).  False means "not proved"; the caller then lets
+    the consume scan decide, so the result is unchanged
+    either way (compiler148, prototyped and equivalence-
+    checked in compiler147 B: exhaustive over
+    {a, /, *, ", backslash, newline} to length 7 at every
+    position plus random token soup, no unsound firing).
+
+    The proof needs all of: no backslash, no ``//`` and no
+    ``/*/`` (the overlapping ``/*`` + ``*/`` sharing a
+    character, which counts alone would call balanced but
+    is really an unterminated block) in the prefix; an even
+    number of quotes; ``/*`` and ``*/`` counts equal with
+    the last ``*/`` after the last ``/*``; and no ``/*`` or
+    ``*/`` inside the odd quote-split segments (the naive
+    string interiors).  ``_blocker_state`` optionally caches
+    the first blocker (start, end, searched-up-to) across
+    the decreasing candidate positions of one
+    _inside_named_block call: a blocker ending at or before
+    ``pos`` is in the prefix, and no blocker can start
+    before the first one, so a ``pos`` at or before its
+    start is blocker-free; the ambiguous overlap zone
+    rescans."""
+    blocker_free = False
+    if _blocker_state:
+        first, end, up_to = _blocker_state
+        if first >= 0:
+            if end <= pos:
+                return False
+            blocker_free = pos <= first
+        else:
+            blocker_free = pos <= up_to
+    if not blocker_free:
+        found = [i for i in (source.find("//", 0, pos),
+                             source.find("\\", 0, pos),
+                             source.find("/*/", 0, pos)) if i >= 0]
+        if _blocker_state is not None and (
+                not _blocker_state or pos > _blocker_state[2]):
+            if found:
+                first = min(found)
+                if source.startswith("/*/", first):
+                    end = first + 3
+                elif source.startswith("//", first):
+                    end = first + 2
+                else:
+                    end = first + 1
+                _blocker_state[:] = [first, end, pos]
+            else:
+                _blocker_state[:] = [-1, -1, pos]
+        if found:
+            return False
+    parts = source[:pos].split('"')
+    if len(parts) % 2 == 0:
+        return False
+    if source.count("/*", 0, pos) != source.count("*/", 0, pos):
+        return False
+    if source.rfind("/*", 0, pos) > source.rfind("*/", 0, pos):
+        return False
+    odd = "".join(parts[1::2])
+    return "/*" not in odd and "*/" not in odd
+
+
 def _inside_named_block(source: str, line: int | None,
                         column: int | None, head: str) -> bool:
     """True when the position sits inside a ``head ... { }`` block.
@@ -428,6 +493,9 @@ def _inside_named_block(source: str, line: int | None,
     proved equivalent fall back to the blanking form, so the
     result is unchanged (verified against the previous
     implementation on generated sources during development).
+    compiler148: for a large prefix the code-context proof
+    of _code_context_proven may replace that consume scan;
+    it only ever skips a scan whose outcome it proves.
     """
     if not source or not line or line < 1:
         return False
@@ -443,6 +511,7 @@ def _inside_named_block(source: str, line: int | None,
                  + max((column or 1) - 1, 0), len(source))
     search_end = offset
     rejected = 0
+    blocker_state: list = []
     while True:
         pos = source.rfind(word, 0, search_end)
         if pos < 0:
@@ -470,7 +539,16 @@ def _inside_named_block(source: str, line: int | None,
             break
         if head_end is None:
             continue
-        stop = _CONSUME_RE.match(source, 0, pos).end()
+        # compiler148: on a large prefix, first try the
+        # C-speed proof that the candidate is in code; only
+        # when it does not fire does the consume scan (the
+        # residual cost on a large block-commented source)
+        # decide.  Small prefixes keep the plain scan.
+        if pos > 8192 and _code_context_proven(
+                source, pos, blocker_state):
+            stop = pos
+        else:
+            stop = _CONSUME_RE.match(source, 0, pos).end()
         if stop < pos:
             # The candidate sits inside the token at stop,
             # unless that token is unterminated in the whole
@@ -1464,6 +1542,14 @@ def contextual_hint(code: str, line_text: str = "",
                       text)
         if m and code == "TH004":
             name = m.group(1)
+            if name == "Flag" and ("⚑" in text or "⚐" in text):
+                return ("`Flag` セレクタはありません。"
+                        "旗は竿も布も輪郭の集まりです。"
+                        "Contour[i].Extremes.Left / .Bottom 等"
+                        "（iは0始まりの輪郭番号、複数輪郭では"
+                        "各輪郭に両軸）で拘束してください。"
+                        "竿の太さなら VerticalPair.Leftmost."
+                        "Width.ConstrainTo(Tokens.<名前>) です。")
             if name in ("Accidental", "Flat", "Natural",
                         "Sharp"):
                 alt = ("変化記号は独立した輪郭です。"
@@ -1540,6 +1626,35 @@ def contextual_hint(code: str, line_text: str = "",
                        "Contour[i].Extremes.Left / .Bottom 等"
                        "（iは0始まりの輪郭番号、複数輪郭では"
                        "各輪郭に両軸）")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        # Zodiac / flag part selectors (compiler148 real-use:
+        # DejaVu Sans zodiac signs, Modify FreeSerif flags).
+        # All fell through to the raw_pt generic hint; a zodiac
+        # sign (horns/claws included) and a flag (pole included)
+        # are plain contours.  Flag on a flag glyph is handled
+        # here too, before the music-note block below would
+        # explain it as a note flag.
+        m = re.search(r"\b(Aries|Taurus|Gemini|Cancer|Leo|Virgo"
+                      r"|Libra|Scorpio|Sagittarius|Capricorn"
+                      r"|Aquarius|Pisces|Horn|Horns|Claw|Claws"
+                      r"|Zodiac|Pole|Flagpole|Banner|Pennant)\b",
+                      text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Pole", "Flagpole", "Banner", "Pennant"):
+                alt = ("旗は竿も布も輪郭の集まりです。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）。竿の太さなら "
+                       "VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            else:
+                alt = ("黄道十二宮の記号は角・はさみも含めて"
+                       "輪郭の集まりです（記号ごとに複数輪郭の"
+                       "ことがあります）。Contour[i].Extremes."
+                       "Left / .Bottom 等（iは0始まりの輪郭"
+                       "番号、複数輪郭では各輪郭に両軸）")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
         if code == "TH014":
@@ -1620,7 +1735,8 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|leader|representative|src|dst|from|to"
                           r"|distance|char_at|charAt|substring"
                           r"|real|imag|magnitude|escape"
-                          r"|iterations)"
+                          r"|iterations|row|column|diagonal"
+                          r"|solutions|solution|board)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1693,6 +1809,21 @@ def contextual_hint(code: str, line_text: str = "",
                             f"{name}[2 * p + 1]、大きさの判定は "
                             "x * x + y * y、発散回数は反復回数の"
                             "変数そのもの）。")
+                # Board fields from an N-queens scan
+                # (compiler148): col.row/column/diagonal/
+                # solutions were all bare TH059.  There is no
+                # board/record type; a placement is one tape
+                # element per row.
+                if meth in ("row", "column", "diagonal",
+                            "solutions", "solution", "board"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（盤面・構造体型は無く、"
+                            "要素はスカラだけです）。配置は行"
+                            "ごとの列番号を要素に持ちます（例: "
+                            f"{name}[row] がその行の列、対角の"
+                            "衝突は列の差の絶対値と行の差の"
+                            "比較、解の個数は数えた変数"
+                            "そのもの）。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2246,6 +2377,18 @@ def contextual_hint(code: str, line_text: str = "",
                     "y = (2 * x * y) / 1000 + cy; x = nx;）。"
                     "点の列は tape の区画へ組で置いて"
                     "ください。")
+        # Board declarations from an N-queens scan
+        # (compiler148): board<int, 8> col; / Board board;
+        # were bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(board|Board|chessboard"
+                      r"|Chessboard)\b", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "盤面型自体が無く、配置は行ごとの列番号を"
+                    " tape の要素で持ちます（例: "
+                    "tape<int, 8> col; として col[row] が"
+                    "その行の列、対角の衝突は列の差の絶対値"
+                    "と行の差の比較で判定します）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3106,6 +3249,19 @@ def contextual_hint(code: str, line_text: str = "",
                     "nx = (x * x - y * y) / 1000 + cx; "
                     "y = (2 * x * y) / 1000 + cy; x = nx; "
                     "発散判定は x * x + y * y > 4000000）。")
+        # Backtracking-search builtins assumed while writing
+        # an N-queens scan (compiler148): all bare TH057.
+        # Recursion is unavailable, so the search is an
+        # explicit row index moved up and down in a while loop.
+        if word in ("queens", "n_queens", "nQueens", "solve",
+                    "backtrack", "place", "is_safe", "isSafe",
+                    "conflicts"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "探索は while ループで書いてください"
+                    "（再帰は無く、行添字を進退させます。"
+                    "配置は tape<int, 8> col; の col[row]、"
+                    "衝突判定は同じ列か、列の差の絶対値が"
+                    "行の差と等しいかです）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3176,6 +3332,11 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{w}` 型はありません。複素数は実部と"
                     "虚部を固定小数点の int の組で持ちます"
                     "（例: var x: int = 0; var y: int = 0;）。")
+        if w in ("board", "Board", "chessboard",
+                 "Chessboard", "queens", "Queens"):
+            return (f"`{w}` 型はありません。盤面は行ごとの"
+                    "列番号を tape の要素で持ちます（例: "
+                    "tape<int, 8> col; として col[row]）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -3727,7 +3888,32 @@ def contextual_hint(code: str, line_text: str = "",
                      "umbrella": ("☂", "uni2602"),
                      "snowman": ("☃", "uni2603"),
                      "black-star": ("★", "uni2605"),
-                     "white-star": ("☆", "uni2606")}
+                     "white-star": ("☆", "uni2606"),
+                     # Zodiac / flag guesses (compiler148).
+                     # uni2648 etc. resolve as post names in
+                     # DejaVu Sans, flagblack/flagwhite in
+                     # FreeSerif.
+                     "aries": ("♈", "uni2648"),
+                     "taurus": ("♉", "uni2649"),
+                     "gemini": ("♊", "uni264A"),
+                     "cancer": ("♋", "uni264B"),
+                     "leo": ("♌", "uni264C"),
+                     "virgo": ("♍", "uni264D"),
+                     "libra": ("♎", "uni264E"),
+                     "scorpio": ("♏", "uni264F"),
+                     "sagittarius": ("♐", "uni2650"),
+                     "capricorn": ("♑", "uni2651"),
+                     "aquarius": ("♒", "uni2652"),
+                     "pisces": ("♓", "uni2653"),
+                     "zodiac-aries": ("♈", "uni2648"),
+                     "zodiac-taurus": ("♉", "uni2649"),
+                     "zodiac-gemini": ("♊", "uni264A"),
+                     "zodiac-cancer": ("♋", "uni264B"),
+                     "black-flag": ("⚑", "flagblack"),
+                     "flag-black": ("⚑", "flagblack"),
+                     "flag": ("⚑", "flagblack"),
+                     "white-flag": ("⚐", "flagwhite"),
+                     "flag-white": ("⚐", "flagwhite")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

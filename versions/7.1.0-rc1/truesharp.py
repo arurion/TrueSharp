@@ -237,11 +237,24 @@ def _font_glyph_contours(font, gname):
         return None, False
     coords, end_pts, flags = glyph.getCoordinates(glyf)
     contours, start = [], 0
+    if end_pts and end_pts[-1] >= min(len(coords), len(flags)):
+        # Out-of-range end point (not a shape getCoordinates
+        # produces): keep the indexing loop, whose IndexError
+        # is the established behavior there (compiler148).
+        for end in end_pts:
+            contours.append(
+                [(int(coords[i][0]), int(coords[i][1]),
+                  int(flags[i]) & 1)
+                 for i in range(start, end + 1)])
+            start = end + 1
+        return contours, bool(glyph.isComposite())
+    # Zip the coordinate/flag slices instead of indexing both
+    # per point (compiler148); the tuples are identical.
     for end in end_pts:
         contours.append(
-            [(int(coords[i][0]), int(coords[i][1]),
-              int(flags[i]) & 1)
-             for i in range(start, end + 1)])
+            [(int(x), int(y), flag & 1)
+             for (x, y), flag in zip(coords[start:end + 1],
+                                     flags[start:end + 1])])
         start = end + 1
     return contours, bool(glyph.isComposite())
 
@@ -2182,6 +2195,21 @@ def _summary_config_glyphs(config_glyphs) -> list:
     error messages; the list passed to Modify is untouched, and
     ordinary entries are echoed byte-for-byte as before.
     """
+    # Fast path (compiler148): a placeholder can only arise
+    # for a gid whose decimal form exceeds the int-string
+    # conversion limit, i.e. bit_length above roughly
+    # limit*log2(10); 3*limit is safely below that bound
+    # (2**(3*limit) < 10**limit), so a list whose gids all
+    # fit echoes as a plain copy.  Anything larger (or a
+    # limit of 0, which disables the conversion cap and so
+    # the placeholder) keeps the exact loop below.
+    limit = sys.get_int_max_str_digits() \
+        if hasattr(sys, "get_int_max_str_digits") else 4300
+    if not limit or all(
+            type(entry.get("gid")) is not int
+            or entry["gid"].bit_length() <= 3 * limit
+            for entry in config_glyphs):
+        return list(config_glyphs)
     echoed = []
     for entry in config_glyphs:
         placeholder = _huge_int_placeholder(entry.get("gid"))
@@ -2265,15 +2293,19 @@ def _selector_band(text: str):
             hint = (f"; write {int(stripped, 2)} in decimal")
         elif re.fullmatch(r"[+-]?0[oO][0-7]+", stripped):
             hint = (f"; write {int(stripped, 8)} in decimal")
-        elif re.fullmatch(r"[+-]?\d+\s*(?:px|pt|funits?|units?)",
-                          stripped, re.IGNORECASE):
+        elif re.fullmatch(
+                r"[+-]?\d+\s*(?:px|pt|funits?|units?|fu)",
+                stripped, re.IGNORECASE):
             # pt joins px/funits/units, as the config side
-            # already names it (compiler146).
+            # already names it (compiler146); fu is the
+            # funits abbreviation and drew the bare text
+            # (compiler148).
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
         elif re.fullmatch(
                 r"[+-]?\d+\s*(?:em|rem|ex|ch|mm|cm|in|pc"
-                r"|vh|vw)", stripped, re.IGNORECASE):
+                r"|vh|vw|vmin|vmax|svw|svh|q|cap|ic|lh|rlh)",
+                stripped, re.IGNORECASE):
             # A relative/physical/viewport unit is not a
             # funit count (an em at UPEM 2048 is 2048 of
             # them), so name the unit instead of suggesting
@@ -2967,6 +2999,210 @@ class _Parser(argparse.ArgumentParser):
                     "there is no checksum-fix flag; "
                     "--allow-checksum-mismatch continues "
                     "despite a table checksum mismatch",
+                # compiler148: --host-font/--outlines/
+                # --outline-file/--outline-path were
+                # mis-suggested as one of the two inputs
+                # they are ambiguous between, --json-output
+                # as --output, --cache/--no-cache as
+                # --check/--no-check, --version-name as
+                # --version, --map-file as --profile, and
+                # --extension/--module/--precision/
+                # --epsilon as --version/--mode; the rest
+                # drew the bare text.
+                "--host-font": "name the font input meant: "
+                               "--input-font (Modify) or "
+                               "--outline-font "
+                               "(Standalone outline "
+                               "borrowing)",
+                "--base-font": "name the font input meant: "
+                               "--input-font (Modify) or "
+                               "--outline-font "
+                               "(Standalone outline "
+                               "borrowing)",
+                "--existing-font": "hinting an existing "
+                                   "font is --input-font "
+                                   "(Modify); borrowing "
+                                   "its outlines is "
+                                   "--outline-font "
+                                   "(Standalone)",
+                "--original-font": "name the font input "
+                                   "meant: --input-font "
+                                   "(Modify) or "
+                                   "--outline-font "
+                                   "(Standalone outline "
+                                   "borrowing)",
+                "--template-font": "name the font input "
+                                   "meant: --input-font "
+                                   "(Modify) or "
+                                   "--outline-font "
+                                   "(Standalone outline "
+                                   "borrowing)",
+                "--font-path": "name the font input meant: "
+                               "--input-font (Modify) or "
+                               "--outline-font "
+                               "(Standalone outline "
+                               "borrowing)",
+                "--outlines": "name the outline input "
+                              "meant: --outline-json "
+                              "(canonical JSON) or "
+                              "--outline-font (borrow "
+                              "from a UPEM-2048 font)",
+                "--outline-file": "name the outline input "
+                                  "meant: --outline-json "
+                                  "(canonical JSON) or "
+                                  "--outline-font "
+                                  "(borrow from a "
+                                  "UPEM-2048 font)",
+                "--outline-path": "name the outline input "
+                                  "meant: --outline-json "
+                                  "(canonical JSON) or "
+                                  "--outline-font "
+                                  "(borrow from a "
+                                  "UPEM-2048 font)",
+                "--glyphs-json": "the outline JSON option "
+                                 "is --outline-json JSON",
+                "--json-output": "for JSON diagnostics "
+                                 "write --format json "
+                                 "(-o/--output is the "
+                                 "output path)",
+                "--error-format": "the diagnostic format "
+                                  "option is --format "
+                                  "text|json",
+                "--message-format": "the diagnostic "
+                                    "format option is "
+                                    "--format text|json",
+                "--plain": "for plain-text diagnostics "
+                           "write --format text",
+                "--machine-readable":
+                    "for machine-readable diagnostics "
+                    "write --format json",
+                "--verbosity": "there is no verbosity "
+                               "level; --verbose shows a "
+                               "traceback on internal "
+                               "error and --quiet "
+                               "suppresses only the "
+                               "success summary",
+                "--trace": "there is no trace option; "
+                           "--verbose shows a traceback "
+                           "on internal error",
+                "--progress": "there is no progress "
+                              "option; the summary "
+                              "follows --format "
+                              "text|json",
+                "--stats": "there is no stats option; "
+                           "the summary follows "
+                           "--format text|json",
+                "--timing": "there is no timing option",
+                "--warnings-as-errors":
+                    "there is no warnings-as-errors "
+                    "flag; warnings keep exit code 0 "
+                    "and diagnostics cannot be turned "
+                    "off",
+                "--max-errors": "there is no max-errors "
+                                "option; diagnostics are "
+                                "not capped by a flag",
+                "--continue-on-error":
+                    "there is no continue-on-error flag",
+                "--fail-fast": "there is no fail-fast "
+                               "flag",
+                "--parallel": "there is no parallel "
+                              "option; runs are "
+                              "single-process",
+                "--threads": "there is no threads option; "
+                             "runs are single-process",
+                "--cache": "there is no cache option; "
+                           "--check validates without "
+                           "writing output",
+                "--no-cache": "there is no cache to turn "
+                              "off; --no-check overrides "
+                              "a config check value",
+                "--options": "the config option is "
+                             "--config PATH",
+                "--family-name": "there is no family-name "
+                                 "option",
+                "--full-name": "there is no full-name "
+                               "option",
+                "--postscript-name":
+                    "there is no postscript-name option",
+                "--version-name": "there is no "
+                                  "version-name option; "
+                                  "--version prints the "
+                                  "compiler version",
+                "--style": "there is no style option",
+                "--weight": "there is no weight option",
+                "--ascender": "there is no ascender "
+                              "option; metrics are set "
+                              "in the source (metrics())",
+                "--descender": "there is no descender "
+                               "option; metrics are set "
+                               "in the source "
+                               "(metrics())",
+                "--cap-height": "there is no cap-height "
+                                "option; metrics are set "
+                                "in the source "
+                                "(metrics())",
+                "--x-height": "there is no x-height "
+                              "option; metrics are set "
+                              "in the source "
+                              "(metrics())",
+                "--kerning": "there is no kerning option",
+                "--ligatures": "there is no ligatures "
+                               "option",
+                "--features": "there is no features "
+                              "option",
+                "--include": "there is no include option",
+                "--plugin": "there is no plugin option",
+                "--extension": "there is no extension "
+                               "option",
+                "--module": "there is no module option; "
+                            "--mode keep-append|replace "
+                            "picks how existing "
+                            "instructions are treated",
+                "--map-file": "there is no source-map "
+                              "option",
+                "--precision": "there is no precision "
+                               "option; coordinates are "
+                               "whole funits and are not "
+                               "rounded silently",
+                "--epsilon": "there is no epsilon option",
+                "--glyph-list": "there is no glyph-list "
+                                "option; target glyphs "
+                                "are [[modify.glyphs]] "
+                                "entries in the config "
+                                "file",
+                "--codepoints": "there is no codepoints "
+                                "option; target glyphs "
+                                "are [[modify.glyphs]] "
+                                "entries in the config "
+                                "file",
+                "--charset": "there is no charset option; "
+                             "target glyphs are "
+                             "[[modify.glyphs]] entries "
+                             "in the config file",
+                "--coverage": "there is no coverage "
+                              "option; target glyphs "
+                              "are [[modify.glyphs]] "
+                              "entries in the config "
+                              "file",
+                "--allow-missing": "there is no "
+                                   "allow-missing flag",
+                "--ignore-missing": "there is no "
+                                    "ignore-missing flag",
+                "--fallback-font": "there is no fallback "
+                                   "font option; name the "
+                                   "font input meant: "
+                                   "--input-font (Modify) "
+                                   "or --outline-font "
+                                   "(Standalone)",
+                "--merge": "there is no merge option; "
+                           "--mode keep-append keeps "
+                           "existing instructions and "
+                           "appends the new ones "
+                           "(Modify)",
+                "--convert": "there is no convert option; "
+                             "the output is always "
+                             "TrueType bytes",
+                "--extract": "there is no extract option",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -3065,6 +3301,32 @@ class _Parser(argparse.ArgumentParser):
                     # the json object.
                     ("--format", "pretty-text"): "text",
                     ("--format", "structured"): "json",
+                    # compiler148: the -existing/-font
+                    # compounds and the readable/json-pretty
+                    # spellings drew the bare listing, as
+                    # did append-keep/overwrite-all and
+                    # coexist.
+                    ("--profile", "modify-existing"):
+                        "modify",
+                    ("--profile", "hinting-existing"):
+                        "modify",
+                    ("--profile", "patch-existing"):
+                        "modify",
+                    ("--profile", "create-font"):
+                        "standalone",
+                    ("--profile", "generate-font"):
+                        "standalone",
+                    ("--format", "machine-readable"):
+                        "json",
+                    ("--format", "human-readable"): "text",
+                    ("--format", "json-pretty"): "json",
+                    ("--mode", "append-keep"):
+                        "keep-append",
+                    ("--mode", "overwrite-all"): "replace",
+                    ("--stab-host-time", "coexist"):
+                        "relocate",
+                    ("--stab-host-time", "coexistence"):
+                        "relocate",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -3135,6 +3397,48 @@ class _Parser(argparse.ArgumentParser):
                     message += (" (replace is a --mode "
                                 "value; --stab-host-time "
                                 "takes forbid or relocate)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in (
+                            "build", "compile"):
+                    # Both profiles build/compile a font;
+                    # the word does not pick one
+                    # (compiler148, bare text before).
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given)")
+                elif arg_m and arg_m.group(1) == "--format" \
+                        and norm == "plain-text-json":
+                    # Names both formats, like text-json
+                    # (compiler148).
+                    message += (" (give one format: "
+                                "--format text is the "
+                                "human-readable form, "
+                                "--format json prints one "
+                                "JSON object)")
+                elif arg_m and arg_m.group(1) == "--format" \
+                        and norm in ("verbose", "quiet"):
+                    # Flag names given as a format value
+                    # (compiler148).
+                    message += (f" ({norm} is a flag, not a "
+                                "format; --format text|"
+                                "json picks the "
+                                "diagnostic format)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in (
+                            "warn", "warning"):
+                    # No warn-only coexistence mode
+                    # (compiler148).
+                    message += (" (there is no warn-only "
+                                "mode; --stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving the "
+                                "host time aside)")
                 elif arg_m and arg_m.group(1) == "--format" \
                         and norm == "pretty":
                     # 'pretty' alone is ambiguous between
@@ -3202,6 +3506,12 @@ class _Parser(argparse.ArgumentParser):
                               "--list-references lists "
                               "orphan references "
                               "(Modify, writes no output)",
+                        # compiler148: -d drew the bare
+                        # text; debug is --verbose.
+                        "-d": "there is no -d; the debug "
+                              "flag is --verbose "
+                              "(traceback on internal "
+                              "error)",
                     }.get(m.group(1))
                     if synonym:
                         message += f" ({synonym})"

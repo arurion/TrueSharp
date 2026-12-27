@@ -1110,6 +1110,90 @@ python3 truesharp.py examples/hebrew-letters.tsharp \
   配置・フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.22 アラビア文字: 結合形は選ばれない `arabic-letters.tsharp`
+
+アラビア文字は結合形と名前選びが罠です。
+[`examples/arabic-letters.tsharp`](../examples/arabic-letters.tsharp)
+は字面の `ا`／`ب`／`س`／`ع`／`ل`／`م`／`ه` を輪郭
+（[`examples/outline-arabic.json`](../examples/outline-arabic.json)）と
+送り幅（`ل` 1150、他1100、`space` 512）で宣言します。
+`ا` は y = 1750 まで届き、`ب` の点は y = −450〜−250、
+`ع` の下鉢と `م` の縦棒は y = −650 まで下ります。
+
+```sh
+python3 truesharp.py examples/arabic-letters.tsharp \
+  --outline-json examples/outline-arabic.json \
+  -o arabic-letters.ttf
+```
+
+- 結合形は別グリフではありません。7文字は U+0627／
+  U+0628／U+0633／U+0639／U+0644／U+0645／U+0647 へ
+  入るだけで、出力に GSUB はないため語頭・語中・語末形の
+  選択はこのフォントでは行われません（実測）。表示形は
+  別コードポイントで、7文字の独立形・語末形・語頭形・
+  語中形とラーム・アリフ合字形 U+FEFB／U+FEFC の28件は
+  字面で宣言すれば `uniFExx` で入ります（実測）が、通常の
+  文字へ畳み込まれません。2文字名 `لا` も入らず post 名
+  `_0644_0627` で `ل`／`ا` と共存します（実測）。
+- 入る転写名はありません（実測）。`alef`／`beh` 等の
+  転写名、`beh-ar` 等の `-ar` 形、`beh.init`／
+  `beh.medi`／`beh.fina`／`beh.isol` 等の結合形名、
+  `lam-alef`／`lam_alef`、`uni0627`／`u0627` は全て cmap
+  に入らない死にグリフです。字面の7文字は上記の
+  コードポイントへ入り（cmap は Format 4／12 とも8件、
+  読み戻し実測）、post 名は `uni0627` 等になります。
+  `glyph("uni0627")` と字面 `ا` の両宣言は post 名衝突で
+  `TH050`、死に名前 `beh` は `ب` と共存します（実測）。
+  接尾辞付き字面 `ب.init`／`ب.medi`／`ا.fina` も入らず
+  `_0628.init` 等になります（実測）。
+- ブロックの残りも字面で入ります。U+0621〜U+064A の
+  42件（タトウィール U+0640 を含む）、ハラカート
+  U+064B〜U+0652、数字2系統 U+0660〜U+0669／
+  U+06F0〜U+06F9、約物・記号、ペルシア語・ウルドゥー語の
+  拡張文字（`پ`／`چ`／`گ` 等）は `uni06xx`／`uniFDxx`
+  の post 名で入ります（実測）。結合制御 U+200C／U+200D
+  も字面だけが入り、`zwnj`／`zwj` は入りません（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測ではアラビア
+  `ا` 単独でどちらも0、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001 です
+  （実測）。範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `ل`（lsb／rsb 200／250）だけ送り幅が1150から1100へ
+  落ちます（実測）。`ل` の送り幅4096は `TH202`、650は
+  `TH201`＋`TH202` で生成はされます（実測）。
+- アンカーは形で選びます。`Baseline` は `ا`／`ب`／`س`／
+  `ل`／`ه` で受け付けられ（5種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。点が
+  下にある `ب` でも可）、y = 0 に辺を持たず通過する
+  `ع`／`م` では `TH004` です（実測）。`CapHeight` は
+  上端1750が `head.yMax` の `ا` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1500の `ل`
+  を含む他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −650 の `ع`／`م` でも）。
+  `HorizontalBar.Middle` は `س` だけ可
+  （`Contour[0].Extremes.Bottom` の代替可）で、`ا`／`ب`／
+  `م`／`ه` は `TH068`、`ع`／`ل` は `TH004`、
+  `VerticalPair.Leftmost` は `م`（`TH068`）以外で可
+  ですが、`ع` では `Contour[0].Extremes.Left` の代替に
+  すると上の鉤が未拘束（`TH002`）になります（実測）。
+  例では全輪郭を `Extremes` の Left／Bottom／Top で
+  拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni0627', 'uni0628', 'uni0633', 'uni0639', 'uni0644', 'uni0645', 'uni0647', 'space']`、
+  `hmtx` は (1100, 400)／(1100, 150)／(1100, 150)／
+  (1100, 200)／(1150, 200)／(1100, 300)／(1100, 200)／
+  (512, 0)、命令長はグリフ順に14／26／14／26／14／26／
+  26バイト、`head` 矩形 (100, −650, 950, 1750)、
+  `hhea` ascent／descent 1750／−650、
+  `advanceWidthMax` 1150（`ل` 由来）、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの右横書きの組版・結合形の選択・ラーム・
+  アリフ合字の形成・ハラカートの配置・タトウィールの
+  伸長・フォールバックと、ラスタライザでの見え方は
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

@@ -420,6 +420,80 @@ def _str(path, where, value, choices=None) -> str:
                     'human-readable form, format = '
                     '"json" prints one indented JSON '
                     'object')
+        elif where == "profile" and norm in (
+                "modify-existing", "hinting-existing",
+                "patch-existing"):
+            # The -existing compounds drew the bare
+            # listing, as on the CLI (compiler148).
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input), "
+                    "synthesizing one is 'standalone'")
+        elif where == "profile" and norm in (
+                "create-font", "generate-font"):
+            hint = ("; synthesizing a new font is "
+                    "'standalone' (hinting an existing "
+                    "one is 'modify')")
+        elif where == "profile" and norm in (
+                "build", "compile"):
+            # Both profiles build/compile; the word
+            # does not pick one (compiler148).
+            hint = (f"; there is no {norm!r} profile -- "
+                    "'standalone' synthesizes a new font, "
+                    "'modify' hints an existing one, "
+                    "'auto' picks by whether [modify] "
+                    "input is given")
+        elif where == "format" and \
+                norm == "machine-readable":
+            hint = ("; machine-readable diagnostics are "
+                    "'json'")
+        elif where == "format" and \
+                norm == "human-readable":
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm == "json-pretty":
+            hint = "; did you mean 'json'?"
+        elif where == "format" and \
+                norm == "plain-text-json":
+            hint = ('; give one format -- format = '
+                    '"text" is the human-readable form, '
+                    'format = "json" prints one JSON '
+                    'object')
+        elif where == "format" and norm in (
+                "verbose", "quiet"):
+            # Top-level boolean keys given as a format
+            # value (compiler148).
+            hint = (f"; {norm!r} is a boolean key, not "
+                    "a format -- format takes 'text' "
+                    "or 'json'")
+        elif norm == "append-keep" and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.mode" and \
+                norm == "overwrite-all":
+            hint = "; did you mean 'replace'?"
+        elif where.startswith("modify.components.") \
+                and norm == "overwrite":
+            # modify.mode already names overwrite ->
+            # replace; the component modes drew the
+            # bare listing (compiler148).
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm == "merge":
+            # Merge is keep-append for the other
+            # components; gasp has no such mode
+            # (compiler148).
+            hint = ("; gasp supports only keep/replace "
+                    "(no keep-append mode to merge "
+                    "into)")
+        elif where == "modify.stab_host_time" and \
+                norm in ("coexist", "coexistence"):
+            hint = ("; allowing coexistence by "
+                    "relocating is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("warn", "warning"):
+            hint = ("; there is no warn-only mode -- "
+                    "'forbid' rejects the coexistence, "
+                    "'relocate' allows it by moving "
+                    "the host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -493,8 +567,8 @@ def _int_hint(value) -> str:
             if int(text) < 0:
                 return "; it must not be negative"
             return f"; write {int(text)} without quotes"
-        match = re.fullmatch(r"(\d+)\s*(?:px|pt|funits?|units?)",
-                             text)
+        match = re.fullmatch(
+            r"(\d+)\s*(?:px|pt|funits?|units?|fu)", text)
         if match:
             return (f"; write {int(match.group(1))} "
                     "without the unit or quotes")
@@ -514,14 +588,16 @@ def _int_hint(value) -> str:
             return ("; give a plain integer, not a "
                     "percentage")
         match = re.fullmatch(
-            r"\d+\s*(em|rem|ex|ch|mm|cm|in|pc|vh|vw)",
+            r"\d+\s*(em|rem|ex|ch|mm|cm|in|pc|vh|vw"
+            r"|vmin|vmax|svw|svh|q|cap|ic|lh|rlh)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
             # funit count, so name the unit instead of
             # suggesting the number (compiler146 em;
             # compiler147 the other CSS units, as the CLI
-            # selector-band).
+            # selector-band; compiler148 vmin/vmax/q/
+            # cap/lh and kin, and fu above).
             return ("; give a plain integer count of "
                     f"funits, not {match.group(1)}")
         if re.fullmatch(r"[+-]?\d+[eE][+-]?\d+", text):
@@ -1076,6 +1152,105 @@ def _absent_setting_hint(canonical: str) -> str | None:
         "timeout": "there is no timeout setting -- "
                    "runs are single-process and not "
                    "time-limited",
+        # compiler148: diagnostic-control, execution,
+        # metadata, and operation settings other tools
+        # have, at both levels (cache was mis-suggested
+        # as 'check' at top level, module as 'mode' in
+        # [modify], codepoints as 'components' in
+        # [modify]; the rest drew the bare allowed
+        # list, although the CLI side now names them).
+        "trace": "there is no trace setting -- "
+                 "'verbose' shows a traceback on "
+                 "internal error",
+        "progress": "there is no progress setting -- "
+                    "the summary follows the 'format' "
+                    "key",
+        "stats": "there is no stats setting -- the "
+                 "summary follows the 'format' key",
+        "timing": "there is no timing setting",
+        "warnings_as_errors":
+            "there is no warnings-as-errors setting -- "
+            "warnings keep exit code 0 and diagnostics "
+            "cannot be turned off",
+        "max_errors": "there is no max-errors setting "
+                      "-- diagnostics are not capped "
+                      "by a setting",
+        "continue_on_error":
+            "there is no continue-on-error setting",
+        "fail_fast": "there is no fail-fast setting",
+        "parallel": "there is no parallel setting -- "
+                    "runs are single-process",
+        "threads": "there is no threads setting -- "
+                   "runs are single-process",
+        "cache": "there is no cache setting -- "
+                 "'check' validates without writing "
+                 "output",
+        "options": "the config file itself is chosen "
+                   "with --config PATH, not a key "
+                   "inside it",
+        "config_path": "the config file itself is "
+                       "chosen with --config PATH, "
+                       "not a key inside it",
+        "family_name": "there is no family-name "
+                       "setting",
+        "full_name": "there is no full-name setting",
+        "postscript_name":
+            "there is no postscript-name setting",
+        "version_name": "there is no version-name "
+                        "setting",
+        "style": "there is no style setting",
+        "weight": "there is no weight setting",
+        "ascender": "there is no ascender setting -- "
+                    "metrics are set in the source "
+                    "(metrics())",
+        "descender": "there is no descender setting "
+                     "-- metrics are set in the "
+                     "source (metrics())",
+        "cap_height": "there is no cap-height setting "
+                      "-- metrics are set in the "
+                      "source (metrics())",
+        "x_height": "there is no x-height setting -- "
+                    "metrics are set in the source "
+                    "(metrics())",
+        "kerning": "there is no kerning setting",
+        "ligatures": "there is no ligatures setting",
+        "features": "there is no features setting",
+        "include": "there is no include setting",
+        "plugin": "there is no plugin setting",
+        "extension": "there is no extension setting",
+        "module": "there is no module setting -- "
+                  "modify.mode picks how existing "
+                  "instructions are treated",
+        "map_file": "there is no source-map setting",
+        "source_map": "there is no source-map setting",
+        "precision": "there is no precision setting "
+                     "-- coordinates are whole funits "
+                     "and are not rounded silently",
+        "epsilon": "there is no epsilon setting",
+        "glyph_list": "there is no glyph-list setting "
+                      "-- target glyphs are "
+                      "[[modify.glyphs]] entries",
+        "codepoints": "there is no codepoints setting "
+                      "-- target glyphs are "
+                      "[[modify.glyphs]] entries",
+        "charset": "there is no charset setting -- "
+                   "target glyphs are "
+                   "[[modify.glyphs]] entries",
+        "coverage": "there is no coverage setting -- "
+                    "target glyphs are "
+                    "[[modify.glyphs]] entries",
+        "allow_missing": "there is no allow-missing "
+                         "setting",
+        "ignore_missing": "there is no ignore-missing "
+                          "setting",
+        "merge": "there is no merge setting -- "
+                 "modify.mode = \"keep-append\" keeps "
+                 "existing instructions and appends "
+                 "the new ones",
+        "convert": "there is no convert setting -- "
+                   "the output is always TrueType "
+                   "bytes",
+        "extract": "there is no extract setting",
     }.get(canonical)
 
 
@@ -1346,6 +1521,56 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "font, in [modify]) or "
                               "'outline_font' (Standalone "
                               "outline borrowing, top level)")
+        # compiler148: host_font/existing_font/
+        # original_font/template_font were mis-suggested
+        # as 'outline_font' and outlines as
+        # 'outline_json' -- each is ambiguous between
+        # the two inputs it could mean; base_font,
+        # glyphs_json, error_format/message_format,
+        # json_output, and plain/machine_readable drew
+        # the bare allowed list (error_format was
+        # mis-suggested as 'format').
+        if canonical in ("base_font", "host_font",
+                         "existing_font", "original_font",
+                         "template_font"):
+            raise _fail(path, f"unknown key '{key}'; name "
+                              "the font input meant: "
+                              "'modify.input' (Modify input "
+                              "font, in [modify]) or "
+                              "'outline_font' (Standalone "
+                              "outline borrowing, top level)")
+        if canonical == "outlines":
+            raise _fail(path, f"unknown key '{key}'; name "
+                              "the outline input meant: "
+                              "'outline_json' (canonical "
+                              "JSON) or 'outline_font' "
+                              "(borrow from a TrueType "
+                              "font)")
+        if canonical == "glyphs_json":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "outline JSON key is "
+                              "'outline_json'")
+        if canonical in ("error_format",
+                         "message_format"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "diagnostic format key is "
+                              "'format'")
+        if canonical == "json_output":
+            raise _fail(path, f"unknown key '{key}'; for "
+                              "JSON diagnostics write "
+                              'format = "json" (\'output\' '
+                              "is the output path)")
+        if canonical == "plain" and \
+                not isinstance(raw[key], dict):
+            raise _fail(path, f"unknown key '{key}'; for "
+                              "plain-text diagnostics "
+                              'write format = "text"')
+        if canonical == "machine_readable" and \
+                not isinstance(raw[key], dict):
+            raise _fail(path, f"unknown key '{key}'; for "
+                              "machine-readable "
+                              "diagnostics write "
+                              'format = "json"')
         absent = _absent_setting_hint(canonical)
         if absent:
             raise _fail(path, f"unknown key '{key}'; {absent}")
@@ -1547,6 +1772,56 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"--{flag} is a CLI flag, not "
                                   "a config key")
+            # compiler148: the [modify] forms of the
+            # font-input/outline/format spellings above
+            # (glyphs_json was mis-suggested as 'glyphs'
+            # here, inspect as 'input'; the rest drew
+            # the bare allowed list).
+            if canonical in ("base_font", "host_font",
+                             "existing_font",
+                             "original_font",
+                             "template_font",
+                             "fallback_font"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the Modify input font is "
+                                  "'modify.input' (borrowing "
+                                  "outlines is 'outline_font' "
+                                  "at top level)")
+            if canonical in ("outlines", "outline_file",
+                             "glyphs_json"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the outline inputs are "
+                                  "top-level keys: "
+                                  "'outline_json' (canonical "
+                                  "JSON) or 'outline_font' "
+                                  "(borrow from a TrueType "
+                                  "font)")
+            if canonical in ("error_format",
+                             "message_format"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the diagnostic format "
+                                  "key is 'format' at top "
+                                  "level")
+            if canonical == "json_output":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "for JSON diagnostics "
+                                  'write format = "json" at '
+                                  "top level ('modify.output' "
+                                  "is the output path)")
+            if canonical == "plain" and \
+                    not isinstance(section[key], dict):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "for plain-text "
+                                  "diagnostics write "
+                                  'format = "text" at top '
+                                  "level")
+            if canonical == "machine_readable" and \
+                    not isinstance(section[key], dict):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "for machine-readable "
+                                  "diagnostics write "
+                                  'format = "json" at top '
+                                  "level")
             absent = _absent_setting_hint(canonical)
             if absent:
                 raise _fail(path,
@@ -1902,11 +2177,39 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                       f"'{canonical}' belongs in "
                                       "the [modify] table as "
                                       f"'modify.{canonical}'")
+                if canonical == "stab":
+                    # compiler148: the stab setting is a
+                    # [modify] key, not a component mode;
+                    # it drew the bare allowed list.
+                    raise _fail(
+                        path, "unknown key "
+                        f"'modify.components.{key}'; the "
+                        "stab setting is "
+                        "'modify.stab_host_time', not a "
+                        "component mode; allowed: "
+                        + ", ".join(
+                            sorted(_COMPONENT_VALUES)))
+                if canonical in ("glyph", "glyphs"):
+                    # Mis-suggested as 'glyph_instr' by
+                    # edit distance (compiler148); name
+                    # it directly.
+                    raise _fail(
+                        path, "unknown key "
+                        f"'modify.components.{key}'; the "
+                        "glyph-instruction component is "
+                        "'glyph_instr'; allowed: "
+                        + ", ".join(
+                            sorted(_COMPONENT_VALUES)))
                 if canonical in (
                         "glyf", "head", "hhea", "maxp", "name",
                         "post", "os_2", "os2", "cmap", "loca",
                         "hmtx", "kern", "gpos", "gsub", "hinting",
-                        "instructions", "glyph_instructions"):
+                        "instructions", "glyph_instructions",
+                        # compiler148: further tables/areas
+                        # with no component mode drew the
+                        # bare allowed list.
+                        "storage", "twilight", "cvar", "fvar",
+                        "gvar", "avar", "hdmx", "bytecode"):
                     # Another sfnt table (or "hinting" in
                     # general) has no component mode here;
                     # the allowed list alone does not say
