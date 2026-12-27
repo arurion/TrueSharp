@@ -1,10 +1,18 @@
 # examples
 
-TrueSharp 7.1.0-rc1（未凍結ドラフト）の使用例です。
+TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
+完了宣言ではない）の使用例です。
 各ファイルの説明と実行コマンドは
 [`../docs/examples.md`](../docs/examples.md)、
 手順の解説は [`../docs/tutorial.md`](../docs/tutorial.md) を
 参照してください。
+
+必須用途3つ（1. チューリング完全で遊ぶ、2. ヒンティングを
+楽にする、3. 既存フォントを改造する）には、それぞれ
+`turing-sieve.trs`、`hint-ppem.tsharp`、
+`modify-capitals.tsharp` が対応します。いずれも実際に CLI で
+実行して成功を確認した例だけを置いています（確認範囲と
+注意点は `docs/examples.md`）。
 
 | ファイル | 内容 |
 |---|---|
@@ -13,4 +21,7 @@ TrueSharp 7.1.0-rc1（未凍結ドラフト）の使用例です。
 | `outline-H.json` | 輪郭 JSON（仕様 1.1.2、`unitsPerEm` 2048） |
 | `hint-H.tsharp` | Modify: 既存フォントの `H` へヒンティング追加 |
 | `compute.trs` | 短形拡張子。`tape`／関数／`compute` の計算例 |
+| `turing-sieve.trs` | 必須用途1: 篩の計算結果でグリフを変位させる |
+| `hint-ppem.tsharp` | 必須用途2: `tokens`／`ConstrainTo`／`when (ppem)` 帯 |
+| `modify-capitals.tsharp` | 必須用途3: Modify で複数グリフへ一括追加 |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

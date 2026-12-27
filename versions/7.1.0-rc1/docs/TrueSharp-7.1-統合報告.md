@@ -2423,6 +2423,28 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   beta2とは名乗らない（G2 Apache遡及未決定、G5タグ・
   G6宣言時明記が残る。宣言・タグ・Releaseなし）。
 
+- 第百二十八弾（2026-12-27）: beta2保守モード第1弾。
+  実使用改善4系統並行＋統合直列。A Modify診断の位置復元
+  （行・列・キャレット・文脈ヒント、TH001/TH011/TH002/
+  TH070/TH071具体策、did-you-mean、新規17/17）、
+  B 新規例3件（turing-sieve.trs／hint-ppem.tsharp／
+  modify-capitals.tsharp）と文書同期（MANIFEST.in・
+  setup.py追随は統合担当）、C Modify高速化
+  （DejaVu H 3.06–3.11秒→1.82–1.86秒、Sazanami漢
+  6.23–6.42秒→4.74–4.96秒、いずれも出力バイト同一、
+  新規20/20。性能保証の宣言ではない）、
+  D docs/faq.md新規とREADME/cli-reference補完。
+  言語条項・診断コード・生成意味論の変更なしのため
+  仕様変更履歴130は追記せず、仕様SHA-256 `03f55a18…`・
+  MUST行300・条項527・曖昧70不変。版番号は
+  7.1.0-beta2のまま。統合回帰493スイート4並列全exit 0、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+  beta2成果物ZIP・rc64凍結ZIPは上書きせず不変照合し、
+  作業用draft ZIP
+  `TrueSharp-7.1.0-beta2+compiler130-draft.zip`
+  を別名で梱包（詳細は `reports/compiler130.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

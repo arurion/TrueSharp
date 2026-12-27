@@ -1,11 +1,23 @@
 # TrueSharp チュートリアル
 
-TrueSharp 7.1.0-rc1（未凍結ドラフト、GA・完了宣言ではない）の
-参照コンパイラを、同梱の `examples/` で一通り動かす入門です。
+TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
+完了宣言ではない）の参照コンパイラを、同梱の `examples/` で
+一通り動かす入門です。
 言語の全仕様は
 [`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)、
 CLI の全項目は [`cli-reference.md`](cli-reference.md)、
-制限と残 FAIL は [`../STATUS.md`](../STATUS.md) を参照してください。
+制限の一覧は [`../LIMITATIONS.md`](../LIMITATIONS.md)、
+残 FAIL の台帳は [`../STATUS.md`](../STATUS.md) を参照してください。
+
+TrueSharp の必須用途は3つで、本書の例はその順に辿れるように
+なっています。いずれも実際に CLI で実行して成功を確認した
+例だけを載せています（確認範囲は [`examples.md`](examples.md)）。
+
+| 必須用途 | 入口の例 | 発展例 | 本書 |
+|---|---|---|---|
+| 1. チューリング完全で遊ぶ | `compute.trs` | `turing-sieve.trs` | 第4節 |
+| 2. ヒンティングを楽にする | `hello.tsharp`／`standalone-H.tsharp` | `hint-ppem.tsharp` | 第1・2節 |
+| 3. 既存フォントを改造する | `hint-H.tsharp` | `modify-capitals.tsharp` | 第3節 |
 
 コマンドは作業場ルートから `python3 truesharp.py ...` と書きます。
 パッケージをインストール済みなら `truesharp ...` に読み替えて
@@ -111,6 +123,50 @@ UPEM 2048 の TrueType フォントから、宣言グリフの輪郭だけを
 どちらも Standalone 専用で、Modify とは組み合わせられません
 （使用法エラー、終了コード 2）。
 
+### 2.3 トークンと ppem 帯: `hint-ppem.tsharp`（必須用途2）
+
+実輪郭が与えられたら、点番号ではなく意味的セレクタで部品を
+指定し、ステム幅のような設計値をトークンとして名前付け
+できます。[`examples/hint-ppem.tsharp`](../examples/hint-ppem.tsharp)
+がその実例です。
+
+```text
+tokens {
+  val stem = 300.funits;
+}
+glyph("H") {
+  VerticalPair.Leftmost.Width.ConstrainTo(Tokens.stem);
+  VerticalPair.Rightmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+  when (ppem) {
+    in 9..12 => VerticalPair.Leftmost.Inner.ShiftX(0.5.px);
+    in 13..20 => VerticalPair.Leftmost.Inner.ShiftX(0.25.px);
+  }
+}
+glyph("space") {}
+```
+
+```sh
+python3 truesharp.py examples/hint-ppem.tsharp \
+  --outline-json examples/outline-H.json -o H-ppem.ttf
+```
+
+- `tokens` の値は CVT へ入り、`.Width.ConstrainTo(...)` が
+  その値でステム幅を拘束します（この例の出力 `cvt` は
+  `[300]`）。同じ設計値を複数グリフで共有できます。
+- `when (ppem)` は解像度帯ごとの変位です。帯の外では変位
+  しません。既定の delta 適用帯域は ppem 9〜56 で、それを
+  はみ出す帯を書くと `TH206` 警告が出ます（この例は帯域の
+  内側に収めてあるため警告なしで通ります）。
+- トークン値と変位量は `outline-H.json` の幾何に合わせた
+  実演値です。実書体では再調整してください。
+- セレクタが字形に対して曖昧な場合は黙って選ばず `TH067`
+  で止まります。例えばこの `H` 輪郭で
+  `HorizontalBar.Middle.Top` を使うと `TH067` になります。
+  その場合は `Contour[i].Extremes.*` 等の明示指定へ
+  切り替えてください。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、
@@ -195,6 +251,33 @@ replace すると、たいていここで止まります。
 未実装です。到達不能な参照も列挙・除去対象になるなど、
 判定は保守側です。
 
+### 3.2 複数グリフへまとめて追加する: `modify-capitals.tsharp`（必須用途3）
+
+1グリフの `hint-H.tsharp` に慣れたら、複数グリフを1ソースに
+書けます。[`examples/modify-capitals.tsharp`](../examples/modify-capitals.tsharp)
+は `H`／`I`／`E`／`L` へ同じ形の拘束（左ステム、必要なら
+右ステム、`Baseline`、`CapHeight`）を追加する例です。
+
+```sh
+python3 truesharp.py examples/modify-capitals.tsharp \
+  --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+  -o DejaVuSans-capitals.ttf
+```
+
+- 既定の `keep-append` では、対象グリフの既存命令列が保たれ、
+  その後ろへ新しい命令が追加されます。対象外グリフと
+  グリフ順は保持規則に従います（DejaVu Sans で読み戻して
+  確認済み）。
+- セレクタ抽出は書体依存です。このソースは DejaVu Sans と
+  DejaVu Sans Bold で成功しますが、DejaVu Serif と
+  DejaVu Sans Mono では `TH067` で止まります。書体を替えたら
+  まず `--check` で通るか確かめ、止まったら診断の具体策に
+  従ってセレクタを絞ってください。
+- 抽出は実グリフで重く、4グリフでも数秒かかります。
+  対象を増やすほど線形以上に効いてくるため、フォント全体への
+  一括適用は実用になりません。必要なグリフだけを対象に
+  してください。
+
 ## 4. 計算を書く: `.trs` と `compute`
 
 拡張子 `.trs` は `.tsharp` の短形で、同一言語です。
@@ -237,6 +320,38 @@ python3 truesharp.py examples/compute.trs --check
 アンカーも無い Modify 直接 API 等の素通りが残っています
 （残 FAIL。ソース経路の通常の書き方では型注釈を付けるのが
 安全です）。
+
+### 4.1 計算結果で字形を動かす: `turing-sieve.trs`（必須用途1）
+
+[`examples/turing-sieve.trs`](../examples/turing-sieve.trs) は、
+計算を「回すだけ」で終わらせず、結果をグリフの変位として
+観測できる形にした例です。
+
+```sh
+python3 truesharp.py examples/turing-sieve.trs -o sieve.ttf
+python3 truesharp.py examples/turing-sieve.trs \
+  --outline-json examples/outline-H.json -o sieve.ttf
+```
+
+流れは3段階です。
+
+1. `prep` で `tape<int, 33>` 上にエラトステネスの篩を回します
+   （入れ子の `for` と `if`。`sieve[i] = 1` が素数候補です）。
+2. グリフ `H` の `compute` で `while` ループとビット演算
+   （関数 `is_odd` の `p & 1`）により32未満の奇素数を数え、
+   結果をテープの結果スロット `sieve[32]` へ書き戻します。
+3. `VerticalPair.Rightmost.Inner.ShiftX(cast<px>(count % 3))`
+   で、個数（10）から決まる 1px の変位を右ステム内側辺へ
+   与えます。`cast<px>(...)` が `int` から `px` への明示変換
+   です。
+
+変位量の対応付けは実演用であり、タイポグラフィ上の推奨では
+ありません。要点は、変数・テープ・分岐・ループ・非再帰関数・
+整数／ビット演算という計算一式が、フォントのヒンティング
+命令の中で実行される形にコンパイルされることです。再帰は
+禁止（`TH019`）で、停止性は保証されません。無限ループを
+書けばレンダリング時に止まらなくなるため、ループの終了条件は
+自分で保証してください。
 
 ## 5. 設定ファイルで繰り返しを省く
 
@@ -333,7 +448,8 @@ I/O・設定／3 内部エラーです。3 が出たら `--verbose` で
 ## 7. 次に読むもの
 
 - [`cli-reference.md`](cli-reference.md) — 全オプションと設定項目
-- [`examples.md`](examples.md) — 各 example の説明
+- [`examples.md`](examples.md) — 各 example の説明と確認範囲
+- [`../LIMITATIONS.md`](../LIMITATIONS.md) — 制限の網羅一覧
 - [`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)
   — 言語仕様ドラフト（未凍結。保証範囲と保証外範囲の明記あり）
 - [`../STATUS.md`](../STATUS.md) — 残 FAIL の台帳。

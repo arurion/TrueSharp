@@ -125,7 +125,7 @@ def _print_reference_listing(references, target_gids) -> None:
 
 def _explain(catalog, code: str, line_text: str = "",
              detail: str = "", references=None,
-             target_gids=None) -> list[str]:
+             target_gids=None, column=None) -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -137,7 +137,8 @@ def _explain(catalog, code: str, line_text: str = "",
         lines.append("  具体策: "
                      + _references_hint(references, target_gids))
         return lines
-    ctx = diag_catalog.contextual_hint(code, line_text, detail)
+    ctx = diag_catalog.contextual_hint(code, line_text, detail,
+                                       column=column)
     if ctx:
         lines.append(f"  具体策: {ctx}")
     return lines
@@ -168,7 +169,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
         entry["context_hint"] = _references_hint(
             references, target_gids)
         return entry
-    ctx = diag_catalog.contextual_hint(code, line_text, detail or "")
+    ctx = diag_catalog.contextual_hint(code, line_text, detail or "",
+                                       column=column)
     if ctx:
         entry["context_hint"] = ctx
     return entry
@@ -194,8 +196,34 @@ def _format_diag(src_name: str, src: str, d, catalog) -> str:
     if text.strip():
         out.append(f"  {text.rstrip()}")
         out.append("  " + " " * (col - 1) + "^")
-    out.extend(_explain(catalog, d.code, text))
+    out.extend(_explain(catalog, d.code, text, column=col))
     return "\n".join(out)
+
+
+_SOURCE_DIAG_RE = re.compile(r"^ソース診断 (TH\d{3}) \(pos=(\d+)\)$")
+
+
+def _source_diag_pos(exc, code: str, msg: str) -> int | None:
+    """Source byte offset carried by a Modify-route diagnostic.
+
+    The Modify route collapses a source diagnostic (syntax, name,
+    type, geometry, ...) into a ModifyError whose message is
+    ``ソース診断 THxxx (pos=N)`` (modify/source.py); an explicit
+    ``pos`` attribute, when present, wins.  Recovering N lets the
+    CLI show the same file:line:column + caret + contextual hint
+    as the standalone route instead of a bare byte offset the
+    user has to count by hand (compiler130 real-use check: every
+    Modify source error, from a selector typo to serif TH067,
+    lost its position this way).  Anything else returns None and
+    keeps the existing rendering byte-for-byte.
+    """
+    pos = getattr(exc, "pos", None)
+    if isinstance(pos, int) and not isinstance(pos, bool) and pos >= 0:
+        return pos
+    m = _SOURCE_DIAG_RE.match(msg or "")
+    if m and m.group(1) == code:
+        return int(m.group(2))
+    return None
 
 
 def _output_rejection(path: Path) -> str | None:
@@ -490,6 +518,22 @@ class _Parser(argparse.ArgumentParser):
         return super().parse_known_args(args, namespace)
 
     def error(self, message):
+        # Did-you-mean for a mistyped long option (--inputfont ->
+        # --input-font): argparse only lists the full usage, which
+        # buries the one-character fix.  Appended only when a close
+        # option exists, so unrelated usage errors (and the JSON
+        # "error" text for them) stay byte-for-byte as before.
+        m = re.search(r"unrecognized arguments: (--[A-Za-z0-9_-]+)",
+                      message)
+        if m:
+            import difflib
+            known = [opt for action in self._actions
+                     for opt in action.option_strings
+                     if opt.startswith("--")]
+            close = difflib.get_close_matches(m.group(1), known,
+                                              n=1, cutoff=0.7)
+            if close and close[0] != m.group(1):
+                message += f" (did you mean {close[0]}?)"
         json_errors, config = _parse_error_shape(self._argv, self)
         if json_errors:
             print(json.dumps(
@@ -867,8 +911,20 @@ def main(argv: list[str] | None = None) -> int:
             msg = getattr(e, "message", str(e))
             references = getattr(e, "references", None)
             target_gids = getattr(e, "target_gids", None)
+            # Modify source diagnostics carry a byte offset (see
+            # _source_diag_pos): surface line/column in JSON and
+            # the source line as contextual-hint input, matching
+            # the standalone route.  detail keeps the original
+            # message unchanged for machine consumers.
+            diag_pos = _source_diag_pos(e, code, msg)
+            diag_line = diag_col = None
+            diag_text = ""
+            if diag_pos is not None:
+                diag_line, diag_col, diag_text = _line_col(
+                    src, diag_pos)
             summary["diagnostics"].append(_diag_entry(
-                catalog, code, "error", detail=msg,
+                catalog, code, "error", line=diag_line,
+                column=diag_col, detail=msg, line_text=diag_text,
                 references=references, target_gids=target_gids))
             if references:
                 summary["references"] = references
@@ -883,12 +939,30 @@ def main(argv: list[str] | None = None) -> int:
                 return emit(1)
             if args.format == "text":
                 label = f"{code} {catalog.describe(code)['name']}".strip()
-                print("\n".join(
-                    [f"{src_name}: error: {label}: {msg}"]
-                    + _explain(catalog, code, detail=msg,
-                               references=references,
-                               target_gids=target_gids)),
-                    file=sys.stderr)
+                if diag_pos is not None:
+                    # Same shape as a standalone diagnostic; the
+                    # redundant "ソース診断 THxxx (pos=N)" detail
+                    # is replaced by the position it encoded.
+                    head = [f"{src_name}:{diag_line}:{diag_col}: "
+                            f"error: {label}"]
+                    if diag_text.strip():
+                        head.append(f"  {diag_text.rstrip()}")
+                        head.append("  " + " " * (diag_col - 1) + "^")
+                    print("\n".join(
+                        head + _explain(catalog, code,
+                                        line_text=diag_text,
+                                        detail=msg,
+                                        references=references,
+                                        target_gids=target_gids,
+                                        column=diag_col)),
+                        file=sys.stderr)
+                else:
+                    print("\n".join(
+                        [f"{src_name}: error: {label}: {msg}"]
+                        + _explain(catalog, code, detail=msg,
+                                   references=references,
+                                   target_gids=target_gids)),
+                        file=sys.stderr)
             return emit(1)
         # A huge config gid reaches Modify's range check, but
         # formatting its TH071 message (gid={gid!r}) raises

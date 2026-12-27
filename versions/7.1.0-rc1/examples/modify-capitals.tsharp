@@ -1,0 +1,36 @@
+// Mandatory use 3: modify an existing font.
+// The step up from hint-H.tsharp: several glyphs at once, each
+// constrained by semantic selectors, appended to the font's
+// existing instructions (default mode keep-append; the input
+// font is never overwritten).
+//   python3 truesharp.py examples/modify-capitals.tsharp \
+//     --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+//     -o DejaVuSans-capitals.ttf
+// Verified with DejaVuSans (and DejaVuSans-Bold). Selector
+// extraction is per typeface: on DejaVuSerif / DejaVuSansMono
+// this source stops with TH067 (ambiguous selector) instead of
+// silently picking a stem; narrow the selector for such fonts
+// (see docs/tutorial.md). Extraction is slow on real glyphs,
+// so a handful of glyphs already takes seconds; whole-font
+// batch application is not practical.
+glyph("H") {
+  VerticalPair.Leftmost.AlignToGrid();
+  VerticalPair.Rightmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+}
+glyph("I") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+}
+glyph("E") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+}
+glyph("L") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+}

@@ -16,13 +16,15 @@ include test_compiler11_pkginfo.py
 include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
 include spec/truesharp-spec-7.1.0-rc1-draft.md
-include docs/tutorial.md docs/cli-reference.md docs/examples.md
+include docs/tutorial.md docs/cli-reference.md docs/examples.md docs/faq.md
 include docs/development.md docs/release-notes.md
 include docs/beta2-completion-criteria.md docs/beta2-decisions.md
 include examples/README.md
 include examples/compute.trs examples/hello.tsharp examples/hint-H.tsharp
 include examples/outline-H.json examples/standalone-H.tsharp
 include examples/truesharp.toml.example
+include examples/turing-sieve.trs examples/hint-ppem.tsharp
+include examples/modify-capitals.tsharp
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

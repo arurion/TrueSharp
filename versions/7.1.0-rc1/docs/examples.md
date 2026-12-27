@@ -5,8 +5,20 @@
 `truesharp` に読み替え）。手順の解説は
 [`tutorial.md`](tutorial.md)、オプションの詳細は
 [`cli-reference.md`](cli-reference.md) を参照してください。
-TrueSharp 7.1.0-rc1 は未凍結ドラフトであり、GA・完了宣言では
-ありません。
+TrueSharp 7.1.0-beta2 は実用完成ベータ／保守移行点であり、
+GA・凍結・完了宣言ではありません。制限は
+[`../LIMITATIONS.md`](../LIMITATIONS.md) を参照してください。
+
+必須用途3つ（1. チューリング完全で遊ぶ、2. ヒンティングを
+楽にする、3. 既存フォントを改造する）に対応する実例として、
+`turing-sieve.trs`、`hint-ppem.tsharp`、
+`modify-capitals.tsharp` を用意しています。以下の実行例は
+すべて実際に CLI で実行し、終了コード 0（警告なし）と出力
+フォントの読み戻し（チェックサム `0xB1B0AFBA`）を確認した
+ものだけを載せています。Modify 例の入力フォントは
+DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
+で確認したもので、書体が変わればセレクタ抽出の結果も
+変わり得ます（下記 `modify-capitals.tsharp` の注意参照）。
 
 ## 一覧
 
@@ -17,6 +29,9 @@ TrueSharp 7.1.0-rc1 は未凍結ドラフトであり、GA・完了宣言では
 | [`../examples/outline-H.json`](../examples/outline-H.json) | 輪郭 JSON | 仕様 1.1.2 の正規スキーマの実例 |
 | [`../examples/hint-H.tsharp`](../examples/hint-H.tsharp) | Modify ソース | 既存フォントの `H` へのヒンティング追加 |
 | [`../examples/compute.trs`](../examples/compute.trs) | ソース（短形拡張子） | `tape`／`fpgm` 関数／`prep`／`compute` の計算 |
+| [`../examples/turing-sieve.trs`](../examples/turing-sieve.trs) | 必須用途1 | エラトステネスの篩＋計算結果によるグリフ変位 |
+| [`../examples/hint-ppem.tsharp`](../examples/hint-ppem.tsharp) | 必須用途2 | `tokens`／`Width.ConstrainTo`／`when (ppem)` 帯 |
+| [`../examples/modify-capitals.tsharp`](../examples/modify-capitals.tsharp) | 必須用途3 | Modify で大文字4グリフへヒンティング追加 |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -83,6 +98,78 @@ python3 truesharp.py examples/compute.trs --check
 組み合わせ、計算結果がヒンティング側の文脈に置かれる形を
 示します。輪郭入力が無いため Standalone 出力の輪郭は
 プレースホルダです。再帰は禁止で、停止性は保証されません。
+
+## turing-sieve.trs（必須用途1: チューリング完全で遊ぶ）
+
+```sh
+python3 truesharp.py examples/turing-sieve.trs -o sieve.ttf
+
+# 実輪郭（outline-H.json の H）で生成する形
+python3 truesharp.py examples/turing-sieve.trs \
+  --outline-json examples/outline-H.json -o sieve.ttf
+```
+
+`compute.trs` の一歩先の例です。`prep` で `tape<int, 33>` 上に
+エラトステネスの篩を回し（入れ子の `for` と `if`）、グリフ
+`H` の `compute` ブロックで `while` ループとビット演算
+（`p & 1`、関数 `is_odd`）を使って32未満の奇素数を数え、
+結果をテープへ書き戻したうえで
+`VerticalPair.Rightmost.Inner.ShiftX(cast<px>(count % 3))`
+により計算結果をグリフの変位として観測できる形にします。
+個数は10なので変位は 1px です（この対応付けは実演用で、
+タイポグラフィ上の推奨ではありません）。再帰は禁止
+（`TH019`）で、反復で計算を進めます。停止性は保証されず、
+物理上限を超えると診断で止まります。輪郭入力なしでは
+プレースホルダ輪郭です。
+
+## hint-ppem.tsharp（必須用途2: ヒンティングを楽にする）
+
+```sh
+python3 truesharp.py examples/hint-ppem.tsharp \
+  --outline-json examples/outline-H.json -o H-ppem.ttf
+```
+
+点番号を書かずに意味的セレクタで字形の部品を指定する例です。
+`tokens` でステム幅 `300.funits` を宣言し
+`VerticalPair.Leftmost.Width.ConstrainTo(Tokens.stem)` で
+CVT 経由の幅拘束にし（出力の `cvt` は `[300]`）、右ステム・
+`Baseline`・`CapHeight` は `AlignToGrid()` で拘束します。
+さらに `when (ppem)` で小サイズ帯（9〜12、13〜20）だけ
+左ステム内側辺を `0.5.px`／`0.25.px` 変位させます。帯は
+既定の delta 適用帯域（ppem 9〜56）の内側に収めてあるため
+`TH206` 警告は出ません。トークン値と変位量は
+`outline-H.json` の幾何（ステム幅300）に合わせた実演値です。
+`--outline-font` で UPEM 2048 の既存フォントから輪郭を借りる
+形でもコンパイルできますが、実書体では値の再調整が要ります。
+
+なお `HorizontalBar.Middle` のメンバー（`.Top` 等）を
+`outline-H.json` の `H` へ使うと、候補が一意に決まらず
+`TH067` になることを確認しています。曖昧な場合は黙って
+選ばずに止まるのが仕様であり、`Contour[i].Extremes.*` 等の
+明示指定へ切り替えてください。
+
+## modify-capitals.tsharp（必須用途3: 既存フォントを改造する）
+
+```sh
+python3 truesharp.py examples/modify-capitals.tsharp \
+  --input-font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+  -o DejaVuSans-capitals.ttf
+```
+
+`hint-H.tsharp`（1グリフ）の発展形で、`H`／`I`／`E`／`L` の
+4グリフへ意味的セレクタの拘束をまとめて追加します。既定
+モード `keep-append` なので既存命令は保持され、その後ろへ
+追加されます（DejaVu Sans で、対象4グリフとも既存命令列が
+接頭辞として保たれ、グリフ順も不変であることを読み戻して
+確認済み）。入力フォントは上書きされません。
+
+セレクタ抽出は書体依存です。このソースは DejaVu Sans と
+DejaVu Sans Bold で成功を確認していますが、DejaVu Serif と
+DejaVu Sans Mono では `TH067`（候補が一意でない）で止まります。
+壊れた出力を黙って出す代わりに診断で止まる挙動であり、
+その書体向けにはセレクタを絞る必要があります。また抽出は
+実グリフで重く、4グリフでも数秒かかります。フォント全体への
+一括適用は実用にならない水準です（[`../LIMITATIONS.md`](../LIMITATIONS.md)）。
 
 ## truesharp.toml.example
 

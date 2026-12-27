@@ -163,6 +163,15 @@ Modify の入力は `glyf` 輪郭を持つ単体 TrueType フォントのみ
 対応で、CFF／TTC／WOFF／可変フォント等は診断 `TH070` で
 安全に止まります（黙って変換しません）。
 
+`-o` を省略すると、出力はカレントディレクトリではなく
+**ソースと同じディレクトリ**に `<ソース名>.ttf` で書かれ、
+既存の出力ファイルは上書きされます。入力フォント・ソース・
+輪郭入力は上書きされません（同じパスを指定すると終了コード 2）。
+Modify の試行錯誤では毎回原本を入力にしてください。
+`keep-append` は冪等ではなく、出力フォントへ再適用すると
+命令が積み上がります。安全な手順と詰まりどころは
+[`docs/faq.md`](docs/faq.md) にまとめています。
+
 ## ソースファイル: `.tsharp` と `.trs`
 
 拡張子は `.tsharp`（長形）と `.trs`（短形）の両方を使えます。
@@ -252,6 +261,13 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
 | 2 | 使用法・I/O・設定ファイルのエラー |
 | 3 | 内部エラー（`--verbose` でトレースバック表示） |
 
+詰まったら、まず終了コードで大分類し、意図しない
+`truesharp.toml`（上方探索）が効いていないかを `--no-config` と
+`--format json` の `config` フィールドで切り分けてください。
+よくあるエラー（`TH004`／`TH067`、`TH070`〜`TH073`、`TH238` 等）の
+判別と対処、Modify の安全な手順は [`docs/faq.md`](docs/faq.md) に
+あります。
+
 ## 制限と残 FAIL（正直に）
 
 初見で踏みやすいものから挙げます。網羅的な台帳は
@@ -333,6 +349,8 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
   （Standalone／Modify／設定／診断の読み方）
 - [`docs/cli-reference.md`](docs/cli-reference.md) — CLI 全
   オプション、設定ファイル全項目、JSON 出力、終了コード
+- [`docs/faq.md`](docs/faq.md) — FAQ／トラブルシューティング
+  （切り分け、Modify の安全な手順、よくあるエラーと対処）
 - [`docs/examples.md`](docs/examples.md) — `examples/` 各ファイルの説明
 - [`docs/release-notes.md`](docs/release-notes.md) — ベータの
   位置づけ・公開 API・制限・実測範囲

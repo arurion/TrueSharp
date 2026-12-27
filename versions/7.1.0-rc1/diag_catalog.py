@@ -183,6 +183,16 @@ _TYPE_NAMES = ["int", "px", "funits", "bool", "frames", "void",
                "HorizontalStemPair", "Selector", "TokenRef"]
 _UNSAFE_FLAGS = ["IgnoreDof", "RawPoints", "AllowStackGlitch",
                  "AllowCorruptor"]
+# Spec 2.5.1 reserved words: using one as a declared name is a
+# lexical TH001 at the name, which reads as a generic syntax error
+# unless the hint names the actual cause (compiler130 real-use).
+_RESERVED_WORDS = frozenset(
+    "advance asm bool break cast compose compute const continue "
+    "default displacement else exceptions false fn for fpgm frames "
+    "funits glyph if in inject_bytecode_glitch int interval "
+    "kerning lsb metrics pair ppem prep px return rsb select "
+    "stab stepping tape tokens true unsafe val var when while"
+    .split())
 
 
 def _close(word: str, candidates: list[str]) -> str | None:
@@ -191,7 +201,8 @@ def _close(word: str, candidates: list[str]) -> str | None:
 
 
 def contextual_hint(code: str, line_text: str = "",
-                    detail: str = "") -> str | None:
+                    detail: str = "",
+                    column: int | None = None) -> str | None:
     text = line_text or ""
     chain = re.findall(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+",
                         text)
@@ -215,6 +226,34 @@ def contextual_hint(code: str, line_text: str = "",
         if code == "TH067":
             return ("候補が複数あります。Contour[i].Extremes.* や "
                     "raw_pt(...) で対象を一意に絞ってください。")
+    if code == "TH001":
+        # fn select(...) / var when = ...: the declared name is a
+        # reserved word, not a bracket/semicolon problem.
+        m = re.search(r"\b(?:fn|var|val|tape(?:<[^>]*>)?)\s+"
+                      r"([A-Za-z_][A-Za-z0-9_]*)", text)
+        if m and m.group(1) in _RESERVED_WORDS:
+            return (f"`{m.group(1)}` は言語の予約語で、関数・変数・"
+                    "tape の名前には使えません。別名にしてください。")
+    if code == "TH011":
+        # Shadowing is banned across every visible scope, including
+        # a parameter vs a prep global of the same name -- the
+        # natural fn f(n) + prep var n shape.  The diagnostic
+        # points at the fn name, so say what actually collides.
+        m = re.search(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)",
+                      text)
+        if m:
+            params = [p.split(":")[0].strip()
+                      for p in m.group(2).split(",") if p.strip()]
+            named = ("仮引数 " + "・".join(f"`{p}`" for p in params)
+                     if params else "仮引数")
+            return (f"シャドーイングは全面禁止です。関数 `{m.group(1)}`"
+                    f" の{named}も、prep のグローバル変数・tape・"
+                    "関数名・保護識別子と同名にはできません。"
+                    "衝突しているどちらかを改名してください。")
+        return ("シャドーイングは全面禁止です。prep のグローバル・"
+                "関数名・仮引数・保護識別子を含む外側スコープと"
+                "同名の宣言はできないため、どちらかを改名して"
+                "ください。")
     if code == "TH051":
         for w in words:
             fix = _close(w, _TYPE_NAMES)
@@ -230,9 +269,12 @@ def contextual_hint(code: str, line_text: str = "",
         return ("複合グリフ自体ではなく、コンポーネント側の単純"
                 "グリフを対象に宣言してください。")
     if code == "TH002":
-        return ("未拘束の軸が残っています。反対側セレクタへの"
-                "AlignToGrid/ConstrainTo を追加するか、意図的なら "
-                "unsafe(IgnoreDof) で明示してください。")
+        return ("未拘束の軸が残っています。X軸・Y軸の両方に"
+                "アンカーが要ります（Baseline/CapHeight/"
+                "HorizontalBar はY軸、VerticalPair はX軸の拘束）。"
+                "不足する軸のセレクタへ AlignToGrid/ConstrainTo を"
+                "追加するか、意図的なら unsafe(IgnoreDof) で"
+                "明示してください。")
     if code == "TH073" and detail:
         if "孤立" in detail or "参照" in detail:
             return ("replace で孤立する参照が残っています。"
@@ -250,10 +292,39 @@ def contextual_hint(code: str, line_text: str = "",
                 "DSIG を除去した未署名コピーを入力し、必要なら"
                 "出力後に再署名してください。署名数0のダミー "
                 "DSIG はそのまま使えます。")
-    if code in ("TH071", "TH072") and detail:
-        return ("[[modify.glyphs]] の unicode/name/gid 指定が"
-                "入力フォントと一致するか確認してください"
-                "（併記時は全指定が同一 gid 必須）。")
+    if code == "TH070" and "unitsPerEm" in detail:
+        return ("Standalone の輪郭入力は unitsPerEm 2048 固定で、"
+                "黙って換算しません。座標を2048基準へ換算した"
+                "輪郭を与えるか、そのフォント自体をヒントする"
+                "なら --input-font の Modify を使ってください。")
+    if code == "TH070" and "outline JSON is malformed" in detail:
+        return ("輪郭 JSON の構文自体が壊れています。末尾の"
+                "カンマ・引用符・括弧の対応を確認してください"
+                "（スキーマは examples/outline-H.json 参照）。")
+    if code == "TH070" and "post 形式" in detail:
+        return ("入力フォントの post 名が保存時に黙って"
+                "正規化される形のため、そのままでは改造"
+                "できません。post 名を直したコピーを入力するか、"
+                "別のフォントを使ってください。")
+    if code in ("TH071", "TH072"):
+        # A glyph("...") declaration on the offending line is the
+        # missing target; pointing at [[modify.glyphs]] config
+        # (the old hint) sends source-declared users to the wrong
+        # place (compiler130 real-use).
+        # Prefer the declaration at/after the diagnostic column:
+        # several glyphs on one line must not name the first one.
+        at = text[column - 1:] if column else text
+        m = re.search(r'glyph\(\s*"([^"]*)"\s*\)', at) or \
+            re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
+        if m:
+            return (f"宣言グリフ `{m.group(1)}` が入力フォント"
+                    "（Modify）または輪郭入力（Standalone）に"
+                    "ありません。post 名か cmap の文字で実在する"
+                    "グリフを指定してください。")
+        if detail:
+            return ("[[modify.glyphs]] の unicode/name/gid 指定が"
+                    "入力フォントと一致するか確認してください"
+                    "（併記時は全指定が同一 gid 必須）。")
     if code == "TH104" and ".px" in text:
         return ("px リテラルが混ざっています。cast<int>(...) / "
                 "cast<funits>(...) で明示変換するか、左辺を px 型に"

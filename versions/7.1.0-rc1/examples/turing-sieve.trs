@@ -1,0 +1,44 @@
+// Mandatory use 1: Turing-complete play.
+// A sieve of Eratosthenes runs in prep on a tape; the glyph's
+// compute block then counts the odd primes below 32 with a while
+// loop and a bit test, stores the count back on the tape, and
+// turns the result into a glyph displacement, so the computation
+// is observable as a deformation of the glyph.
+//   python3 truesharp.py examples/turing-sieve.trs -o sieve.ttf
+//   python3 truesharp.py examples/turing-sieve.trs \
+//     --outline-json examples/outline-H.json -o sieve.ttf
+// Without outline input the glyph contour is the reference
+// model's placeholder, not a drawn letterform. The shift amount
+// (count % 3 px; the count is 10, so 1 px) is a demonstration
+// mapping, not typographic advice. Recursion is forbidden
+// (TH019); iteration carries the computation.
+tape<int, 33> sieve;
+fpgm {
+  fn is_odd(p: int) -> bool { return (p & 1) == 1; }
+}
+prep {
+  // sieve[i] = 1 while i is still a prime candidate (i < 32).
+  // sieve[32] is a result slot, filled by the glyph below.
+  for (var i: int = 0; i < 32; i += 1) { sieve[i] = 1; }
+  sieve[0] = 0;
+  sieve[1] = 0;
+  for (var p: int = 2; p * p < 32; p += 1) {
+    if (sieve[p] == 1) {
+      for (var m: int = p * p; m < 32; m += p) { sieve[m] = 0; }
+    }
+  }
+}
+glyph("H") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  compute {
+    var count: int = 0;
+    var i: int = 0;
+    while (i < 32) {
+      if (sieve[i] == 1 && is_odd(i)) { count += 1; }
+      i += 1;
+    }
+    sieve[32] = count;
+    VerticalPair.Rightmost.Inner.ShiftX(cast<px>(count % 3));
+  }
+}

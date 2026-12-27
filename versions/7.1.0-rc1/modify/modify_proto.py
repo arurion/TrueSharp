@@ -8722,6 +8722,26 @@ def _check_glyph_compile(font: TTFont) -> None:
     else:
         items = list(glyphs.items())
         order_set = None
+    # compiler130 系統C (性能、結果不変): 実在フォントのグリフは
+    # 全て Glyph そのもの (type が Glyph) であり、その場合クラス側
+    # 判定 (owner 解決と出自) はグリフによらず同一である。従来は
+    # 全グリフ×19メソッドで vars(Glyph)・MRO 走査・出自 getattr を
+    # 繰り返していた (DejaVu 6,253グリフで1回約0.10秒、Modify
+    # 全量では入口ごとに8回)。type が Glyph のグリフに限り、
+    # メソッドごとの (vars(Glyph) の実体, 出自判定) をこの呼出内
+    # だけで保持して再利用する。owner は MRO 先頭の Glyph 自身で
+    # あるため vars(owner)[method] is expected は自明に真であり、
+    # 残る出自判定だけが保持対象である。保持は実体の同一性で
+    # 検証し、Glyph への差し替え・削除・追加が呼出の途中で起き
+    # れば再計算する。Glyph.__module__/__qualname__ の変更も
+    # グリフごとに検出して保持を捨てる。サブクラス・構築形は
+    # 従来経路のままである。実体の __module__/__qualname__ を
+    # 同一オブジェクトのまま呼出途中で書き換える形は、判定材料
+    # 自体を偽る既存の残FAILの範囲である。診断の優先順・文面は
+    # 不変である (影判定を先に行う順序も保つ)。
+    glyph_vars = vars(Glyph)
+    glyph_method_snap: dict = {}
+    glyph_snap_origin = (Glyph.__module__, Glyph.__qualname__)
     for name, glyph in items:
         if not isinstance(glyph, Glyph):
             # compile 構築形は保存内容が走査内容と乖離し
@@ -8757,6 +8777,12 @@ def _check_glyph_compile(font: TTFont) -> None:
         # 判定する (内部影は compile 系だけであり、
         # _is_internal_glyph_compile は補助メソッドの影を
         # 認めない)。判定ではいずれも呼ばない。
+        exact_glyph = type(glyph) is Glyph
+        if exact_glyph and (Glyph.__module__,
+                            Glyph.__qualname__) != glyph_snap_origin:
+            glyph_method_snap.clear()
+            glyph_snap_origin = (Glyph.__module__,
+                                 Glyph.__qualname__)
         for method in ("compile", "compileCoordinates",
                        "compileComponents",
                        "expand", "decompileComponents",
@@ -8780,6 +8806,35 @@ def _check_glyph_compile(font: TTFont) -> None:
                     TH070,
                     f"グリフ {name!r} の {method} が上書き"
                     "されており保存内容が定まらない")
+            if exact_glyph:
+                # compiler130: 上記保持の再利用 (実体の同一性で
+                # 検証し、差し替え・削除・追加は再計算する)。
+                # 保持は (実体, 出自判定, vars(Glyph) に在るか) で、
+                # 在らない形 (この fontTools に無いメソッド) は
+                # 従来の continue と同義、None の代入は在る形として
+                # 出自判定で止まる (従来どおり)。
+                snap = glyph_method_snap.get(method)
+                if snap is None or (snap[2] and glyph_vars.get(method)
+                                    is not snap[0]) \
+                        or (not snap[2] and method in glyph_vars):
+                    if method not in glyph_vars:
+                        snap = (None, True, False)
+                    else:
+                        expected = glyph_vars[method]
+                        snap = (expected,
+                                getattr(expected, "__module__",
+                                        None) == Glyph.__module__
+                                and getattr(expected, "__qualname__",
+                                            None)
+                                == Glyph.__qualname__ + "." + method,
+                                True)
+                    glyph_method_snap[method] = snap
+                if not snap[1]:
+                    raise ModifyError(
+                        TH070,
+                        f"グリフ {name!r} の {method} が上書き"
+                        "されており保存内容が定まらない")
+                continue
             if method not in vars(Glyph):
                 # fontTools 4.69.1 removed decompileVarComponents /
                 # compileVarComponents / isVarComposite (and older
@@ -13286,8 +13341,8 @@ def _interval_fixed(b, x, y=None, round_mode=None):
 # ID 証明に影響しないが、同一セグメントでジャンプ以後の FDEF は
 # 着地位置が確定しないため証明不能とする。
 
-def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
-                   blocked_all: bool = False):
+def _scan_fdef_ids_uncached(bc: bytes, blocked_ops=frozenset(),
+                            blocked_all: bool = False):
     """命令列内の FDEF ID を定数スタック模擬で証明する。
 
     戻り値は (ids, error, idef_defined_ops, idef_dynamic)。ids は
@@ -13691,6 +13746,44 @@ def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
     return ids, error, frozenset(defined), idef_dynamic
 
 
+# compiler130 系統C (性能、結果不変): 保持コード走査は命令列の
+# 内容と blocked 条件だけで決まる純粋な判定であり、Modify
+# 全量では入口 (plan_bases・make_plan・apply_modify・生成) ごとに
+# 同じ保持チャンクを繰り返し走査していた (DejaVu 保持チャンク
+# 約1,100件の定数資源走査1回約0.09秒)。内容アドレスで結果を
+# 保持し、内容が変われば鍵が変わるため陳腐化はない
+# (_checksum_mismatches_cached・_GLYPH_RAW_OK_CACHE と同趣旨)。
+# 鍵にできない型 (bytes でない命令列等) は従来どおり直接走査
+# する。ids は呼出側の変更に備えて毎回複製を返す。上限は
+# FIFO で、大きな命令列は保持しない。
+_SCAN_FDEF_IDS_CACHE: dict = {}
+_SCAN_CONSTANT_RESOURCES_CACHE: dict = {}
+_SCAN_CACHE_LIMIT = 16384
+_SCAN_CACHE_MAX_BC = 65536
+
+
+def _scan_fdef_ids(bc: bytes, blocked_ops=frozenset(),
+                   blocked_all: bool = False):
+    """_scan_fdef_ids_uncached の内容アドレス保持版 (compiler130)。
+
+    戻り値は従来と同一である。"""
+    if type(bc) is not bytes or type(blocked_ops) is not frozenset \
+            or type(blocked_all) is not bool \
+            or len(bc) > _SCAN_CACHE_MAX_BC:
+        return _scan_fdef_ids_uncached(bc, blocked_ops, blocked_all)
+    key = (bc, blocked_ops, blocked_all)
+    hit = _SCAN_FDEF_IDS_CACHE.get(key)
+    if hit is not None:
+        ids, error, defined, dynamic = hit
+        return list(ids), error, defined, dynamic
+    ids, error, defined, dynamic = _scan_fdef_ids_uncached(
+        bc, blocked_ops, blocked_all)
+    if len(_SCAN_FDEF_IDS_CACHE) >= _SCAN_CACHE_LIMIT:
+        _SCAN_FDEF_IDS_CACHE.pop(next(iter(_SCAN_FDEF_IDS_CACHE)))
+    _SCAN_FDEF_IDS_CACHE[key] = (tuple(ids), error, defined, dynamic)
+    return ids, error, defined, dynamic
+
+
 def existing_max_fdef(font: TTFont) -> int:
     """既存 fpgm 内 FDEF の証明できる最大ID。なければ -1。
 
@@ -13945,13 +14038,26 @@ def _fast_compile_coordinates(glyph, *, optimizeSize=True,
     compressed_flags = bytearray()
     compressed_xs = bytearray()
     compressed_ys = bytearray()
+    compressed_flags_append = compressed_flags.append
+    compressed_xs_append = compressed_xs.append
+    compressed_ys_append = compressed_ys.append
     last_flag = None
     repeat = 0
     prev_x = prev_y = 0
     floor = math.floor
-    for i, flag in enumerate(flags):
-        x = floor(coords[2 * i] + 0.5)
-        y = floor(coords[2 * i + 1] + 0.5)
+    # compiler130 系統C (性能、結果不変): 座標列は (x, y) の交互
+    # 配列であるため、添字計算なしに zip で対として読む。座標列が
+    # 点数に対して短い壊れた形では従来の添字読み (IndexError) を
+    # 保ち、長い形では従来どおり余分を読まない。
+    if len(coords) >= 2 * len(flags):
+        coords_iter = iter(coords)
+        points = zip(flags, coords_iter, coords_iter)
+    else:
+        points = ((flag, coords[2 * i], coords[2 * i + 1])
+                  for i, flag in enumerate(flags))
+    for flag, raw_x, raw_y in points:
+        x = floor(raw_x + 0.5)
+        y = floor(raw_y + 0.5)
         dx = x - prev_x
         dy = y - prev_y
         prev_x = x
@@ -13962,9 +14068,9 @@ def _fast_compile_coordinates(glyph, *, optimizeSize=True,
             flag |= 0x02
             if dx > 0:
                 flag |= 0x10
-                compressed_xs.append(dx)
+                compressed_xs_append(dx)
             else:
-                compressed_xs.append(-dx)
+                compressed_xs_append(-dx)
         else:
             compressed_xs += struct.pack(">h", dx)
         if dy == 0:
@@ -13973,21 +14079,21 @@ def _fast_compile_coordinates(glyph, *, optimizeSize=True,
             flag |= 0x04
             if dy > 0:
                 flag |= 0x20
-                compressed_ys.append(dy)
+                compressed_ys_append(dy)
             else:
-                compressed_ys.append(-dy)
+                compressed_ys_append(-dy)
         else:
             compressed_ys += struct.pack(">h", dy)
         if flag == last_flag and repeat != 255:
             repeat += 1
             if repeat == 1:
-                compressed_flags.append(flag)
+                compressed_flags_append(flag)
             else:
                 compressed_flags[-2] = flag | 0x08
                 compressed_flags[-1] = repeat
         else:
             repeat = 0
-            compressed_flags.append(flag)
+            compressed_flags_append(flag)
         last_flag = flag
     return (struct.pack(f">{len(end_pts)}H", *end_pts)
             + b"\0\0"  # instructionLength = 0
@@ -14335,6 +14441,30 @@ def _collect_orphan_references(font: TTFont, plan: "Plan",
     retained_fpgm_idef = next(
         (chunk_idef[n] for n, c in enumerate(chunks) if c[2]),
         (frozenset(), False))
+    # compiler130 系統C (性能、結果不変): グリフごとの blocked
+    # (他チャンクの IDEF 定義の和集合) を全チャンク走査で作ると
+    # チャンク数の二乗になる (DejaVu は保持チャンク約1,100件で
+    # Modify 全量の約1割)。opcode ごとの定義チャンク数を数えて
+    # おけば、他チャンクの和集合は「2件以上が定義する opcode」
+    # と「自チャンク以外だけが定義する opcode」の集合として
+    # 同じものが得られる (opcode は高々256種)。動的 IDEF の有無も
+    # 件数から同じく決まる。あわせて FDEF バイト (0x2C) の無い
+    # 命令列では _retained_fdef_ids が blocked を読まずに
+    # ([], None) を返すため、その場合は blocked を作らない。
+    # 判定結果・列挙順・文面は不変である。
+    idef_counts: dict[int, int] = {}
+    idef_dynamic_count = 0
+    for defined, dynamic in chunk_idef:
+        for op in defined:
+            idef_counts[op] = idef_counts.get(op, 0) + 1
+        if dynamic:
+            idef_dynamic_count += 1
+    payload_blocked = (payload_idef["fpgm"][0]
+                       | payload_idef["prep"][0]
+                       | payload_idef["glyph"][0])
+    payload_dynamic = (payload_idef["fpgm"][1]
+                       or payload_idef["prep"][1]
+                       or payload_idef["glyph"][1])
     for chunk_index, (label, bc, is_fpgm, gid, name) in \
             enumerate(chunks):
         found: list[tuple[str, str]] = []
@@ -14354,17 +14484,21 @@ def _collect_orphan_references(font: TTFont, plan: "Plan",
                     or payload_idef["fpgm"][1]
             else:                               # glyph
                 own_defined, own_dynamic = chunk_idef[chunk_index]
-                blocked = set()
-                for n, (defined, _dyn) in enumerate(chunk_idef):
-                    if n != chunk_index:
-                        blocked |= defined
-                for kind in ("fpgm", "prep", "glyph"):
-                    blocked |= payload_idef[kind][0]
-                blocked_all = payload_idef["fpgm"][1] \
-                    or payload_idef["prep"][1] \
-                    or payload_idef["glyph"][1] or any(
-                        dyn for n, (_d, dyn) in enumerate(chunk_idef)
-                        if n != chunk_index)
+                if 0x2C in bc:
+                    # compiler130: 上記の件数から他チャンクの
+                    # 和集合と動的 IDEF の有無を同じ値で得る。
+                    blocked = {
+                        op for op, count in idef_counts.items()
+                        if count > 1 or op not in own_defined}
+                    blocked |= payload_blocked
+                    blocked_all = payload_dynamic or (
+                        idef_dynamic_count
+                        - (1 if own_dynamic else 0)) > 0
+                else:
+                    # FDEF バイトが無ければ blocked は読まれない
+                    # (_retained_fdef_ids の早期復帰)。
+                    blocked = set()
+                    blocked_all = False
             ids, error = _retained_fdef_ids(
                 label, bc, frozenset(blocked), blocked_all)
             if ids:
@@ -14623,7 +14757,7 @@ _CONST_STOP_OPS = ({0x28, 0x4F, 0x7B, 0x83, 0x84, 0x8F, 0x90}
                    | set(range(0x92, 0xB0)))
 
 
-def _scan_constant_resources(
+def _scan_constant_resources_uncached(
         bc: bytes, twilight_blocked_ops=frozenset(),
         twilight_blocked_all: bool = False,
 ) -> tuple[int, int, int, int, frozenset, bool]:
@@ -15201,6 +15335,32 @@ def _scan_constant_resources(
                      else [_UNKNOWN_IV] * pushes)
     return (storage_req, cvt_req, idef_count, twilight_req,
             frozenset(defined), idef_dynamic)
+
+
+def _scan_constant_resources(
+        bc: bytes, twilight_blocked_ops=frozenset(),
+        twilight_blocked_all: bool = False,
+) -> tuple[int, int, int, int, frozenset, bool]:
+    """_scan_constant_resources_uncached の内容アドレス保持版
+    (compiler130)。戻り値は従来と同一である (不変値のみ)。"""
+    if type(bc) is not bytes \
+            or type(twilight_blocked_ops) is not frozenset \
+            or type(twilight_blocked_all) is not bool \
+            or len(bc) > _SCAN_CACHE_MAX_BC:
+        return _scan_constant_resources_uncached(
+            bc, twilight_blocked_ops, twilight_blocked_all)
+    key = (bc, twilight_blocked_ops, twilight_blocked_all)
+    hit = _SCAN_CONSTANT_RESOURCES_CACHE.get(key)
+    if hit is not None:
+        return hit
+    result = _scan_constant_resources_uncached(
+        bc, twilight_blocked_ops, twilight_blocked_all)
+    if len(_SCAN_CONSTANT_RESOURCES_CACHE) >= _SCAN_CACHE_LIMIT:
+        _SCAN_CONSTANT_RESOURCES_CACHE.pop(
+            next(iter(_SCAN_CONSTANT_RESOURCES_CACHE)))
+    _SCAN_CONSTANT_RESOURCES_CACHE[key] = result
+    return result
+
 
 def _retained_resource_requirements(
         font: TTFont, modes: dict[str, str],

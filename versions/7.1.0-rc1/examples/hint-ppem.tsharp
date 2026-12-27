@@ -1,0 +1,27 @@
+// Mandatory use 2: make hinting easier.
+// Semantic selectors name the parts of the glyph (no point
+// numbers), a token fixes the stem width through the CVT, and
+// when (ppem) adds a small displacement only in small-size
+// bands. Written for the real outline in outline-H.json
+// (stem width 300 funits there):
+//   python3 truesharp.py examples/hint-ppem.tsharp \
+//     --outline-json examples/outline-H.json -o H-ppem.ttf
+// It also compiles with --outline-font borrowing a UPEM-2048
+// font's H, but the token value and band displacements are
+// demonstration values tuned to outline-H.json; re-tune them
+// for a real typeface. Bands stay inside ppem 9..56, the
+// default delta band, so no TH206 warning is raised.
+tokens {
+  val stem = 300.funits;
+}
+glyph("H") {
+  VerticalPair.Leftmost.Width.ConstrainTo(Tokens.stem);
+  VerticalPair.Rightmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+  when (ppem) {
+    in 9..12 => VerticalPair.Leftmost.Inner.ShiftX(0.5.px);
+    in 13..20 => VerticalPair.Leftmost.Inner.ShiftX(0.25.px);
+  }
+}
+glyph("space") {}
