@@ -87,10 +87,12 @@ _GLYPH_ENTRY_ALIASES = {"codepoint": "unicode",
                         "codePoint": "unicode",
                         "char": "unicode",
                         "character": "unicode",
+                        "cp": "unicode",
                         "glyph": "name",
                         "glyph_name": "name",
                         "glyphName": "name",
-                        "glyph_id": "gid"}
+                        "glyph_id": "gid",
+                        "index": "gid"}
 
 
 class ConfigError(Exception):
@@ -224,9 +226,23 @@ def _str(path, where, value, choices=None) -> str:
             # an empty one (profile = "") are different slips
             # from a near-miss spelling: name the quoted form
             # / the remove-the-key way back (compiler139).
+            # A table/array enum is usually a dotted key
+            # (profile.standalone = true) or a one-element
+            # list copied from another config format, where
+            # "values are quoted strings" alone does not say
+            # what to remove (compiler140).
             if isinstance(value, str):
                 hint = ("; remove the key to use its default, "
                         "or give one of the values above")
+            elif isinstance(value, dict):
+                key = where.rsplit(".", 1)[-1]
+                hint = (f'; it takes one value on one line, '
+                        f'e.g. {key} = "{choices[0]}" -- not '
+                        "a table or dotted key")
+            elif isinstance(value, list):
+                key = where.rsplit(".", 1)[-1]
+                hint = (f'; it takes one value, not an array, '
+                        f'e.g. {key} = "{choices[0]}"')
             else:
                 key = where.rsplit(".", 1)[-1]
                 hint = (f'; values are quoted strings, e.g. '
@@ -253,14 +269,35 @@ def _str(path, where, value, choices=None) -> str:
             # belongs (output = 2026-01-01).
             hint = ("; a TOML date/time is not a string -- "
                     "quote it if that text was meant")
+        elif isinstance(value, (int, float, bool)):
+            # output = 123 / true: the plain type message
+            # does not say the value belongs in quotes
+            # (compiler140).
+            key = where.rsplit(".", 1)[-1]
+            example = {"name": "A", "input": "input.ttf",
+                       "outline_json": "glyphs.json",
+                       "outline_font": "base.ttf"}.get(
+                           key, "out.ttf")
+            hint = (f'; it takes a quoted string, e.g. '
+                    f'{key} = "{example}"')
         raise _fail(path, f"'{where}' must be a non-empty string, "
                           f"got {_typename(value)} "
                           f"{_safe_repr(value)}{hint}")
     if choices is not None and value not in choices:
+        norm = value.strip().lower().replace("_", "-")
         if where == "modify.components.gasp" and \
-                value.strip().lower().replace("_", "-") == "keep-append":
+                norm == "keep-append":
             hint = ("; gasp supports only keep/replace "
                     "(no keep-append mode)")
+        elif norm in ("none", "null"):
+            # "none" clears a value on the CLI
+            # (--selector-band none); in the config the way
+            # back to the default is removing the key, as
+            # with selector_band itself (compiler140).
+            hint = ("; there is no 'none' value here -- "
+                    "remove the key to use its default")
+        elif where == "profile" and norm == "default":
+            hint = "; did you mean 'auto' (the default)?"
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -279,6 +316,10 @@ def _bool(path, where, value) -> bool:
             elif word in ("1", "0"):
                 hint = (f"; write "
                         f"{'true' if word == '1' else 'false'} "
+                        "without quotes")
+            elif word in ("enabled", "disabled"):
+                hint = (f"; write "
+                        f"{'true' if word == 'enabled' else 'false'} "
                         "without quotes")
             # yes/no/on/off keep the plain message: it already
             # names true/false, and that exact wording is pinned
@@ -331,12 +372,23 @@ def _int_hint(value) -> str:
         if re.fullmatch(r"\d(?:_?\d)+", text):
             return (f"; write {int(text.replace('_', ''))} "
                     "without separators or quotes")
+        if re.fullmatch(r"\d{1,3}(?:,\d{3})+", text):
+            return (f"; write {int(text.replace(',', ''))} "
+                    "without separators or quotes")
+        if re.fullmatch(r"[+-]?\d+\.\d+", text):
+            # "20.5": a fractional spelling is not rounded
+            # to a suggested integer (compiler140).
+            return "; it must be a whole number, without quotes"
     if isinstance(value, float):
         if value.is_integer() and abs(value) < 1e15:
             if value < 0:
                 return "; it must not be negative"
             return f"; write {int(value)} without a decimal point"
         return "; it must be a whole number"
+    if isinstance(value, (list, dict)):
+        return "; it takes a single integer"
+    if _typename(value) in ("date", "time", "datetime"):
+        return "; a TOML date/time is not an integer"
     return ""
 
 
@@ -353,10 +405,13 @@ def _unicode_hint(value) -> str:
         # Glyph-name and HTML-entity spellings of a code
         # point (compiler139): uni0041 / u0041 / &#65; /
         # &#x41; name the integer instead of falling through
-        # to the plain message.
+        # to the plain message.  The short/uppercase forms
+        # (uni41, U0041) and an entity missing its ';'
+        # (&#65) are the same slip, and used to be
+        # mis-suggested as a glyph name (compiler140).
         match = re.fullmatch(
-            r"(?:uni([0-9A-Fa-f]{4})|u([0-9A-Fa-f]{4,6})"
-            r"|&#(\d+);|&#[xX]([0-9A-Fa-f]+);)", text)
+            r"(?:uni([0-9A-Fa-f]{2,6})|[uU]([0-9A-Fa-f]{4,6})"
+            r"|&#(\d+);?|&#[xX]([0-9A-Fa-f]+);?)", text)
         if match:
             cp = int(match.group(1) or match.group(2)
                      or match.group(4), 16) \
@@ -544,6 +599,15 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
                 re.match(r"[A-Za-z][A-Za-z0-9_-]*\s*=", rest):
             return ("; one key = value per line; put the "
                     "second assignment on its own line")
+        if "=" in line[:column - 1] and (
+                rest[:1] in "\"'"
+                or re.fullmatch(r"true|false", rest.split()[0]
+                                if rest.split() else "")):
+            # check = true false / output = "a" "b": a
+            # second value, not just trailing junk
+            # (compiler140).
+            return ("; one value per line; remove the "
+                    "second value (or comment it out with #)")
         return ("; nothing may follow the value on this line "
                 "except a # comment; remove the trailing text")
     if "Expected ']'" in message and stripped.startswith("["):
@@ -634,6 +698,39 @@ def _toml_syntax_hint(path: Path, error: Exception) -> str:
     return ""
 
 
+def _file_kind_hint(path: Path) -> str:
+    """'; ...' naming a non-TOML file passed as --config
+    (compiler140): a UTF-16/32 config saved by a Windows
+    editor, or a ZIP/PDF/PNG/font binary picked by mistake.
+    The bare decode/TOML position names none of these, and
+    a ZIP's bytes even drew a misleading key = value hint.
+    Error path only; acceptance and exit 2 are unchanged."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(8)
+    except OSError:
+        return ""
+    if head.startswith((b"\xff\xfe", b"\xfe\xff",
+                        b"\xff\xfe\x00\x00",
+                        b"\x00\x00\xfe\xff")):
+        return ("; this looks like UTF-16/32 text -- "
+                "re-save the config as UTF-8")
+    if head.startswith(b"PK\x03\x04"):
+        return ("; this file is a ZIP archive, not a TOML "
+                "config -- extract truesharp.toml and pass "
+                "that file to --config")
+    if head.startswith(b"%PDF-"):
+        return "; this file is a PDF, not a TOML config"
+    if head.startswith(b"\x89PNG"):
+        return "; this file is a PNG image, not a TOML config"
+    if head[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"ttcf",
+                    b"wOFF", b"wOF2"):
+        return ("; this file looks like a font binary, not "
+                "a TOML config -- a font goes to "
+                "--input-font/--outline-font")
+    return ""
+
+
 def declared_format(path: Path, _tomllib=tomllib) -> str | None:
     """Top-level format declared by a TOML-parseable config, or None.
 
@@ -677,12 +774,18 @@ def load(path: Path, _tomllib=tomllib) -> dict:
     except OSError as e:
         raise _fail(path, f"cannot read config file: {e}") from e
     except _tomllib.TOMLDecodeError as e:
+        # A recognizable non-TOML file (ZIP/PDF/font) names
+        # itself instead of drawing a syntax hint from its
+        # bytes (compiler140).
+        kind = _file_kind_hint(path)
         raise _fail(path, f"invalid TOML: {e}"
-                          f"{_toml_syntax_hint(path, e)}") from e
+                          f"{kind or _toml_syntax_hint(path, e)}") \
+            from e
     except UnicodeDecodeError as e:
         # Non-UTF-8 bytes are a config error (exit 2), not an
         # internal error (compiler125).
-        raise _fail(path, f"config file is not valid UTF-8: {e}") from e
+        raise _fail(path, f"config file is not valid UTF-8: {e}"
+                          f"{_file_kind_hint(path)}") from e
     except RecursionError:
         raise _fail(path, "invalid TOML: nesting too deep") from None
     except ValueError as e:
@@ -763,6 +866,48 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             target = "quiet" if canonical == "silent" else "check"
             raise _fail(path, f"unknown key '{key}'; the "
                               f"closest setting is '{target}'")
+        # Synonyms edit distance misses or mis-suggests
+        # (infile -> 'profile', outline_file ->
+        # 'outline_font'), and CLI-only flags written into
+        # the config (compiler140).
+        if canonical in ("dest", "destination", "target",
+                         "modify_output"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "output path key is 'output' "
+                              "(or 'modify.output' in [modify])")
+        if canonical in ("infile", "inputfile", "input_file",
+                         "input_path", "modify_input"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "Modify input font belongs in "
+                              "the [modify] table as "
+                              "'modify.input' (the source "
+                              ".tsharp file is the CLI "
+                              "positional argument)")
+        if canonical in ("font_file", "font_path"):
+            raise _fail(path, f"unknown key '{key}'; name the "
+                              "font input meant: 'modify.input' "
+                              "(Modify input font, in [modify]) or "
+                              "'outline_font' (Standalone outline "
+                              "borrowing, top level)")
+        if canonical in ("outline_file", "glyph_file",
+                         "glyphs_file"):
+            raise _fail(path, f"unknown key '{key}'; name the "
+                              "outline input meant: "
+                              "'outline_json' (canonical JSON) "
+                              "or 'outline_font' (borrow from "
+                              "a TrueType font)")
+        if canonical == "debug":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "closest setting is 'verbose'")
+        if canonical == "json":
+            raise _fail(path, f"unknown key '{key}'; for JSON "
+                              'diagnostics write format = "json"')
+        if canonical in ("config", "no_config",
+                         "list_references", "version", "help"):
+            flag = canonical.replace("_", "-")
+            raise _fail(path, f"unknown key '{key}'; "
+                              f"--{flag} is a CLI flag, not a "
+                              "config key")
         if canonical in ("components", "modify_components"):
             raise _fail(path, f"unknown key '{key}'; component "
                               "modes go under the "
@@ -798,12 +943,18 @@ def load(path: Path, _tomllib=tomllib) -> dict:
     if "modify" in raw:
         section = raw["modify"]
         if not isinstance(section, dict):
+            # [[modify]] makes an array of tables; naming
+            # the bracket slip beats the generic example
+            # (compiler140).
+            hint = ("; [[modify]] is an array of tables -- "
+                    "use single brackets [modify]"
+                    if isinstance(section, list) else
+                    "; write the settings under a [modify] "
+                    "header, e.g. [modify] then "
+                    'input = "input.ttf"')
             raise _fail(path, f"'modify' must be a table ([modify]), "
                               f"got {_typename(section)} "
-                              f"{_safe_repr(section)}; write the "
-                              "settings under a [modify] header, "
-                              "e.g. [modify] then "
-                              'input = "input.ttf"')
+                              f"{_safe_repr(section)}{hint}")
         for key in sorted(set(section) - _MODIFY_KEYS):
             canonical = _normalized_key(key)
             if canonical == "input_font":
@@ -832,10 +983,39 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "the Modify output path is "
                                   "'modify.output'")
             if canonical in ("input_file", "input_path",
-                             "font_file", "font_path"):
+                             "font_file", "font_path",
+                             "infile", "inputfile"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify input font is "
                                   "'modify.input'")
+            if canonical in ("dest", "destination", "target"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the Modify output path is "
+                                  "'modify.output'")
+            if canonical == "band":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the selector band key is "
+                                  "'modify.selector_band'")
+            if canonical in ("checksum", "allow_mismatch"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the checksum setting is "
+                                  "'modify.allow_checksum_mismatch'")
+            if canonical == "stab":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the stab setting is "
+                                  "'modify.stab_host_time'")
+            if canonical == "json":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "for JSON diagnostics write "
+                                  'format = "json" at top level '
+                                  "(before the [modify] header)")
+            if canonical in ("config", "no_config",
+                             "list_references", "version",
+                             "help"):
+                flag = canonical.replace("_", "-")
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  f"--{flag} is a CLI flag, not "
+                                  "a config key")
             if canonical in _TOP_KEYS - {"output"}:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"'{canonical}' is a top-level "
@@ -851,19 +1031,40 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "-- use double brackets "
                                   "[[modify.glyphs]] for each entry")
             if not isinstance(glyphs, list) or not glyphs:
-                hint = ("; remove the empty array or add an entry"
-                        if glyphs == [] else "")
+                # glyphs = "A" / 65: the entry form for the
+                # scalar given, as for [65]/["A"]
+                # (compiler140).
+                if glyphs == []:
+                    hint = "; remove the empty array or add an entry"
+                elif type(glyphs) is int and \
+                        0 <= glyphs <= 0x10FFFF \
+                        and not 0xD800 <= glyphs <= 0xDFFF:
+                    hint = (f"; write [[modify.glyphs]] "
+                            f"then unicode = {glyphs}")
+                elif type(glyphs) is str and re.fullmatch(
+                        r"[A-Za-z_.][A-Za-z0-9_.]*", glyphs):
+                    hint = (f'; write [[modify.glyphs]] '
+                            f'then name = "{glyphs}"')
+                else:
+                    hint = ""
                 raise _fail(path, "'modify.glyphs' must be a non-empty "
                                   "array of tables "
                                   f"([[modify.glyphs]]){hint}")
             # Whole-list fast path (compiler138): a large
             # target list of single-key unicode entries (the
             # usual generated shape) converts in one
-            # comprehension.  Anything else -- a name/gid or
-            # combined entry, a bad value, a non-table entry
-            # -- leaves parsed empty/short and the per-entry
-            # loop below re-derives the exact established
-            # result or diagnostic in order.
+            # comprehension.  Anything else -- a combined
+            # entry, a bad value, a non-table entry -- leaves
+            # parsed empty/short and the per-entry loop below
+            # re-derives the exact established result or
+            # diagnostic in order.  Single-key name/gid (and
+            # mixed) lists take a second whole-list pass
+            # (compiler140): they used to fall to the
+            # per-entry loop for every entry of a generated
+            # list.  The unicode pass stays first and
+            # specialized -- it is the faster comprehension
+            # for that shape, and a name/gid list leaves it
+            # by KeyError on its first entry.
             try:
                 parsed = [{"unicode": v} for entry in glyphs
                           for v in (entry["unicode"],)
@@ -873,6 +1074,22 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                           and not 0xD800 <= v <= 0xDFFF]
             except (KeyError, TypeError):
                 parsed = []
+            if len(parsed) != len(glyphs):
+                try:
+                    parsed = [{k: v} for entry in glyphs
+                              if len(entry) == 1
+                              for k, v in entry.items()
+                              if (k == "unicode"
+                                  and type(v) is int
+                                  and 0 <= v <= 0x10FFFF
+                                  and not 0xD800 <= v <= 0xDFFF)
+                              or (k == "gid"
+                                  and type(v) is int and v >= 0)
+                              or (k == "name"
+                                  and type(v) is str
+                                  and v.strip())]
+                except (KeyError, TypeError, AttributeError):
+                    parsed = []
             if len(parsed) != len(glyphs):
                 parsed = []
             parsed_append = parsed.append
@@ -963,17 +1180,22 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                     v = entry["name"]
                     if type(v) is str and v.strip():
                         item["name"] = v
-                    elif type(v) is int and 0 <= v <= 0x10FFFF \
+                    elif (type(v) is int
+                          or (type(v) is float
+                              and v.is_integer())) \
+                            and 0 <= v <= 0x10FFFF \
                             and not 0xD800 <= v <= 0xDFFF:
                         # A bare number under name is the code
                         # point meant, under the other key
-                        # (compiler138).
+                        # (compiler138; float spelling
+                        # compiler140).
                         raise _fail(
                             path,
                             f"'modify.glyphs[{i}].name' must be "
-                            "a non-empty string, got int "
-                            f"{v}; for code point {v} write "
-                            f"unicode = {v} instead")
+                            "a non-empty string, got "
+                            f"{_typename(v)} {_safe_repr(v)}; "
+                            f"for code point {int(v)} write "
+                            f"unicode = {int(v)} instead")
                     else:
                         item["name"] = _str(
                             path, f"modify.glyphs[{i}].name", v)
@@ -1029,7 +1251,10 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             if not isinstance(comps, dict):
                 hint = ("; write one key per component under "
                         "[modify.components], not an array"
-                        if isinstance(comps, list) else "")
+                        if isinstance(comps, list) else
+                        "; write one key per component under "
+                        "[modify.components], e.g. "
+                        'fpgm = "keep-append"')
                 raise _fail(path, "'modify.components' must be a table "
                                   "([modify.components]), got "
                                   f"{_typename(comps)} "
@@ -1043,6 +1268,22 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                       f"'{canonical}' belongs in "
                                       "the [modify] table as "
                                       f"'modify.{canonical}'")
+                if canonical in (
+                        "glyf", "head", "hhea", "maxp", "name",
+                        "post", "os_2", "os2", "cmap", "loca",
+                        "hmtx", "kern", "gpos", "gsub", "hinting",
+                        "instructions", "glyph_instructions"):
+                    # Another sfnt table (or "hinting" in
+                    # general) has no component mode here;
+                    # the allowed list alone does not say
+                    # so (compiler140).
+                    raise _fail(
+                        path, "unknown key "
+                        f"'modify.components.{key}'; only "
+                        "fpgm, prep, cvt, glyph_instr, and gasp "
+                        "have component modes -- other tables "
+                        "are not configurable here; allowed: "
+                        + ", ".join(sorted(_COMPONENT_VALUES)))
             _unknown(path, "modify.components.", set(comps),
                      set(_COMPONENT_VALUES))
             modify["components"] = {

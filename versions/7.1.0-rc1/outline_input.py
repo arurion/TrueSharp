@@ -170,15 +170,22 @@ def _obj_dict(obj, what: str, dup_code: str = "TH070",
         raise OutlineError(
             "TH070", f"{what} must be a JSON object, got "
                      f"{_typename(obj)}{hint}")
-    out = {}
-    for k, v in obj:
-        if k in out:
-            raise OutlineError(
-                dup_code,
-                f"{what}: duplicate key {k!r}; keep one "
-                "definition and remove or merge the other "
-                "(JSON objects here do not merge silently)")
-        out[k] = v
+    # dict(pairs) in C, with the length check standing in
+    # for the per-pair duplicate scan (compiler140): a
+    # many-glyph file's glyphs object is the large case.
+    # A length mismatch re-walks the pairs to name the
+    # first duplicate exactly as before.
+    out = dict(obj)
+    if len(out) != len(obj):
+        seen = set()
+        for k, _v in obj:
+            if k in seen:
+                raise OutlineError(
+                    dup_code,
+                    f"{what}: duplicate key {k!r}; keep one "
+                    "definition and remove or merge the other "
+                    "(JSON objects here do not merge silently)")
+            seen.add(k)
     return out
 
 
@@ -235,12 +242,31 @@ def _vertex_detail(p: dict) -> str | None:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write {int(match.group(1))} "
                         "without a decimal point or quotes")
+            if re.fullmatch(r"[+-]?\d+\.\d+", text):
+                # "10.5": fractional, not rounded to a
+                # suggested integer (compiler140).
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; coordinates are whole "
+                        "funits and are not rounded silently")
+            if re.fullmatch(r"[+-]?(?:\d(?:_?\d)+"
+                            r"|\d{1,3}(?:,\d{3})+)", text):
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; write "
+                        f"{int(text.replace('_', '').replace(',', ''))} "
+                        "without separators or quotes")
+            if not text:
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; give an integer coordinate")
         if isinstance(value, bool):
             return (f"{axis} must be an integer, got bool "
                     f"{value}; true/false is not a coordinate")
         if value is None:
             return (f"{axis} must be an integer, got null; "
                     "give an integer coordinate")
+        if isinstance(value, (list, _Obj)):
+            return (f"{axis} must be an integer, got "
+                    f"{_typename(value)}; give a single "
+                    "integer coordinate")
         return (f"{axis} must be an integer, got "
                 f"{_typename(value)} {value!r}")
     on_curve = p["onCurve"]
@@ -274,6 +300,13 @@ def _vertex_detail(p: dict) -> str | None:
         if isinstance(on_curve, int):
             return (f"onCurve must be a boolean, got int "
                     f"{on_curve}; write true or false")
+        if isinstance(on_curve, str) and not on_curve.strip():
+            return ("onCurve must be a boolean, got str "
+                    f"{on_curve!r}; write true or false")
+        if isinstance(on_curve, (list, _Obj)):
+            return ("onCurve must be a boolean, got "
+                    f"{_typename(on_curve)}; write a single "
+                    "true or false")
         return (f"onCurve must be a boolean, got "
                 f"{_typename(on_curve)} {on_curve!r}")
     return None
@@ -293,7 +326,8 @@ _SFNT_MAGICS = (b"\x00\x01\x00\x00", b"true", b"typ1", b"OTTO",
 
 
 _PY_LITERAL = re.compile(
-    r"(?:True|False|None|yes|no|on|off|nan|inf(?:inity)?)"
+    r"(?:True|False|None|yes|no|on|off|nan|inf(?:inity)?"
+    r"|undefined)"
     r"(?![A-Za-z0-9_])", re.IGNORECASE)
 
 
@@ -405,6 +439,9 @@ def _json_syntax_hint(text: str, e: json.JSONDecodeError) -> str:
                     f"{value}, not {word}")
         if word.lower() == "none":
             return "; JSON spells it null, not None"
+        if word.lower() == "undefined":
+            return ("; JSON has no undefined -- give a "
+                    "value, or remove the field")
         return (f"; {word} is not valid JSON; coordinates and "
                 "unitsPerEm must be integers")
     if e.msg.startswith("Expecting value") and \
@@ -479,7 +516,33 @@ def load_outline_json(path) -> dict:
             "TH070", "outline JSON file is a ZIP archive; "
                      "extract the canonical JSON (spec 1.1.2) "
                      "and pass that file to --outline-json")
-    if data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"<":
+    # Other wrong-file picks (compiler140): a UTF-16 JSON
+    # saved by a Windows editor drew a bare decode error,
+    # and a PNG/PDF a bare position.  Acceptance is
+    # unchanged -- these still fail TH070.
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise OutlineError(
+            "TH070", "outline JSON file looks like UTF-16/32 "
+                     "text; re-save it as UTF-8 -- "
+                     "--outline-json takes canonical JSON "
+                     "(spec 1.1.2) in UTF-8")
+    if data.startswith(b"\x89PNG"):
+        raise OutlineError(
+            "TH070", "outline JSON file is a PNG image; "
+                     "--outline-json takes canonical JSON "
+                     "(spec 1.1.2), not a rendered glyph")
+    if data.startswith(b"%PDF-"):
+        raise OutlineError(
+            "TH070", "outline JSON file is a PDF; "
+                     "--outline-json takes canonical JSON "
+                     "(spec 1.1.2)")
+    # lstrip() copied the whole (possibly multi-MB) file to
+    # inspect its first non-space byte; only a leading
+    # BOM/whitespace byte can change that byte, so the copy
+    # is made only then (compiler140, result identical).
+    if data[:1] == b"<" or (
+            data[:1] in b"\xef\xbb\xbf \t\r\n"
+            and data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"<"):
         raise OutlineError(
             "TH070", "outline JSON file looks like XML/SVG "
                      "text; --outline-json takes canonical "
@@ -503,9 +566,14 @@ def load_outline_json(path) -> dict:
     except UnicodeDecodeError as e:
         raise OutlineError("TH070",
                            f"outline JSON is not valid UTF-8: {e}")
-    if not text.strip():
-        raise OutlineError("TH070",
-                           "outline JSON is malformed: file is empty")
+    # isspace() stops at the first non-space character;
+    # strip() would copy a multi-MB document to answer
+    # the same question (compiler140).
+    if not text or text.isspace():
+        raise OutlineError(
+            "TH070", "outline JSON is malformed: file is "
+                     "empty; expected "
+                     '{"unitsPerEm": 2048, "glyphs": {...}}')
     try:
         raw = json.loads(text, object_pairs_hook=_Obj,
                          parse_constant=_reject_json_constant)
@@ -527,12 +595,20 @@ def load_outline_json(path) -> dict:
         raw, "outline JSON",
         hint='; expected {"unitsPerEm": 2048, "glyphs": {...}}')
     if set(top) != {"unitsPerEm", "glyphs"}:
+        # An exporter metadata field (version, name, ...)
+        # is removed, not renamed (compiler140).
+        extra = ("; remove the extra field(s) -- only "
+                 "unitsPerEm and glyphs belong here"
+                 if set(top) - {"unitsPerEm", "glyphs"}
+                 and not {"unitsPerEm", "glyphs"} - set(top)
+                 else "")
         raise OutlineError(
             "TH070", "outline JSON must have exactly the fields "
                      "unitsPerEm and glyphs (spec 1.1.2); got "
                      f"{sorted(top)}"
                      + _field_detail(set(top),
-                                     {"unitsPerEm", "glyphs"}))
+                                     {"unitsPerEm", "glyphs"})
+                     + extra)
     upem = top["unitsPerEm"]
     if not _is_int(upem):
         hint = ""
@@ -542,9 +618,14 @@ def load_outline_json(path) -> dict:
                 r"2[,_ ]?048(?:px|pt)?", upem.strip()):
             hint = ("; write 2048 without quotes, separators, "
                     "or a unit")
+        elif isinstance(upem, str) and \
+                upem.strip() in ("2048.0", "2048.00"):
+            hint = ("; write 2048 without a decimal point "
+                    "or quotes")
         elif isinstance(upem, float) and upem == 2048:
             hint = "; write 2048 without a decimal point"
-        elif isinstance(upem, bool) or upem is None:
+        elif isinstance(upem, bool) or upem is None \
+                or isinstance(upem, (list, _Obj)):
             hint = "; write the integer 2048"
         raise OutlineError(
             "TH070", "unitsPerEm must be the integer 2048, got "
@@ -555,7 +636,12 @@ def load_outline_json(path) -> dict:
         raise OutlineError(
             "TH070", f"unitsPerEm {upem!r} != 2048: Standalone "
                      "Profile fixes UPEM at 2048 and coordinates "
-                     "must not be silently rescaled (spec 1.1.2(1))")
+                     "must not be silently rescaled (spec "
+                     "1.1.2(1)); re-export the outlines at "
+                     "unitsPerEm 2048 (rescaling the "
+                     "coordinates there), or hint the font "
+                     "in place with Modify Profile "
+                     "(--input-font)")
     glyphs = _obj_dict(
         top["glyphs"], "glyphs", dup_code="TH072",
         hint="; glyphs is an object keyed by glyph name, e.g. "
@@ -588,12 +674,28 @@ def load_outline_json(path) -> dict:
                         '{"contours": []}'
                         if item is None else ""))
             if set(item) != {"contours"}:
+                # Exporter metrics beside contours
+                # (advanceWidth/width/lsb) belong in the
+                # source, not the outline item
+                # (compiler140).
+                extra = set(item) - {"contours"}
+                hint = ("; metrics are not part of outline "
+                        "JSON -- set them in the source "
+                        "(metrics()) and remove the field"
+                        if extra and extra <= {
+                            "advanceWidth", "advance", "width",
+                            "lsb", "rsb", "metrics"}
+                        else "; remove the extra field(s) -- "
+                             "an item holds only contours"
+                        if extra and "contours" in item
+                        else "")
                 raise OutlineError(
                     "TH070", f"glyph {name!r}: item must have "
                              "exactly the field contours; got "
                              f"{sorted(item)}"
                              + _field_detail(set(item),
-                                             {"contours"}))
+                                             {"contours"})
+                             + hint)
             raw_contours = item["contours"]
         # The JSON parser only ever produces list/_Obj/str/
         # number/bool/None here, so a type test is the same
@@ -611,6 +713,11 @@ def load_outline_json(path) -> dict:
                         'values in order and drop the keys')
             elif raw_contours is None:
                 hint = '; use [] for a blank glyph'
+            elif isinstance(raw_contours, (str, int, float,
+                                           bool)):
+                hint = ('; contours is a list of contours: '
+                        '"contours": [[{"x": int, "y": int, '
+                        '"onCurve": bool}, ...]]')
             else:
                 hint = ""
             raise OutlineError(
@@ -744,15 +851,28 @@ def load_outline_json(path) -> dict:
                         continue
                 where = (f"glyph {name!r} contour {ci} "
                          f"point {pi}")
-                p = _obj_dict(
-                    p, f"{where} vertex",
-                    hint='; a vertex is {"x": int, "y": int, '
-                         '"onCurve": bool}'
-                         + (', not an array'
-                            if isinstance(p, list)
-                            and not isinstance(p, _Obj)
-                            else '; remove the null vertex'
-                            if p is None else ""))
+                # A [x, y, onCurve] array vertex names its
+                # object form with its own values
+                # (compiler140).
+                if isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 3 \
+                        and _is_int(p[0]) and _is_int(p[1]) \
+                        and isinstance(p[2], bool):
+                    hint = ('; write {"x": %d, "y": %d, '
+                            '"onCurve": %s} instead of an '
+                            "array" % (p[0], p[1],
+                                       "true" if p[2]
+                                       else "false"))
+                else:
+                    hint = ('; a vertex is {"x": int, '
+                            '"y": int, "onCurve": bool}'
+                            + (', not an array'
+                               if isinstance(p, list)
+                               and not isinstance(p, _Obj)
+                               else '; remove the null vertex'
+                               if p is None else ""))
+                p = _obj_dict(p, f"{where} vertex", hint=hint)
                 detail = _vertex_detail(p)
                 if detail is not None:
                     raise OutlineError(
@@ -871,6 +991,22 @@ def load_outline_font(path, declared) -> dict:
                                     "ZIP archive; extract the "
                                     "TrueType font and pass "
                                     "that file to --outline-font")
+    # PNG/PDF/UTF-16 picks named instead of a bare sfnt
+    # version or "looks like text" (compiler140; a PDF
+    # header is printable and drew the text message).
+    if sniff.startswith(b"\x89PNG"):
+        raise OutlineError("TH070", "outline font file is a "
+                                    "PNG image; --outline-font "
+                                    "takes a TrueType font binary")
+    if sniff.startswith(b"%PDF-"):
+        raise OutlineError("TH070", "outline font file is a "
+                                    "PDF; --outline-font takes "
+                                    "a TrueType font binary")
+    if sniff.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise OutlineError("TH070", "outline font file looks "
+                                    "like UTF-16/32 text; "
+                                    "--outline-font takes a "
+                                    "TrueType font binary")
     if sniff.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"["):
         # Swapped outline inputs, as in load_outline_json.
         raise OutlineError(
@@ -949,8 +1085,21 @@ def load_outline_font(path, declared) -> dict:
                 out[name] = []
                 continue
             # getCoordinates expands composites and excludes the
-            # 4 phantom points (spec 1.1.2(3)).
-            coords, end_pts, flags = g.getCoordinates(glyf)
+            # 4 phantom points (spec 1.1.2(3)).  A simple
+            # glyph's getCoordinates returns its own
+            # coordinates/endPtsOfContours/flags unchanged,
+            # so read them directly and skip the call (and,
+            # below, the per-point type tests: simple glyf
+            # coordinates are ints by construction, only a
+            # scaled composite yields floats) (compiler140).
+            simple = g.numberOfContours > 0
+            if simple:
+                coords = g.coordinates
+                end_pts = g.endPtsOfContours
+                flags = g.flags
+            else:
+                coords, end_pts, flags = \
+                    g.getCoordinates(glyf)
             contours, start = [], 0
             contours_append = contours.append
             # Range validation fused into the conversion
@@ -971,13 +1120,22 @@ def load_outline_font(path, declared) -> dict:
                 # zip over the contour's slice instead of
                 # indexing coords/flags point by point
                 # (compiler136).
-                seg = [(x, y, flag & 1)
-                       for (x, y), flag in zip(
-                           coords[start:end + 1],
-                           flags[start:end + 1])
-                       if type(x) is int and type(y) is int
-                       and -32768 <= x <= 32767
-                       and -32768 <= y <= 32767]
+                if simple:
+                    seg = [(x, y, flag & 1)
+                           for (x, y), flag in zip(
+                               coords[start:end + 1],
+                               flags[start:end + 1])
+                           if -32768 <= x <= 32767
+                           and -32768 <= y <= 32767]
+                else:
+                    seg = [(x, y, flag & 1)
+                           for (x, y), flag in zip(
+                               coords[start:end + 1],
+                               flags[start:end + 1])
+                           if type(x) is int
+                           and type(y) is int
+                           and -32768 <= x <= 32767
+                           and -32768 <= y <= 32767]
                 if len(seg) != end - start + 1:
                     bad = True
                 points += end - start + 1

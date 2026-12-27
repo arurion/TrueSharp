@@ -1391,34 +1391,51 @@ def _source_diag_pos(exc, code: str, msg: str) -> int | None:
 
 
 _FLOOR_DIV_TAIL_TOKEN_RE = re.compile(
-    r"\s*(?:(\d+(?:\.\d+)?)|([A-Za-z_][A-Za-z0-9_]*)"
-    r"|([-+*/%.,;()\[\]{}=]))")
+    r"\s*(?:(0x[0-9a-fA-F]+|\d+(?:\.\d+)?)"
+    r"|([A-Za-z_][A-Za-z0-9_]*)"
+    r"|(==|!=|<=|>=|&&|\|\||<<|>>"
+    r"|[-+*/%.,;()\[\]{}=<>!~&|^]))")
 
 
 def _floor_div_expr_tail(tail: str) -> bool:
     """Whole comment tail is a swallowed code tail (compiler139).
 
-    Accepts exactly ``[=] expr ; closers*`` or, without the
-    semicolon, ``[=] expr closers+``, where expr is a strict
-    arithmetic expression (identifiers, numbers with an
-    optional unit/member suffix, calls, indexes, member
-    access, parentheses, unary minus, ``+ - * / %``) and
-    closers are ``}`` / ``)`` only.  The semicolon form is
-    the expression right-hand side compiler138 left
-    unrelocated (``7 // y + 1; }``, ``7 // f(y); }``): the
-    whole tail being code-shaped, with no prose word
+    Accepts exactly ``[=] expr closers* ; closers*`` or,
+    without the semicolon, ``[=] expr closers+`` (also
+    ``[=] expr closers+ {`` for a condition whose block
+    opens on the same line), where expr is a strict
+    expression over the language's own operators
+    (identifiers, numbers with an optional unit/member
+    suffix, calls, indexes, member access, parentheses,
+    unary ``- ! ~``, ``+ - * / %``, shifts, bitwise,
+    comparison and logical operators) and closers are
+    ``}`` / ``)`` / ``]``.  A comma-separated continuation
+    (an argument list, ``max(7 // y, 3); }``) is accepted
+    only when a closer follows it, so a prose enumeration
+    (``7 // y, z; }``) stays unrelocated.  The semicolon
+    form is the expression right-hand side compiler138
+    left unrelocated (``7 // y + 1; }``, ``7 // f(y); }``):
+    the whole tail being code-shaped, with no prose word
     sequence, is what makes it uniquely identifiable, the
-    same criterion as compiler138's ``7 // y; }``.  The
-    semicolon-less form additionally requires a closer and
-    a compound expression, a numeric operand, or the
-    compound-assignment ``=`` (``7 // y + 1 }``,
-    ``7 // 2 }`` at EOF, ``x //= 2 }``); a bare identifier
-    plus closer (``7 // y }``, ``7 // TODO }``) is still
-    indistinguishable from a prose note and stays
-    unrelocated, as does a bare tail with no closer at EOF
-    (``7 // 2``).  Anything else -- quotes, comparison or
-    logical operators, consecutive operands, a trailing
-    operator, extra semicolons -- is rejected.
+    same criterion as compiler138's ``7 // y; }`` (so a
+    bare identifier before ``);`` / ``];`` relocates like
+    ``y; }``).  The semicolon-less form additionally
+    requires a closer and a compound expression, a numeric
+    operand, or the compound-assignment ``=``
+    (``7 // y + 1 }``, ``7 // 2 }`` at EOF, ``x //= 2 }``,
+    ``if (7 // y > 1) {``); a bare identifier plus closer
+    (``7 // y }``, ``7 // TODO }``, ``max(3, 7 // y)``,
+    ``if (7 // y) {``) is still indistinguishable from a
+    prose note and stays unrelocated, as does a bare tail
+    with no closer at EOF (``7 // 2``).  Anything else --
+    quotes, a ternary (not in the language), consecutive
+    operands, a trailing operator, extra semicolons -- is
+    rejected.  compiler140 widens the operator set,
+    closers-before-semicolon, comma continuation and the
+    condition-opener ending under the same whole-tail
+    criterion; the bare-identifier and bare-EOF shapes
+    remain a mis-relocation tolerance decision, not made
+    here.
     """
     if not tail or len(tail) > 200:
         return False
@@ -1460,7 +1477,9 @@ def _floor_div_expr_tail(tail: str) -> bool:
         left = parse_term()
         if left is None:
             return None
-        while peek() in ("+", "-"):
+        while peek() in ("+", "-", "<<", ">>", "<", "<=",
+                         ">", ">=", "==", "!=", "&", "|",
+                         "^", "&&", "||"):
             take()
             if parse_term() is None:
                 return None
@@ -1480,8 +1499,12 @@ def _floor_div_expr_tail(tail: str) -> bool:
 
     def parse_factor():
         if take("-"):
-            inner = parse_factor()
-            return inner
+            return parse_factor()
+        if peek() in ("!", "~"):
+            take()
+            if parse_factor() is None:
+                return None
+            return (True, None)
         return parse_primary()
 
     def parse_primary():
@@ -1530,14 +1553,47 @@ def _floor_div_expr_tail(tail: str) -> bool:
     if parsed is None:
         return False
     compound, simple = parsed
-    if take(";"):
-        while peek() in ("}", ")"):
-            take()
-        return index == len(tokens)
+    comma = False
+    while take(","):
+        comma = True
+        if parse_expr() is None:
+            return False
+        compound = True
+    # Closers may be followed by a further operator or
+    # argument continuation ((7 // y) > 1; }, max((7 // y),
+    # 3); }); each round must consume an operator/comma and
+    # an expression, and `closers` ends as the last round's
+    # closer count for the terminator tests below.
     closers = 0
-    while peek() in ("}", ")"):
+    while True:
+        closers = 0
+        brace = False
+        while peek() in ("}", ")", "]"):
+            brace = brace or peek() == "}"
+            take()
+            closers += 1
+        if closers >= 1 and not brace and peek() in (
+                "+", "-", "*", "/", "%", "<<", ">>", "<",
+                "<=", ">", ">=", "==", "!=", "&", "|", "^",
+                "&&", "||", ","):
+            comma = comma or peek() == ","
+            take()
+            if parse_expr() is None:
+                return False
+            compound = True
+            continue
+        break
+    if take(";"):
+        while peek() in ("}", ")", "]"):
+            take()
+        return index == len(tokens) and (not comma
+                                         or closers >= 1)
+    if peek() == "{":
         take()
-        closers += 1
+        return (index == len(tokens) and closers >= 1
+                and not comma
+                and (compound or leading_eq
+                     or simple == "num"))
     return (index == len(tokens) and closers >= 1
             and (compound or leading_eq or simple == "num"))
 
@@ -1629,7 +1685,12 @@ def _floor_div_comment_position(src: str, code: str, pos):
     compound assignment (`7 // y + 1 }`, EOF `7 // 2 }`);
     a bare identifier without semicolon (`7 // y }`) and a
     bare EOF tail with no closer (`7 // 2`) remain
-    prose-ambiguous and stay unrelocated.  See
+    prose-ambiguous and stay unrelocated.  compiler140
+    widens the same whole-tail criterion to comparison /
+    logical / bitwise / shift operators, closers before
+    the semicolon (`max(3, 7 // y + 1); }`), an argument
+    comma continuation with a closer, and a condition
+    opener ending (`if (7 // y > 1) {`).  See
     _floor_div_extended_position for why the extension
     lives here this round.
     """

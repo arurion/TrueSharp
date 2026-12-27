@@ -595,6 +595,58 @@ python3 truesharp.py examples/whitespace.tsharp \
   自動 `.notdef` 由来です。改行可否・両端揃え・
   シェーピングとラスタライザでの見え方は未検証です。
 
+### 2.14 追加面グリフ: cmap Format 12 だけが持つ `astral-plane.tsharp`
+
+U+FFFF を超える追加面のコードポイントも、宣言の書き方は
+BMP と同じです。[`examples/astral-plane.tsharp`](../examples/astral-plane.tsharp)
+は `𠀀`（U+20000、CJK 統合漢字拡張B、全角の送り幅
+2048）と `𝄞`（U+1D11E、ト音記号、送り幅1400、
+y = −250〜1850）を、字面の名前と輪郭
+（[`examples/outline-astral.json`](../examples/outline-astral.json)）で
+宣言します。
+
+```sh
+python3 truesharp.py examples/astral-plane.tsharp \
+  --outline-json examples/outline-astral.json \
+  -o astral-plane.ttf
+```
+
+- 違うのは cmap の分担だけです。Format 4 は U+FFFF 超を
+  表せないため U+0020 → `space` だけを持ち、
+  U+1D11E／U+20000 は Format 12（platform 3、
+  encoding 10）にだけ入ります（読み戻し実測）。
+  Format 4 しか読まない環境では追加面グリフが
+  見えません。`OS/2` の `ulUnicodeRange` は
+  0x00000001／0x02000000／0／0で、汎用の Non-Plane 0
+  ビット（57）のみが立ち、CJK 拡張B（59）や
+  Musical Symbols（88）の個別ビットは立ちません
+  （実測）。
+- 名前は字面で書いてください。出力 post 名は
+  `u20000`／`u1D11E` になります。宣言名を
+  `u20000`／`u1D11E` や `uni20000`／`uni1D11E` に
+  すると、警告なしで生成されても cmap に入らず
+  `ulUnicodeRange2` も0です（実測）。エスケープ書き
+  `"\u{20000}"` はバインドされますが、輪郭 JSON の
+  キーも同じエスケープ書きでないと `TH071` で、
+  post 名は文字列のまま残ります。字面とエスケープの
+  両宣言は `TH050` です（実測）。エスケープは
+  スカラ値で、サロゲート `"\u{D83D}"` と範囲外
+  `"\u{110000}"` は `TH001`、上限 `"\u{10FFFF}"` は
+  Format 12 へバインドされます（実測）。
+- 送り幅は明示してください。省略すると警告なしで
+  2050／1350になります（実測）。`𝄞` のように
+  ベースラインを横切っても帯域内に水平辺が無い
+  字形では `Baseline` は `TH004` なので、
+  `Contour[0].Extremes.Bottom`／`.Top` を使って
+  ください（実測）。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'u20000', 'u1D11E', 'space']`、`hmtx` は
+  (2048, 200)／(1400, 250)／(512, 0)、`head` 矩形
+  (100, −250, 1850, 1850)、`hhea` ascent／descent
+  1850／−250、出力に GSUB／GPOS／GDEF／COLR／CPAL は
+  無く単色輪郭です。実シェーパでのフォールバックと
+  ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

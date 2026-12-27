@@ -1,0 +1,102 @@
+// Astral-plane glyphs: "𠀀" (U+20000, CJK Unified
+// Ideographs Extension B) and "𝄞" (U+1D11E, Musical Symbol
+// G Clef) -- codepoints above U+FFFF, outside the BMP.
+//   python3 truesharp.py examples/astral-plane.tsharp \
+//     --outline-json examples/outline-astral.json \
+//     -o astral-plane.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// letterforms: "𠀀" is a stepped block (x = 200..1850,
+// y = 0..1800) at the fullwidth advance 2048 (lsb/rsb
+// 200/198), and "𝄞" is a tall narrow block (x = 250..1100,
+// y = -250..1850) at advance 1400 (lsb/rsb 250/300), rising
+// above the em top and dropping below the baseline.  The
+// clef's extremes drive the vertical metrics (below).
+// Nothing enforces either advance: omitting metrics()
+// compiles warning-free with advances 2050 / 1350 (the
+// completion rules mirror lsb as rsb), and pinning "𠀀" to
+// advance 1024 still builds, with warnings TH201 + TH202
+// because the ink no longer fits (both measured).
+// The point of the example is the cmap.  Format 4 cannot
+// address codepoints above U+FFFF, so it binds only
+// U+0020 -> space, while the Format 12 subtable (platform
+// 3, encoding 10) binds U+0020, U+1D11E and U+20000 (both
+// read back).  A reader that only consults Format 4 sees
+// no astral glyph at all; that is the subtable split, not
+// a missing glyph.  OS/2 ulUnicodeRange reads back
+// 0x00000001 / 0x02000000 / 0 / 0: the generic Non-Plane 0
+// bit (57) is set, but the specific block bits for CJK
+// Extension B (59) and Musical Symbols (88) are not
+// (measured).  Do not rely on the range bits to advertise
+// which astral blocks are covered.
+// Names are the literal characters, in the source and as
+// outline-JSON keys alike; the output post names become
+// u20000 / u1D11E (the uXXXXX form for astral codepoints).
+// Declaring the glyphs as "u20000" / "u1D11E" -- or as
+// "uni20000" / "uni1D11E" -- also compiles warning-free
+// with the same-looking post names, but then the cmap
+// binds neither codepoint and ulUnicodeRange2 drops to 0
+// (all measured): the name that looks most standard is a
+// dead glyph.  The escape form "\u{20000}" also binds, and
+// matches an outline-JSON item only under the same escape
+// key (the literal key stops with TH071, measured), but
+// then the post name stays the literal string "\u{20000}"
+// instead of u20000 (measured).  Write the literal
+// character in both files, even if your editor shows tofu
+// for it.  Declaring the literal and the escape form of
+// one codepoint together stops with TH050 (duplicate
+// declaration, measured).  Escapes are scalar values, not
+// UTF-16: a surrogate escape "\u{D83D}" and an
+// out-of-range escape "\u{110000}" both stop with TH001,
+// while the maximum "\u{10FFFF}" binds in Format 12 like
+// any other astral codepoint (all measured).
+// Anchors: "𠀀" sits on the baseline, so Baseline works
+// and the top is tied with Contour[0].Extremes.Top.  "𝄞"
+// crosses the baseline without a horizontal edge in the
+// Baseline band (y = 0 +/- 20; nearest candidates -250 and
+// 1850), so Baseline stops with TH004 (measured); anchor
+// Contour[0].Extremes.Bottom / .Top instead.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'u20000', 'u1D11E', 'space'], bboxes u20000
+// (200, 0, 1850, 1800), u1D11E (250, -250, 1100, 1850),
+// instruction lengths 20 / 14 bytes, hmtx u20000 =
+// (2048, 200), u1D11E = (1400, 250), space = (512, 0),
+// head bbox (100, -250, 1850, 1850) -- xMin 100 comes from
+// the automatic .notdef, the rest from the two astral
+// glyphs -- hhea ascent/descent 1850/-250 and
+// advanceWidthMax 2048, OS/2 sTypoAscender/Descender
+// 1850/-250, usWinAscent/usWinDescent 1850/250, sxHeight
+// and sCapHeight both 0, ulCodePageRange 0/0.  The output
+// has no GSUB, GPOS, GDEF, COLR or CPAL table: the clef
+// is a monochrome outline, not a colour glyph.  Overall
+// checksum 0xB1B0AFBA.
+// Shaping and fallback in a real text engine (which
+// subtable a given reader picks, what happens where
+// Format 12 is unsupported), colour-emoji presentation,
+// and rendering in a rasterizer were not verified.
+metrics("𠀀") {
+  advance = 2048.funits;
+  lsb = 200.funits;
+  rsb = 198.funits;
+}
+metrics("𝄞") {
+  advance = 1400.funits;
+  lsb = 250.funits;
+  rsb = 300.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("𠀀") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Baseline.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("𝄞") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  // Crosses the baseline with no edge in its band:
+  // Baseline is TH004 here, so tie the actual extremes.
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

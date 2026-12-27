@@ -50,6 +50,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-marks.json`](../examples/outline-marks.json) | 輪郭 JSON | `combining-marks.tsharp` の実演輪郭（`acutecomb`／`gravecomb`／`space`） |
 | [`../examples/whitespace.tsharp`](../examples/whitespace.tsharp) | Standalone ソース | 空白類の送り幅（明示 `metrics`）とエスケープ名の cmap バインド |
 | [`../examples/outline-whitespace.json`](../examples/outline-whitespace.json) | 輪郭 JSON | `whitespace.tsharp` の空白輪郭（全グリフ `contours: []`） |
+| [`../examples/astral-plane.tsharp`](../examples/astral-plane.tsharp) | Standalone ソース | 追加面グリフ（U+20000／U+1D11E）と cmap Format 12 のみへのバインド |
+| [`../examples/outline-astral.json`](../examples/outline-astral.json) | 輪郭 JSON | `astral-plane.tsharp` の実演輪郭（`𠀀`／`𝄞`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -715,6 +717,88 @@ GPOS／GDEF テーブルはありません。全体チェックサムは
 が改行機会になる等）・両端揃え・シェーピングと
 ラスタライザでの描画は未検証です。これらはフォントの
 宣言ではなくシェーパ側の振る舞いです。
+
+## astral-plane.tsharp と outline-astral.json
+
+```sh
+python3 truesharp.py examples/astral-plane.tsharp \
+  --outline-json examples/outline-astral.json \
+  -o astral-plane.ttf
+```
+
+BMP 外（追加面）のグリフ、`𠀀`（U+20000、CJK 統合漢字
+拡張B）と `𝄞`（U+1D11E、ト音記号）の例です。輪郭は
+実演用の角ばった多角形で、`𠀀` は x = 200〜1850、
+y = 0〜1800 を全角の送り幅2048（lsb／rsb 200／198）、
+`𝄞` は x = 250〜1100、y = −250〜1850 を送り幅1400
+（lsb／rsb 250／300）に置きます。`𝄞` は em の上端を
+超えてベースラインの下へも出るため、垂直メトリクスは
+このグリフが決めます。
+
+- **cmap は Format 12 だけが追加面を持ちます。**
+  Format 4 は U+FFFF 超を表せないため、バインドは
+  U+0020 → `space` のみで、Format 12（platform 3、
+  encoding 10）が U+0020／U+1D11E／U+20000 の3件を
+  持ちます（読み戻し実測）。Format 4 しか見ない
+  リーダには追加面グリフは存在しないように見えます。
+  グリフが欠けているのではなく、サブテーブルの
+  分担です。`OS/2` の `ulUnicodeRange` は
+  0x00000001／0x02000000／0／0で、汎用の Non-Plane 0
+  ビット（57）は立ちますが、CJK 拡張B（59）や
+  Musical Symbols（88）の個別ブロックビットは
+  立ちません（実測）。どの追加面ブロックを収録した
+  かを範囲ビットで示すことはできません。
+- **名前は字面で書いてください。** ソースと輪郭 JSON
+  の両方を字面（`𠀀`／`𝄞`）にすると出力 post 名は
+  `u20000`／`u1D11E` になります。宣言名を
+  `u20000`／`u1D11E` にしても、また
+  `uni20000`／`uni1D11E` にしても、警告なしで
+  生成され post 名もそれらしくなりますが、cmap には
+  どちらも入らず `ulUnicodeRange2` も0になります
+  （いずれも実測）。一番標準らしく見える名前が
+  死にグリフです。エスケープ書き `"\u{20000}"` も
+  バインドされますが、輪郭 JSON の項目とは同じ
+  エスケープキーでしか一致せず（字面キーは
+  `TH071`）、post 名は `u20000` ではなく文字列
+  `"\u{20000}"` のまま残ります（実測）。字面と
+  エスケープの両宣言は重複で `TH050` です。
+  エスケープは UTF-16 ではなくスカラ値で、
+  サロゲート `"\u{D83D}"` と範囲外 `"\u{110000}"` は
+  `TH001`、上限 `"\u{10FFFF}"` は他の追加面と同様に
+  Format 12 へバインドされます（いずれも実測）。
+- 送り幅は強制されません。`metrics` を省略すると
+  警告なしで2050／1350になり（補完規則が lsb を
+  rsb に鏡写し）、`𠀀` を送り幅1024にすると
+  インクが収まらず `TH201`＋`TH202` が出ますが
+  生成はされます（実測）。
+- アンカー: `𠀀` はベースライン上に座るため
+  `Baseline` が使え、上端は
+  `Contour[0].Extremes.Top` で拘束します。`𝄞` は
+  ベースラインを横切りますが帯域（y = 0±20）内に
+  水平辺が無く（最寄り候補は −250 と1850）、
+  `Baseline` は `TH004` です（実測）。
+  `Contour[0].Extremes.Bottom`／`.Top` で実際の
+  極値を拘束してください。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'u20000', 'u1D11E', 'space']`、外接矩形は
+`u20000` (200, 0, 1850, 1800)、`u1D11E`
+(250, −250, 1100, 1850)、命令長は20／14バイト、
+`hmtx` は `u20000` (2048, 200)、`u1D11E` (1400, 250)、
+`space` (512, 0) です。`head` 矩形は
+(100, −250, 1850, 1850)（xMin 100 は自動 `.notdef`
+由来、他は追加面2グリフ由来）、`hhea` の
+ascent／descent 1850／−250、`advanceWidthMax` 2048、
+`OS/2` の `sTypoAscender`／`sTypoDescender`
+1850／−250、`usWinAscent`／`usWinDescent` 1850／250
+で、`sxHeight` と `sCapHeight` はどちらも0、
+`ulCodePageRange` は0／0です。出力に GSUB／GPOS／
+GDEF／COLR／CPAL テーブルは無く、`𝄞` はカラー
+グリフではなく単色輪郭です。全体チェックサムは
+`0xB1B0AFBA` です。実シェーパでのフォールバック
+（どのサブテーブルを読むか、Format 12 非対応環境で
+どうなるか）・カラー絵文字としての表示・
+ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 

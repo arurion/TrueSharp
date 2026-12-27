@@ -817,6 +817,84 @@ def contextual_hint(code: str, line_text: str = "",
                         "輪郭ごとに Contour[0]、Contour[1]、…と"
                         "両軸を書いてください（iは0始まり。"
                         "輪郭数はフォント側の輪郭で決まります）。")
+        # Quote/bar selector and symmetry method guesses
+        # (compiler140 real-use, Liberation Serif Bold
+        # guillemets/bar): Chevron/Pipe/Quote fell through to
+        # the raw_pt generic hint, Mirror/FlipX/SameAs/
+        # AlignWith and Contour[i].Width were bare TH014, and
+        # MatchWidth did-you-meaned to Width, dropping the
+        # verb.  A chevron is its own contour; there is no
+        # mirror/copy constraint between contours.
+        m = re.search(r"\b(Chevron|DoubleChevron|Guillemet"
+                      r"|Quote|LeftQuote|RightQuote|AngleBracket"
+                      r"|Pipe|VerticalLine)\b", text)
+        if m and code == "TH004":
+            alt = ("縦棒のステムは VerticalPair.Leftmost / "
+                   ".Rightmost" if m.group(1) in
+                   ("Pipe", "VerticalLine") else
+                   "山括弧・引用符の各部は独立した輪郭です。"
+                   "Contour[i].Extremes.Left / .Bottom 等"
+                   "（iは0始まりの輪郭番号、複数輪郭では"
+                   "各輪郭に両軸）")
+            return (f"`{m.group(1)}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        if code == "TH014":
+            m = re.search(r"\.(Mirror|FlipX|FlipY|Reflect"
+                          r"|SameAs|AlignWith|CopyFrom)\s*\(",
+                          text)
+            if m:
+                return (f"`{m.group(1)}()` メソッドは"
+                        "ありません。輪郭同士を鏡像・複写・"
+                        "同位置に拘束する指定は無く、各輪郭を"
+                        " Contour[i].Extremes.Left / .Bottom 等で"
+                        "個別に拘束してください。")
+            m = re.search(r"\.(MatchWidth|MatchHeight"
+                          r"|CopyWidth)\s*\(", text)
+            if m:
+                dim = "Height" if "Height" in m.group(1) \
+                    else "Width"
+                return (f"`{m.group(1)}()` メソッドは"
+                        "ありません。寸法の固定は "
+                        f".{dim}.ConstrainTo(Tokens.<名前>) "
+                        "です（相手グリフ・輪郭の寸法へ合わせる"
+                        "指定はありません）。")
+            m = re.search(r"\bContour\[\d+\]\.(Width|Height)\b"
+                          r"|\.Extremes\.(Width|Height)\b",
+                          text)
+            if m:
+                dim = m.group(1) or m.group(2)
+                return (f"輪郭・辺に `.{dim}` は付きません。"
+                        "ステム寸法の固定は "
+                        "VerticalPair.Leftmost.Width."
+                        "ConstrainTo(Tokens.<名前>)、辺の拘束は "
+                        "Contour[i].Extremes.Left / .Bottom 等"
+                        "です。")
+        if code == "TH059" and source:
+            # Tape aggregate guesses (compiler140 Josephus:
+            # counting survivors): alive.sum()/count(1)/any()
+            # were did-you-meaned to the Baseline selector by
+            # the chain loop below, although alive is a tape
+            # declared in the same source.
+            m = re.search(r"\b([A-Za-z_]\w*)\."
+                          r"(sum|count|any|all|min|max|size"
+                          r"|capacity|len)\s*(\([^)]*\))?",
+                          text)
+            if m and re.search(r"\btape\s*<[^>]*>\s+"
+                               + re.escape(m.group(1)) + r"\b",
+                               source):
+                name, meth = m.group(1), m.group(2)
+                if meth in ("size", "capacity", "len") or \
+                        (meth == "count" and
+                         (m.group(3) or "").strip() in
+                         ("", "()")):
+                    return (f"tape `{name}` の長さは "
+                            f"`{name}.length` で読めます"
+                            f"（`.{meth}` はありません）。")
+                return (f"tape に集計メソッド `.{meth}()` は"
+                        "ありません。for ループで要素を回して"
+                        "累積してください（例: var s: int = 0; "
+                        f"for (var i: int = 0; i < {name}.length; "
+                        f"i += 1) {{ s += {name}[i]; }}）。")
         for c in chain:
             parts = c.split(".")
             fix = _close(parts[0], _SELECTOR_HEADS)
@@ -1041,6 +1119,34 @@ def contextual_hint(code: str, line_text: str = "",
                     "（開いた範囲は書けません。例: "
                     "in 9..13 => ...; / in 14..56 => ...;。"
                     "9未満まで含めると TH206 警告が出ます）。")
+        # when comma bands / else arm on one line and a unit
+        # suffix without its dot (compiler140 real-use:
+        # guillemet ppem bands, 280fu / 1px).  All were bare
+        # generic TH001; the multi-line else/default arm was
+        # already covered further below.
+        if re.search(r"\bin\s+\d+\.\.\d+\s*,\s*\d+\.\.\d+"
+                     r"\s*=>", text):
+            return ("when (ppem) の帯はカンマで並べられません。"
+                    "帯ごとにアームを分けてください"
+                    "（例: in 9..13 => ...; in 14..24 => "
+                    "...;）。")
+        if "when" in text and re.search(
+                r"[;{]\s*(else|default)\s*=>", text):
+            return ("when (ppem) に else / default アームは"
+                    "ありません。帯の外では変位は付きません。"
+                    "残りにも付けるなら帯を明示してください"
+                    "（例: in 25..56 => ...;）。")
+        m = re.match(r"\d+(?:\.\d+)?(fu|px|funits)\b", at) or \
+            (re.match(r"(fu|px|funits)\b", at)
+             if before.rstrip()[-1:].isdigit() else None)
+        if m:
+            unit = "funits" if m.group(1) in ("fu", "funits") \
+                else "px"
+            return (f"単位サフィックスはドット付きです"
+                    f"（`.{unit}`。例: "
+                    + ("280.funits" if unit == "funits"
+                       else "0.5.px")
+                    + "）。ドットなしの綴りはありません。")
         if word in ("switch", "case") or re.search(
                 r"\b(?:switch\s*\([^)]*\)|case\s+\S+)$", tail):
             return ("`switch` / `case` はありません。if / else if "
@@ -1888,6 +1994,15 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{word}(...)` 変換はありません。"
                     f"`cast<{m.group(1)}>(...)` と書いて"
                     "ください。")
+        if word in ("sum", "count"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "tape の集計は for ループで要素を回して"
+                    "累積してください（例: var s: int = 0; "
+                    "for (var i: int = 0; i < t.length; "
+                    "i += 1) { s += t[i]; }）。")
+        if word == "mod":
+            return ("`mod(...)` はありません。剰余は `%` "
+                    "演算子です（例: idx % 41）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -1983,6 +2098,15 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"tape `{m.group(1)}` の長さは "
                     f"`{m.group(1)}.length` で読めます"
                     f"（`.{m.group(2)}` はありません）。")
+    if code == "TH023":
+        # Chained comparison 0 <= idx < 41 (compiler140
+        # Josephus wrap check): reported as a unit-type
+        # mismatch, although no units are involved.
+        if re.search(r"(?:<=|>=|<|>)\s*[A-Za-z_]\w*\s*"
+                     r"(?:<=|>=|<|>)", text):
+            return ("比較の連鎖（0 <= idx < 41 の形）は"
+                    "ありません。`0 <= idx && idx < 41` の"
+                    "ように && でつないでください。")
     if code == "TH024":
         # !cell to flip an int cell (compiler135 real-use):
         # ! is bool-only, the flip is arithmetic.
@@ -2291,7 +2415,20 @@ def contextual_hint(code: str, line_text: str = "",
                      "pilcrow": ("¶", "paragraph"),
                      "paragraph-sign": ("¶", "paragraph"),
                      "Paragraph": ("¶", "paragraph"),
-                     "para": ("¶", "paragraph")}
+                     "para": ("¶", "paragraph"),
+                     "<<": ("«", "guillemotleft"),
+                     ">>": ("»", "guillemotright"),
+                     "left-guillemet": ("«", "guillemotleft"),
+                     "right-guillemet": ("»", "guillemotright"),
+                     "guillemetleft": ("«", "guillemotleft"),
+                     "guillemetright": ("»", "guillemotright"),
+                     "guillemot-left": ("«", "guillemotleft"),
+                     "guillemot-right": ("»", "guillemotright"),
+                     "pipe": ("|", "bar"),
+                     "vertical-bar": ("|", "bar"),
+                     "double-dagger": ("‡", "daggerdbl"),
+                     "dagger-double": ("‡", "daggerdbl"),
+                     "ddagger": ("‡", "daggerdbl")}
             if name in alias:
                 char, post = alias[name]
                 return (f"`{name}` というグリフ名は解決され"

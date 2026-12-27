@@ -2618,6 +2618,20 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler139.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百三十八弾（2026-12-27）: beta2保守モード第11弾。
+  A 実使用検証（Josephus・Liberation Serif Bold
+  « » |・FreeSerif † ‡、診断表示改善、新規47/47）、
+  B 申し送り（`//` 位置寄せを演算子・閉じ括弧・
+  条件式末尾の一意形へ拡張、新規62/62。空値CLI・
+  裸の識別子 `//` 形・複数compose TH050等は
+  判断待ち）、C 例1件（astral-plane）と文書同期
+  （新規32/32）、D 設定TOML・誤ファイル投入・
+  輪郭JSONヒント拡充と結果不変の高速化（新規82/82）。
+  統合回帰531スイート全exit 0、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler140-draft.zip`
+  （詳細は `reports/compiler140.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側
