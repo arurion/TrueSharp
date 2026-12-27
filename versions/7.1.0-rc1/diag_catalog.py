@@ -692,6 +692,15 @@ def floor_div_comment_position(source: str, line: int | None,
     boundaries -- fall back to _block_segments.  Results are
     unchanged (verified against the previous implementation
     on generated sources during development).
+
+    compiler146: before the partition match, the exact
+    one-line transitions are composed backwards from the
+    queried line (capped); a constant composed function --
+    a balanced block-comment line gives one immediately --
+    decides the state without scanning the whole prefix,
+    and reaching line 1 fixes the input state.  Past the
+    cap the partition/segment paths above decide, so every
+    result is unchanged.
     """
     try:
         if not source or not line or line < 1 \
@@ -708,8 +717,7 @@ def floor_div_comment_position(source: str, line: int | None,
         seg_offsets: list[int] = []
         partition_scans = 0
         has_block_start = "/*" in source
-        partition_ok = has_block_start and not any(
-            c in source for c in _EXOTIC_LINE_CHARS)
+        partition_ok = None  # exotic check is lazy (146)
 
         def build_starts() -> None:
             if starts:
@@ -723,6 +731,7 @@ def floor_div_comment_position(source: str, line: int | None,
             """Block-comment state at the start of a line at
             or before the reported line."""
             nonlocal segments, seg_offsets, partition_scans
+            nonlocal partition_ok
             if line_no <= 1:
                 return False
             if line_no in state_cache:
@@ -759,6 +768,47 @@ def floor_div_comment_position(source: str, line: int | None,
                                 lines[i - 1], result)[1]
             if result is None and not has_block_start:
                 result = False
+            if result is None:
+                # compiler146: compose the exact one-line
+                # transitions (_line_scan end state for both
+                # inputs) backwards from the queried line.
+                # The composed function maps the unknown
+                # state at an earlier line start to the
+                # queried state; once it is constant the
+                # answer no longer depends on anything
+                # above, and reaching line 1 fixes the
+                # input to False.  A balanced block-comment
+                # line (the common large-source shape)
+                # settles this in one or two lines, where
+                # the partition match below scanned the
+                # whole prefix.  The walk is capped; past
+                # the cap the previous partition/segment
+                # paths decide, so the result is unchanged.
+                f_false, f_true = False, True
+                chars = 0
+                i = line_no
+                while i > 1 and line_no - i < 512 \
+                        and chars <= 65536:
+                    ln = lines[i - 2]
+                    chars += len(ln) + 1
+                    i -= 1
+                    if "/*" not in ln and "*/" not in ln:
+                        continue  # identity transition
+                    t_false = _line_scan(ln, False)[1]
+                    t_true = _line_scan(ln, True)[1]
+                    f_false, f_true = (
+                        f_true if t_false else f_false,
+                        f_true if t_true else f_false)
+                    if f_false == f_true:
+                        result = f_false
+                        break
+                if result is None and i <= 1:
+                    result = f_false
+            if result is None and partition_scans < 2:
+                if partition_ok is None:
+                    partition_ok = not any(
+                        c in source
+                        for c in _EXOTIC_LINE_CHARS)
             if result is None and partition_ok \
                     and partition_scans < 2:
                 pos = sum(map(len, lines[:line_no - 1])) \
@@ -1432,6 +1482,37 @@ def contextual_hint(code: str, line_text: str = "",
                        "Width.ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Card-suit / math-symbol part selectors (compiler146
+        # real-use: Modify Noto Sans Symbols2 suits, Modify
+        # Noto Sans Math universal/summation).  All fell
+        # through to the raw_pt generic hint; a suit (stem
+        # and lobes included) and a quantifier/summation sign
+        # are plain contours.
+        m = re.search(r"\b(Spade|Heart|Diamond|Club|Suit"
+                      r"|Lobe|Universal|ForAll|Quantifier"
+                      r"|Summation|Sigma)\b", text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Spade", "Heart", "Diamond", "Club",
+                        "Suit", "Lobe"):
+                alt = ("トランプのスートは茎・丸みも含めて"
+                       "1つの輪郭です。Contour[i].Extremes."
+                       "Left / .Bottom 等（iは0始まりの輪郭"
+                       "番号）。茎の太さなら VerticalPair."
+                       "Leftmost.Width.ConstrainTo"
+                       "(Tokens.<名前>)")
+            elif name == "Sigma":
+                alt = ("∑ はギリシャ文字 Σ とは別のグリフで、"
+                       "1つの輪郭です。Contour[i].Extremes."
+                       "Left / .Bottom 等（iは0始まりの輪郭"
+                       "番号）")
+            else:
+                alt = ("量化子・総和記号は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1507,7 +1588,8 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|cost|price|append|enqueue|dequeue"
                           r"|shift|empty|front|back|peek"
                           r"|isEmpty|is_empty|parent|rank|root"
-                          r"|leader|representative|src|dst|from|to)"
+                          r"|leader|representative|src|dst|from|to"
+                          r"|distance|char_at|charAt|substring)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1545,6 +1627,26 @@ def contextual_hint(code: str, line_text: str = "",
                             f"ください（例: {name}[20 + e * 3] / "
                             f"{name}[21 + e * 3] / "
                             f"{name}[22 + e * 3]）。")
+                # Edit-distance DP fields / string accessors
+                # (compiler146 Levenshtein over a tape):
+                # data.distance/char_at/charAt/substring were
+                # all bare TH059.  There is no string type;
+                # codes and DP cells are tape elements.
+                if meth == "distance":
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（構造体・レコード型は"
+                            "無く、要素はスカラだけです）。"
+                            "編集距離のような DP 表の値は要素"
+                            "そのものです（1次元へ平坦化して"
+                            f"例: {name}[i * 8 + j]）。")
+                if meth in ("char_at", "charAt", "substring"):
+                    return (f"tape に文字列操作 `.{meth}()` "
+                            "はありません（文字列型自体が"
+                            "無く、1文字は int のコードです）。"
+                            "文字コード列は tape の区画へ数値で"
+                            f"置き、要素を直接読んでください"
+                            f"（例: {name}[100 + i]、部分列は"
+                            "開始位置と長さの添字計算）。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2070,6 +2172,28 @@ def contextual_hint(code: str, line_text: str = "",
                     "parent[i] = i; と初期化し、根は "
                     "while (parent[r] != r) { r = parent[r]; } "
                     "で辿ります）。")
+        # String declarations / C arrays from a Levenshtein
+        # scan (compiler146): string a = "kitten"; / str a =
+        # ... and prep { int dp[7][8]; } were bare generic
+        # TH001, although var a: string already explains
+        # itself (TH051).
+        m = re.search(r"(?:^|[{;]\s*)(string|str|String|Str)"
+                      r"\s+[A-Za-z_]\w*\s*=", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "文字列型自体が無く、1文字は int の"
+                    "コード（例: 'k' は 107）で、列は tape の"
+                    "区画へ数値コードで代入してください"
+                    "（文字列リテラルは glyph(\"...\") 等の"
+                    "名前指定だけに使えます）。")
+        m = re.search(r"\b(int|px|funits|bool)\s+"
+                      r"([A-Za-z_]\w*)\s*\[", text)
+        if m:
+            return (f"C 式の配列宣言 `{m.group(1)} "
+                    f"{m.group(2)}[...]` はありません。"
+                    "配列は tape だけです（例: tape<int, 56> "
+                    "dp;。2次元表は1次元へ平坦化して "
+                    "dp[i * 8 + j] と添字計算します）。")
         # Also inside prep { list<int> dist; } (compiler142
         # Dijkstra): the line does not start with the type.
         m = re.search(r"(?:^|[{;]\s*)(Array|Vec|Vector|List"
@@ -2903,6 +3027,15 @@ def contextual_hint(code: str, line_text: str = "",
                     "while (parent[r] != r) { r = parent[r]; } "
                     "で辿って、併合は parent[ru] = rv; と"
                     "書いてください。")
+        # Edit-distance builtins assumed while writing a
+        # Levenshtein DP (compiler146): all bare TH057.
+        if word in ("levenshtein", "edit_distance",
+                    "editDistance"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "編集距離は DP 表を1次元 tape へ平坦化"
+                    "して書いてください（文字列は文字コード"
+                    "列の区画、遷移は削除・挿入・置換の"
+                    "3候補を if で比べます）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3470,7 +3603,27 @@ def contextual_hint(code: str, line_text: str = "",
                      "natural-sign": ("♮", "uni266E"),
                      "accidental-natural": ("♮", "uni266E"),
                      "sharp-sign": ("♯", "uni266F"),
-                     "accidental-sharp": ("♯", "uni266F")}
+                     "accidental-sharp": ("♯", "uni266F"),
+                     # Card-suit / math-symbol guesses
+                     # (compiler146).  spade/heart/diamond/
+                     # club and universal/summation/
+                     # existential resolve as post names in
+                     # the fonts probed.
+                     "black-spade-suit": ("♠", "spade"),
+                     "spade-suit": ("♠", "spade"),
+                     "black-heart-suit": ("♥", "heart"),
+                     "heart-suit": ("♥", "heart"),
+                     "black-diamond-suit": ("♦", "diamond"),
+                     "black-club-suit": ("♣", "club"),
+                     "for-all": ("∀", "universal"),
+                     "universal-quantifier":
+                         ("∀", "universal"),
+                     "summation-sign": ("∑", "summation"),
+                     "n-ary-summation": ("∑", "summation"),
+                     "exists": ("∃", "existential"),
+                     "existential-quantifier":
+                         ("∃", "existential"),
+                     "there-exists": ("∃", "existential")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

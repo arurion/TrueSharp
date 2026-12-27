@@ -128,6 +128,13 @@ def _field_detail(got: set, required: set) -> str:
             # would flip every point (compiler143).  The
             # vertex detail names the flipped conversion.
             close = []
+        if key in ("dx", "dy", "cx", "cy") and \
+                required == {"x", "y", "onCurve"}:
+            # dx/dy are deltas and cx/cy a control point,
+            # not spellings of the absolute x/y: suggesting
+            # the rename would silently move every point
+            # (compiler146).  The vertex detail names it.
+            close = []
         hint = f" (did you mean {close[0]!r}?)" if close else ""
         parts.append(f"unexpected: {key!r}{hint}")
     return "; " + "; ".join(parts) if parts else ""
@@ -250,6 +257,24 @@ def _vertex_detail(p: dict) -> str | None:
                        str(on).lower()
                        if isinstance(on, bool)
                        else "true/false", field))
+        elif extra & {"dx", "dy"} and missing & {"x", "y"}:
+            # dx/dy deltas in place of the absolute
+            # coordinates (compiler146): renaming them
+            # to x/y, as edit distance suggested, would
+            # silently move the point.
+            hint = ("; x/y are absolute coordinates, not "
+                    "dx/dy deltas -- convert each delta "
+                    "to the point's absolute x/y")
+        elif extra & {"cx", "cy"} and missing & {"x", "y"}:
+            hint = ("; cx/cy name a control point, not "
+                    "this vertex's x/y -- give the "
+                    "vertex's own absolute x/y (a "
+                    "control point is its own vertex "
+                    "with \"onCurve\": false)")
+        elif extra & {"left", "top"} and missing & {"x", "y"}:
+            hint = ("; coordinates are x/y from the "
+                    "glyph origin, not left/top box "
+                    "edges -- give the point's x/y")
         elif "onCurve" in missing:
             # Exporter point-kind spellings in place of
             # onCurve (compiler143): offCurve carries the
@@ -315,11 +340,19 @@ def _vertex_detail(p: dict) -> str | None:
             # hex prefix, or a decimal point in a string.
             text = value.strip()
             match = re.fullmatch(
-                r"([+-]?\d+)\s*(?:px|pt|funits?)", text)
+                r"([+-]?\d+)\s*(?:px|pt|funits?|units?)",
+                text)
             if match:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write {int(match.group(1))} "
                         "without the unit or quotes")
+            if re.fullmatch(r"[+-]?\d+\s*em", text):
+                # An em is not a funit count, so name
+                # the unit instead of suggesting the
+                # number (compiler146).
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; coordinates are whole "
+                        "funits, not em")
             match = re.fullmatch(r"([+-]?)0[xX]([0-9A-Fa-f]+)",
                                  text)
             if match:
@@ -394,10 +427,13 @@ def _vertex_detail(p: dict) -> str | None:
                 on_curve.strip().lower() in ("true", "false",
                                              "yes", "no",
                                              "on", "off",
-                                             "y", "n", "t", "f"):
+                                             "y", "n", "t", "f",
+                                             "enabled",
+                                             "disabled"):
             word = on_curve.strip().lower()
             value = word if word in ("true", "false") else \
-                "true" if word in ("yes", "on", "y", "t") \
+                "true" if word in ("yes", "on", "y", "t",
+                                   "enabled") \
                 else "false"
             return (f"onCurve must be a boolean, got str "
                     f"{on_curve!r}; write {value} without quotes")
@@ -881,6 +917,20 @@ def load_outline_json(path) -> dict:
                         if extra and extra <= {
                             "advanceWidth", "advance", "width",
                             "lsb", "rsb", "metrics"}
+                        else "; the glyph name is the "
+                        "item's key in \"glyphs\", not a "
+                        "field inside the item -- remove "
+                        "it; an item holds only contours"
+                        if extra == {"name"}
+                        and "contours" in item
+                        else "; unicode/anchors/kerning "
+                        "are not part of outline JSON -- "
+                        "remove the field; an item holds "
+                        "only contours"
+                        if extra and extra <= {
+                            "unicode", "anchors",
+                            "kerning"}
+                        and "contours" in item
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -976,11 +1026,13 @@ def load_outline_json(path) -> dict:
                             '[[vertex, ...]]')
                 elif isinstance(contour, _Obj) and \
                         len(contour) == 1 and contour[0][0] in (
-                            "points", "vertices") and \
+                            "points", "vertices",
+                            "segments", "path") and \
                         isinstance(contour[0][1], list):
                     # {"points": [vertex, ...]} wrapper
-                    # (compiler145): the contour is the
-                    # list itself.
+                    # (compiler145; segments/path are the
+                    # same exporter wrapper, compiler146):
+                    # the contour is the list itself.
                     hint = ('; a contour is the list of '
                             'vertices itself -- drop the '
                             f'{contour[0][0]!r} wrapper: '
@@ -1091,6 +1143,22 @@ def load_outline_json(path) -> dict:
                             "array" % (p[0], p[1],
                                        "true" if p[2]
                                        else "false"))
+                elif isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 3 \
+                        and _is_int(p[0]) and _is_int(p[1]) \
+                        and _is_int(p[2]):
+                    # [x, y, 2]: only 0/1 are the boolean
+                    # in tuple form; any other integer
+                    # drew the bare array text
+                    # (compiler146).  Guessing true/false
+                    # from it would change the outline.
+                    hint = ('; write {"x": %d, "y": %d, '
+                            '"onCurve": true/false} '
+                            "instead of an array -- the "
+                            "third element %d is not "
+                            "true/false (or 1/0)"
+                            % (p[0], p[1], p[2]))
                 elif isinstance(p, list) \
                         and not isinstance(p, _Obj) \
                         and len(p) == 3 \

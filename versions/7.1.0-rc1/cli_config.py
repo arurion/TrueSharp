@@ -363,6 +363,28 @@ def _str(path, where, value, choices=None) -> str:
                     "remove the key to use its default")
         elif where == "profile" and norm == "default":
             hint = "; did you mean 'auto' (the default)?"
+        elif where == "profile" and norm in (
+                "new-font", "from-scratch"):
+            # A new font is Standalone, as on the CLI
+            # (compiler146).
+            hint = ("; synthesizing a new font is "
+                    "'standalone' (hinting an existing "
+                    "one is 'modify')")
+        elif where == "profile" and norm in (
+                "existing", "existing-font"):
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input), "
+                    "synthesizing one is 'standalone'")
+        elif where == "format" and norm == "pretty-json":
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm == "pretty":
+            # Ambiguous between pretty text and pretty
+            # JSON; name both (compiler146).
+            hint = ('; there is no pretty format -- '
+                    'format = "text" is the '
+                    'human-readable form, format = '
+                    '"json" prints one indented JSON '
+                    'object')
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -456,6 +478,12 @@ def _int_hint(value) -> str:
         if re.fullmatch(r"\d+%", text):
             return ("; give a plain integer, not a "
                     "percentage")
+        if re.fullmatch(r"\d+\s*em", text, re.IGNORECASE):
+            # An em is not a funit count, so name the
+            # unit instead of suggesting the number
+            # (compiler146, as the CLI selector-band).
+            return ("; give a plain integer count of "
+                    "funits, not em")
         match = re.fullmatch(r"(\d+)\.0+", text)
         if match:
             return (f"; write {int(match.group(1))} "
@@ -879,6 +907,48 @@ def declared_format(path: Path, _tomllib=tomllib) -> str | None:
     return value if value in ("text", "json") else None
 
 
+def _absent_setting_hint(canonical: str) -> str | None:
+    """Hint for a setting other tools have, at either level.
+
+    force/overwrite/watch/jobs/optimize/subset/config_file/
+    upem/family/name/in_place/references drew the bare
+    allowed-list text at both top level and in [modify],
+    although the CLI side names the absence for the flag
+    spellings (compiler146).  Shared so the two tables
+    cannot drift; acceptance is unchanged.
+    """
+    return {
+        "force": "there is no force setting -- the "
+                 "output file is always replaced",
+        "overwrite": "there is no overwrite setting -- "
+                     "the output file is always replaced",
+        "watch": "there is no watch setting -- rerun "
+                 "to recompile",
+        "jobs": "there is no jobs setting -- runs are "
+                "single-process",
+        "optimize": "there is no optimize setting",
+        "optimise": "there is no optimise setting",
+        "subset": "there is no subset setting -- target "
+                  "glyphs are [[modify.glyphs]] entries",
+        "config_file": "the config file itself is "
+                       "chosen with --config PATH, not "
+                       "a key inside it",
+        "upem": "there is no UPEM setting -- the "
+                "Standalone unitsPerEm is fixed at 2048",
+        "units_per_em": "there is no units-per-em "
+                        "setting -- the Standalone "
+                        "unitsPerEm is fixed at 2048",
+        "family": "there is no family setting",
+        "name": "there is no name setting",
+        "in_place": "there is no in-place setting -- "
+                    "the input font and source are "
+                    "never overwritten; give the output "
+                    "path with the output key",
+        "references": "--list-references is a CLI flag, "
+                      "not a config key",
+    }.get(canonical)
+
+
 def load(path: Path, _tomllib=tomllib) -> dict:
     """Parse+validate config; return {'top': {...}, 'modify': {...}}.
 
@@ -1125,6 +1195,34 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "font, in [modify]) or "
                               "'outline_font' (Standalone "
                               "outline borrowing, top level)")
+        absent = _absent_setting_hint(canonical)
+        if absent:
+            raise _fail(path, f"unknown key '{key}'; {absent}")
+        if canonical == "no_write":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "validate-only setting is "
+                              "'check' (it writes no "
+                              "output file)")
+        if canonical in ("keep", "append"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "mode belongs in the "
+                              "[modify] table as "
+                              'mode = "keep-append"')
+        if canonical == "replace":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "mode belongs in the "
+                              "[modify] table as "
+                              'mode = "replace"')
+        if canonical == "standalone" and \
+                not isinstance(raw[key], dict):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "profile setting is "
+                              'profile = "standalone"')
+        if canonical == "text" and \
+                not isinstance(raw[key], dict):
+            raise _fail(path, f"unknown key '{key}'; for "
+                              "text diagnostics write "
+                              'format = "text"')
         if canonical in _MODIFY_KEYS:
             raise _fail(path, f"unknown key '{key}'; it belongs in "
                               f"the [modify] table as "
@@ -1278,6 +1376,25 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"--{flag} is a CLI flag, not "
                                   "a config key")
+            absent = _absent_setting_hint(canonical)
+            if absent:
+                raise _fail(path,
+                            f"unknown key 'modify.{key}'; "
+                            f"{absent}")
+            if canonical == "no_write":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the validate-only "
+                                  "setting is 'check' at "
+                                  "top level (before the "
+                                  "[modify] header)")
+            if canonical in ("keep", "append"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the mode key is "
+                                  'mode = "keep-append"')
+            if canonical == "replace":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the mode key is "
+                                  'mode = "replace"')
             if canonical in _TOP_KEYS - {"output"}:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"'{canonical}' is a top-level "

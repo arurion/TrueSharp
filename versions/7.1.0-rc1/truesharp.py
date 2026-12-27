@@ -1425,9 +1425,17 @@ def _caret_line(text: str, col: int) -> str:
     (compiler131 real-use).  ASCII lines render byte-for-byte
     as before; the JSON line/column fields are unchanged.
     """
+    prefix = text[:max(col - 1, 0)]
+    if prefix.isascii() and "\t" not in prefix:
+        # No tab to expand and no combining/wide character
+        # in ASCII, so every character is one cell -- the
+        # per-character unicodedata walk below, at C speed
+        # for the long ASCII line a minified source gives
+        # (compiler146).  Result is identical.
+        return " " * (2 + len(prefix)) + "^"
     import unicodedata
     width = 2  # the two-space indent of the source line
-    for ch in text[:max(col - 1, 0)]:
+    for ch in prefix:
         if ch == "\t":
             width += 8 - (width % 8)
         elif unicodedata.combining(ch):
@@ -1968,6 +1976,16 @@ def _similar_path_hint(path_text: str) -> str:
         if name in entries or len(entries) > 50000:
             return ""
         import difflib
+        # Length prefilter (compiler146): a ratio of 0.8
+        # needs real_quick_ratio 2*min/(len sum) >= 0.8,
+        # i.e. the entry length within [2/3, 3/2] of the
+        # name's; entries outside cannot reach the cutoff
+        # and need no SequenceMatcher in a large directory.
+        # Order and result are unchanged.
+        size = len(name)
+        entries = [entry for entry in entries
+                   if (2 * size + 2) // 3 <= len(entry)
+                   <= (3 * size) // 2]
         close = difflib.get_close_matches(name, entries, n=1,
                                           cutoff=0.8)
         if not close:
@@ -2211,10 +2229,19 @@ def _selector_band(text: str):
             hint = (f"; write {int(stripped, 2)} in decimal")
         elif re.fullmatch(r"[+-]?0[oO][0-7]+", stripped):
             hint = (f"; write {int(stripped, 8)} in decimal")
-        elif re.fullmatch(r"[+-]?\d+\s*(?:px|funits?|units?)",
+        elif re.fullmatch(r"[+-]?\d+\s*(?:px|pt|funits?|units?)",
                           stripped, re.IGNORECASE):
+            # pt joins px/funits/units, as the config side
+            # already names it (compiler146).
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
+        elif re.fullmatch(r"[+-]?\d+\s*em", stripped,
+                          re.IGNORECASE):
+            # An em is not a funit count (at UPEM 2048 it
+            # is 2048 of them), so name the unit instead
+            # of suggesting the number (compiler146).
+            hint = ("; it is a count of funits, not em -- "
+                    "give an integer or 'none'")
         elif re.fullmatch(r"[+-]?\d+%", stripped):
             # A percentage of what is unknowable, so name
             # the unit instead of suggesting the number
@@ -2456,6 +2483,17 @@ class _Parser(argparse.ArgumentParser):
                         "--auto-remove-referencing-glyphs "
                         "opts in to removing referencing "
                         "glyph instructions)")
+        elif message.startswith(
+                "ambiguous option: --outline "):
+            # --outline is the natural abbreviation for
+            # both outline inputs; the candidate list alone
+            # does not say which takes JSON and which a
+            # font (compiler146).
+            message += (" (write the full option; "
+                        "--outline-json takes canonical "
+                        "outline JSON, --outline-font "
+                        "borrows outlines from a UPEM-2048 "
+                        "TrueType font)")
         m = re.search(r"unrecognized arguments: (--[A-Za-z0-9_-]+)",
                       message)
         if m:
@@ -2686,6 +2724,55 @@ class _Parser(argparse.ArgumentParser):
                 "--timeout": "there is no timeout option; "
                              "runs are single-process and "
                              "not time-limited",
+                # compiler146: optimization/subsetting and
+                # naming options other font tools have
+                # (bare text), --output-font/--no-write
+                # (mis-suggested as --input-font /
+                # --no-quiet), mode values as flags (as
+                # profile names were in compiler145), and
+                # the UPEM/family spellings.
+                "--optimize": "there is no --optimize "
+                              "option",
+                "--optimise": "there is no --optimise "
+                              "option",
+                "--subset": "there is no --subset option; "
+                            "target glyphs are "
+                            "[[modify.glyphs]] entries in "
+                            "the config file (Modify)",
+                "--output-font": "the output option is "
+                                 "-o/--output",
+                "--text": "for text diagnostics write "
+                          "--format text (--format json "
+                          "is the machine-readable form)",
+                "--no-write": "the validate-only flag is "
+                              "--check (it writes no "
+                              "output file)",
+                "--emit": "the output option is "
+                          "-o/--output",
+                "--in-place": "there is no in-place flag; "
+                              "the input font and source "
+                              "are never overwritten -- "
+                              "give the output path with "
+                              "-o/--output",
+                "--keep": "the mode option is --mode "
+                          "keep-append (per-component "
+                          "keep modes are "
+                          "[modify.components] entries "
+                          "in the config file)",
+                "--append": "the mode option is --mode "
+                            "keep-append",
+                "--replace": "the mode option is --mode "
+                             "replace",
+                "--upem": "there is no UPEM option; the "
+                          "Standalone unitsPerEm is "
+                          "fixed at 2048",
+                "--units-per-em": "there is no "
+                                  "units-per-em option; "
+                                  "the Standalone "
+                                  "unitsPerEm is fixed "
+                                  "at 2048",
+                "--family": "there is no family option",
+                "--name": "there is no name option",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -2766,6 +2853,18 @@ class _Parser(argparse.ArgumentParser):
                     # keep-append; edit distance reached
                     # neither choice.
                     ("--mode", "merge"): "keep-append",
+                    # compiler146: a new/existing font is
+                    # the profile distinction itself, and
+                    # pretty JSON is the json format (one
+                    # indented object); edit distance
+                    # reached none of these.
+                    ("--profile", "new-font"): "standalone",
+                    ("--profile", "from-scratch"):
+                        "standalone",
+                    ("--profile", "existing"): "modify",
+                    ("--profile", "existing-font"):
+                        "modify",
+                    ("--format", "pretty-json"): "json",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -2795,6 +2894,17 @@ class _Parser(argparse.ArgumentParser):
                                 "prints one JSON object, "
                                 "--format text is the "
                                 "human-readable form)")
+                elif arg_m and arg_m.group(1) == "--format" \
+                        and norm == "pretty":
+                    # 'pretty' alone is ambiguous between
+                    # pretty text and pretty JSON, so name
+                    # both instead of guessing
+                    # (compiler146).
+                    message += (" (there is no pretty "
+                                "format; --format text is "
+                                "the human-readable form, "
+                                "--format json prints one "
+                                "indented JSON object)")
                 elif suggestion is not None \
                         and suggestion != value:
                     message += f" (did you mean '{suggestion}'?)"
@@ -2844,6 +2954,13 @@ class _Parser(argparse.ArgumentParser):
                         "-n": "there is no -n; the "
                               "validate-only flag is --check",
                         "-?": "the help flag is -h/--help",
+                        # compiler146: -l drew the bare
+                        # text; listing is the
+                        # references listing.
+                        "-l": "there is no -l; "
+                              "--list-references lists "
+                              "orphan references "
+                              "(Modify, writes no output)",
                     }.get(m.group(1))
                     if synonym:
                         message += f" ({synonym})"

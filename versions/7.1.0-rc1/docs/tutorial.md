@@ -964,6 +964,79 @@ python3 truesharp.py examples/currency-symbols.tsharp \
   実シェーパでの金額表記・右から左への横書きでの配置・
   フォールバックと、ラスタライザでの見え方は未検証です。
 
+### 2.20 キリル文字: ASCII 名は入らず字面だけ `cyrillic-letters.tsharp`
+
+キリル文字は名前選びがギリシャ文字や通貨記号と逆向きの
+罠です。
+[`examples/cyrillic-letters.tsharp`](../examples/cyrillic-letters.tsharp)
+は字面の `А`／`Б`／`В`／`Г`／`Д`／`Ё`／`Ж` を輪郭
+（[`examples/outline-cyrillic.json`](../examples/outline-cyrillic.json)）と
+送り幅（`Б` 1150、他1100／1050、`space` 512）で宣言
+します。`Д` の脚は y = −200 まで届き、`Ё` の点は
+y = 1550〜1750 に分離しています。
+
+```sh
+python3 truesharp.py examples/cyrillic-letters.tsharp \
+  --outline-json examples/outline-cyrillic.json \
+  -o cyrillic-letters.ttf
+```
+
+- 入る ASCII 名はありません（実測）。`Acy`／`Becy` 等の
+  AGL 形、`A-cy` 等のハイフン形、旧 `afii10017`〜
+  `afii10023`、`uni0410`／`u0410`／`cyrA` は全て cmap に
+  入らない死にグリフです。字面の7文字は U+0410／U+0411／
+  U+0412／U+0413／U+0414／U+0401／U+0416 へ入り
+  （cmap は Format 4／12 とも8件、読み戻し実測）、post 名は
+  `uni0410` 等になります。`glyph("uni0410")` と字面 `А`
+  の両宣言は post 名衝突で `TH050`、死に名前 `Acy` は
+  `А` と共存します（実測）。
+- 同形字は別グリフです。ラテン `A B C E H K M O P T X` と
+  キリル `А В С Е Н К М О Р Т Х` の11組、ラテン
+  `a c e o p x y` とキリル `а с е о р х у` の7組は警告なしで
+  共存し、それぞれ自分のコードポイントへ入ります
+  （実測）。混入してもビルドは警告しません。同じ字面の
+  二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。ロシア語大文字全て、
+  ウクライナ語・セルビア語・マケドニア語の文字、改革前
+  文字（`Ѣ`／`Ѳ`／`Ѵ` 等）、キリル結合記号
+  U+0483〜U+0489 は `uni04xx` の post 名で入ります
+  （実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測ではキリル
+  `А` 単独でどちらも0、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001 です
+  （実測）。範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `Б`（lsb／rsb 200／250）だけ送り幅が1150から1100へ
+  落ちます（実測）。`Б` の送り幅4096は `TH202`、650は
+  `TH201`＋`TH202` で生成はされます（実測）。
+- アンカーは形で選びます。`Baseline` は脚が y = −200 まで
+  届く `Д` を含む7種全てで受け付けられ、7種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます
+  （実測）。`CapHeight` は点の上端1750が `head.yMax` の
+  `Ё` だけ可ですが、アンカーは本体（上端1400）でなく
+  分音符の点で、`Contour[0].Extremes.Top` の代替可です。
+  頂点1450の `А` と上端1400の他は `TH004` で、
+  `sCapHeight` は0のままです。`XHeight`／`Descender` は
+  7種全て `TH004` です。`HorizontalBar.Middle` は
+  `Б`／`Ё`／`Ж` で可、`А` は `TH004`、`В`／`Г`／`Д` は
+  `TH068`、`VerticalPair.Leftmost` は `Г`／`Д`／`Ж` で
+  可、`А` は `TH004`、`Б`／`В`／`Ё` は `TH067` です
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni0410', 'uni0411', 'uni0412', 'uni0413', 'uni0414', 'uni0401', 'uni0416', 'space']`、
+  `hmtx` は (1100, 150)／(1150, 200)／(1050, 200)／
+  (1100, 200)／(1100, 100)／(1050, 200)／(1100, 100)／
+  (512, 0)、命令長はグリフ順に26／26／38／14／26／38／
+  14バイト、`head` 矩形 (100, −200, 1000, 1750)、
+  `hhea` ascent／descent 1750／−200、
+  `advanceWidthMax` 1150（`Б` 由来）、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでのロシア語・ウクライナ語の組版・
+  フォールバック・同形字の扱いと、ラスタライザでの
+  見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

@@ -1,0 +1,205 @@
+// Cyrillic letters: А / Б / В / Г / Д / Ё / Ж (literal
+// glyph names) plus space.
+//   python3 truesharp.py examples/cyrillic-letters.tsharp \
+//     --outline-json examples/outline-cyrillic.json \
+//     -o cyrillic-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Cyrillic forms.  А is a triangle (apex y = 1450) with a
+// counter contour, Б a top-bar form with a counter, В a
+// stem with two counters, Г a top bar on a left stem, Д a
+// trapezoid body (top y = 1400) whose two feet reach
+// y = -200, Ё an E-like body (top y = 1400) with two
+// separate dot contours at y = 1550..1750, and Ж a centre
+// stem with four diagonal arms.  Advances are А 1100,
+// Б 1150 (lsb/rsb 200/250, deliberately asymmetric),
+// В 1050, Г 1100, Д 1100, Ё 1050, Ж 1100, space 512.
+// The names are the trap here, in the opposite direction
+// from the Greek and currency examples: there is no
+// binding ASCII name at all in what was measured.  The
+// AGL-style names Acy / Becy / Vecy / Gecy / Decy /
+// Zhecy / Iocy and their lowercase forms, the hyphenated
+// A-cy / Be-cy / Ve-cy / Ghe-cy / De-cy / Zhe-cy / Io-cy,
+// the legacy afii10017..afii10023 names, and uni0410 /
+// uni0411 / u0410 / cyrA / CyrillicA all compile
+// warning-free as dead glyphs with an empty cmap
+// (measured).  Only the literal characters bind:
+// А Б В Г Д Ё Ж bind U+0410 / U+0411 / U+0412 / U+0413 /
+// U+0414 / U+0401 / U+0416 and read back with post names
+// uni0410 / uni0411 / uni0412 / uni0413 / uni0414 /
+// uni0401 / uni0416 (measured) -- so uni0410 is what the
+// literal А becomes, not a name you can declare to get
+// there; declaring glyph("uni0410") next to the literal
+// А stops with TH050 (duplicate declaration), because
+// both want the post name uni0410 (measured), while the
+// dead name Acy coexists next to А warning-free
+// (measured).  Suffixed literal names А.alt / Б.small
+// also bind nothing, read back as _0410.alt /
+// _0411.small, and А.alt coexists next to А (measured).
+// Lookalikes are different glyphs.  Latin A B C E H K M
+// O P T X next to Cyrillic А В С Е Н К М О Р Т Х (11
+// pairs) and Latin a c e o p x y next to а с е о р х у
+// (7 pairs) all coexist warning-free, each binding its
+// own codepoint (measured): copying a Latin letter into
+// a Cyrillic word silently produces the Latin codepoint,
+// and nothing in the build warns about it.  Declaring
+// the same literal twice stops with TH050 (measured).
+// The rest of the block binds the same literal way:
+// the full Russian uppercase and a lowercase sample,
+// Ukrainian / Serbian / Macedonian letters (Ґ Є І Ї Ў Џ
+// Ђ Ѓ Ѕ Ј Љ Њ Ћ Ќ and lowercase), pre-reform letters
+// (Ѣ Ѳ Ѵ ѣ ѳ ѵ Ҁ ҁ) and Cyrillic combining marks
+// (U+0483..U+0489) all bind with uni04xx post names
+// (measured).
+// OS/2 ulUnicodeRange reads back 0x00000001 / 0 / 0 / 0
+// and ulCodePageRange 0 / 0.  Isolated: Cyrillic А alone
+// gives 0 / 0 for both, space alone gives range bit 0x1
+// with codepage 0, and Latin A alone gives 0x1 with
+// codepage 0x20000001 (all measured), so the single
+// range bit here comes from space, not from the
+// Cyrillic letters, and no Cyrillic codepage bit is set.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except Б, which drops
+// 1150 -> 1100 because its rsb 250 is not the mirror of
+// its lsb 200 (measured).  Б at advance 4096 still
+// builds with warning TH202, at advance 650 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on all seven, including Д whose
+// feet reach y = -200 (its body has edges at y = 0), and
+// can replace Contour[0].Extremes.Bottom on all seven
+// (measured).  CapHeight is accepted only on Ё, whose
+// dot tops y = 1750 are the font head.yMax the dots
+// raise -- the anchor is the diaeresis, not the letter
+// body at y = 1400 -- and it can replace
+// Contour[0].Extremes.Top there; А (apex 1450) and the
+// 1400-topped rest are TH004, and OS/2 sCapHeight stays
+// 0 either way (all measured).  XHeight and Descender
+// are TH004 on all seven, including Д below the
+// baseline (measured).  HorizontalBar.Middle is accepted
+// on Б / Ё / Ж (replacing Extremes.Bottom on all three)
+// but TH004 on А and TH068 on В / Г / Д (measured).
+// VerticalPair.Leftmost is accepted on Г / Д / Ж
+// (replacing Extremes.Left on all three) but TH004 on
+// А and TH067 on Б / В / Ё (measured).  This example
+// anchors every contour with Extremes Left / Bottom /
+// Top so all seven are treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni0410', 'uni0411', 'uni0412', 'uni0413',
+// 'uni0414', 'uni0401', 'uni0416', 'space'], cmap
+// Format 4 and 12 both bind U+0020, U+0401, U+0410,
+// U+0411, U+0412, U+0413, U+0414 and U+0416 (8 entries),
+// bboxes А (150, 0, 950, 1450), Б (200, 0, 900, 1400),
+// В (200, 0, 850, 1400), Г (200, 0, 900, 1400),
+// Д (100, -200, 1000, 1400), Ё (200, 0, 850, 1750),
+// Ж (100, 0, 1000, 1400), instruction lengths 26 / 26 /
+// 38 / 14 / 26 / 38 / 14 bytes in glyph order, hmtx
+// (1100, 150) / (1150, 200) / (1050, 200) / (1100, 200) /
+// (1100, 100) / (1050, 200) / (1100, 100) / space
+// (512, 0), head bbox (100, -200, 1000, 1750) -- yMin
+// from the Д feet, yMax from the Ё dots, xMax from
+// Д / Ж -- hhea ascent/descent 1750/-200 and
+// advanceWidthMax 1150 (Б, above .notdef at 1024),
+// OS/2 sTypoAscender/Descender 1750/-200,
+// usWinAscent/usWinDescent 1750/200, sxHeight and
+// sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1628 bytes).
+// Shaping in a real text engine (Russian / Ukrainian
+// text layout, fallback, homoglyph handling) and
+// rendering in a rasterizer were not verified.
+metrics("А") {
+  advance = 1100.funits;
+  lsb = 150.funits;
+  rsb = 150.funits;
+}
+metrics("Б") {
+  advance = 1150.funits;
+  lsb = 200.funits;
+  rsb = 250.funits;
+}
+metrics("В") {
+  advance = 1050.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Г") {
+  advance = 1100.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Д") {
+  advance = 1100.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("Ё") {
+  advance = 1050.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ж") {
+  advance = 1100.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("А") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Б") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("В") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+  Contour[2].Extremes.Left.AlignToGrid();
+  Contour[2].Extremes.Bottom.AlignToGrid();
+  Contour[2].Extremes.Top.AlignToGrid();
+}
+glyph("Г") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("Д") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Ё") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+  Contour[2].Extremes.Left.AlignToGrid();
+  Contour[2].Extremes.Bottom.AlignToGrid();
+  Contour[2].Extremes.Top.AlignToGrid();
+}
+glyph("Ж") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

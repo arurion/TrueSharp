@@ -40,6 +40,7 @@ include examples/greek-letters.tsharp examples/outline-greek.json
 include examples/math-operators.tsharp examples/outline-math.json
 include examples/brackets.tsharp examples/outline-brackets.json
 include examples/currency-symbols.tsharp examples/outline-currency.json
+include examples/cyrillic-letters.tsharp examples/outline-cyrillic.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

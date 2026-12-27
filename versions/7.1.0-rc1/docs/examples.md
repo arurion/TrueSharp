@@ -62,6 +62,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-brackets.json`](../examples/outline-brackets.json) | 輪郭 JSON | `brackets.tsharp` の実演輪郭（括弧6種／`space`） |
 | [`../examples/currency-symbols.tsharp`](../examples/currency-symbols.tsharp) | Standalone ソース | 通貨記号の名前バインド（`pound`／`euro` は死に名前、`sterling`／`Euro` が正解） |
 | [`../examples/outline-currency.json`](../examples/outline-currency.json) | 輪郭 JSON | `currency-symbols.tsharp` の実演輪郭（通貨6種／`space`） |
+| [`../examples/cyrillic-letters.tsharp`](../examples/cyrillic-letters.tsharp) | Standalone ソース | キリル文字の字面バインド（ASCII名は死に名前）とラテン同形字の共存 |
+| [`../examples/outline-cyrillic.json`](../examples/outline-cyrillic.json) | 輪郭 JSON | `cyrillic-letters.tsharp` の実演輪郭（キリル7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1293,6 +1295,113 @@ GDEF／COLR／CPAL テーブルはありません。全体
 チェックサムは `0xB1B0AFBA`（1496バイト）です。
 実シェーパでの金額表記・右から左への横書きでの配置・
 フォールバックと、ラスタライザでの描画は未検証です。
+
+## cyrillic-letters.tsharp と outline-cyrillic.json
+
+```sh
+python3 truesharp.py examples/cyrillic-letters.tsharp \
+  --outline-json examples/outline-cyrillic.json \
+  -o cyrillic-letters.ttf
+```
+
+キリル文字 `А`／`Б`／`В`／`Г`／`Д`／`Ё`／`Ж`（字面名）の
+例です。輪郭は実演用多角形です。`А` は頂点 y = 1450 の
+三角形＋カウンター、`Б` は上辺バー＋カウンター、`В` は
+カウンター2つの縦棒、`Г` は上辺バーと左縦棒、`Д` は
+y = −200 まで届く脚2本付きの台形、`Ё` は上端1400の
+本体に y = 1550〜1750 の点2つが分離した形、`Ж` は中央の
+縦棒と斜めの腕4本です。送り幅は `Б` の1150
+（lsb／rsb 200／250 と意図的に非対称）を除き
+1100／1050、`space` 512 です。
+
+- **入る ASCII 名がありません。** ギリシャ文字や通貨記号と
+  逆向きの罠で、`Acy`／`Becy`／`Vecy`／`Gecy`／`Decy`／
+  `Zhecy`／`Iocy` と小文字形、ハイフン形 `A-cy`／`Be-cy`／
+  `Ve-cy`／`Ghe-cy`／`De-cy`／`Zhe-cy`／`Io-cy`、旧
+  `afii10017`〜`afii10023`、`uni0410`／`uni0411`／
+  `u0410`／`cyrA`／`CyrillicA` は全て cmap に入らない
+  死にグリフです（実測）。入るのは字面だけで、
+  `А`／`Б`／`В`／`Г`／`Д`／`Ё`／`Ж` が U+0410／U+0411／
+  U+0412／U+0413／U+0414／U+0401／U+0416 へバインドされ、
+  post 名は `uni0410`／`uni0411`／`uni0412`／`uni0413`／
+  `uni0414`／`uni0401`／`uni0416` になります（読み戻し
+  実測）。つまり `uni0410` は字面 `А` の行き先であって
+  宣言して届く名前ではなく、`glyph("uni0410")` と字面
+  `А` の両宣言は post 名の衝突で `TH050` です（実測）。
+  死に名前 `Acy` は字面 `А` の隣に警告なしで共存します
+  （実測）。接尾辞付き字面 `А.alt`／`Б.small` も入らず
+  post 名は `_0410.alt`／`_0411.small` で、`А.alt` は
+  `А` と共存します（実測）。
+- **同形字は別グリフです。** ラテン `A B C E H K M O P T X`
+  とキリル `А В С Е Н К М О Р Т Х` の11組、ラテン
+  `a c e o p x y` とキリル `а с е о р х у` の7組は全て
+  警告なしで共存し、それぞれ自分のコードポイントへ
+  入ります（実測）。キリル語にラテン文字が混ざっても
+  ビルドは警告しません。同じ字面の二重宣言は `TH050`
+  です（実測）。
+- ブロックの残りも字面で入ります。ロシア語大文字全てと
+  小文字の標本、ウクライナ語・セルビア語・マケドニア語
+  の文字（`Ґ`／`Є`／`І`／`Ї`／`Ў`／`Џ`／`Ђ`／`Ѓ`／
+  `Ѕ`／`Ј`／`Љ`／`Њ`／`Ћ`／`Ќ` と小文字）、改革前文字
+  （`Ѣ`／`Ѳ`／`Ѵ`／`ѣ`／`ѳ`／`ѵ`／`Ҁ`／`ҁ`）、キリル
+  結合記号 U+0483〜U+0489 は全て `uni04xx` の post 名で
+  入ります（実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測ではキリル
+  `А` 単独でどちらも0、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 とコードページ
+  0x20000001 です（実測）。範囲ビットは `space` 由来で、
+  キリルのコードページビットは立ちません。
+- **`metrics` 省略は非対称な `Б` だけずれます。** 全て
+  省略しても警告なしで生成され、他の送り幅は再現され
+  ますが、`Б` は rsb 250 が lsb 200 の鏡像でないため
+  1150から1100へ落ちます（実測）。`Б` の送り幅4096は
+  `TH202`、650は `TH201`＋`TH202` でどちらも生成され
+  ます（実測）。
+- アンカーは文字体系でなく形に合わせます。`Baseline` は
+  脚が y = −200 まで届く `Д` を含む7種全てで受け付け
+  られ（`Д` の本体には y = 0 の辺があります）、7種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます
+  （実測）。`CapHeight` は点の上端1750が `head.yMax` に
+  なる `Ё` だけ受け付けますが、そのアンカーは上端1400の
+  本体でなく分音符の点です。`Ё` では
+  `Contour[0].Extremes.Top` の代替可で、頂点1450の `А`
+  と上端1400の他は `TH004`、それでも `OS/2` の
+  `sCapHeight` は0のままです（実測）。`XHeight` と
+  `Descender` はベースライン下へ出る `Д` を含む7種全てで
+  `TH004` です（実測）。`HorizontalBar.Middle` は
+  `Б`／`Ё`／`Ж` で受け付けられ（3種とも
+  `Contour[0].Extremes.Bottom` の代替可）、`А` は
+  `TH004`、`В`／`Г`／`Д` は `TH068` です（実測）。
+  `VerticalPair.Leftmost` は `Г`／`Д`／`Ж` で受け付け
+  られ（3種とも `Contour[0].Extremes.Left` の代替可）、
+  `А` は `TH004`、`Б`／`В`／`Ё` は `TH067` です
+  （実測）。例では扱いを揃えるため全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0410', 'uni0411', 'uni0412', 'uni0413', 'uni0414', 'uni0401', 'uni0416', 'space']`、
+cmap は Format 4／12 とも U+0020／U+0401／U+0410／
+U+0411／U+0412／U+0413／U+0414／U+0416 の8件、外接矩形は
+`А` (150, 0, 950, 1450)、`Б` (200, 0, 900, 1400)、
+`В` (200, 0, 850, 1400)、`Г` (200, 0, 900, 1400)、
+`Д` (100, −200, 1000, 1400)、`Ё` (200, 0, 850, 1750)、
+`Ж` (100, 0, 1000, 1400)、命令長はグリフ順に
+26／26／38／14／26／38／14バイト、`hmtx` は
+(1100, 150)／(1150, 200)／(1050, 200)／(1100, 200)／
+(1100, 100)／(1050, 200)／(1100, 100)／`space` (512, 0)
+です。`head` 矩形は (100, −200, 1000, 1750)（yMin は
+`Д` の脚、yMax は `Ё` の点、xMax は `Д`／`Ж` 由来）、
+`hhea` の ascent／descent 1750／−200、
+`advanceWidthMax` 1150（`.notdef` の1024ではなく `Б`
+由来）、`OS/2` の `sTypoAscender`／`sTypoDescender`
+1750／−200、`usWinAscent`／`usWinDescent` 1750／200で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1628バイト）です。
+実シェーパでのロシア語・ウクライナ語の組版・
+フォールバック・同形字の扱いと、ラスタライザでの描画は
+未検証です。
 
 ## truesharp.toml.example
 

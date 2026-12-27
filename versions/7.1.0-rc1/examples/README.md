@@ -54,4 +54,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-brackets.json` | `brackets.tsharp` 用の輪郭 JSON（括弧6種／`space`） |
 | `currency-symbols.tsharp` | 通貨記号: `pound`／`euro` は入らず `sterling`／`Euro` が正解という名前の罠 |
 | `outline-currency.json` | `currency-symbols.tsharp` 用の輪郭 JSON（通貨6種／`space`） |
+| `cyrillic-letters.tsharp` | キリル文字: ASCII名（`Acy`／`afii10017`／`uni0410`）は入らず字面だけが入る＋ラテン同形字 |
+| `outline-cyrillic.json` | `cyrillic-letters.tsharp` 用の輪郭 JSON（キリル7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |
