@@ -647,6 +647,57 @@ python3 truesharp.py examples/astral-plane.tsharp \
   無く単色輪郭です。実シェーパでのフォールバックと
   ラスタライザでの見え方は未検証です。
 
+### 2.15 矢印: AGL 名で入る4方向 `arrows.tsharp`
+
+矢印は AGL 名のまま宣言できます。
+[`examples/arrows.tsharp`](../examples/arrows.tsharp)
+は `arrowleft`（← U+2190）／`arrowright`（→ U+2192）／
+`arrowup`（↑ U+2191）／`arrowdown`（↓ U+2193）を、
+輪郭（[`examples/outline-arrows.json`](../examples/outline-arrows.json)）
+と共通の送り幅1800で宣言します。水平対はインク
+x = 200〜1600、y = 350〜1250、垂直対は
+x = 350〜1450、y = 100〜1500 です。
+
+```sh
+python3 truesharp.py examples/arrows.tsharp \
+  --outline-json examples/outline-arrows.json \
+  -o arrows.ttf
+```
+
+- cmap Format 4／12 の両方が U+0020 と
+  U+2190〜U+2193 を持ちます（読み戻し実測）。字面の
+  文字でもバインドされ post 名は `uni2190` 等に
+  なりますが、字面と AGL 名の両宣言は重複マッピング
+  で `TH040` です（実測）。`uni2190`／`leftarrow`／
+  `rightarrow`／`arrow-left` は警告なしで生成されても
+  cmap に入らず、`uni2190` は `arrowleft` の隣で
+  死にグリフとして共存します（実測）。斜め矢印の
+  名前 `arrowne` 等も入らないため、斜め・二重矢印は
+  字面で書いてください（`arrowboth`／`arrowupdn`／
+  `arrowdblleft` は名前で入ります。いずれも実測）。
+  `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0で
+  矢印ブロックのビットは立ちません（実測）。
+- 共通送り幅も向きも強制されません。`arrowright` の
+  送り幅4096は `TH202`、1200は `TH201`＋`TH202` で
+  どちらも生成され、左右の輪郭の入れ替えは警告なし
+  で通ります（実測）。`metrics` を全て省略しても
+  1800×4／512 になりますが、対称ベアリングの偶然で、
+  インクを100 funits ずらすと既定は2000になります
+  （実測）。
+- アンカーは軸に合わせてください。水平対では
+  `Baseline`／`CapHeight`／`VerticalPair` が `TH004`
+  で軸は `HorizontalBar.Middle`、垂直対では
+  `HorizontalBar`／`Baseline`／`CapHeight` が `TH004`
+  で軸は `VerticalPair.Leftmost` です（実測）。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'space']`、
+  `hmtx` は (1800, 200)／(1800, 200)／(1800, 350)／
+  (1800, 350)／(512, 0)、命令長は各29バイト、`head`
+  矩形 (100, 0, 1600, 1500)、`hhea` ascent／descent
+  1500／0、出力に GSUB／GPOS／GDEF／COLR／CPAL は
+  ありません。実シェーパでのフォールバック・RTL
+  文脈での鏡像化とラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

@@ -550,6 +550,52 @@ U+2009／U+200B、全件 `"contours": []` の輪郭は
   フォールバック（Format 12 非対応環境の挙動等）と
   ラスタライザでの描画は未検証です。
 
+### 矢印（←→↑↓）で詰まる
+
+実例は [`../examples/arrows.tsharp`](../examples/arrows.tsharp)
+（`arrowleft` U+2190、`arrowright` U+2192、`arrowup`
+U+2191、`arrowdown` U+2193。輪郭は
+[`../examples/outline-arrows.json`](../examples/outline-arrows.json)）で、
+次を実測しています。
+
+- **`arrowleft` 等の AGL 名がそのまま入ります。**
+  cmap Format 4／12 の両方へバインドされます。字面の
+  文字でも入ります（post 名は `uni2190` 等）が、字面と
+  AGL 名を同じ矢印で両宣言すると重複マッピングで
+  `TH040` です。宣言の綴り違いの重複である `TH050`
+  とは別コードです。
+- **似た名前は死にグリフです。** `uni2190`、TeX 風の
+  `leftarrow`／`rightarrow`、`arrow-left` は警告なしで
+  生成されても cmap に入りません。`uni2190` を
+  `arrowleft` の隣に置いても警告なしで共存するので、
+  入っていないことに気づきにくい形です。斜めの
+  `arrowne`／`arrowse`／`arrowsw`／`arrownw` と
+  `dblarrowleft` も入りません。`arrowboth`（U+2194）／
+  `arrowupdn`（U+2195）／`arrowdblleft`（U+21D0）は
+  名前で入り、斜め・二重矢印は字面（U+2196〜U+2199、
+  U+21D0〜U+21D3、U+27F5／U+27F6）なら `uniXXXX` の
+  post 名で入ります。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0で、
+  `space` 由来の Basic Latin ビットだけです。矢印
+  ブロックのビットは立たないため、収録範囲の申告には
+  使えません。
+- **向きと送り幅は校正されません。** 左右の輪郭を
+  入れ替えても警告なしで通ります。送り幅4096は
+  `TH202`、1200は `TH201`＋`TH202` でどちらも生成
+  されます。`metrics` 省略で1800になるのは対称
+  ベアリングの偶然で、インクを100 funits ずらすと
+  既定は2000になります。字幅は明示してください。
+- アンカーは軸で選びます。水平対（y = 350〜1250）
+  では `Baseline`／`CapHeight`／`VerticalPair` が
+  `TH004` で `HorizontalBar.Middle` が軸、垂直対では
+  `HorizontalBar`／`Baseline`／`CapHeight` が `TH004`
+  で `VerticalPair.Leftmost` が軸です。残りは
+  `Contour[0].Extremes.*` で拘束してください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでのフォールバック（本文
+  フォントに無い矢印の補完、RTL 文脈での鏡像化等）と
+  ラスタライザでの描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

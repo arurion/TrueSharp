@@ -111,6 +111,14 @@ def _field_detail(got: set, required: set) -> str:
         exact = [name for name in required
                  if name.lower().replace("_", "").replace("-", "")
                  == norm]
+        # Exporter field names for the same thing (compiler141):
+        # upem for unitsPerEm, points/paths for contours.
+        alias = {"upem": "unitsPerEm", "points": "contours",
+                 "outline": "contours", "outlines": "contours",
+                 "paths": "contours"}.get(
+                     key.lower().replace("_", ""))
+        if alias in required:
+            exact = [alias]
         close = exact[:1] if len(exact) == 1 else \
             difflib.get_close_matches(key, sorted(required), n=1)
         hint = f" (did you mean {close[0]!r}?)" if close else ""
@@ -245,6 +253,12 @@ def _vertex_detail(p: dict) -> str | None:
             if re.fullmatch(r"[+-]?\d+\.\d+", text):
                 # "10.5": fractional, not rounded to a
                 # suggested integer (compiler140).
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; coordinates are whole "
+                        "funits and are not rounded silently")
+            if re.fullmatch(r"[+-]?\d+,\d{1,2}", text):
+                # "10,5": a comma decimal separator, not a
+                # thousands separator (compiler141).
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; coordinates are whole "
                         "funits and are not rounded silently")
@@ -508,6 +522,36 @@ def _is_printable_text(data: bytes) -> bool:
         c.isprintable() or c in " \t\r\n" for c in text)
 
 
+def _wrong_file_kind(head: bytes) -> str | None:
+    """Kind name for a recognizable non-outline file, else None.
+
+    PNG/PDF/ZIP/UTF-16 were named in compiler140; the other
+    image/archive/executable picks still drew a bare decode
+    or position error (compiler141).  An alphabetic magic
+    can start a text line, so it only counts when the next
+    byte cannot continue one.
+    """
+    def _magic(magic: bytes) -> bool:
+        if not head.startswith(magic):
+            return False
+        nxt = head[len(magic):len(magic) + 1]
+        return not (nxt.isalnum() or nxt in b"_ \t=")
+    for magic, kind in (
+            (b"\xff\xd8\xff", "a JPEG image"),
+            (b"GIF87a", "a GIF image"),
+            (b"GIF89a", "a GIF image"),
+            (b"\x1f\x8b", "a gzip archive"),
+            (b"7z\xbc\xaf\x27\x1c", "a 7z archive"),
+            (b"Rar!", "a RAR archive"),
+            (b"\x7fELF", "an ELF executable"),
+            (b"MZ", "a Windows executable")):
+        if _magic(magic):
+            return kind
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "a WebP image"
+    return None
+
+
 def load_outline_json(path) -> dict:
     """-> {glyph name: [[(x, y, onCurve), ...], ...]}"""
     data = Path(path).read_bytes()
@@ -534,6 +578,12 @@ def load_outline_json(path) -> dict:
     if data.startswith(b"%PDF-"):
         raise OutlineError(
             "TH070", "outline JSON file is a PDF; "
+                     "--outline-json takes canonical JSON "
+                     "(spec 1.1.2)")
+    kind = _wrong_file_kind(data[:16])
+    if kind:
+        raise OutlineError(
+            "TH070", f"outline JSON file is {kind}; "
                      "--outline-json takes canonical JSON "
                      "(spec 1.1.2)")
     # lstrip() copied the whole (possibly multi-MB) file to
@@ -642,12 +692,36 @@ def load_outline_json(path) -> dict:
                      "coordinates there), or hint the font "
                      "in place with Modify Profile "
                      "(--input-font)")
+    # An exporter array form ([{"name": "H", ...}, ...] or
+    # ["H", ...]) names its conversion to the keyed object
+    # (compiler141), with its own first glyph name.
+    glyphs_hint = ("; glyphs is an object keyed by glyph "
+                   'name, e.g. {"H": {"contours": [...]}}')
+    raw_glyphs = top["glyphs"]
+    if isinstance(raw_glyphs, list) \
+            and not isinstance(raw_glyphs, _Obj) \
+            and raw_glyphs:
+        first = raw_glyphs[0]
+        if isinstance(first, _Obj) and any(
+                k == "name" and isinstance(v, str)
+                for k, v in first):
+            name0 = next(v for k, v in first if k == "name")
+            glyphs_hint = (
+                "; glyphs is an object keyed by glyph name, "
+                "not an array of items -- move each item's "
+                f'"name" to its key, e.g. {{"{name0}": '
+                '{"contours": [...]}}')
+        elif isinstance(first, str):
+            glyphs_hint = (
+                "; glyphs is an object keyed by glyph name, "
+                "not an array of names -- each name keys its "
+                f'item, e.g. {{"{first}": '
+                '{"contours": [...]}}')
     glyphs = _obj_dict(
-        top["glyphs"], "glyphs", dup_code="TH072",
-        hint="; glyphs is an object keyed by glyph name, e.g. "
-             '{"H": {"contours": [...]}}'
-             + ("; use {} for no glyph items"
-                if top["glyphs"] is None else ""))
+        raw_glyphs, "glyphs", dup_code="TH072",
+        hint=glyphs_hint
+        + ("; use {} for no glyph items"
+           if raw_glyphs is None else ""))
     out = {}
     obj_type = _Obj
     for name, item in glyphs.items():
@@ -725,6 +799,13 @@ def load_outline_json(path) -> dict:
                          "of contours, got "
                          f"{_typename(raw_contours)}{hint}; a blank "
                          'glyph is "contours":[] (spec 1.1.2(2))')
+        if not raw_contours:
+            # Blank glyph (compiler141): the general loop
+            # below only re-derives [] with its count/range
+            # bookkeeping; a many-blank-glyph file (space
+            # glyphs, unfilled CJK slots) paid it per glyph.
+            out[name] = []
+            continue
         # Single-contour glyph fast path (compiler139): the
         # common many-glyph shape skips the enumerate/points/
         # count bookkeeping below.  Anything the filter drops
@@ -1007,6 +1088,12 @@ def load_outline_font(path, declared) -> dict:
                                     "like UTF-16/32 text; "
                                     "--outline-font takes a "
                                     "TrueType font binary")
+    kind = _wrong_file_kind(sniff[:16])
+    if kind:
+        raise OutlineError("TH070", f"outline font file is "
+                                    f"{kind}; --outline-font "
+                                    "takes a TrueType font "
+                                    "binary")
     if sniff.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"["):
         # Swapped outline inputs, as in load_outline_json.
         raise OutlineError(

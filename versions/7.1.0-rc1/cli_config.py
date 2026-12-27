@@ -286,9 +286,28 @@ def _str(path, where, value, choices=None) -> str:
     if choices is not None and value not in choices:
         norm = value.strip().lower().replace("_", "-")
         if where == "modify.components.gasp" and \
-                norm == "keep-append":
+                norm in ("keep-append", "append"):
             hint = ("; gasp supports only keep/replace "
                     "(no keep-append mode)")
+        elif (where, norm) in (
+                ("profile", "hint"), ("profile", "hinting")):
+            # Hinting an existing font is Modify; edit
+            # distance reaches neither value (compiler141).
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input), "
+                    "synthesizing one is 'standalone'")
+        elif where == "format" and norm in (
+                "human", "plain", "console", "terminal"):
+            hint = "; did you mean 'text'?"
+        elif where == "modify.stab_host_time" and norm in (
+                "allow", "permit"):
+            hint = ("; allowing coexistence by relocating "
+                    "is 'relocate'")
+        elif where == "modify.stab_host_time" and norm in (
+                "deny", "block"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.mode" and norm == "overwrite":
+            hint = "; did you mean 'replace'?"
         elif norm in ("none", "null"):
             # "none" clears a value on the CLI
             # (--selector-band none); in the config the way
@@ -330,7 +349,14 @@ def _bool(path, where, value) -> bool:
             hint = f"; write {'true' if value else 'false'}"
         elif isinstance(value, (int, float)):
             hint = "; there is no numeric truthiness here"
-        elif isinstance(value, (dict, list)):
+        elif isinstance(value, dict):
+            # [check] enabled = true: name the one-line
+            # form instead of the bare type sentence
+            # (compiler141).
+            key = where.rsplit(".", 1)[-1]
+            hint = (f"; write {key} = true or {key} = false "
+                    "on one line, not a table")
+        elif isinstance(value, list):
             hint = "; it takes a single true/false"
         raise _fail(path, f"'{where}' must be a boolean (true/false), "
                           f"got {_typename(value)} "
@@ -707,7 +733,7 @@ def _file_kind_hint(path: Path) -> str:
     Error path only; acceptance and exit 2 are unchanged."""
     try:
         with open(path, "rb") as fh:
-            head = fh.read(8)
+            head = fh.read(16)
     except OSError:
         return ""
     if head.startswith((b"\xff\xfe", b"\xfe\xff",
@@ -723,11 +749,41 @@ def _file_kind_hint(path: Path) -> str:
         return "; this file is a PDF, not a TOML config"
     if head.startswith(b"\x89PNG"):
         return "; this file is a PNG image, not a TOML config"
-    if head[:4] in (b"\x00\x01\x00\x00", b"OTTO", b"ttcf",
-                    b"wOFF", b"wOF2"):
+    # An alphabetic magic can also start a bare TOML key
+    # (true = ..., MZ = ...); only call it a binary when
+    # the next byte cannot continue a key/value line.
+    def _magic(magic: bytes) -> bool:
+        if not head.startswith(magic):
+            return False
+        nxt = head[len(magic):len(magic) + 1]
+        return not (nxt.isalnum() or nxt in b"_ \t=")
+    if head[:4] in (b"\x00\x01\x00\x00", b"OTTO",
+                    b"ttcf", b"wOFF", b"wOF2") or any(
+            _magic(tag) for tag in (b"true", b"typ1")):
         return ("; this file looks like a font binary, not "
                 "a TOML config -- a font goes to "
                 "--input-font/--outline-font")
+    # Further wrong-file picks (compiler141): other image /
+    # archive / executable kinds drew a misleading syntax
+    # hint from their bytes, or a bare decode error.
+    for magic, kind in (
+            (b"\xff\xd8\xff", "a JPEG image"),
+            (b"GIF87a", "a GIF image"),
+            (b"GIF89a", "a GIF image"),
+            (b"\x1f\x8b", "a gzip archive"),
+            (b"7z\xbc\xaf\x27\x1c", "a 7z archive"),
+            (b"Rar!", "a RAR archive"),
+            (b"\x7fELF", "an ELF executable"),
+            (b"MZ", "a Windows executable")):
+        if _magic(magic):
+            return (f"; this file is {kind}, not a TOML "
+                    "config")
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ("; this file is a WebP image, not a TOML "
+                "config")
+    if head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"<":
+        return ("; this file looks like HTML/XML text, "
+                "not a TOML config")
     return ""
 
 
@@ -902,6 +958,23 @@ def load(path: Path, _tomllib=tomllib) -> dict:
         if canonical == "json":
             raise _fail(path, f"unknown key '{key}'; for JSON "
                               'diagnostics write format = "json"')
+        # Settings other tools have that this config does
+        # not (compiler141): name the absence instead of
+        # leaving the allowed list to imply a rename.
+        if canonical in ("color", "colour", "no_color",
+                         "no_colour"):
+            raise _fail(path, f"unknown key '{key}'; there "
+                              "is no color setting -- "
+                              "diagnostics are plain text "
+                              '(format = "json" for machine '
+                              "consumption)")
+        if canonical in ("strict", "warnings", "warning"):
+            raise _fail(path, f"unknown key '{key}'; there "
+                              "is no strict/warnings "
+                              "setting -- 'check' validates "
+                              "without writing output, and "
+                              "'quiet' suppresses only the "
+                              "success summary")
         if canonical in ("config", "no_config",
                          "list_references", "version", "help"):
             flag = canonical.replace("_", "-")
@@ -1089,6 +1162,67 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   and type(v) is str
                                   and v.strip())]
                 except (KeyError, TypeError, AttributeError):
+                    parsed = []
+            if len(parsed) != len(glyphs) \
+                    and type(glyphs[0]) is dict:
+                # Combined entries (unicode+name and kin,
+                # compiler141): a generated list that pins
+                # both the code point and the name used to
+                # take the per-entry loop for every entry.
+                # The first entry's key set picks the one
+                # whole-list pass to try; a heterogeneous or
+                # bad list comes up short and the per-entry
+                # loop re-derives the exact result or
+                # diagnostic, key order included
+                # (unicode, gid, name).
+                keys = set(glyphs[0])
+                try:
+                    if keys == {"unicode", "name"}:
+                        parsed = [
+                            {"unicode": u, "name": n}
+                            for entry in glyphs
+                            for u in (entry["unicode"],)
+                            for n in (entry["name"],)
+                            if len(entry) == 2
+                            and type(u) is int
+                            and 0 <= u <= 0x10FFFF
+                            and not 0xD800 <= u <= 0xDFFF
+                            and type(n) is str and n.strip()]
+                    elif keys == {"unicode", "gid"}:
+                        parsed = [
+                            {"unicode": u, "gid": g}
+                            for entry in glyphs
+                            for u in (entry["unicode"],)
+                            for g in (entry["gid"],)
+                            if len(entry) == 2
+                            and type(u) is int
+                            and 0 <= u <= 0x10FFFF
+                            and not 0xD800 <= u <= 0xDFFF
+                            and type(g) is int and g >= 0]
+                    elif keys == {"name", "gid"}:
+                        parsed = [
+                            {"gid": g, "name": n}
+                            for entry in glyphs
+                            for g in (entry["gid"],)
+                            for n in (entry["name"],)
+                            if len(entry) == 2
+                            and type(g) is int and g >= 0
+                            and type(n) is str and n.strip()]
+                    elif keys == {"unicode", "gid", "name"}:
+                        parsed = [
+                            {"unicode": u, "gid": g,
+                             "name": n}
+                            for entry in glyphs
+                            for u in (entry["unicode"],)
+                            for g in (entry["gid"],)
+                            for n in (entry["name"],)
+                            if len(entry) == 3
+                            and type(u) is int
+                            and 0 <= u <= 0x10FFFF
+                            and not 0xD800 <= u <= 0xDFFF
+                            and type(g) is int and g >= 0
+                            and type(n) is str and n.strip()]
+                except (KeyError, TypeError):
                     parsed = []
             if len(parsed) != len(glyphs):
                 parsed = []

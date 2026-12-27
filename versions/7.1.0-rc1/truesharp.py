@@ -1299,14 +1299,34 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
     return entry
 
 
+_LINE_COL_CACHE: tuple | None = None
+
+
 def _line_col(src: str, byte_pos: int) -> tuple[int, int, str]:
-    """1-based line/col (col in characters) + source line for a byte offset."""
-    raw = src.encode("utf-8", errors="replace")
+    """1-based line/col (col in characters) + source line for a byte offset.
+
+    The encoded bytes and split lines are cached for the
+    most recent source (compiler141): a many-diagnostic run
+    re-encoded and re-split the whole source per diagnostic,
+    and decoded the whole prefix to count its newlines.
+    Counting/rfinding newline bytes in C and decoding only
+    the current line's prefix gives the identical
+    (line, col, text), including the splitlines() text
+    selection.  One entry only, keyed by identity, so at
+    most one source is retained.
+    """
+    global _LINE_COL_CACHE
+    cache = _LINE_COL_CACHE
+    if cache is None or cache[0] is not src:
+        cache = (src, src.encode("utf-8", errors="replace"),
+                 src.splitlines())
+        _LINE_COL_CACHE = cache
+    _src, raw, lines = cache
     byte_pos = max(0, min(byte_pos, len(raw)))
-    prefix = raw[:byte_pos].decode("utf-8", errors="replace")
-    line = prefix.count("\n") + 1
-    col = len(prefix) - (prefix.rfind("\n") + 1) + 1
-    lines = src.splitlines()
+    line = raw.count(b"\n", 0, byte_pos) + 1
+    line_start = raw.rfind(b"\n", 0, byte_pos) + 1
+    col = len(raw[line_start:byte_pos].decode(
+        "utf-8", errors="replace")) + 1
     text = lines[line - 1] if 0 < line <= len(lines) else ""
     return line, col, text
 
@@ -1796,6 +1816,78 @@ def _output_rejection(path: Path) -> str | None:
     return f"output path is not a regular file: {path}"
 
 
+def _file_kind_name(head: bytes) -> str | None:
+    """Kind name for a recognizable non-source file, else None.
+
+    A font/PNG/ZIP passed as the source (or as --input-font)
+    drew a bare UTF-8 decode error or an sfnt-version dump
+    that never said what the file actually is (compiler141).
+    Error paths only; acceptance and exit codes unchanged.
+    """
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return "UTF-16/32 text"
+    # An alphabetic magic can also start a text line
+    # (true = ..., MZ = ...); only call it a binary when
+    # the next byte cannot continue such a line.
+    def _magic(magic: bytes) -> bool:
+        if not head.startswith(magic):
+            return False
+        nxt = head[len(magic):len(magic) + 1]
+        return not (nxt.isalnum() or nxt in b"_ \t=")
+    if head[:4] in (b"\x00\x01\x00\x00", b"OTTO",
+                    b"ttcf", b"wOFF", b"wOF2") or any(
+            _magic(tag) for tag in (b"true", b"typ1")):
+        return "a font binary"
+    for magic, kind in (
+            (b"\x89PNG", "a PNG image"),
+            (b"\xff\xd8\xff", "a JPEG image"),
+            (b"GIF87a", "a GIF image"),
+            (b"GIF89a", "a GIF image"),
+            (b"%PDF-", "a PDF"),
+            (b"PK\x03\x04", "a ZIP archive"),
+            (b"\x1f\x8b", "a gzip archive"),
+            (b"7z\xbc\xaf\x27\x1c", "a 7z archive"),
+            (b"Rar!", "a RAR archive"),
+            (b"\x7fELF", "an ELF executable"),
+            (b"MZ", "a Windows executable")):
+        if _magic(magic):
+            return kind
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "a WebP image"
+    return None
+
+
+def _source_wrong_file_note(src: str) -> str | None:
+    """Note when the source text is really another input kind.
+
+    An outline JSON or a config TOML passed as the source
+    failed TH001 at its first token with no sign that the
+    file belongs to --outline-json / --config instead
+    (compiler141).  Only strong shapes are named, and only
+    as a note on the existing diagnostic: code, position,
+    and exit code are unchanged.
+    """
+    head = src[:4096]
+    stripped = head.lstrip("\ufeff \t\r\n")
+    if stripped.startswith("{") and '"unitsPerEm"' in head \
+            and '"glyphs"' in head:
+        return ("this looks like outline JSON, not a "
+                "TrueSharp source; pass it to --outline-json "
+                "together with a .tsharp source")
+    if stripped.startswith("<"):
+        return ("this looks like XML/SVG/HTML text, not a "
+                "TrueSharp source (.tsharp/.trs)")
+    if "glyph(" not in head and re.search(
+            r"(?m)^\s*(?:\[modify(?:\.components)?\]"
+            r"|\[\[modify\.glyphs\]\]"
+            r"|(?:profile|format|check|quiet|verbose|output"
+            r"|outline_json|outline_font)\s*=)", head):
+        return ("this looks like a config TOML, not a "
+                "TrueSharp source; pass it to --config "
+                "together with a .tsharp source")
+    return None
+
+
 def _huge_int_placeholder(value) -> str | None:
     """Placeholder for an int too large to render, else None.
 
@@ -1895,6 +1987,17 @@ def _selector_band(text: str):
             hint = "; it must be a whole number of funits"
         elif re.fullmatch(r"[+-]?0[xX][0-9A-Fa-f]+", stripped):
             hint = (f"; write {int(stripped, 16)} in decimal")
+        elif re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+", stripped):
+            # "1,000": the config side names the separator
+            # slip for a quoted selector_band; the CLI value
+            # drew the bare message (compiler141).
+            hint = (f"; write "
+                    f"{int(stripped.replace(',', ''))} "
+                    "without separators")
+        elif re.fullmatch(r"[+-]?0[bB][01]+", stripped):
+            hint = (f"; write {int(stripped, 2)} in decimal")
+        elif re.fullmatch(r"[+-]?0[oO][0-7]+", stripped):
+            hint = (f"; write {int(stripped, 8)} in decimal")
         elif re.fullmatch(r"[+-]?\d+(?:px|funits?)",
                           stripped, re.IGNORECASE):
             number = re.match(r"[+-]?\d+", stripped).group(0)
@@ -2091,14 +2194,63 @@ class _Parser(argparse.ArgumentParser):
         m = re.search(r"unrecognized arguments: (--[A-Za-z0-9_-]+)",
                       message)
         if m:
-            import difflib
-            known = [opt for action in self._actions
-                     for opt in action.option_strings
-                     if opt.startswith("--")]
-            close = difflib.get_close_matches(m.group(1), known,
-                                              n=1, cutoff=0.7)
-            if close and close[0] != m.group(1):
-                message += f" (did you mean {close[0]}?)"
+            # Flag names other tools use for a setting this
+            # CLI spells differently -- or does not have at
+            # all (compiler141).  Edit distance finds nothing
+            # for --json/--strict and mis-suggests --format
+            # for --font, so these name their fix (or its
+            # absence) instead; acceptance is unchanged.
+            synonym = {
+                "--json": "for JSON diagnostics write "
+                          "--format json",
+                "--font": "name the font input meant: "
+                          "--input-font (Modify) or "
+                          "--outline-font (Standalone "
+                          "outline borrowing)",
+                "--dry-run": "the validate-only flag is "
+                             "--check",
+                "--silent": "the closest flag is --quiet "
+                            "(it suppresses only the success "
+                            "summary; diagnostics still show)",
+                "--debug": "the closest flag is --verbose "
+                           "(traceback on internal error)",
+                "--color": "there is no color option; "
+                           "diagnostics are plain text "
+                           "(--format json for machine "
+                           "consumption)",
+                "--colour": "there is no color option; "
+                            "diagnostics are plain text "
+                            "(--format json for machine "
+                            "consumption)",
+                "--no-color": "there is no color option to "
+                              "turn off; diagnostics are "
+                              "already plain text",
+                "--strict": "there is no strict flag; "
+                            "--check validates and generates "
+                            "without writing output",
+                "--warnings": "there is no warnings flag; "
+                              "--quiet suppresses only the "
+                              "success summary, diagnostics "
+                              "still show",
+                "--source": "the source file is the "
+                            "positional argument, not an "
+                            "option",
+                "--output-file": "the output option is "
+                                 "-o/--output",
+                "--config-file": "the config option is "
+                                 "--config PATH",
+            }.get(m.group(1))
+            if synonym:
+                message += f" ({synonym})"
+            else:
+                import difflib
+                known = [opt for action in self._actions
+                         for opt in action.option_strings
+                         if opt.startswith("--")]
+                close = difflib.get_close_matches(
+                    m.group(1), known, n=1, cutoff=0.7)
+                if close and close[0] != m.group(1):
+                    message += f" (did you mean {close[0]}?)"
         else:
             # A mistyped enum value (--profile standalon,
             # --mode keep_append, --format JSON) got the same
@@ -2117,7 +2269,28 @@ class _Parser(argparse.ArgumentParser):
                 value = m.group(1)
                 choices = re.findall(r"'([^']*)'", m.group(2))
                 norm = value.strip().lower().replace("_", "-")
-                suggestion = None
+                # Synonyms from other tools that edit
+                # distance cannot reach (compiler141):
+                # hinting an existing font is Modify, the
+                # human-readable format is text, allowing
+                # stab coexistence is relocate.
+                arg_m = re.search(r"argument (--[\w-]+):",
+                                  message)
+                synonym = {
+                    ("--profile", "hint"): "modify",
+                    ("--profile", "hinting"): "modify",
+                    ("--format", "human"): "text",
+                    ("--format", "plain"): "text",
+                    ("--format", "console"): "text",
+                    ("--format", "terminal"): "text",
+                    ("--stab-host-time", "allow"): "relocate",
+                    ("--stab-host-time", "permit"): "relocate",
+                    ("--stab-host-time", "deny"): "forbid",
+                    ("--stab-host-time", "block"): "forbid",
+                    ("--mode", "overwrite"): "replace",
+                }.get((arg_m.group(1) if arg_m else "", norm))
+                suggestion = synonym if synonym in choices \
+                    else None
                 for choice in choices:
                     if norm and norm == choice.lower() \
                             .replace("_", "-"):
@@ -2223,6 +2396,56 @@ class _Parser(argparse.ArgumentParser):
                     message += (" (exactly one source file is "
                                 "taken; options may come "
                                 "before or after it)")
+        if message == ("the following arguments are required: "
+                       "source"):
+            # An unknown flag with no source at all
+            # (--bogus alone) reported only the missing
+            # source, hiding the flag that is also wrong
+            # (compiler141).  Name the unrecognized
+            # option(s) too; known options and their values
+            # are skipped the way argparse consumes them,
+            # abbreviations included.
+            long_opts = {}
+            short_opts = {}
+            for action in self._actions:
+                for opt in action.option_strings:
+                    if opt.startswith("--"):
+                        long_opts[opt[2:]] = action.nargs != 0
+                    elif len(opt) == 2:
+                        short_opts[opt[1]] = action.nargs != 0
+            unknown = []
+            argv = list(self._argv)
+            i = 0
+            while i < len(argv):
+                tok = argv[i]
+                i += 1
+                if tok == "--":
+                    break
+                if tok.startswith("--") and len(tok) > 2:
+                    name, eq, _val = tok[2:].partition("=")
+                    resolved = name if name in long_opts else \
+                        next((k for k in long_opts
+                              if k.startswith(name)
+                              and sum(1 for k2 in long_opts
+                                      if k2.startswith(name))
+                              == 1), None)
+                    if resolved is None:
+                        unknown.append("--" + name)
+                    elif long_opts[resolved] and not eq \
+                            and i < len(argv) \
+                            and not argv[i].startswith("-"):
+                        i += 1
+                elif tok.startswith("-") and tok != "-" \
+                        and not _NEGATIVE_NUMBER.match(tok):
+                    for ch in tok[1:]:
+                        if ch not in short_opts:
+                            unknown.append("-" + ch)
+                            break
+                        if short_opts[ch]:
+                            break
+            if unknown:
+                message += (" (also unrecognized: "
+                            + ", ".join(unknown) + ")")
         json_errors, config = _parse_error_shape(self._argv, self)
         if json_errors:
             print(json.dumps(
@@ -2440,7 +2663,26 @@ def main(argv: list[str] | None = None) -> int:
                 _similar_path_hint(args.source)
             return usage_error(f"cannot read source: {e}{hint}")
         except UnicodeDecodeError as e:
-            return usage_error(f"source is not valid UTF-8: {e}")
+            kind = None
+            try:
+                with open(src_path, "rb") as fh:
+                    kind = _file_kind_name(fh.read(16))
+            except OSError:
+                pass
+            hint = ""
+            if kind == "a font binary":
+                hint = ("; this file looks like a font "
+                        "binary, not a TrueSharp source -- a "
+                        "font goes to --input-font (Modify) "
+                        "or --outline-font (Standalone)")
+            elif kind == "UTF-16/32 text":
+                hint = ("; this looks like UTF-16/32 text "
+                        "-- re-save the source as UTF-8")
+            elif kind:
+                hint = (f"; this file is {kind}, not a "
+                        "TrueSharp source (.tsharp/.trs)")
+            return usage_error(
+                f"source is not valid UTF-8: {e}{hint}")
 
     summary["profile"] = profile
     summary["source"] = src_name
@@ -2595,6 +2837,10 @@ def main(argv: list[str] | None = None) -> int:
                     src, d.code, d.pos)
                 if floordiv:
                     note = floordiv[1]
+                if not note and d.code == "TH001":
+                    # Outline JSON / config TOML passed as
+                    # the source (compiler141).
+                    note = _source_wrong_file_note(src)
                 if args.format == "json":
                     summary["diagnostics"].append(_diag_entry(
                         catalog, d.code,
@@ -2752,6 +2998,38 @@ def main(argv: list[str] | None = None) -> int:
                 src, code, diag_pos)
             if floordiv:
                 note = floordiv[1]
+            if not note and code == "TH001":
+                note = _source_wrong_file_note(src)
+            if not note and code == "TH070" \
+                    and profile == "modify" \
+                    and args.input_font:
+                # A JSON/PNG/ZIP passed as --input-font
+                # drew only the sfnt-version dump from
+                # Modify (compiler141); name the kind and
+                # its home option as a note, detail and
+                # code unchanged.
+                try:
+                    with open(args.input_font, "rb") as fh:
+                        head = fh.read(512)
+                except OSError:
+                    head = b""
+                kind = _file_kind_name(head)
+                if kind and kind != "a font binary":
+                    note = (f"the --input-font file is "
+                            f"{kind}, not a TrueType font")
+                elif head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] \
+                        in (b"{", b"["):
+                    note = ("the --input-font file looks "
+                            "like JSON text; canonical "
+                            "outline JSON goes to "
+                            "--outline-json (Standalone), "
+                            "--input-font takes a TrueType "
+                            "font")
+                elif head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] \
+                        == b"<":
+                    note = ("the --input-font file looks "
+                            "like XML/SVG text; --input-font "
+                            "takes a TrueType font")
             if args.format == "json":
                 # The summary is emitted only in JSON mode;
                 # building its entry (contextual-hint

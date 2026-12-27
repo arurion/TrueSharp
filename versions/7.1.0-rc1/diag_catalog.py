@@ -536,11 +536,36 @@ def contextual_hint(code: str, line_text: str = "",
             m = re.search(r"\b(Baseline|CapHeight|HorizontalBar"
                           r"(?:\.Middle)?)\.(Width|Height)\b", text)
             if m:
+                # HorizontalBar.Middle.Width (compiler141
+                # real-use, plus-minus bar): the bar's thickness
+                # is its Height, so sending the user to a
+                # VerticalPair stem width misleads.
+                if m.group(1).startswith("HorizontalBar") \
+                        and m.group(2) == "Width":
+                    return ("横棒の太さは `.Width` ではなく "
+                            "`HorizontalBar.Middle.Height."
+                            "ConstrainTo(Tokens.<名前>)` で固定"
+                            "してください。横棒そのものの拘束は "
+                            "`HorizontalBar.Middle.AlignToGrid()` "
+                            "です。")
                 return (f"`{m.group(1)}` は水平線で、"
                         f"`.{m.group(2)}` は付きません。ステム幅の"
                         "固定は VerticalPair.Leftmost.Width."
                         "ConstrainTo(Tokens.<名前>)、水平線そのものの"
                         f"拘束は `{m.group(1)}.AlignToGrid()` です。")
+            # VerticalPair.Leftmost.Height (compiler141
+            # real-use, bracket stem): a vertical stem's
+            # thickness is its Width; the glyph height is the
+            # contour extremes, not a pair dimension.
+            m = re.search(r"\bVerticalPair\.(Leftmost|Rightmost)"
+                          r"\.Height\b", text)
+            if m:
+                return ("縦ステムに `.Height` は付きません。"
+                        "ステムの太さは "
+                        f"`VerticalPair.{m.group(1)}.Width."
+                        "ConstrainTo(Tokens.<名前>)`、グリフの"
+                        "高さは Contour[i].Extremes.Top / "
+                        ".Bottom で拘束してください。")
             # Extremes.Leftmost: Leftmost is a VerticalPair member,
             # so the did-you-mean below saw a known name and said
             # nothing (compiler133 real-use).  Extremes names the
@@ -838,7 +863,72 @@ def contextual_hint(code: str, line_text: str = "",
                    "各輪郭に両軸）")
             return (f"`{m.group(1)}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Bracket / degree / plus-minus part selectors and
+        # HorizontalPair (compiler141 real-use: Liberation
+        # Mono Regular brackets, FreeSerif Italic degree /
+        # plus-minus).  All fell through to the raw_pt generic
+        # hint; HorizontalPair only did-you-meaned to
+        # HorizontalBar, which is wrong for .Top/.Bottom.
+        m = re.search(r"\bHorizontalPair\.(Middle|Top|Bottom"
+                      r"|Left|Right)\b", text)
+        if m and code == "TH004":
+            if m.group(1) == "Middle":
+                return ("`HorizontalPair` セレクタはありません。"
+                        "横棒の中央は `HorizontalBar.Middle` "
+                        "です（太さは .Height.ConstrainTo"
+                        "(Tokens.<名前>)）。")
+            return ("`HorizontalPair` セレクタはありません。"
+                    "横棒は HorizontalBar.Middle だけです。"
+                    f"上端・下端は Contour[i].Extremes."
+                    f"{'Top' if m.group(1) == 'Top' else 'Bottom'}"
+                    " 等で輪郭ごとに拘束してください。")
+        m = re.search(r"\b(Paren|Parenthesis|Bracket|Brace"
+                      r"|LeftParen|RightParen|OpeningParen"
+                      r"|ClosingParen|BracketStem|TopTerminal"
+                      r"|BottomTerminal|Ring|Circle|DegreeRing"
+                      r"|Superscript|Plus|Minus|PlusSign"
+                      r"|MinusSign|TopBar|BottomBar|MiddleBar"
+                      r"|Cross|PlusMinus)\b", text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Ring", "Circle", "DegreeRing",
+                        "Superscript"):
+                alt = ("度記号の輪は外側・内側とも独立した"
+                       "輪郭です。Contour[i].Extremes.Left / "
+                       ".Bottom 等（iは0始まりの輪郭番号、"
+                       "複数輪郭では各輪郭に両軸）")
+            elif name in ("Plus", "Minus", "PlusSign",
+                          "MinusSign", "TopBar", "BottomBar",
+                          "MiddleBar", "Cross", "PlusMinus"):
+                alt = ("横棒は HorizontalBar.Middle（太さは "
+                       ".Height.ConstrainTo(Tokens.<名前>)）、"
+                       "縦棒・上下の横棒など各部は独立した"
+                       "輪郭として Contour[i].Extremes.Left / "
+                       ".Bottom 等")
+            else:
+                alt = ("括弧の各部は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）。縦ステムの"
+                       "太さなら VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
+            # Pair/symmetry methods between the two brackets
+            # (compiler141): PairWith/EqualHeight etc. were
+            # bare or did-you-meaned to Width/Height.
+            m = re.search(r"\.(PairWith|MatchPair|SymmetricTo"
+                          r"|MirrorOf|BalanceWith|EqualHeight"
+                          r"|SameHeightAs|AlignTopWith"
+                          r"|AlignBottomWith)\s*\(", text)
+            if m:
+                return (f"`{m.group(1)}()` メソッドは"
+                        "ありません。対のグリフ・輪郭同士を"
+                        "同寸・対称に拘束する指定は無く、各"
+                        "グリフを Contour[i].Extremes.Top / "
+                        ".Bottom 等で個別に拘束し、寸法は"
+                        "同じ Tokens.<名前> と when (ppem) の"
+                        "帯で揃えてください。")
             m = re.search(r"\.(Mirror|FlipX|FlipY|Reflect"
                           r"|SameAs|AlignWith|CopyFrom)\s*\(",
                           text)
@@ -877,7 +967,10 @@ def contextual_hint(code: str, line_text: str = "",
             # declared in the same source.
             m = re.search(r"\b([A-Za-z_]\w*)\."
                           r"(sum|count|any|all|min|max|size"
-                          r"|capacity|len)\s*(\([^)]*\))?",
+                          r"|capacity|len|indexOf|find|contains"
+                          r"|startsWith|endsWith|slice|reverse"
+                          r"|sort|fill|copy|push|pop|join)"
+                          r"\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
                                + re.escape(m.group(1)) + r"\b",
@@ -890,6 +983,31 @@ def contextual_hint(code: str, line_text: str = "",
                     return (f"tape `{name}` の長さは "
                             f"`{name}.length` で読めます"
                             f"（`.{meth}` はありません）。")
+                # Search / slice / stack guesses (compiler141
+                # KMP over a tape): contains/endsWith/pop
+                # did-you-meaned to ConstrainTo/Width/Top.
+                if meth in ("indexOf", "find", "contains",
+                            "startsWith", "endsWith"):
+                    return (f"tape に検索メソッド `.{meth}()` "
+                            "はありません。for / while ループで"
+                            "要素を比較してください（部分列の"
+                            "検索も添字の計算で書きます。例: "
+                            f"for (var i: int = 0; i < "
+                            f"{name}.length; i += 1) "
+                            f"{{ if ({name}[i] == 3) "
+                            "{ ... } }）。")
+                if meth in ("push", "pop"):
+                    return (f"tape に `.{meth}()` はありません"
+                            "（長さ固定です）。スタックは添字"
+                            "変数で管理してください（例: "
+                            f"{name}[sp] = v; sp += 1; / "
+                            f"sp -= 1; v = {name}[sp];）。")
+                if meth in ("slice", "copy", "join", "reverse",
+                            "sort", "fill"):
+                    return (f"tape に `.{meth}()` はありません。"
+                            "for ループで要素ごとに処理して"
+                            "ください（部分列なら開始位置と"
+                            "長さの添字計算で表します）。")
                 return (f"tape に集計メソッド `.{meth}()` は"
                         "ありません。for ループで要素を回して"
                         "累積してください（例: var s: int = 0; "
@@ -1130,6 +1248,14 @@ def contextual_hint(code: str, line_text: str = "",
                     "帯ごとにアームを分けてください"
                     "（例: in 9..13 => ...; in 14..24 => "
                     "...;）。")
+        # when band joined with || (compiler141 bracket
+        # ppem bands): bare generic TH001, unlike the comma
+        # form above.
+        if re.search(r"\bin\s+\d+\.\.\d+\s*\|\|", text):
+            return ("when (ppem) の帯は `||` でつなげません。"
+                    "同じ変位でも帯ごとにアームを分けて"
+                    "ください（例: in 9..13 => ...; "
+                    "in 20..24 => ...;）。")
         if "when" in text and re.search(
                 r"[;{]\s*(else|default)\s*=>", text):
             return ("when (ppem) に else / default アームは"
@@ -1770,13 +1896,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "ありません（引数の個数・型が違っても同名は"
                     "重複です）。どちらかを改名してください。")
     if code == "TH108":
-        m = re.search(r"\bContour\[\s*(-\d+)\s*\]", text)
+        # Prefer the Contour[...] at the diagnostic column:
+        # a one-line glyph with a valid Contour[0] before the
+        # offending Contour[1] used to be told Contour[0] was
+        # out of range (compiler141 bracket hinting).
+        at = text[column - 1:] if column else text
+        m = re.search(r"\bContour\[\s*(-\d+)\s*\]", at) or \
+            re.search(r"\bContour\[\s*(-\d+)\s*\]", text)
         if m:
             return (f"Contour の負の添字 `{m.group(1)}` は"
                     "ありません（末尾からの指定はできません）。"
                     "0始まりの輪郭番号を明示してください"
                     "（最後の輪郭は輪郭数-1です）。")
-        m = re.search(r"\bContour\[\s*(\d+)\s*\]", text)
+        m = re.search(r"\bContour\[\s*(\d+)\s*\]", at) or \
+            re.search(r"\bContour\[\s*(\d+)\s*\]", text)
         if m:
             glyph_name = _glyph_at_position(source, line, column)
             where = f"グリフ `{glyph_name}` の" if glyph_name \
@@ -2003,6 +2136,24 @@ def contextual_hint(code: str, line_text: str = "",
         if word == "mod":
             return ("`mod(...)` はありません。剰余は `%` "
                     "演算子です（例: idx % 41）。")
+        # Character-code / string-search builtins assumed
+        # while writing a KMP scan over a tape (compiler141):
+        # all bare TH057.  There is no char/string type, so
+        # codes are plain ints and search is a loop.
+        if word in ("ord", "chr", "codepoint", "ascii"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "文字型・文字列型は無く、1文字は int の"
+                    "コードで直接書きます（例: 'A' は 65）。"
+                    "列は tape の要素へ数値コードで代入して"
+                    "ください。")
+        if word in ("search", "find", "index", "substring"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "tape の検索・部分列は for / while ループ"
+                    "と添字計算で書いてください（部分列は"
+                    "開始位置と長さで表します）。")
+        if word == "strlen":
+            return ("`strlen(...)` はありません。tape の長さは "
+                    "`t.length` で読めます。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -2281,6 +2432,17 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"条件は bool でなければならず、`{m.group(1)}`"
                     " の真偽判定はありません。比較で書いて"
                     f"ください（例: if ({m.group(1)} != 0)）。")
+        # if (data[0]) / while (i % 2): only the bare-name
+        # form above was explained (compiler141 KMP scan).
+        m = re.search(r"\b(?:if|while)\s*\(\s*([^()]+?)\s*\)"
+                      r"\s*\{", text)
+        if m and not re.search(r"==|!=|<=|>=|<|>|&&|\|\||"
+                               r"\btrue\b|\bfalse\b",
+                               m.group(1)):
+            expr = m.group(1).strip()
+            return (f"条件は bool でなければならず、`{expr}`"
+                    " の真偽判定はありません。比較で書いて"
+                    f"ください（例: if ({expr} != 0)）。")
     if code == "TH002":
         # Name the glyph: the diagnostic position is wherever
         # the glyph block ends (a statement, a when arm, the
@@ -2428,15 +2590,48 @@ def contextual_hint(code: str, line_text: str = "",
                      "vertical-bar": ("|", "bar"),
                      "double-dagger": ("‡", "daggerdbl"),
                      "dagger-double": ("‡", "daggerdbl"),
-                     "ddagger": ("‡", "daggerdbl")}
+                     "ddagger": ("‡", "daggerdbl"),
+                     # Bracket / degree / plus-minus guesses
+                     # (compiler141 real-use).
+                     "left-paren": ("(", "parenleft"),
+                     "open-paren": ("(", "parenleft"),
+                     "lparen": ("(", "parenleft"),
+                     "paren-left": ("(", "parenleft"),
+                     "right-paren": (")", "parenright"),
+                     "close-paren": (")", "parenright"),
+                     "rparen": (")", "parenright"),
+                     "paren-right": (")", "parenright"),
+                     "left-bracket": ("[", "bracketleft"),
+                     "open-bracket": ("[", "bracketleft"),
+                     "lbracket": ("[", "bracketleft"),
+                     "bracket-left": ("[", "bracketleft"),
+                     "right-bracket": ("]", "bracketright"),
+                     "close-bracket": ("]", "bracketright"),
+                     "rbracket": ("]", "bracketright"),
+                     "bracket-right": ("]", "bracketright"),
+                     "left-brace": ("{", "braceleft"),
+                     "open-brace": ("{", "braceleft"),
+                     "right-brace": ("}", "braceright"),
+                     "close-brace": ("}", "braceright"),
+                     "degree-sign": ("°", "degree"),
+                     "deg": ("°", "degree"),
+                     "plus-minus": ("±", "plusminus"),
+                     "pm": ("±", "plusminus"),
+                     "plusminus-sign": ("±", "plusminus")}
+            if name in ("()", "[]", "{}"):
+                return (f"`{name}` のような対のグリフ名は"
+                        "ありません。開きと閉じを別々の "
+                        f"glyph(\"{name[0]}\") / "
+                        f"glyph(\"{name[1]}\") で宣言して"
+                        "ください。")
             if name in alias:
                 char, post = alias[name]
                 return (f"`{name}` というグリフ名は解決され"
                         f"ません。{char} なら glyph(\"{char}\") "
                         f"か post 名 glyph(\"{post}\") で書いて"
                         "ください。")
-            if "." in name:
-                base = name.split(".", 1)[0]
+            if "." in name or name.endswith("-alt"):
+                base = re.split(r"[.]|-alt$", name)[0]
                 return (f"`{name}` のような代替名（.alt 等）は"
                         "自動解決されません。入力フォント内の "
                         "post 名か cmap の文字で書いてください"
@@ -2454,6 +2649,17 @@ def contextual_hint(code: str, line_text: str = "",
                     "入力フォントと一致するか確認してください"
                     "（併記時は全指定が同一 gid 必須）。")
     if code == "TH104":
+        # bool counted into an int (compiler141 KMP match
+        # counting): f += (data[i] == 1) / var f: int =
+        # (a == b) got only the generic cast hint, and no
+        # cast fixes bool -> int.
+        if re.search(r"(?:\+=|-=)\s*\(?[^;]*(?:==|!=|<=|>=)"
+                     r"|:\s*int\s*=\s*\(?[^;]*(?:==|!=|<=|>=|"
+                     r"&&|\|\|)", text):
+            return ("bool は int へ代入・加算できません"
+                    "（cast でも変換できません）。条件分岐で"
+                    "数えてください（例: if (data[i] == 1) "
+                    "{ found += 1; }）。")
         # ConstrainTo(Token.stem): singular/capitalised
         # namespace, reported as a type mismatch at the glyph
         # (compiler139 yen stem).

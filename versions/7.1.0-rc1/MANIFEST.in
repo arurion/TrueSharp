@@ -35,6 +35,7 @@ include examples/fullwidth-kana.tsharp examples/outline-kana.json
 include examples/combining-marks.tsharp examples/outline-marks.json
 include examples/whitespace.tsharp examples/outline-whitespace.json
 include examples/astral-plane.tsharp examples/outline-astral.json
+include examples/arrows.tsharp examples/outline-arrows.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

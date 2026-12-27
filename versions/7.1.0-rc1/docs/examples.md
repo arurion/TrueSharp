@@ -52,6 +52,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-whitespace.json`](../examples/outline-whitespace.json) | 輪郭 JSON | `whitespace.tsharp` の空白輪郭（全グリフ `contours: []`） |
 | [`../examples/astral-plane.tsharp`](../examples/astral-plane.tsharp) | Standalone ソース | 追加面グリフ（U+20000／U+1D11E）と cmap Format 12 のみへのバインド |
 | [`../examples/outline-astral.json`](../examples/outline-astral.json) | 輪郭 JSON | `astral-plane.tsharp` の実演輪郭（`𠀀`／`𝄞`／`space`） |
+| [`../examples/arrows.tsharp`](../examples/arrows.tsharp) | Standalone ソース | 矢印4方向（U+2190〜U+2193）の AGL 名バインドと共通送り幅 |
+| [`../examples/outline-arrows.json`](../examples/outline-arrows.json) | 輪郭 JSON | `arrows.tsharp` の実演輪郭（矢印4種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -799,6 +801,89 @@ GDEF／COLR／CPAL テーブルは無く、`𝄞` はカラー
 （どのサブテーブルを読むか、Format 12 非対応環境で
 どうなるか）・カラー絵文字としての表示・
 ラスタライザでの描画は未検証です。
+
+## arrows.tsharp と outline-arrows.json
+
+```sh
+python3 truesharp.py examples/arrows.tsharp \
+  --outline-json examples/outline-arrows.json \
+  -o arrows.ttf
+```
+
+矢印4方向、`arrowleft`（← U+2190）／`arrowright`
+（→ U+2192）／`arrowup`（↑ U+2191）／`arrowdown`
+（↓ U+2193）の例です。輪郭は軸＋三角の頭の実演用
+多角形で、4方向とも送り幅1800に揃えます。水平対は
+インク x = 200〜1600、y = 350〜1250（lsb／rsb
+200／200、軸の中心 y = 800）、垂直対は
+x = 350〜1450、y = 100〜1500（lsb／rsb 350／350）です。
+
+- **共通送り幅も向きも強制されません。**
+  `arrowright` を送り幅4096にしても生成されます
+  （宣言した rsb 200 と合わず `TH202`）。送り幅1200
+  ではインクが収まらず `TH201`＋`TH202` ですが生成は
+  されます。左右の輪郭を U+2190／U+2192 の間で
+  入れ替えても警告なしで通ります（いずれも実測）。
+  矢印がコードポイントどおりの向きを向いているかは
+  コンパイラは見ないので、字形は自分で校正して
+  ください。
+- **`metrics` 省略で同じ値になるのは偶然です。**
+  全て省略しても警告なしで送り幅1800×4／`space` 512
+  になりますが（実測）、これは左右のベアリングが
+  対称で、lsb を rsb に鏡写しする補完規則が1800を
+  再現するためです。`arrowright` のインクを100
+  funits 右へずらすと既定の送り幅は2000になります
+  （実測）。意図した字幅は明示してください。
+- **AGL 名がそのまま使えます。** `arrowleft` 等4名は
+  AGL 名で、cmap Format 4／12 の両方へバインド
+  されます（読み戻し実測）。字面の文字でもバインド
+  され、post 名は `uni2190`／`uni2192`／`uni2191`／
+  `uni2193` になりますが、字面と AGL 名を同じ矢印で
+  両宣言すると重複マッピングで `TH040` です（実測。
+  宣言の綴り違いの重複である `TH050` とは別です）。
+  似た名前は入りません。`uni2190`、TeX 風の
+  `leftarrow`／`rightarrow`、`arrow-left` は警告なしで
+  生成されても cmap に入らず、`uni2190` を
+  `arrowleft` の隣に置いても警告なしで死にグリフと
+  して共存します（いずれも実測）。基本4方向の外では
+  `arrowboth`（U+2194）／`arrowupdn`（U+2195）／
+  `arrowdblleft`（U+21D0）は名前で入りますが、斜めの
+  `arrowne`／`arrowse`／`arrowsw`／`arrownw` と
+  `dblarrowleft` は入りません。斜め・二重矢印は字面
+  （U+2196〜U+2199、U+21D0〜U+21D3、U+27F5／U+27F6）
+  なら `uniXXXX` の post 名で入ります（いずれも実測）。
+  `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0で、
+  `space` 由来の Basic Latin ビットだけが立ち、矢印
+  ブロックのビットは立ちません（実測）。収録範囲の
+  申告には使えません。
+- アンカーは軸に合わせます。水平対はベースラインの
+  上に浮く（y = 350〜1250）ため `Baseline`／
+  `CapHeight`／`VerticalPair` はいずれも `TH004` で、
+  軸は `HorizontalBar.Middle` が指します。垂直対は
+  その鏡像で `HorizontalBar` が `TH004`、軸は
+  `VerticalPair.Leftmost`、`Baseline`／`CapHeight` も
+  `TH004` です（いずれも実測）。残りは
+  `Contour[0].Extremes.*` で実際の極値を拘束して
+  ください。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'space']`、
+cmap は Format 4／12 とも U+0020 と U+2190〜U+2193 の
+5件、外接矩形は水平対 (200, 350, 1600, 1250)、垂直対
+(350, 100, 1450, 1500)、命令長は各29バイト、`hmtx` は
+(1800, 200)／(1800, 200)／(1800, 350)／(1800, 350)／
+`space` (512, 0) です。`head` 矩形は (100, 0, 1600, 1500)
+（xMin／yMin は自動 `.notdef` 由来、他は矢印由来）、
+`hhea` の ascent／descent 1500／0、`advanceWidthMax`
+1800、`OS/2` の `sTypoAscender`／`sTypoDescender`
+1500／0、`usWinAscent`／`usWinDescent` 1500／0で、
+`sxHeight` と `sCapHeight` はどちらも0、
+`ulCodePageRange` は0／0です。出力に GSUB／GPOS／
+GDEF／COLR／CPAL テーブルはありません。全体
+チェックサムは `0xB1B0AFBA` です。実シェーパでの
+フォールバック（本文フォントに無い矢印をどのフォント
+が補うか、RTL 文脈での鏡像化等）とラスタライザでの
+描画は未検証です。
 
 ## truesharp.toml.example
 

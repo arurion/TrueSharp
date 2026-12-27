@@ -1,0 +1,125 @@
+// Arrow glyphs: arrowleft / arrowright / arrowup /
+// arrowdown (U+2190 / U+2192 / U+2191 / U+2193).
+//   python3 truesharp.py examples/arrows.tsharp \
+//     --outline-json examples/outline-arrows.json \
+//     -o arrows.ttf
+// The outlines are blocky demonstration polygons (shaft
+// plus triangular head), not drawn letterforms.  All four
+// arrows share advance 1800 so a row of them lines up:
+// the horizontal pair is ink x = 200..1600, y = 350..1250
+// (lsb/rsb 200/200, shaft centred on y = 800), the
+// vertical pair is ink x = 350..1450, y = 100..1500
+// (lsb/rsb 350/350).  Nothing enforces the shared advance
+// or the direction: arrowright at advance 4096 still
+// builds (warning TH202, because the declared rsb 200
+// no longer matches), at advance 1200 it still builds
+// with warnings TH201 + TH202 because the ink no
+// longer fits, and
+// swapping the left/right outlines between U+2190 and
+// U+2192 also compiles warning-free (all measured).  The
+// compiler does not check that an arrow points the way
+// its codepoint says; proof the shapes yourself.
+// Omitting every metrics() block also compiles
+// warning-free and reads back the same advances
+// (1800 x4, space 512, measured) -- but only because
+// these bearings are symmetric, so the completion rules
+// mirroring lsb as rsb reproduce 1800.  Shift the
+// arrowright ink 100 funits right and its default
+// advance becomes 2000 (measured); declare the advance
+// you mean.
+// Names: arrowleft / arrowright / arrowup / arrowdown
+// are AGL names and bind their codepoints in both cmap
+// Format 4 and Format 12 (read back).  The literal
+// characters also bind, with post names uni2190 /
+// uni2192 / uni2191 / uni2193 (measured), but declaring
+// the literal and the AGL name of one arrow together
+// stops with TH040 (duplicate Unicode mapping, measured)
+// -- not TH050, which is for two spellings of one
+// declaration.  The look-alike names do not bind:
+// uni2190, the TeX-style leftarrow / rightarrow and
+// arrow-left all compile warning-free yet bind no
+// codepoint, and a uni2190 next to arrowleft coexists
+// warning-free as a dead glyph (all measured).  Beyond
+// the cardinal four, arrowboth (U+2194), arrowupdn
+// (U+2195) and arrowdblleft (U+21D0) bind by name, but
+// the diagonal names arrowne / arrowse / arrowsw /
+// arrownw and dblarrowleft do not; the literal diagonal
+// and double arrows (U+2196..U+2199, U+21D0..U+21D3,
+// U+27F5/U+27F6) bind with uniXXXX post names (all
+// measured).  OS/2 ulUnicodeRange reads back
+// 0x00000001 / 0 / 0 / 0: only the Basic Latin bit from
+// space is set, no Arrows-block bit (measured), so do
+// not rely on the range bits to advertise arrow coverage.
+// Anchors follow the shaft.  The horizontal pair floats
+// above the baseline (ink y = 350..1250), so Baseline
+// and CapHeight both stop with TH004 and VerticalPair
+// does too; HorizontalBar.Middle names the shaft bar.
+// The vertical pair is the mirror image: HorizontalBar
+// stops with TH004, VerticalPair.Leftmost names the
+// shaft, and Baseline / CapHeight are TH004 there too
+// (all measured).  Tie the remaining extremes directly.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'arrowleft', 'arrowright', 'arrowup',
+// 'arrowdown', 'space'], cmap Format 4 and 12 both bind
+// U+0020 and U+2190..U+2193, bboxes (200, 350, 1600,
+// 1250) for the horizontal pair and (350, 100, 1450,
+// 1500) for the vertical pair, instruction length 29
+// bytes each, hmtx (1800, 200) / (1800, 200) /
+// (1800, 350) / (1800, 350) / space (512, 0), head bbox
+// (100, 0, 1600, 1500) -- xMin/yMin from the automatic
+// .notdef, the rest from the arrows -- hhea
+// ascent/descent 1500/0 and advanceWidthMax 1800, OS/2
+// sTypoAscender/Descender 1500/0, usWinAscent/
+// usWinDescent 1500/0, sxHeight and sCapHeight both 0,
+// ulCodePageRange 0/0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA.
+// Shaping and fallback in a real text engine (which
+// font supplies an arrow the text font lacks, bidi
+// mirroring of arrows in RTL text) and rendering in a
+// rasterizer were not verified.
+metrics("arrowleft") {
+  advance = 1800.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("arrowright") {
+  advance = 1800.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("arrowup") {
+  advance = 1800.funits;
+  lsb = 350.funits;
+  rsb = 350.funits;
+}
+metrics("arrowdown") {
+  advance = 1800.funits;
+  lsb = 350.funits;
+  rsb = 350.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("arrowleft") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+}
+glyph("arrowright") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  HorizontalBar.Middle.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+}
+glyph("arrowup") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("arrowdown") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

@@ -91,6 +91,7 @@ EXAMPLES = [
     "combining-marks.tsharp", "outline-marks.json",
     "whitespace.tsharp", "outline-whitespace.json",
     "astral-plane.tsharp", "outline-astral.json",
+    "arrows.tsharp", "outline-arrows.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

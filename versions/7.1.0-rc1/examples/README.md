@@ -44,4 +44,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-whitespace.json` | `whitespace.tsharp` 用の輪郭 JSON（全グリフ `contours: []`） |
 | `astral-plane.tsharp` | 追加面（BMP外）: `𠀀`（U+20000）／`𝄞`（U+1D11E）と cmap Format 12 |
 | `outline-astral.json` | `astral-plane.tsharp` 用の輪郭 JSON（`𠀀`／`𝄞`／`space`） |
+| `arrows.tsharp` | 矢印: `arrowleft`／`arrowright`／`arrowup`／`arrowdown` の共通送り幅と軸セレクタ |
+| `outline-arrows.json` | `arrows.tsharp` 用の輪郭 JSON（矢印4種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |
