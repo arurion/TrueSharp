@@ -100,7 +100,13 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   サマリの `note:` 行に名前が出ます。宣言済み単純グリフで
   輪郭項目が無いものは `outline.missing_glyphs` と
   テキストのエラー注記に全件出ます（どちらも空なら
-  フィールド自体が出ません）。
+  フィールド自体が出ません）。余分な項目と欠落項目に
+  大文字小文字・区切りだけの違いや綴りの近い組が
+  唯一の最良一致としてある場合は、読み替え提案が
+  テキストの `note: possible rename(s):` 行と JSON の
+  `outline.glyph_name_suggestions` に出ます（提案のみで
+  自動では読み替えません。提案が無ければフィールド自体が
+  出ません）。
 - `--outline-font` は UPEM 2048 の既存 TrueType フォントから
   宣言グリフの輪郭のみを借ります。メトリクス・カーニングは
   借りません。UPEM が違うフォントは換算せず `TH070` です。
@@ -317,7 +323,7 @@ name = ".notdef"
 | `source` | ソースパス（標準入力は `<stdin>`） |
 | `output` | 出力パス（`--check` 等では出ない場合あり） |
 | `glyphs` | Standalone: 生成グリフ名の配列 |
-| `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`） |
+| `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`、読み替え提案があれば `glyph_name_suggestions`） |
 | `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合のみ |
 | `warnings` | CLI 警告の配列（出力名の拡張子、グリフ宣言なし、効いていない設定・オプション。ある場合のみ） |
 | `input_font`／`mode` | Modify: 入力フォントとモード |

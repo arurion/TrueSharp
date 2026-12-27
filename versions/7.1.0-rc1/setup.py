@@ -86,6 +86,7 @@ EXAMPLES = [
     "round-O.tsharp", "outline-O.json",
     "lowercase-i-p.tsharp", "outline-lowercase.json",
     "punctuation.tsharp", "outline-punctuation.json",
+    "tabular-digits.tsharp", "outline-digits.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

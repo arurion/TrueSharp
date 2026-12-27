@@ -42,6 +42,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-lowercase.json`](../examples/outline-lowercase.json) | 輪郭 JSON | `lowercase-i-p.tsharp` の矩形輪郭（`i`／`p`／`space`） |
 | [`../examples/punctuation.tsharp`](../examples/punctuation.tsharp) | Standalone ソース | 約物の軸アンカー（`Baseline`／`Extremes`／`HorizontalBar.Middle`） |
 | [`../examples/outline-punctuation.json`](../examples/outline-punctuation.json) | 輪郭 JSON | `punctuation.tsharp` の実演輪郭（`period`／`comma`／`hyphen`／`space`） |
+| [`../examples/tabular-digits.tsharp`](../examples/tabular-digits.tsharp) | Standalone ソース | 等幅ライニング数字の送り幅固定と斜め画のアンカー |
+| [`../examples/outline-digits.json`](../examples/outline-digits.json) | 輪郭 JSON | `tabular-digits.tsharp` の実演輪郭（`one`／`seven`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -459,6 +461,62 @@ ascent／descent 1400／−300、`OS/2` の
 `usWinAscent`／`usWinDescent` 1400／300で、
 ascent と xMax 924 は約物（最高点は `hyphen` 上端800）
 ではなく自動 `.notdef` から来ています。`sxHeight` と
+`sCapHeight` はどちらも0です。全体チェックサムは
+`0xB1B0AFBA` です。ラスタライザでの描画は未検証です。
+
+## tabular-digits.tsharp と outline-digits.json
+
+```sh
+python3 truesharp.py examples/tabular-digits.tsharp \
+  --outline-json examples/outline-digits.json \
+  -o tabular-digits.ttf
+```
+
+既存例が文字・約物中心なのに対し、こちらは数字の例です。
+輪郭は実演用の多角形で、`one`（x = 100〜900）と
+`seven`（x = 100〜1100）はどちらもベースラインに座り
+上端 y = 1400 のライニング数字ですが、インク幅が違います。
+表組みで桁を揃える等幅（tabular）にするには、送り幅を
+`metrics` で両方とも1200に固定し、サイドベアリングで
+差を吸収します（`one` は lsb／rsb 100／300、`seven` は
+100／100）。
+
+- **等幅はコンパイラが保証しません。** `metrics` を省略
+  すると補完規則（`lsb` を `rsb` に鏡写し）で送り幅は
+  `one` 1000、`seven` 1200 になり、桁が揃いません
+  （実測）。1200／1300 と食い違う値を明示しても警告なしで
+  通ります（実測）。数字同士の一致は作者側で守ってください。
+- アンカーは数字ごとに違います。`one` は垂直ステムがある
+  ため `VerticalPair.Leftmost` が使えます。`seven` は上辺の
+  横棒＋斜め画で、斜め画専用の `Diagonal` セレクタは無く
+  （書くと `TH004`。実測）、`VerticalPair.Leftmost` も
+  垂直ステム対が無いため `TH004` です。さらに上辺の横棒も
+  下辺が斜め画に切られているためか `HorizontalBar.Middle`
+  では抽出されず `TH004` です（実測。`one` の足も同様に
+  `TH004`）。見た目が横棒でもセレクタになるとは限らない
+  ので、`seven` は `Contour[0].Extremes.Left` で拘束します。
+- 高さは両方とも `Baseline`＋`CapHeight` です。上端
+  y = 1400 がこの例では `CapHeight` の帯域に入ります
+  （`H` 未宣言のため帯域中心はフォントの `head.yMax`／
+  自動 `.notdef` の ymax で、どちらも1400）。ただし
+  `OS/2` の `sCapHeight` は0のままです（宣言した `H` の
+  輪郭からのみ導出され、数字や `CapHeight` の使用では
+  埋まりません。実測）。
+- 名前は AGL 名の `one`／`seven` で、cmap は Format 4／12
+  とも `U+0020 → space`、`U+0031 → one`、`U+0037 → seven`
+  です。字面の `"1"`／`"7"` でも同じコードポイントへ
+  バインドされますが、`one` と `"1"` の両方を宣言すると
+  重複で `TH040` です（実測）。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'one', 'seven', 'space']`、外接矩形は
+`one` (100, 0, 900, 1400)、`seven` (100, 0, 1100, 1400)、
+命令列は41／26バイト、`hmtx` は `one = (1200, 100)`、
+`seven = (1200, 100)`、`space = (512, 0)` です。
+垂直メトリクスは `head` 矩形 (100, 0, 1100, 1400)、
+`hhea` の ascent／descent 1400／0、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1400／0、
+`usWinAscent`／`usWinDescent` 1400／0で、`sxHeight` と
 `sCapHeight` はどちらも0です。全体チェックサムは
 `0xB1B0AFBA` です。ラスタライザでの描画は未検証です。
 

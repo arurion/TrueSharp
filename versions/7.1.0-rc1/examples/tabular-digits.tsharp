@@ -1,0 +1,74 @@
+// Tabular lining digits: "one" and "seven" at one advance.
+//   python3 truesharp.py examples/tabular-digits.tsharp \
+//     --outline-json examples/outline-digits.json \
+//     -o tabular-digits.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// letterforms: both digits sit on the baseline and reach
+// y = 1400 (lining height), but their ink widths differ
+// ("one" x = 100..900, "seven" x = 100..1100).  Tabular
+// figures need the same advance anyway, so metrics() pins
+// both to 1200 funits with different side bearings
+// ("one" lsb/rsb 100/300, "seven" 100/100).  Nothing checks
+// that digits agree: omitting metrics() compiles with
+// advances 1000 / 1200 (the completion rules mirror lsb as
+// rsb), and declaring 1200 / 1300 also compiles warning-free
+// (both measured).  Keeping the column aligned is the
+// author's job, not the compiler's.
+// Anchors differ per digit.  "one" has a vertical stem, so
+// VerticalPair.Leftmost finds it.  "seven" is a top bar plus
+// a diagonal: there is no Diagonal selector (writing one
+// stops with TH004, measured), VerticalPair.Leftmost stops
+// with TH004 (no vertical stem pair), and even
+// HorizontalBar.Middle stops with TH004 on this outline --
+// the top bar's lower edge is cut by the diagonal, so it is
+// not extracted as a bar.  "one"'s foot is the same story
+// (HorizontalBar.Middle -> TH004, measured).  Anchor
+// "seven" with Contour[0].Extremes.Left instead.  Both
+// digits use Baseline + CapHeight for the lining height:
+// their top edge y = 1400 lies in the CapHeight band here
+// (no "H" is declared, so the band centre is the font's
+// head.yMax / automatic .notdef ymax, also 1400).  Note
+// OS/2 sCapHeight still reads back 0: it derives only from
+// a declared "H", not from digits or from CapHeight use.
+// Glyph names are the AGL names one/seven, so the cmap
+// (Format 4 and 12) binds U+0031 and U+0037 (plus
+// U+0020 -> space).  The literal names "1" / "7" bind the
+// same codepoints, but declaring both forms stops with
+// TH040 (measured for one + "1").
+// Verified by reading the output back: glyph order
+// ['.notdef', 'one', 'seven', 'space'], bboxes
+// one (100, 0, 900, 1400), seven (100, 0, 1100, 1400),
+// instruction lengths 41 / 26 bytes, hmtx one = (1200, 100),
+// seven = (1200, 100), space = (512, 0), head bbox
+// (100, 0, 1100, 1400), hhea ascent/descent 1400/0,
+// OS/2 sTypoAscender/Descender 1400/0,
+// usWinAscent/usWinDescent 1400/0, sxHeight and sCapHeight
+// both 0.  Overall checksum 0xB1B0AFBA.
+// Rendering in a rasterizer was not verified.
+metrics("one") {
+  advance = 1200.funits;
+  lsb = 100.funits;
+  rsb = 300.funits;
+}
+metrics("seven") {
+  advance = 1200.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("one") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+}
+glyph("seven") {
+  // No vertical stem and no extracted horizontal bar:
+  // the leftmost vertex is the X anchor.
+  Contour[0].Extremes.Left.AlignToGrid();
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+}
+glyph("space") {}

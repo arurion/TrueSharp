@@ -239,6 +239,44 @@ _SFNT_MAGICS = (b"\x00\x01\x00\x00", b"true", b"typ1", b"OTTO",
                 b"ttcf", b"wOFF", b"wOF2")
 
 
+def _json_syntax_hint(text: str, e: json.JSONDecodeError) -> str:
+    """'; ...' fix for the hand-edit slips behind a bare
+    JSONDecodeError position (compiler136): a trailing comma,
+    single-quoted strings, unquoted property names, and
+    comments are the usual ways a hand-written or
+    JavaScript-flavoured outline file fails, and the stock
+    message ("Expecting property name enclosed in double
+    quotes") names none of them.  Anything unrecognized keeps
+    the plain message."""
+    pos = e.pos
+    ch = text[pos:pos + 1]
+    if text[pos:pos + 2] in ("//", "/*"):
+        return "; JSON has no comments; remove the comment"
+    if ch == "'":
+        return ('; JSON strings use double quotes, '
+                'not single quotes')
+    if ch in ("}", "]"):
+        before = text[:pos].rstrip()
+        if before.endswith(","):
+            return (f"; remove the trailing comma before "
+                    f"{ch!r} (JSON allows no trailing comma)")
+    if e.msg.startswith("Expecting property name") and \
+            (ch.isalpha() or ch in ("_", "$")):
+        return ('; property names must be double-quoted, '
+                'e.g. "unitsPerEm"')
+    return ""
+
+
+def _reject_json_constant(name: str):
+    # Python's json accepts NaN/Infinity/-Infinity, which are
+    # not JSON; left through, NaN reached the vertex check and
+    # was reported as a float to round (compiler136).
+    raise OutlineError(
+        "TH070", f"outline JSON is malformed: {name} is not "
+                 "valid JSON; coordinates and unitsPerEm must "
+                 "be integers")
+
+
 def load_outline_json(path) -> dict:
     """-> {glyph name: [[(x, y, onCurve), ...], ...]}"""
     data = Path(path).read_bytes()
@@ -261,9 +299,12 @@ def load_outline_json(path) -> dict:
         raise OutlineError("TH070",
                            "outline JSON is malformed: file is empty")
     try:
-        raw = json.loads(text, object_pairs_hook=_Obj)
+        raw = json.loads(text, object_pairs_hook=_Obj,
+                         parse_constant=_reject_json_constant)
     except json.JSONDecodeError as e:
-        raise OutlineError("TH070", f"outline JSON is malformed: {e}")
+        raise OutlineError(
+            "TH070", f"outline JSON is malformed: {e}"
+                     f"{_json_syntax_hint(text, e)}")
     except RecursionError:
         raise OutlineError(
             "TH070", "outline JSON is malformed: nesting too deep") \
@@ -312,25 +353,39 @@ def load_outline_json(path) -> dict:
     out = {}
     obj_type = _Obj
     for name, item in glyphs.items():
-        item = _obj_dict(
-            item, f"glyph {name!r} item",
-            hint='; an item is {"contours": [...]}, so wrap the '
-                 'contour list: {"contours": [[...]]}'
-                 if isinstance(item, list)
-                 and not isinstance(item, _Obj) and item
-                 and isinstance(item[0], list)
-                 and not isinstance(item[0], _Obj)
-                 else '; an item is {"contours": [...]}'
-                 if isinstance(item, list)
-                 and not isinstance(item, _Obj) else "")
-        if set(item) != {"contours"}:
-            raise OutlineError(
-                "TH070", f"glyph {name!r}: item must have exactly "
-                         f"the field contours; got {sorted(item)}"
-                         + _field_detail(set(item), {"contours"}))
-        raw_contours = item["contours"]
-        if not isinstance(raw_contours, list) or \
-                isinstance(raw_contours, _Obj):
+        # Fast path for the well-formed item a many-glyph file
+        # repeats thousands of times (compiler136): exactly
+        # {"contours": ...} needs no _obj_dict call or field
+        # set.  Anything else takes the detailed checks below,
+        # messages unchanged (a duplicate "contours" key has
+        # len 2 and still lands there).
+        if type(item) is obj_type and len(item) == 1 \
+                and item[0][0] == "contours":
+            raw_contours = item[0][1]
+        else:
+            item = _obj_dict(
+                item, f"glyph {name!r} item",
+                hint='; an item is {"contours": [...]}, so wrap '
+                     'the contour list: {"contours": [[...]]}'
+                     if isinstance(item, list)
+                     and not isinstance(item, _Obj) and item
+                     and isinstance(item[0], list)
+                     and not isinstance(item[0], _Obj)
+                     else '; an item is {"contours": [...]}'
+                     if isinstance(item, list)
+                     and not isinstance(item, _Obj) else "")
+            if set(item) != {"contours"}:
+                raise OutlineError(
+                    "TH070", f"glyph {name!r}: item must have "
+                             "exactly the field contours; got "
+                             f"{sorted(item)}"
+                             + _field_detail(set(item),
+                                             {"contours"}))
+            raw_contours = item["contours"]
+        # The JSON parser only ever produces list/_Obj/str/
+        # number/bool/None here, so a type test is the same
+        # check as the isinstance pair it replaces.
+        if type(raw_contours) is not list:
             hint = ('; a single vertex still needs both list '
                     'levels: "contours": [[{"x": int, "y": int, '
                     '"onCurve": bool}]]'
@@ -350,8 +405,7 @@ def load_outline_json(path) -> dict:
         points = 0
         first_bad = None
         for ci, contour in enumerate(raw_contours):
-            if not isinstance(contour, list) or \
-                    isinstance(contour, _Obj):
+            if type(contour) is not list:
                 hint = ('; contours is a list of contours, so '
                         'wrap the vertices of one contour in '
                         '[...]: "contours": [[vertex, ...]]'
@@ -367,6 +421,31 @@ def load_outline_json(path) -> dict:
                              '"contours":[] (spec 1.1.2(2)) '
                              f"(contour {ci})")
             points += len(contour)
+            # Whole-contour fast path (compiler136): a contour
+            # of canonical-order, in-range vertices converts in
+            # one comprehension.  The filter drops (or the
+            # unpack rejects) anything else -- permuted fields,
+            # an out-of-range coordinate, a duplicate key, a
+            # non-object vertex -- and a short result falls
+            # through to the per-vertex loop below, which keeps
+            # every message and the error precedence (a later
+            # schema error still wins over an earlier range
+            # error, recorded there as first_bad).
+            try:
+                fast = [(x, y, int(on)) for p in contour
+                        if type(p) is obj_type
+                        for (kx, x), (ky, y), (ko, on) in (p,)
+                        if kx == "x" and ky == "y"
+                        and ko == "onCurve"
+                        and type(x) is int and type(y) is int
+                        and type(on) is bool
+                        and -32768 <= x <= 32767
+                        and -32768 <= y <= 32767]
+            except (TypeError, ValueError):
+                fast = None
+            if fast is not None and len(fast) == len(contour):
+                contours.append(fast)
+                continue
             pts = []
             append = pts.append
             for pi, p in enumerate(contour):
@@ -545,10 +624,15 @@ def load_outline_font(path, declared) -> dict:
             coords, end_pts, flags = g.getCoordinates(glyf)
             contours, start = [], 0
             for end in end_pts:
+                # zip over the contour's slice instead of
+                # indexing coords/flags point by point
+                # (compiler136); int() truncation of a scaled
+                # composite coordinate is kept.
                 contours.append(
-                    [(int(coords[i][0]), int(coords[i][1]),
-                      int(flags[i]) & 1)
-                     for i in range(start, end + 1)])
+                    [(int(x), int(y), flag & 1)
+                     for (x, y), flag in zip(
+                         coords[start:end + 1],
+                         flags[start:end + 1])])
                 start = end + 1
             _check_counts(name, contours)
             out[name] = contours

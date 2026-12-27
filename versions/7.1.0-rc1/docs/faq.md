@@ -160,6 +160,11 @@ UPEM が 2048 でないフォントは、黙って換算せず `TH070` で拒否
 `outline.ignored_glyphs` に出るので、`spcae` のような
 タイプミスに気づけます。欠落した宣言グリフは
 `outline.missing_glyphs` とテキストのエラー注記に全件出ます。
+余分な項目と欠落項目の名前に大文字小文字・区切りだけの
+違いや綴りの近さがある場合は、読み替え提案が
+`note: possible rename(s):` 行と JSON の
+`outline.glyph_name_suggestions` に出ます（提案のみで、
+自動では読み替えません）。
 
 ### `TH002`（未拘束の自由度）が出る
 
@@ -356,6 +361,41 @@ Standalone で `H` を宣言せず `E` だけに `CapHeight` を
   xMax が自動 `.notdef`（ymax 1400、xMax 924）由来に
   なります（実測）。約物の最高点（`hyphen` 上端800）より
   大きい値が出ても、それ自体は異常ではありません。
+
+### 数字（等幅・ライニング）で詰まる
+
+実例は
+[`../examples/tabular-digits.tsharp`](../examples/tabular-digits.tsharp)
+（`one` x = 100〜900、`seven` x = 100〜1100、どちらも
+y = 0〜1400。輪郭は
+[`../examples/outline-digits.json`](../examples/outline-digits.json)）
+で、次を実測しています。
+
+- **等幅（tabular）は自動では揃いません。** `metrics` を
+  省略すると補完規則（`lsb` を `rsb` に鏡写し）で
+  `one` 1000／`seven` 1200 になり、1200／1300 と食い違う
+  値を明示しても警告なしで通ります。桁を揃えたい場合は
+  全数字へ同じ `advance` を明示し、差はサイドベアリングで
+  吸収してください（例では両方1200、`one` 100／300、
+  `seven` 100／100）。
+- **斜め画専用のセレクタはありません。** `Diagonal` と
+  書くと `TH004` です。`seven` のように垂直ステム対が
+  無い字形では `VerticalPair.Leftmost` も `TH004` で、
+  上辺の横棒も下辺が斜め画に切られていると
+  `HorizontalBar.Middle` では抽出されず `TH004` です
+  （`one` の足も同様）。見た目の横棒とセレクタ抽出は
+  別物なので、`Contour[i].Extremes.Left` 等で直接
+  拘束してください。
+- 高さ合わせに `Baseline`＋`CapHeight` は使えますが、
+  それは上端が帯域に入る場合だけです（例では上端1400、
+  `H` 未宣言のため帯域中心は `head.yMax`／自動 `.notdef`
+  の ymax 1400）。`OS/2` の `sCapHeight` は数字や
+  `CapHeight` の使用では埋まらず0のままです（宣言した
+  `H` の輪郭からのみ導出）。
+- 名前は AGL 名（`one`／`seven`）でも字面（`"1"`／`"7"`）
+  でも同じコードポイント（U+0031／U+0037）へバインド
+  されますが、両方を宣言すると重複バインドで `TH040`
+  です。
 
 ### 複合グリフ（`compose`）の書き方と止まり方
 

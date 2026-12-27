@@ -432,6 +432,44 @@ python3 truesharp.py examples/punctuation.tsharp \
   ascent 1400 は約物ではなく自動 `.notdef` 由来です。
   ラスタライザでの見え方は未検証です。
 
+### 2.10 数字: 等幅ライニング数字 `tabular-digits.tsharp`
+
+数字は、インク幅が違っても送り幅を揃える等幅
+（tabular）で使うことが多い字種です。
+[`examples/tabular-digits.tsharp`](../examples/tabular-digits.tsharp)
+は実演輪郭（`one`: x = 100〜900、`seven`: x = 100〜1100、
+どちらも y = 0〜1400）でその形を示します。
+
+```sh
+python3 truesharp.py examples/tabular-digits.tsharp \
+  --outline-json examples/outline-digits.json \
+  -o tabular-digits.ttf
+```
+
+- 送り幅は `metrics` で両方とも1200に固定し、差は
+  サイドベアリングで吸収します（`one` 100／300、
+  `seven` 100／100）。省略すると補完規則で
+  `one` 1000／`seven` 1200 になり桁が揃わず（実測）、
+  食い違う値を明示しても警告は出ません（実測）。
+  等幅の維持は作者側の責任です。
+- `one` は垂直ステムに `VerticalPair.Leftmost` が使えます。
+  `seven` の斜め画には専用セレクタが無く（`Diagonal` は
+  `TH004`。実測）、垂直ステム対も無いため
+  `VerticalPair.Leftmost` も `TH004` です。上辺の横棒も
+  下辺が斜め画に切られていて `HorizontalBar.Middle` では
+  抽出されません（`TH004`。実測）。`Contour[0].Extremes.Left`
+  で拘束してください。
+- 高さは `Baseline`＋`CapHeight` です（上端1400が帯域内。
+  `H` 未宣言では帯域中心は `head.yMax`／自動 `.notdef` の
+  ymax 1400）。ただし `OS/2` の `sCapHeight` は0のままで、
+  数字からは導出されません（実測）。
+- 名前は AGL 名 `one`／`seven` で U+0031／U+0037 へ
+  バインドされます。字面 `"1"` との両宣言は重複で
+  `TH040` です（実測）。
+- 読み戻し確認済み: `hmtx` は `one = (1200, 100)`、
+  `seven = (1200, 100)`、cmap は U+0020／U+0031／U+0037
+  の3件です。ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

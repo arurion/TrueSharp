@@ -2562,6 +2562,19 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler135.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百三十四弾（2026-12-27）: beta2保守モード第7弾。
+  A 実使用検証（2カウンタ機械等・診断誤誘導是正、
+  新規60/60）、B 申し送り（ignored/missing_glyphs
+  読み替え提案の表示層実装、新規22/22。複数compose
+  TH050等は材料整理のみ）、C 例1件（tabular-digits）
+  と文書同期（新規25/25）、D camelCase設定キー案内・
+  輪郭JSON構文ヒントと結果不変の高速化
+  （輪郭JSON 375.9→350.0ms等、結果SHA同一、新規43/43）。
+  統合回帰515スイート全exit 0、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler136-draft.zip`
+  （詳細は `reports/compiler136.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

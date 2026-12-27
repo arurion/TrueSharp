@@ -295,6 +295,45 @@ def _glyph_at_position(source: str, line: int | None,
     return name
 
 
+def _inside_named_block(source: str, line: int | None,
+                        column: int | None, head: str) -> bool:
+    """True when the position sits inside a ``head ... { }`` block.
+
+    Used to tell ``advance = ...`` inside a glyph (metrics belong
+    in their own block) from the same line inside metrics, and
+    ``kerning { ... }`` nested in a glyph from the top-level form
+    (compiler136 real-use).  Strings/comments are blanked in place
+    so offsets stay valid; brace depth from the last head before
+    the position decides.
+    """
+    if not source or not line or line < 1:
+        return False
+    blanked = re.sub(
+        r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\"",
+        lambda m: re.sub(r"[^\n]", " ", m.group(0)),
+        source, flags=re.DOTALL)
+    lines = source.split("\n")
+    if line > len(lines):
+        return False
+    offset = sum(len(ln) + 1 for ln in lines[:line - 1]) \
+        + max((column or 1) - 1, 0)
+    last = None
+    for m in re.finditer(head, blanked[:offset]):
+        last = m
+    if last is None:
+        return False
+    brace = blanked.find("{", last.end(), offset)
+    if brace < 0:
+        return False
+    depth = 0
+    for ch in blanked[brace:offset]:
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+    return depth > 0
+
+
 def contextual_hint(code: str, line_text: str = "",
                     detail: str = "",
                     column: int | None = None,
@@ -421,12 +460,66 @@ def contextual_hint(code: str, line_text: str = "",
                    "カウンターも独立した輪郭です）")
             return (f"`{m.group(1)}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Centre/bearing selectors a hinting user guesses for
+        # @/%/& (compiler136 real-use): Center did-you-meaned to
+        # Contour, Extremes.Center / VerticalPair.Middle were
+        # bare, and LeftSideBearing/AdvanceWidth were sent to
+        # raw_pt when they are metrics, not selectors.
+        m = re.search(r"\b(Center|Centre|Midpoint)\s*\.", text)
+        if m and code == "TH004":
+            return (f"`{m.group(1)}` セレクタはありません。"
+                    "中央という要素は無く、辺は "
+                    "Contour[i].Extremes.Left / .Right / .Top / "
+                    ".Bottom、横棒の中央は HorizontalBar.Middle、"
+                    "ステムは VerticalPair.Leftmost / .Rightmost "
+                    "で拘束してください。")
+        m = re.search(r"\b(LeftSideBearing|RightSideBearing"
+                      r"|AdvanceWidth|Advance|Bearing)\b", text)
+        if m and code == "TH004":
+            return (f"`{m.group(1)}` セレクタはありません。"
+                    "送り幅・サイドベアリングはセレクタではなく "
+                    "metrics(\"名前\") { advance = 600.funits; "
+                    "lsb = 40.funits; } の形で宣言します。")
+        if code == "TH014":
+            m = re.search(r"\.Extremes\.(Center|Centre|Middle)\b",
+                          text)
+            if m:
+                return ("Extremes に中央のメンバーはありません。"
+                        "辺は Left / Right / Top / Bottom です"
+                        f"（`Extremes.{m.group(1)}` ではなく、"
+                        "向かい合う辺を別々の文で拘束して"
+                        "ください）。")
+            m = re.search(r"\bVerticalPair\.(Center|Centre|Middle)\b",
+                          text)
+            if m:
+                return ("VerticalPair のメンバーは Leftmost / "
+                        "Rightmost です"
+                        f"（`VerticalPair.{m.group(1)}` は"
+                        "ありません）。内側の辺は "
+                        "VerticalPair.Leftmost.Inner 等で"
+                        "指定してください。")
+            m = re.search(r"\bHorizontalBar\.(Center|Centre)\b",
+                          text)
+            if m:
+                return ("HorizontalBar の中央は Middle です"
+                        f"（`HorizontalBar.{m.group(1)}` は"
+                        "ありません）。")
+            m = re.search(r"\bContour\.(All|Each)\b", text)
+            if m:
+                return (f"`Contour.{m.group(1)}` のような全輪郭"
+                        "一括指定はありません。輪郭ごとに "
+                        "Contour[0]、Contour[1]、…と両軸を"
+                        "書いてください（iは0始まり）。")
         # Snap/Align/Round method guesses (compiler135): the
         # did-you-mean used to blame the valid Extremes.Left
         # and suggest Leftmost, because Left was missing from
-        # _SELECTOR_MEMBERS.
+        # _SELECTOR_MEMBERS.  AlignLeft/Hint/CenterOnGrid are
+        # the same family (compiler136: AlignLeft suggested
+        # Left, Hint suggested Height).
         m = re.search(r"\.(SnapToGrid|RoundToGrid|Snap|Align"
-                      r"|Round)\s*\(", text)
+                      r"|Round|AlignLeft|AlignRight|AlignTop"
+                      r"|AlignBottom|AlignX|AlignY|CenterOnGrid"
+                      r"|Hint|SnapX|SnapY)\s*\(", text)
         if m and code in ("TH014", "TH059"):
             return (f"`{m.group(1)}()` メソッドはありません。"
                     "グリッドへ合わせるのは `AlignToGrid()` "
@@ -561,6 +654,138 @@ def contextual_hint(code: str, line_text: str = "",
                     "post 名か文字そのもので書いてください"
                     "（例: glyph(\"Z\") / glyph(\"7\") / "
                     "glyph(\"seven\")）。")
+        # Habits from other languages, batch 5 (compiler136
+        # real-use: a two-counter Minsky machine in prep,
+        # @/%/& hinting, Modify W+4).  Each was a bare generic
+        # TH001, and // floor division was reported on the
+        # following line because // starts a comment.
+        if source and line and line > 1 and re.search(
+                r"[\w\]]\s*//(?:=|\s*\d)",
+                "\n".join(source.splitlines()[:line - 1])):
+            return ("`//` は行コメントで、床除算・複合代入では"
+                    "ありません（行の残りがコメント化して次の行で"
+                    "報告されます）。除算は `/`、複合代入は "
+                    "`x /= 2;` と書いてください。")
+        if at.startswith(":="):
+            return ("`:=` 宣言はありません。宣言は "
+                    "`var x: int = 0;` / `val x: int = 0;`、"
+                    "代入は `x = 0;` と書いてください。")
+        if at.startswith(":") and re.search(
+                r"[A-Za-z_]\w*\s*\(\s*[A-Za-z_]\w*\s*$", before):
+            return ("名前付き引数はありません。引数は宣言順に"
+                    "位置で渡してください。")
+        if word == "goto" or re.search(r"\bgoto$", tail):
+            return ("`goto` / ラベルはありません。繰り返しは "
+                    "while / for、脱出は break、条件分岐は "
+                    "if / else で書いてください。")
+        if re.search(r"\bbreak$", tail):
+            return ("ラベル付き break はありません。break は"
+                    "最内ループだけを抜けます。外側も抜けるなら"
+                    "フラグ変数を立てて外側の条件で見て"
+                    "ください。")
+        if at.startswith(":") and re.search(
+                r"(?:^|[{;]\s*)[A-Za-z_]\w*\s*$", before) and \
+                re.match(r":\s*(?:while|for|if)\b", at):
+            return ("ラベルはありません。繰り返しは while / for、"
+                    "脱出は break（最内ループのみ）で書いて"
+                    "ください。")
+        if word in ("loop", "until", "match") or re.search(
+                r"\b(?:loop|until\s*\([^)]*\)|match(?:\s+\S+)?)$", tail):
+            kw = word if word in ("loop", "until", "match") else \
+                re.search(r"\b(loop|until|match)\b", tail).group(1)
+            alt = {"loop": "無限ループは while (true) { ... }",
+                   "until": "条件が真になるまで、は "
+                            "while (!(条件)) { ... }",
+                   "match": "分岐は if / else if の連鎖"}[kw]
+            return f"`{kw}` はありません。{alt} で書いてください。"
+        if word == "ref" or re.search(r"\bref$", tail):
+            return ("参照引数はありません。関数は値を受け取って"
+                    "値を返すだけです。カウンタを進めるなら"
+                    "戻り値を代入し直すか、tape の要素を"
+                    "呼び出し側で更新してください。")
+        if at.startswith("=") and not at.startswith("==") and \
+                re.search(r"\bfn\s+[A-Za-z_]\w*\s*\([^)]*"
+                          r":\s*[A-Za-z_]\w*\s*$", before):
+            return ("仮引数の既定値はありません。呼び出し側で"
+                    "毎回引数を渡してください。")
+        if re.search(r"\belse$", tail) and word != "if" and \
+                not at.startswith("{"):
+            return ("else の本体にも波括弧が要ります"
+                    "（else { ... } の形です。else if は"
+                    "そのまま書けます）。")
+        m = re.search(r"\b(if|while|for)\s*\([^)]*\)\s*$", before)
+        if m and not at.startswith("{"):
+            return (f"{m.group(1)} の本体には波括弧が要ります"
+                    f"（{m.group(1)} (...) {{ ... }} の形で、"
+                    "1文だけでも省略できません）。")
+        if at.startswith("=") and not at.startswith("==") and \
+                re.search(r"(?:^|[{;]\s*)[A-Za-z_]\w*"
+                          r"(?:\[[^\]]*\])?\s*=\s*[A-Za-z_]\w*"
+                          r"(?:\[[^\]]*\])?\s*$", before):
+            return ("連鎖代入はありません。1つずつ代入して"
+                    "ください（例: b = 0; a = b;）。")
+        if re.match(r"(?:\+=|-=|\*=|/=|%=|&=|\|=|\^=)", at) and \
+                re.search(r"\b(?:if|while)\s*\(\s*\(?\s*"
+                          r"[A-Za-z_]\w*(?:\[[^\]]*\])?\s*$",
+                          before):
+            return ("条件式の中では代入・複合代入はできません。"
+                    "更新はループ本体か条件の手前へ移して"
+                    "ください。")
+        if at.startswith(",") and re.search(
+                r"\b(?:var|val)\s+[A-Za-z_]\w*"
+                r"(?:\s*:\s*[A-Za-z_]\w*)?"
+                r"(?:\s*=\s*[^,;]*)?$", before):
+            return ("変数は1宣言に1つだけです。var / val を"
+                    "分けて1つずつ宣言してください。")
+        if at.startswith(",") and re.search(
+                r"(?:^|[{;]\s*)[A-Za-z_]\w*(?:\[[^\]]*\])?"
+                r"\s*=[^=][^,;]*$", before):
+            return ("カンマ演算子はありません。文を分けて"
+                    "ください（例: a = 1; b = 2;）。")
+        if at.startswith("{") and before.rstrip().endswith("="):
+            return ("辞書・マップ・集合リテラルはありません。"
+                    "対応表は tape の要素へ添字で代入して"
+                    "ください（例: t[0] = 12;）。")
+        if re.search(r"\bin\s+\d+\.\.=\d+", text):
+            return ("when (ppem) の帯は両端含みで `..` です"
+                    "（例: in 9..12 => ...;）。`..=` では"
+                    "ありません。")
+        if re.search(r"\bContour\[\d+\.\.", text):
+            return ("Contour の範囲指定はありません。輪郭ごとに "
+                    "Contour[0]、Contour[1]、…と両軸を書いて"
+                    "ください（iは0始まり）。")
+        if word and re.search(r"\btokens\s*\{[^}]*\b" +
+                              re.escape(word) + r"\s*=", text) and \
+                not re.search(r"\b(?:val|const)\s+" +
+                              re.escape(word) + r"\b", text):
+            return ("tokens 内の宣言には val / const が要ります"
+                    "（例: tokens { val stem = 280.funits; }）。")
+        if at.startswith(":") and re.search(
+                r"\btokens\s*\{[^}]*\b(?:val|const)\s+"
+                r"[A-Za-z_]\w*\s*$", before):
+            return ("トークン宣言に型注釈は付きません"
+                    "（例: tokens { val stem = 280.funits; }。"
+                    "値は funits だけです）。")
+        if word in ("advance", "lsb", "rsb") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` は glyph ブロック内では宣言"
+                    "できません。metrics(\"名前\") { advance = "
+                    "600.funits; } のように別ブロックで宣言して"
+                    "ください。")
+        if word == "width" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("metrics の送り幅は width ではなく advance "
+                    "です（例: metrics(\"名前\") { advance = "
+                    "600.funits; }）。")
+        if word == "kerning" and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return ("kerning は glyph ブロック内ではなく"
+                    "トップレベルに書きます"
+                    "（kerning { pair(\"W\", \"A\") => "
+                    "-40.funits; }）。")
         if re.match(r"0[bB][01]", at):
             return ("2進リテラル `0b...` はありません。10進か"
                     "16進（例: 0x2A）で書いてください。")
@@ -616,9 +841,23 @@ def contextual_hint(code: str, line_text: str = "",
         if at.startswith("#"):
             return ("`#` コメントはありません。行コメントは "
                     "`//`、ブロックコメントは `/* ... */` です。")
+        if at.startswith("??"):
+            return ("`??` はありません。null に当たる値は無く、"
+                    "変数は必ず初期値を持ちます。番兵の判定は "
+                    "if / else で書いてください。")
+        if at.startswith("?."):
+            return ("`?.` はありません。null に当たる値は無く、"
+                    "メンバーは直接書いてください。")
         if at.startswith("?"):
             return ("三項演算子 `? :` はありません。if/else で"
                     "分岐して代入してください。")
+        if re.match(r"\.\.\d", at) and \
+                before.rstrip()[-1:].isdigit() and \
+                "when" not in text:
+            return ("範囲式は when (ppem) の帯 "
+                    "（in 9..12 => ...;）だけです。数列が"
+                    "要るなら for ループか tape で持って"
+                    "ください。")
         if at.startswith("**") or (at.startswith("*") and
                                    before.rstrip().endswith("*")):
             return ("累乗演算子 `**` はありません。乗算を繰り返す"
@@ -770,14 +1009,91 @@ def contextual_hint(code: str, line_text: str = "",
                 prev = next((ln.strip() for ln in
                              reversed(lines[:line - 1]) if ln.strip()),
                             "")
-                if prev.endswith(")") and not prev.endswith(
-                        ("{", ";")) and \
+                # compiler136: the same shape after a plain
+                # declaration/assignment line (var a: int = 12
+                # with no semicolon) was bare, because only a
+                # prev line ending in ")" was recognised.
+                if (prev.endswith(")") or
+                        re.search(r"(?:=|\+=|-=|\*=|/=|%=)"
+                                  r"[^;]*[\w\]]$", prev)) and \
+                        not prev.endswith(("{", ";")) and \
                         not re.match(r"(?:if|while|for|fn|glyph|prep|"
-                                     r"fpgm|tokens|compute|when)\b",
+                                     r"fpgm|tokens|compute|when|else)\b",
                                      prev):
                     return ("直前行の末尾にセミコロン `;` が"
                             "欠けている可能性があります"
                             "（不足は次の文の先頭で報告されます）。")
+    if code == "TH027":
+        # Prefix ++x and tape method calls (compiler136
+        # real-use: advancing a Minsky counter) were reported
+        # as side-effect-free expression statements, whose
+        # generic hint says to delete the statement.
+        bare = re.sub(r"//.*$|\"([^\"\\]|\\.)*\"", " ", text)
+        if "++" in bare:
+            return ("`++` はありません（前置・後置とも）。"
+                    "`x += 1;` と書いてください。")
+        if "--" in bare:
+            return ("`--` はありません（前置・後置とも）。"
+                    "`x -= 1;` と書いてください。")
+        m = re.search(r"\b([A-Za-z_]\w*)\."
+                      r"(push|append|pop|insert|remove|clear|fill)"
+                      r"\s*\(", text)
+        if m:
+            return (f"tape に `{m.group(2)}()` はありません。"
+                    "tape は固定長で、要素へ添字で代入します"
+                    f"（例: {m.group(1)}[0] = 1;。一括で埋める"
+                    "なら for ループで要素ごとに代入して"
+                    "ください）。")
+        m = re.search(r"\.(increment|decrement)\s*\(", text)
+        if m:
+            delta = "+= 1" if m.group(1) == "increment" else "-= 1"
+            return (f"`{m.group(1)}()` はありません。"
+                    f"`x {delta};` と書いてください。")
+    if code == "TH018":
+        m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\(", text)
+        if m:
+            return (f"関数 `{m.group(1)}` のオーバーロードは"
+                    "ありません（引数の個数・型が違っても同名は"
+                    "重複です）。どちらかを改名してください。")
+    if code == "TH108":
+        m = re.search(r"\bContour\[\s*(-\d+)\s*\]", text)
+        if m:
+            return (f"Contour の負の添字 `{m.group(1)}` は"
+                    "ありません（末尾からの指定はできません）。"
+                    "0始まりの輪郭番号を明示してください"
+                    "（最後の輪郭は輪郭数-1です）。")
+        m = re.search(r"\bContour\[\s*(\d+)\s*\]", text)
+        if m:
+            glyph_name = _glyph_at_position(source, line, column)
+            where = f"グリフ `{glyph_name}` の" if glyph_name \
+                else "そのグリフの"
+            return (f"Contour[{m.group(1)}] は{where}輪郭数の"
+                    "範囲外です。輪郭番号は0始まりで、"
+                    "輪郭数未満の定数を明示してください。")
+    if code == "TH040":
+        # glyph("4") + glyph("four") in Modify (compiler136):
+        # both names resolve to U+0034, which the generic hint
+        # never states.
+        m = re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
+        digits = {"zero": "0", "one": "1", "two": "2",
+                  "three": "3", "four": "4", "five": "5",
+                  "six": "6", "seven": "7", "eight": "8",
+                  "nine": "9"}
+        if m and source:
+            name = m.group(1)
+            char = digits.get(name, name if len(name) == 1
+                              else None)
+            others = [g for g in _declared_glyphs(source)
+                      if g != name]
+            twin = next((g for g in others
+                         if digits.get(g, g if len(g) == 1
+                                       else None) == char
+                         and char is not None), None)
+            if twin:
+                return (f"`{name}` と `{twin}` は同じ"
+                        f"コードポイント U+{ord(char):04X} "
+                        "（文字そのものと post 名）です。"
+                        "どちらか一方の宣言だけ残してください。")
     if code == "TH011":
         # compute/for/inner-block locals collide with prep
         # globals too (compiler135 real-use: prep var black,
@@ -1044,8 +1360,18 @@ def contextual_hint(code: str, line_text: str = "",
                         f"（fn {call}({decl.group(1).strip()}))に"
                         "合わせてください。")
     if code == "TH021":
-        m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*\{",
-                      text)
+        # The old pattern required "fn name(...) {" so a bare
+        # return in fn f() -> int { return; } got no hint at
+        # all (compiler136 real-use).
+        m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\([^)]*\)"
+                      r"\s*(->\s*[A-Za-z_]\w*)?\s*\{", text)
+        if m and m.group(2):
+            return (f"関数 `{m.group(1)}` は戻り値型 "
+                    f"`{m.group(2)[2:].strip()}` を宣言している"
+                    "ため、return には値が要ります"
+                    "（return 式; の形です）。値を返さないなら"
+                    "戻り値型の宣言自体を省略してください"
+                    "（void型はありません）。")
         if m:
             return (f"関数 `{m.group(1)}` は戻り値型が省略されて"
                     "いるため値を返せません。返すなら "
@@ -1175,6 +1501,25 @@ def contextual_hint(code: str, line_text: str = "",
             re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
         if m:
             name = m.group(1)
+            # uni0057 / U+0057 / W.alt spellings from other
+            # font tools (compiler136 real-use, Modify W+4):
+            # decode the codepoint form to the glyph spelling
+            # that does resolve.
+            uni = re.fullmatch(r"(?:uni|U\+)([0-9A-Fa-f]{4,6})",
+                               name)
+            if uni:
+                cp = int(uni.group(1), 16)
+                shown = (f"glyph(\"{chr(cp)}\")" if
+                         0x21 <= cp <= 0x7E else "cmap の文字")
+                return (f"`{name}` 形式のグリフ名は解決され"
+                        "ません。post 名か cmap の文字で書いて"
+                        f"ください（U+{cp:04X} なら {shown}）。")
+            if "." in name:
+                base = name.split(".", 1)[0]
+                return (f"`{name}` のような代替名（.alt 等）は"
+                        "自動解決されません。入力フォント内の "
+                        "post 名か cmap の文字で書いてください"
+                        f"（基本形なら glyph(\"{base}\")）。")
             extra = ("名前の前後に空白が入っています。"
                      "空白は取り除かれず別名として扱われます。"
                      if name != name.strip() else "")

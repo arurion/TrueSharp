@@ -80,6 +80,16 @@ _COMPONENT_VALUES = {
     "glyph_instr": ("keep", "replace", "keep-append"),
     "gasp": ("keep", "replace"),
 }
+_GLYPH_ENTRY_KEYS = {"unicode", "name", "gid"}
+_GLYPH_ENTRY_ALIASES = {"codepoint": "unicode",
+                        "code_point": "unicode",
+                        "codePoint": "unicode",
+                        "char": "unicode",
+                        "character": "unicode",
+                        "glyph": "name",
+                        "glyph_name": "name",
+                        "glyphName": "name",
+                        "glyph_id": "gid"}
 
 
 class ConfigError(Exception):
@@ -112,7 +122,25 @@ def _fail(path: Path, msg: str) -> ConfigError:
 
 
 def _normalized_key(key: str) -> str:
-    return key.strip().lower().replace("-", "_").replace(" ", "_")
+    # Suggestion-only normalization: case, hyphen/space, and
+    # camelCase word boundaries all fold to the snake_case
+    # spelling, so a camelCase key in the wrong table
+    # (selectorBand at top level, outlineJson under [modify],
+    # inputFont anywhere) still names its home table instead
+    # of falling through to edit distance, which finds nothing
+    # across tables (compiler136).  All-caps runs stay one
+    # word (FPGM -> fpgm, outlineJSON -> outline_json).
+    # Acceptance is unchanged: an unknown key still fails.
+    text = key.strip()
+    out = []
+    for i, ch in enumerate(text):
+        if ch.isupper() and i and (
+                text[i - 1].islower() or text[i - 1].isdigit()
+                or (text[i - 1].isupper() and i + 1 < len(text)
+                    and text[i + 1].islower())):
+            out.append("_")
+        out.append(ch)
+    return "".join(out).lower().replace("-", "_").replace(" ", "_")
 
 
 def _unknown(path: Path, where: str, keys: set, allowed: set,
@@ -121,9 +149,10 @@ def _unknown(path: Path, where: str, keys: set, allowed: set,
         # A known alias (codepoint for unicode, ...) is a surer
         # suggestion than edit distance, which finds nothing for
         # exactly those renames a user guesses from other tools.
-        # A case/separator-only variant (FORMAT, FPGM, NAME,
-        # outline-json) is just as sure, and edit distance finds
-        # nothing for the short all-caps spellings (compiler135).
+        # A case/separator/camelCase-only variant (FORMAT,
+        # FPGM, NAME, outline-json, selectorBand) is just as
+        # sure, and edit distance finds nothing for the short
+        # all-caps spellings (compiler135/136).
         alias = (aliases or {}).get(key)
         if not alias:
             exact = [name for name in allowed
@@ -441,42 +470,49 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   f"([[modify.glyphs]]){hint}")
             parsed = []
             for i, entry in enumerate(glyphs):
-                where = f"modify.glyphs[{i}]"
+                # Fast path for the well-formed entry a large
+                # target list repeats thousands of times
+                # (compiler136): no per-entry alias/allowed-set
+                # construction, _unknown call, or where-string
+                # unless something is actually wrong.  Every
+                # error below keeps its established message.
                 if not isinstance(entry, dict) or not entry:
-                    raise _fail(path, f"'{where}' must be a table with "
-                                      "unicode, name, and/or gid")
-                _unknown(path, where + ".", set(entry),
-                         {"unicode", "name", "gid"},
-                         aliases={"codepoint": "unicode",
-                                  "code_point": "unicode",
-                                  "codePoint": "unicode",
-                                  "char": "unicode",
-                                  "character": "unicode",
-                                  "glyph": "name",
-                                  "glyph_name": "name",
-                                  "glyphName": "name",
-                                  "glyph_id": "gid"})
+                    raise _fail(path, f"'modify.glyphs[{i}]' must be "
+                                      "a table with unicode, name, "
+                                      "and/or gid")
+                if not entry.keys() <= _GLYPH_ENTRY_KEYS:
+                    _unknown(path, f"modify.glyphs[{i}].",
+                             set(entry), _GLYPH_ENTRY_KEYS,
+                             aliases=_GLYPH_ENTRY_ALIASES)
                 item = {}
                 if "unicode" in entry:
                     v = entry["unicode"]
                     if isinstance(v, bool) or not isinstance(v, int) \
                             or not (0 <= v <= 0x10FFFF) \
                             or 0xD800 <= v <= 0xDFFF:
-                        raise _fail(path, f"'{where}.unicode' must be a "
-                                          "valid code point, got "
-                                          f"{_safe_repr(v)}"
-                                          f"{_unicode_hint(v)}")
+                        raise _fail(
+                            path,
+                            f"'modify.glyphs[{i}].unicode' must be "
+                            "a valid code point, got "
+                            f"{_safe_repr(v)}{_unicode_hint(v)}")
                     item["unicode"] = v
                 if "gid" in entry:
                     v = entry["gid"]
-                    if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-                        raise _fail(path, f"'{where}.gid' must be a "
-                                          "non-negative integer, got "
-                                          f"{_safe_repr(v)}{_int_hint(v)}")
+                    if isinstance(v, bool) or not isinstance(v, int) \
+                            or v < 0:
+                        raise _fail(
+                            path,
+                            f"'modify.glyphs[{i}].gid' must be a "
+                            "non-negative integer, got "
+                            f"{_safe_repr(v)}{_int_hint(v)}")
                     item["gid"] = v
                 if "name" in entry:
-                    item["name"] = _str(path, f"{where}.name",
-                                        entry["name"])
+                    v = entry["name"]
+                    if type(v) is str and v.strip():
+                        item["name"] = v
+                    else:
+                        item["name"] = _str(
+                            path, f"modify.glyphs[{i}].name", v)
                 parsed.append(item)
             modify["glyphs"] = parsed
         if "input" in section:

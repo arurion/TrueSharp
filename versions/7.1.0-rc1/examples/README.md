@@ -34,4 +34,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-lowercase.json` | `lowercase-i-p.tsharp` 用の輪郭 JSON（`i`／`p`／`space`） |
 | `punctuation.tsharp` | 約物: `period`／`comma`／`hyphen` の軸アンカーの違い |
 | `outline-punctuation.json` | `punctuation.tsharp` 用の輪郭 JSON（`period`／`comma`／`hyphen`／`space`） |
+| `tabular-digits.tsharp` | 数字: 等幅（tabular）のライニング数字 `one`／`seven` |
+| `outline-digits.json` | `tabular-digits.tsharp` 用の輪郭 JSON（`one`／`seven`／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |
