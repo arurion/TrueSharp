@@ -596,6 +596,63 @@ U+2191、`arrowdown` U+2193。輪郭は
   フォントに無い矢印の補完、RTL 文脈での鏡像化等）と
   ラスタライザでの描画は未検証です。
 
+### ギリシャ文字（Δ／Ω／μ）で詰まる
+
+実例は [`../examples/greek-letters.tsharp`](../examples/greek-letters.tsharp)
+（`Alpha`／`Delta`／`Omega`／`alpha`／`omega`／`mu`／
+`sigma`／`sigma1`。輪郭は
+[`../examples/outline-greek.json`](../examples/outline-greek.json)）で、
+次を実測しています。
+
+- **`Delta`／`Omega`／`mu` はギリシャブロックへ
+  入りません。** `Delta` は U+2206（INCREMENT）、
+  `Omega` は U+2126（OHM SIGN）、`mu` は U+00B5
+  （MICRO SIGN）へバインドされ、cmap（Format 4／12
+  とも）に U+0394／U+03A9／U+03BC はありません。
+  `Alpha`（U+0391）／`alpha`（U+03B1）／`omega`
+  （U+03C9）／`sigma`（U+03C3）／`sigma1`（U+03C2、
+  語末形）はギリシャブロックへ入ります。ギリシャ
+  本文を出すなら字面の Δ／Ω／μ で宣言してください
+  （post 名は `uni0394`／`uni03A9`／`uni03BC`）。
+  字面と名前はコードポイントが違うため共存でき
+  （警告なしで6グリフ）、名前と字面が一致する
+  Α＋`Alpha` や ς＋`sigma1` の両宣言は `TH040` です。
+- **似た名前は死にグリフです。** `ohm`／`micro`／
+  `finalsigma`／`uni0394`／`uni03A9`／`uni03BC`／
+  `Delta1`／`alphaacute` は警告なしで生成されても
+  cmap に入らず、`uni03A9` は `Omega` の隣で共存
+  します。他のギリシャ名で実測したもの（`Beta`／
+  `Gamma`／`Sigma`／`Phi`／`Psi`、`beta`／`gamma`／
+  `delta`／`pi`／`phi`／`psi` 等）はギリシャ
+  ブロックへ入り、トノス名 `alphatonos`（U+03AC）／
+  `Alphatonos`（U+0386）／`omegatonos`（U+03CE）と
+  `theta1`（U+03D1）／`phi1`（U+03D5）／
+  `partialdiff`（U+2202）も入ります。
+- `OS/2` の `ulUnicodeRange` 0x00000003／0／0／0 と
+  `ulCodePageRange` 1／0 はギリシャ文字由来では
+  ありません。`alpha`／`omega`／`sigma` だけでは
+  どちらも0で、0x1 ビットは `space` 由来、0x2
+  ビットとコードページ1は `mu`（U+00B5）単独で
+  立ちます。収録範囲の申告には使えません。
+- **`metrics` 省略は非対称な字幅だけずれます。**
+  全省略でも生成され、対称なグリフの送り幅は再現
+  されますが、`Alpha`（lsb／rsb 200／300）は1700から
+  1600へ落ちます。送り幅4096は `TH202`、1200は
+  `TH201`＋`TH202` でどちらも生成されます。字幅は
+  明示してください。
+- アンカーは形で選びます。平らな上端 y = 1400 の
+  `Alpha`／`Omega` は `CapHeight`、点の頂点の
+  `Delta` と上端 y = 1000 の `alpha` では `TH004` で
+  `Contour[0].Extremes.Top` を使います。`XHeight`／
+  `Descender` セレクタはありません（`TH004`）。
+  `mu` は右ステム下端 y = 0 が `Baseline` 辺になり
+  ディセンダーは `Extremes.Bottom`、y = 0 に水平辺の
+  無い `sigma1` では `Baseline` が `TH004` です。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでのギリシャ本文の整形・
+  語末シグマの扱い・U+2126／U+00B5 の正規化・
+  フォールバックとラスタライザでの描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

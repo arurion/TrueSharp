@@ -698,6 +698,68 @@ python3 truesharp.py examples/arrows.tsharp \
   ありません。実シェーパでのフォールバック・RTL
   文脈での鏡像化とラスタライザでの見え方は未検証です。
 
+### 2.16 ギリシャ文字: 名前がブロック外へ入る3つ `greek-letters.tsharp`
+
+ギリシャ文字は名前で宣言できますが、3つだけ行き先が
+違います。[`examples/greek-letters.tsharp`](../examples/greek-letters.tsharp)
+は `Alpha`／`Delta`／`Omega`／`alpha`／`omega`／`mu`／
+`sigma`／`sigma1` を輪郭
+（[`examples/outline-greek.json`](../examples/outline-greek.json)）
+と送り幅（`Alpha` 1700、`Delta`／`Omega` 1600、
+`alpha` 1200、`omega` 1400、`mu`／`sigma`／`sigma1`
+1300、`space` 512）で宣言します。大文字はインク
+y = 0〜1400、小文字は y = 0〜1000、`mu`／`sigma1` は
+y = -400 まで下がります。
+
+```sh
+python3 truesharp.py examples/greek-letters.tsharp \
+  --outline-json examples/outline-greek.json \
+  -o greek.ttf
+```
+
+- `Alpha`（U+0391）／`alpha`（U+03B1）／`omega`
+  （U+03C9）／`sigma`（U+03C3）／`sigma1`（U+03C2）は
+  ギリシャブロックへ入りますが、`Delta` は U+2206、
+  `Omega` は U+2126、`mu` は U+00B5 で、この例の cmap
+  （Format 4／12 とも9件、読み戻し実測）に U+0394／
+  U+03A9／U+03BC はありません。字面の Δ／Ω／μ は
+  その欠けた側へ `uni0394`／`uni03A9`／`uni03BC` で
+  入り、名前側と共存できます（警告なしで6グリフ。
+  実測）。名前と字面が一致する Α＋`Alpha` や
+  ς＋`sigma1` の両宣言は `TH040` です（実測）。
+  `ohm`／`micro`／`finalsigma`／`uni03A9` 等は
+  cmap に入らない死にグリフです（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000003／0／0／0 と
+  `ulCodePageRange` 1／0 はギリシャ文字由来では
+  ありません。`alpha`／`omega`／`sigma` だけでは
+  どちらも0で、0x1 ビットは `space`、0x2 ビットと
+  コードページ1は `mu` 単独で立ちます（実測）。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `Alpha`（lsb／rsb 200／300）だけ送り幅が1700から
+  1600へ落ちます（実測）。`Alpha` の送り幅4096は
+  `TH202`、1200は `TH201`＋`TH202` で生成はされます
+  （実測）。
+- アンカーは形で選びます。平らな上端の `Alpha`／
+  `Omega` は `CapHeight`、点の頂点しかない `Delta` と
+  上端 y = 1000 の `alpha` では `CapHeight` が
+  `TH004` で `Contour[0].Extremes.Top` を使います。
+  `XHeight`／`Descender` セレクタはありません
+  （`TH004`）。`mu` は `Baseline`＋`Extremes.Bottom`、
+  y = 0 に水平辺の無い `sigma1` では `Baseline` が
+  `TH004` です（いずれも実測）。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'Alpha', 'Delta', 'Omega', 'alpha', 'omega', 'mu', 'sigma', 'sigma1', 'space']`、
+  `hmtx` は (1700, 200)／(1600, 200)／(1600, 200)／
+  (1200, 200)／(1400, 200)／(1300, 200)／(1300, 200)／
+  (1300, 200)／(512, 0)、命令長は `Alpha` 34／
+  `Delta` 28／`Omega` 34／`alpha` 20／`omega` 24／
+  `mu` 24／`sigma` 20／`sigma1` 14バイト、`head`
+  矩形 (100, -400, 1400, 1400)、`hhea`
+  ascent／descent 1400／-400、出力に GSUB／GPOS／
+  GDEF／COLR／CPAL はありません。実シェーパでの
+  ギリシャ本文・語末シグマ・U+2126／U+00B5 の正規化・
+  フォールバックとラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

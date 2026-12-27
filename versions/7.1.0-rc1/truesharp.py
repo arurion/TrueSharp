@@ -876,7 +876,12 @@ def _band_diagnostic_fallback(src: str, msg: str, profile: str,
 
 
 def _name_list(names, field: str, cap: int = 10) -> str:
-    shown = ", ".join(names[:cap])
+    # An empty glyph name ("" key in the outline JSON)
+    # rendered as nothing, leaving a blank in the note
+    # that reads as a formatting glitch (compiler142);
+    # ordinary names render as before.
+    shown = ", ".join(name if name else "''"
+                      for name in names[:cap])
     if len(names) > cap:
         shown += (f", and {len(names) - cap} more "
                   f"(full list: JSON summary outline.{field})")
@@ -944,19 +949,39 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
     large = len(ignored) * len(missing) > 10000
     # scores[extra][declared] = (score, kind)
     scores: dict[str, dict[str, tuple]] = {}
-    for extra in ignored:
-        row = {}
+    if large:
+        # Only case/separator-only pairs are offered at
+        # this size, and score() returns exactly those
+        # (2.0) when the normalized forms agree and are
+        # non-empty, None otherwise -- so a normalized-
+        # name index gives the identical scores without
+        # the quadratic scan the size guard was meant to
+        # avoid (compiler142: 5000x5000 names took ~2s of
+        # pure pair checking).  Row order follows the
+        # missing list, as the scan's did.
+        by_norm: dict[str, list[str]] = {}
         for declared in missing:
-            if large and ignored_norm[extra] != \
-                    missing_norm[declared]:
-                continue
-            paired = score(extra, declared,
-                           ignored_norm[extra],
-                           missing_norm[declared])
-            if paired is not None:
-                row[declared] = paired
-        if row:
-            scores[extra] = row
+            norm = missing_norm[declared]
+            if norm:
+                by_norm.setdefault(norm, []).append(declared)
+        for extra in ignored:
+            norm = ignored_norm[extra]
+            hits = by_norm.get(norm) if norm else None
+            if hits:
+                scores[extra] = {
+                    declared: (2.0, "case-or-separator-only")
+                    for declared in hits}
+    else:
+        for extra in ignored:
+            row = {}
+            for declared in missing:
+                paired = score(extra, declared,
+                               ignored_norm[extra],
+                               missing_norm[declared])
+                if paired is not None:
+                    row[declared] = paired
+            if row:
+                scores[extra] = row
 
     def unique_best(row: dict):
         """The sole highest-scored key, or None on a tie."""
@@ -965,6 +990,18 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
                    if value[0] == best]
         return winners[0] if len(winners) == 1 else None
 
+    # Reverse index declared -> {extra: score}, built
+    # once (compiler142): rebuilding the rival set by
+    # scanning every score row per suggestion was the
+    # second quadratic term at CJK scale, after the pair
+    # scan above.  unique_best only tests for a sole
+    # maximum, so the identical rival sets give the
+    # identical suggestions.
+    rivals_by_declared: dict[str, dict[str, tuple]] = {}
+    for extra, row in scores.items():
+        for declared, paired in row.items():
+            rivals_by_declared.setdefault(declared, {})[
+                extra] = paired
     suggestions = []
     for extra in ignored:
         row = scores.get(extra)
@@ -976,10 +1013,7 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
         # The declared glyph must also pick this extra item
         # uniquely; two extras tied for one missing glyph
         # (spac and pace for space) suggest neither.
-        rivals = {other: scores[other][declared]
-                  for other in scores
-                  if declared in scores[other]}
-        if unique_best(rivals) != extra:
+        if unique_best(rivals_by_declared[declared]) != extra:
             continue
         suggestions.append({
             "ignored_glyph": extra,
@@ -1641,7 +1675,14 @@ def _floor_div_extended_position(src: str, line: int, col: int):
     report keeps pointing at the earlier ``//``; at most
     four grammar-accepted candidates are checked.
     """
-    lines = src.splitlines()
+    # Reuse _line_col's cached split (compiler142): the
+    # caller has just computed the reported line through
+    # it, so the cache holds this source; re-splitting a
+    # large source per TH001 was pure repetition.  The
+    # list is only read (canonical copies it below).
+    cache = _LINE_COL_CACHE
+    lines = cache[2] if cache is not None \
+        and cache[0] is src else src.splitlines()
     if line < 1 or line > len(lines):
         return None
     attempts = 0
@@ -1718,6 +1759,15 @@ def _floor_div_comment_position(src: str, code: str, pos):
         if code != "TH001" or not isinstance(pos, int) \
                 or isinstance(pos, bool) or pos < 0:
             return None
+        if "//" not in src:
+            # Neither diag_catalog's criterion nor the
+            # extension below can fire without a // line
+            # somewhere, but both scan the whole source
+            # (masking every line) before concluding so;
+            # on a large comment-free source that was
+            # ~50ms per TH001 for a foregone None
+            # (compiler142).  Result identical.
+            return None
         line, col, _text = _line_col(src, pos)
         found = diag_catalog.floor_div_comment_position(
             src, line, col)
@@ -1786,6 +1836,15 @@ def _not_found_message(kind: str, path_text: str) -> str:
     suggestion when one is close (see _similar_path_hint).
     """
     if os.path.lexists(path_text):
+        if os.path.isdir(path_text):
+            # The common case behind "is not a file" is a
+            # directory picked instead of the file inside
+            # it; naming that saves a round trip
+            # (compiler142).  A symlink to a directory
+            # counts as the directory it points at here.
+            return (f"{kind} is not a file: {path_text} "
+                    "(it is a directory; give the file "
+                    "itself, not its directory)")
         return f"{kind} is not a file: {path_text}"
     return (f"{kind} not found: {path_text}"
             + _similar_path_hint(path_text))
@@ -1998,7 +2057,7 @@ def _selector_band(text: str):
             hint = (f"; write {int(stripped, 2)} in decimal")
         elif re.fullmatch(r"[+-]?0[oO][0-7]+", stripped):
             hint = (f"; write {int(stripped, 8)} in decimal")
-        elif re.fullmatch(r"[+-]?\d+(?:px|funits?)",
+        elif re.fullmatch(r"[+-]?\d+\s*(?:px|funits?)",
                           stripped, re.IGNORECASE):
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
@@ -2239,6 +2298,60 @@ class _Parser(argparse.ArgumentParser):
                                  "-o/--output",
                 "--config-file": "the config option is "
                                  "--config PATH",
+                # Further spellings other tools use
+                # (compiler142); edit distance mis-suggests
+                # --profile for --infile/--outfile/--file
+                # and --check for --checksum, and finds
+                # nothing for the rest.
+                "--dest": "the output option is -o/--output",
+                "--destination": "the output option is "
+                                 "-o/--output",
+                "--target": "the output option is "
+                            "-o/--output (target glyphs are "
+                            "[[modify.glyphs]] config entries)",
+                "--outfile": "the output option is "
+                             "-o/--output",
+                "--infile": "name the input meant: the source "
+                            "file is the positional argument, "
+                            "an existing font to hint is "
+                            "--input-font (Modify)",
+                "--input-file": "name the input meant: the "
+                                "source file is the "
+                                "positional argument, an "
+                                "existing font to hint is "
+                                "--input-font (Modify)",
+                "--src": "the source file is the positional "
+                         "argument, not an option",
+                "--file": "the source file is the positional "
+                          "argument, not an option",
+                "--band": "the selector band option is "
+                          "--selector-band FUNITS",
+                "--checksum": "the checksum option is "
+                              "--allow-checksum-mismatch",
+                "--glyphs": "there is no --glyphs option; "
+                            "target glyphs are "
+                            "[[modify.glyphs]] entries in "
+                            "the config file",
+                "--components": "there is no --components "
+                                "option; component modes are "
+                                "[modify.components] entries "
+                                "in the config file",
+                "--validate": "the validate-only flag is "
+                              "--check",
+                "--lint": "the validate-only flag is --check",
+                "--force": "there is no force flag; the "
+                           "output file is always replaced",
+                "--overwrite": "there is no overwrite flag; "
+                               "the output file is always "
+                               "replaced",
+                "--backup": "there is no backup flag; the "
+                            "input font and source are never "
+                            "overwritten, the output file is "
+                            "replaced",
+                "--jobs": "there is no jobs option; runs are "
+                          "single-process",
+                "--watch": "there is no watch mode; rerun to "
+                           "recompile",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -2288,6 +2401,16 @@ class _Parser(argparse.ArgumentParser):
                     ("--stab-host-time", "deny"): "forbid",
                     ("--stab-host-time", "block"): "forbid",
                     ("--mode", "overwrite"): "replace",
+                    # compiler142: synthesizing is
+                    # Standalone, machine-readable is json,
+                    # moving the stab host time is relocate.
+                    ("--profile", "generate"): "standalone",
+                    ("--profile", "synthesis"): "standalone",
+                    ("--profile", "synthesize"): "standalone",
+                    ("--profile", "create"): "standalone",
+                    ("--format", "machine"): "json",
+                    ("--stab-host-time", "move"): "relocate",
+                    ("--stab-host-time", "shift"): "relocate",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -2314,15 +2437,35 @@ class _Parser(argparse.ArgumentParser):
                     r"unrecognized arguments: (-[A-Za-z])"
                     r"(?:\s|$)", message)
                 if m:
-                    known = [opt for action in self._actions
-                             for opt in action.option_strings
-                             if len(opt) == 2
-                             and opt.startswith("-")]
-                    flipped = [opt for opt in known
-                               if opt.lower() == m.group(1).lower()
-                               and opt != m.group(1)]
-                    if len(flipped) == 1:
-                        message += f" (did you mean {flipped[0]}?)"
+                    # Short spellings other tools use
+                    # (compiler142): -v/-V for verbose/
+                    # version, -j for jobs.  None is a
+                    # case flip of a known flag (-q/-o/-h),
+                    # so the flip suggestion below is
+                    # unaffected.
+                    synonym = {
+                        "-v": "the verbose flag is --verbose "
+                              "(--version prints the version)",
+                        "-V": "the version flag is --version "
+                              "(--verbose shows a traceback "
+                              "on internal error)",
+                        "-j": "there is no jobs option; runs "
+                              "are single-process",
+                    }.get(m.group(1))
+                    if synonym:
+                        message += f" ({synonym})"
+                    else:
+                        known = [opt for action in self._actions
+                                 for opt in action.option_strings
+                                 if len(opt) == 2
+                                 and opt.startswith("-")]
+                        flipped = [opt for opt in known
+                                   if opt.lower()
+                                   == m.group(1).lower()
+                                   and opt != m.group(1)]
+                        if len(flipped) == 1:
+                            message += (f" (did you mean "
+                                        f"{flipped[0]}?)")
         # Boolean flags given a value, and a second positional
         # (compiler138): --check=true / --check false are the
         # config-file spelling carried to the CLI, and an
@@ -2396,6 +2539,40 @@ class _Parser(argparse.ArgumentParser):
                     message += (" (exactly one source file is "
                                 "taken; options may come "
                                 "before or after it)")
+        # A value-taking option left without its value
+        # (--output at end of line, --profile followed by
+        # another flag) drew only "expected one argument",
+        # which does not say what shape of value belongs
+        # there (compiler142).  Appended only for the known
+        # options, so the stock text stays a prefix.
+        m = re.search(
+            r"argument ((?:-[\w-]+/)?--[\w-]+): "
+            r"expected one argument$", message)
+        if m:
+            value_shape = {
+                "--output": "give the output path, e.g. "
+                            "-o out.ttf",
+                "--config": "give the config path, e.g. "
+                            "--config truesharp.toml",
+                "--profile": "give auto, standalone, or "
+                             "modify",
+                "--input-font": "give the existing TrueType "
+                                "font to hint, e.g. "
+                                "--input-font DejaVuSans.ttf",
+                "--outline-json": "give the canonical outline "
+                                  "JSON path (spec 1.1.2)",
+                "--outline-font": "give a UPEM-2048 TrueType "
+                                  "font to borrow outlines "
+                                  "from",
+                "--mode": "give keep-append or replace",
+                "--selector-band": "give a non-negative "
+                                   "integer of funits, or "
+                                   "'none'",
+                "--stab-host-time": "give forbid or relocate",
+                "--format": "give text or json",
+            }.get(m.group(1).rsplit("/", 1)[-1])
+            if value_shape:
+                message += f" ({value_shape})"
         if message == ("the following arguments are required: "
                        "source"):
             # An unknown flag with no source at all
@@ -2661,6 +2838,13 @@ def main(argv: list[str] | None = None) -> int:
         except OSError as e:
             hint = "" if os.path.lexists(args.source) else \
                 _similar_path_hint(args.source)
+            if os.path.isdir(args.source):
+                # A directory as the source drew only the
+                # raw errno sentence, unlike the input-font
+                # / outline / config paths (compiler142).
+                hint = ("; the source is a directory -- give "
+                        "a .tsharp/.trs file, not its "
+                        "directory")
             return usage_error(f"cannot read source: {e}{hint}")
         except UnicodeDecodeError as e:
             kind = None
@@ -2718,7 +2902,12 @@ def main(argv: list[str] | None = None) -> int:
         summary["removable_reference_count"] = 0
         summary["not_removable_reference_count"] = 0
     if args.selector_band is not None and args.selector_band < 0:
-        return usage_error("--selector-band must be a non-negative integer")
+        # The config side names the way back for a negative
+        # selector_band; the CLI value drew the bare
+        # sentence (compiler142).
+        return usage_error(
+            "--selector-band must be a non-negative integer "
+            "(give 0 or more, or 'none' for the default band)")
     outline_path = args.outline_json or args.outline_font
     if args.outline_json and args.outline_font:
         return usage_error("--outline-json and --outline-font "

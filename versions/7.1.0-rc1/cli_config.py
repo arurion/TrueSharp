@@ -299,6 +299,21 @@ def _str(path, where, value, choices=None) -> str:
         elif where == "format" and norm in (
                 "human", "plain", "console", "terminal"):
             hint = "; did you mean 'text'?"
+        elif where == "profile" and norm in (
+                "generate", "synthesis", "synthesize",
+                "create"):
+            # Synthesizing a font from source is Standalone;
+            # edit distance reaches none of these spellings
+            # (compiler142).
+            hint = ("; synthesizing a font is 'standalone' "
+                    "(hinting an existing one is 'modify')")
+        elif where == "format" and norm == "machine":
+            hint = ("; machine-readable diagnostics are "
+                    "'json'")
+        elif where == "modify.stab_host_time" and norm in (
+                "move", "shift"):
+            hint = ("; moving the stab host time aside is "
+                    "'relocate'")
         elif where == "modify.stab_host_time" and norm in (
                 "allow", "permit"):
             hint = ("; allowing coexistence by relocating "
@@ -370,9 +385,10 @@ def _int_hint(value) -> str:
     Every caller takes a non-negative integer, so a negative
     spelling is never suggested back (compiler139: "-5" and
     -5.0 used to be told to write -5, still invalid).  The
-    quoted spellings other tools emit -- a unit ("20px"), a
-    hex prefix ("0x14"), a decimal point ("20.0"), digit
-    separators ("2_0") -- name the plain integer instead.
+    quoted spellings other tools emit -- a unit ("20px",
+    "20 funits"), a hex prefix ("0x14"), a decimal point
+    ("20.0"), digit separators ("2_0") -- name the plain
+    integer instead.
     """
     if isinstance(value, bool):
         return "; true/false is not an integer"
@@ -383,7 +399,7 @@ def _int_hint(value) -> str:
             if int(text) < 0:
                 return "; it must not be negative"
             return f"; write {int(text)} without quotes"
-        match = re.fullmatch(r"(\d+)(?:px|pt|funits?)", text)
+        match = re.fullmatch(r"(\d+)\s*(?:px|pt|funits?)", text)
         if match:
             return (f"; write {int(match.group(1))} "
                     "without the unit or quotes")
@@ -994,6 +1010,19 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             raise _fail(path, f"unknown key '{key}'; it belongs in "
                               f"the [modify] table as "
                               f"'modify.{canonical}'")
+        if isinstance(raw[key], dict):
+            # [standalone] / [settings] / [truesharp]: a
+            # section header other config formats have.
+            # The allowed list alone does not say the
+            # top-level keys go before any header, so the
+            # settings under the invented header stay
+            # stranded (compiler142).
+            raise _fail(path, f"unknown key '{key}'; top-level "
+                              "settings are written without a "
+                              "table header (before any [modify] "
+                              "header); the only tables are "
+                              "[modify], [modify.components], "
+                              "and [[modify.glyphs]]")
     _unknown(path, "", set(raw) - {"modify"}, _TOP_KEYS)
     top: dict = {}
     if "profile" in raw:
@@ -1093,6 +1122,17 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"'{canonical}' is a top-level "
                                   "key (before the [modify] header)")
+            if isinstance(section[key], dict):
+                # [modify.settings] and kin: an invented
+                # sub-table; the allowed list alone does
+                # not say settings sit directly under
+                # [modify] (compiler142).
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "Modify settings go directly "
+                                  "under [modify]; the only "
+                                  "tables under it are "
+                                  "[modify.components] and "
+                                  "[[modify.glyphs]]")
         _unknown(path, "modify.", set(section), _MODIFY_KEYS)
         if "glyphs" in section:
             glyphs = section["glyphs"]

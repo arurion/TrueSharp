@@ -913,7 +913,57 @@ def contextual_hint(code: str, line_text: str = "",
                        "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # @/#/~ and copyright/registered part selectors
+        # (compiler142 real-use: Liberation Sans Regular
+        # @/#/+/~, Modify Noto Sans Bold copyright/registered).
+        # All fell through to the raw_pt generic hint, and
+        # Copyright did-you-meaned to CapHeight.
+        m = re.search(r"\b(AtSign|At|Hash|NumberSign|Pound"
+                      r"|Tilde|Wave|Squiggle|HashBar|SlantedBar"
+                      r"|Copyright|Registered|OuterRing"
+                      r"|InnerContour|OuterContour|InnerLetter"
+                      r"|LetterC|LetterR|EnclosingCircle"
+                      r"|CircledLetter)\b", text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Hash", "NumberSign", "Pound",
+                        "HashBar", "SlantedBar"):
+                alt = ("縦棒の太さは VerticalPair.Leftmost."
+                       "Width.ConstrainTo(Tokens.<名前>)、"
+                       "横棒は HorizontalBar.Middle、各部は"
+                       "独立した輪郭として Contour[i]."
+                       "Extremes.Left / .Bottom 等")
+            elif name in ("Copyright", "Registered",
+                          "OuterRing", "InnerContour",
+                          "OuterContour", "InnerLetter",
+                          "LetterC", "LetterR",
+                          "EnclosingCircle", "CircledLetter"):
+                alt = ("外側の円も内側の文字も独立した輪郭"
+                       "です。Contour[i].Extremes.Left / "
+                       ".Bottom 等（iは0始まりの輪郭番号、"
+                       "複数輪郭では各輪郭に両軸）")
+            else:
+                alt = ("その記号の各部は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
+            # Centring methods guessed for @ (compiler142):
+            # all bare TH014, although there is no centring
+            # constraint at all.
+            m = re.search(r"\.(CenterHorizontally"
+                          r"|CenterVertically|CenterInAdvance"
+                          r"|AlignCenter|Center)\s*\(", text)
+            if m:
+                return (f"`{m.group(1)}()` メソッドは"
+                        "ありません。中央へ寄せる拘束は無く、"
+                        "向かい合う辺を Contour[i].Extremes."
+                        "Left / .Right 等で個別に拘束し、"
+                        "必要なら ShiftX(...) / ShiftY(...) "
+                        "で変位してください（送り幅は "
+                        "metrics の advance です）。")
             # Pair/symmetry methods between the two brackets
             # (compiler141): PairWith/EqualHeight etc. were
             # bare or did-you-meaned to Width/Height.
@@ -969,7 +1019,8 @@ def contextual_hint(code: str, line_text: str = "",
                           r"(sum|count|any|all|min|max|size"
                           r"|capacity|len|indexOf|find|contains"
                           r"|startsWith|endsWith|slice|reverse"
-                          r"|sort|fill|copy|push|pop|join)"
+                          r"|sort|fill|copy|push|pop|join"
+                          r"|has|includes|add)"
                           r"\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -986,8 +1037,18 @@ def contextual_hint(code: str, line_text: str = "",
                 # Search / slice / stack guesses (compiler141
                 # KMP over a tape): contains/endsWith/pop
                 # did-you-meaned to ConstrainTo/Width/Top.
+                # has/includes/add are the visited-set
+                # spellings from a Dijkstra scan (compiler142):
+                # has/includes were bare TH059.
+                if meth == "add":
+                    return (f"tape に集合の `.{meth}()` は"
+                            "ありません（長さ固定です）。"
+                            "訪問済み等の集合は要素の 0/1 で"
+                            f"表してください（例: {name}[u] = 1; "
+                            f"if ({name}[u] == 0) {{ ... }}）。")
                 if meth in ("indexOf", "find", "contains",
-                            "startsWith", "endsWith"):
+                            "startsWith", "endsWith", "has",
+                            "includes"):
                     return (f"tape に検索メソッド `.{meth}()` "
                             "はありません。for / while ループで"
                             "要素を比較してください（部分列の"
@@ -1256,6 +1317,28 @@ def contextual_hint(code: str, line_text: str = "",
                     "同じ変位でも帯ごとにアームを分けて"
                     "ください（例: in 9..13 => ...; "
                     "in 20..24 => ...;）。")
+        # Array/graph container declarations from a Dijkstra
+        # distance table (compiler142): var dist: int[6];,
+        # tape<int, 6, 6> adj;, tape<int[6]> adj; and a tuple
+        # assignment were all bare generic TH001.
+        if re.search(r":\s*(?:int|px|funits|bool)\s*\[\s*\d*\s*\]",
+                     text):
+            return ("配列型（int[6] 等）はありません。配列状の"
+                    "状態はトップレベルに tape<int, 6> dist; "
+                    "と宣言し、要素は prep で添字ごとに代入"
+                    "してください。")
+        if re.search(r"\btape\s*<\s*[A-Za-z_]\w*\s*,\s*\d+\s*,"
+                     r"\s*\d+\s*>", text) or re.search(
+                r"\btape\s*<\s*[A-Za-z_]\w*\s*\[", text):
+            return ("2次元 tape はありません。1次元に平坦化"
+                    "してください（例: tape<int, 36> adj; "
+                    "adj[u * 6 + v] = 7;）。")
+        if re.search(r"(?:^|[{;]\s*)\(\s*[A-Za-z_]\w*\s*,"
+                     r"\s*[A-Za-z_]\w*\s*\)\s*=(?!=)", text):
+            return ("タプル代入・分割代入はありません。"
+                    "1つずつ代入してください（交換は一時変数"
+                    "経由です。例: var t: int = u; u = v; "
+                    "v = t;）。")
         if "when" in text and re.search(
                 r"[;{]\s*(else|default)\s*=>", text):
             return ("when (ppem) に else / default アームは"
@@ -1425,11 +1508,17 @@ def contextual_hint(code: str, line_text: str = "",
             return ("小数点から始まるリテラル（.5.px 等）は"
                     "ありません。0 を付けて 0.5.px と書いて"
                     "ください。")
-        if re.match(r"\s*(?:Array|Vec|Vector|List|list|array)"
-                    r"\s*<", text):
-            return ("配列型は tape だけです（例: "
-                    "tape<int, 81> grid;）。要素は prep で"
-                    "添字ごとに代入してください。")
+        # Also inside prep { list<int> dist; } (compiler142
+        # Dijkstra): the line does not start with the type.
+        m = re.search(r"(?:^|[{;]\s*)(Array|Vec|Vector|List"
+                      r"|list|array|vector|set|Set|dict|map)"
+                      r"\s*<", text)
+        if m:
+            return (f"`{m.group(1)}<...>` 型はありません。"
+                    "配列型は tape だけです（例: "
+                    "tape<int, 81> grid;。集合は要素の 0/1 で"
+                    "表します）。要素は prep で添字ごとに"
+                    "代入してください。")
         if "${" in text:
             return ("文字列補間 `${...}` はありません。"
                     "文字列型自体が無く、文字列リテラルは "
@@ -1843,7 +1932,8 @@ def contextual_hint(code: str, line_text: str = "",
                     "ShiftX 等は変位量、ConstrainTo は "
                     "Tokens.<名前> を渡します）。")
         m = re.search(r"\b([A-Za-z_]\w*)\."
-                      r"(push|append|pop|insert|remove|clear|fill)"
+                      r"(push|append|pop|insert|remove|clear|fill"
+                      r"|add|discard)"
                       r"\s*\(", text)
         if m:
             return (f"tape に `{m.group(2)}()` はありません。"
@@ -2012,6 +2102,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
                     ".Bottom で拘束してください。")
+        # Infinity / INT_MAX sentinel and bare Inner/Outer
+        # (compiler142 Dijkstra distance table, copyright
+        # ring): all bare TH010.
+        if word in ("inf", "Infinity", "INF", "INT_MAX",
+                    "MAX_INT"):
+            return (f"`{word}` 定数はありません。無限大も"
+                    "ありません。距離の初期値のような番兵は、"
+                    "実在の値より十分大きい通常の整数で"
+                    "表してください（例: 999。加算で溢れない"
+                    "範囲にしてください）。")
+        if word in ("Inner", "Outer"):
+            return (f"`{word}` セレクタはありません。内側・"
+                    "外側も独立した輪郭です。Contour[i]."
+                    "Extremes.Left / .Bottom 等（iは0始まりの"
+                    "輪郭番号）で拘束してください（Inner は "
+                    "VerticalPair.Leftmost.Inner のように"
+                    "ステムの内側の辺に付く名前です）。")
         if word in ("halt", "pass"):
             return (f"`{word}` 文はありません。ループを止める"
                     "なら break、条件で止めるならフラグ変数を"
@@ -2154,6 +2261,19 @@ def contextual_hint(code: str, line_text: str = "",
         if word == "strlen":
             return ("`strlen(...)` はありません。tape の長さは "
                     "`t.length` で読めます。")
+        # Priority-queue / argmin spellings from a Dijkstra
+        # scan (compiler142): all bare TH057.
+        if word in ("argmin", "argmax"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "for ループで要素を回し、最小値とその"
+                    "添字を変数に保持してください。")
+        if word in ("priority_queue", "heapq", "heappush",
+                    "heappop"):
+            return (f"`{word}` はありません。優先度付き"
+                    "キューは無く、最短距離のような選択は"
+                    "for ループで未確定要素を走査して最小を"
+                    "選んでください（集合は tape 要素の 0/1 "
+                    "で表します）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -2617,7 +2737,29 @@ def contextual_hint(code: str, line_text: str = "",
                      "deg": ("°", "degree"),
                      "plus-minus": ("±", "plusminus"),
                      "pm": ("±", "plusminus"),
-                     "plusminus-sign": ("±", "plusminus")}
+                     "plusminus-sign": ("±", "plusminus"),
+                     # @/#/+/~ and copyright/registered/
+                     # trademark guesses (compiler142).
+                     "at-sign": ("@", "at"),
+                     "at_sign": ("@", "at"),
+                     "atsign": ("@", "at"),
+                     "hash": ("#", "numbersign"),
+                     "number-sign": ("#", "numbersign"),
+                     "numbersign-sign": ("#", "numbersign"),
+                     "plus-sign": ("+", "plus"),
+                     "tilde-sign": ("~", "asciitilde"),
+                     "copyright-sign": ("©", "copyright"),
+                     "copy": ("©", "copyright"),
+                     "(c)": ("©", "copyright"),
+                     "circled-c": ("©", "copyright"),
+                     "registered-sign": ("®", "registered"),
+                     "reg": ("®", "registered"),
+                     "(r)": ("®", "registered"),
+                     "circled-r": ("®", "registered"),
+                     "trade-mark": ("™", "trademark"),
+                     "trademark-sign": ("™", "trademark"),
+                     "(tm)": ("™", "trademark"),
+                     "tm": ("™", "trademark")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

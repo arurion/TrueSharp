@@ -207,8 +207,19 @@ def _vertex_detail(p: dict) -> str | None:
     vertices.  None means the vertex is well-formed.
     """
     if set(p) != {"x", "y", "onCurve"}:
+        # An exporter per-point field (type/smooth/name)
+        # beside the three canonical ones is removed, not
+        # renamed; the item/top levels already say so, the
+        # vertex did not (compiler142).  A missing field
+        # keeps the plain field diff.
+        extra = set(p) - {"x", "y", "onCurve"}
+        hint = ("; a vertex holds only x, y, and onCurve -- "
+                "remove the extra field(s)"
+                if extra and not {"x", "y", "onCurve"} - set(p)
+                else "")
         return ("fields are " + f"{sorted(p)}"
-                + _field_detail(set(p), {"x", "y", "onCurve"}))
+                + _field_detail(set(p), {"x", "y", "onCurve"})
+                + hint)
     for axis in ("x", "y"):
         value = p[axis]
         if _is_int(value):
@@ -230,8 +241,8 @@ def _vertex_detail(p: dict) -> str | None:
             # Exporter spellings (compiler139): a unit, a
             # hex prefix, or a decimal point in a string.
             text = value.strip()
-            match = re.fullmatch(r"([+-]?\d+)(?:px|pt|funits?)",
-                                 text)
+            match = re.fullmatch(
+                r"([+-]?\d+)\s*(?:px|pt|funits?)", text)
             if match:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write {int(match.group(1))} "
@@ -665,7 +676,8 @@ def load_outline_json(path) -> dict:
         if isinstance(upem, str) and upem.strip() == "2048":
             hint = "; write 2048 without quotes"
         elif isinstance(upem, str) and re.fullmatch(
-                r"2[,_ ]?048(?:px|pt)?", upem.strip()):
+                r"2[,_ ]?048\s*(?:px|pt|funits?)?",
+                upem.strip()):
             hint = ("; write 2048 without quotes, separators, "
                     "or a unit")
         elif isinstance(upem, str) and \

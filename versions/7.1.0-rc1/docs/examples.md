@@ -54,6 +54,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-astral.json`](../examples/outline-astral.json) | 輪郭 JSON | `astral-plane.tsharp` の実演輪郭（`𠀀`／`𝄞`／`space`） |
 | [`../examples/arrows.tsharp`](../examples/arrows.tsharp) | Standalone ソース | 矢印4方向（U+2190〜U+2193）の AGL 名バインドと共通送り幅 |
 | [`../examples/outline-arrows.json`](../examples/outline-arrows.json) | 輪郭 JSON | `arrows.tsharp` の実演輪郭（矢印4種／`space`） |
+| [`../examples/greek-letters.tsharp`](../examples/greek-letters.tsharp) | Standalone ソース | ギリシャ文字の名前バインド（`Delta`／`Omega`／`mu` はブロック外）と字面との共存 |
+| [`../examples/outline-greek.json`](../examples/outline-greek.json) | 輪郭 JSON | `greek-letters.tsharp` の実演輪郭（ギリシャ8種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -884,6 +886,103 @@ GDEF／COLR／CPAL テーブルはありません。全体
 フォールバック（本文フォントに無い矢印をどのフォント
 が補うか、RTL 文脈での鏡像化等）とラスタライザでの
 描画は未検証です。
+
+## greek-letters.tsharp と outline-greek.json
+
+```sh
+python3 truesharp.py examples/greek-letters.tsharp \
+  --outline-json examples/outline-greek.json \
+  -o greek.ttf
+```
+
+ギリシャ文字 `Alpha`／`Delta`／`Omega`／`alpha`／
+`omega`／`mu`／`sigma`／`sigma1` の例です。輪郭は実演用
+多角形で、大文字はインク y = 0〜1400、小文字は
+y = 0〜1000、`mu`／`sigma1` は y = -400 まで下がります。
+送り幅は `Alpha` 1700（lsb／rsb 200／300 と意図的に
+非対称）、`Delta`／`Omega` 1600、`alpha` 1200、
+`omega` 1400、`mu`／`sigma`／`sigma1` 1300、`space`
+512 です。
+
+- **名前の罠: 3つはギリシャブロック外へ入ります。**
+  `Alpha`（U+0391）／`alpha`（U+03B1）／`omega`
+  （U+03C9）／`sigma`（U+03C3）／`sigma1`（U+03C2、
+  語末形）はギリシャブロックのコードポイントへ
+  バインドされますが、`Delta` は U+2206（INCREMENT）、
+  `Omega` は U+2126（OHM SIGN）、`mu` は U+00B5
+  （MICRO SIGN）です。この例の cmap には U+0394／
+  U+03A9／U+03BC が一切ありません（読み戻し実測）。
+  ギリシャ文字のコードポイントで打った本文は、その
+  3グリフへ届きません。
+- **字面は欠けた側を埋め、名前と共存できます。**
+  字面の Δ／Ω／μ は U+0394／U+03A9／U+03BC へ
+  `uni0394`／`uni03A9`／`uni03BC` の post 名で入り、
+  名前側とコードポイントが違うため `Delta`＋Δ、
+  `Omega`＋Ω、`mu`＋μ は警告なしで6グリフとして
+  共存します（実測）。名前と字面が一致する側では
+  両宣言が重複マッピングで `TH040` です（字面 Α＋
+  `Alpha`、字面 ς＋`sigma1`。実測）。似た名前 `ohm`／
+  `micro`／`finalsigma`／`uni0394`／`uni03A9`／
+  `uni03BC`／`Delta1`／`alphaacute` は警告なしで
+  生成されても cmap に入らず、`uni03A9` を `Omega` の
+  隣に置いても死にグリフとして共存します（実測）。
+  他のギリシャ名で実測したもの（`Beta`／`Gamma`／
+  `Epsilon`／`Theta`／`Lambda`／`Pi`／`Sigma`／`Phi`／
+  `Psi` と `beta`／`gamma`／`delta`／`epsilon`／
+  `theta`／`lambda`／`pi`／`phi`／`psi`）は
+  ギリシャブロックへ入り、トノス名 `alphatonos`
+  （U+03AC）／`Alphatonos`（U+0386）／`omegatonos`
+  （U+03CE）と記号変種 `theta1`（U+03D1）／`phi1`
+  （U+03D5）／`partialdiff`（U+2202）も入ります。
+- `OS/2` の `ulUnicodeRange` は 0x00000003／0／0／0、
+  `ulCodePageRange` は1／0ですが、どちらもギリシャ
+  文字由来ではありません。`alpha`／`omega`／`sigma`
+  だけでは 0／0／0／0 と0／0、`space`＋`alpha` で
+  0x1 ビット、`mu` 単独で 0x2 ビットとコードページ1
+  が立ちます（いずれも実測）。収録範囲の申告には
+  使えません。
+- **`metrics` 省略は非対称な `Alpha` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`Alpha` は rsb 300 が lsb 200 の
+  鏡像でないため1700から1600へ落ちます（実測）。
+  `Alpha` の送り幅4096は `TH202`、1200は
+  `TH201`＋`TH202` でどちらも生成されます（実測）。
+  意図した字幅は明示してください。
+- アンカーは形に合わせます。平らな上端 y = 1400 を
+  持つ `Alpha`／`Omega` は `CapHeight` が指しますが、
+  `Delta` の頂点は点で `CapHeight` 帯（1400±20）に
+  水平辺が無いため `TH004` で、頂点は
+  `Contour[0].Extremes.Top` です。上端 y = 1000 の
+  `alpha` でも `CapHeight` は `TH004` で、`XHeight`／
+  `Descender` というセレクタ自体がありません（どちらも
+  `TH004`。実測）。`mu` は右ステムの下端 y = 0 が
+  `Baseline` 辺になりディセンダーは `Extremes.Bottom`、
+  y = 0 に水平辺の無い `sigma1` では `Baseline` が
+  `TH004` です（いずれも実測）。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'Alpha', 'Delta', 'Omega', 'alpha', 'omega', 'mu', 'sigma', 'sigma1', 'space']`、
+cmap は Format 4／12 とも U+0020／U+00B5／U+0391／
+U+03B1／U+03C2／U+03C3／U+03C9／U+2126／U+2206 の
+9件、外接矩形は大文字 (200, 0, 1400, 1400)、`alpha`
+(200, 0, 1000, 1000)、`omega` (200, 0, 1200, 1000)、
+`mu`／`sigma1` (200, -400, 1100, 1000)、`sigma`
+(200, 0, 1100, 1000)、命令長は `Alpha` 34／`Delta`
+28／`Omega` 34／`alpha` 20／`omega` 24／`mu` 24／
+`sigma` 20／`sigma1` 14バイト、`hmtx` は (1700, 200)／
+(1600, 200)／(1600, 200)／(1200, 200)／(1400, 200)／
+(1300, 200)／(1300, 200)／(1300, 200)／`space`
+(512, 0) です。`head` 矩形は (100, -400, 1400, 1400)
+（xMin は自動 `.notdef` 由来、他は文字由来）、`hhea`
+の ascent／descent 1400／-400、`advanceWidthMax` 1700、
+`OS/2` の `sTypoAscender`／`sTypoDescender`
+1400／-400、`usWinAscent`／`usWinDescent` 1400／400で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA` です。実シェーパでの
+ギリシャ本文の整形・語末シグマの扱い・U+2126／U+00B5
+の正規化・フォールバックとラスタライザでの描画は
+未検証です。
 
 ## truesharp.toml.example
 

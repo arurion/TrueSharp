@@ -1,0 +1,174 @@
+// Greek letters: Alpha / Delta / Omega / alpha / omega /
+// mu / sigma / sigma1.
+//   python3 truesharp.py examples/greek-letters.tsharp \
+//     --outline-json examples/outline-greek.json \
+//     -o greek.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// letterforms.  Capitals are ink y = 0..1400, lowercase
+// y = 0..1000, and mu / sigma1 descend to y = -400.
+// Alpha is advance 1700 (lsb/rsb 200/300, deliberately
+// asymmetric), Delta / Omega 1600, alpha 1200, omega 1400,
+// mu / sigma / sigma1 1300, space 512.
+// The trap is the names.  Alpha (U+0391), alpha (U+03B1),
+// omega (U+03C9), sigma (U+03C3) and sigma1 (U+03C2, the
+// final sigma) bind their Greek-block codepoints, but
+// Delta binds U+2206 (INCREMENT), Omega binds U+2126 (OHM
+// SIGN) and mu binds U+00B5 (MICRO SIGN) -- so the cmap of
+// this example contains no U+0394, no U+03A9 and no U+03BC
+// at all (read back).  Greek text typed with the Greek
+// codepoints will not reach those three glyphs.  The
+// literal characters bind the missing codepoints with post
+// names uni0394 / uni03A9 / uni03BC, and because those
+// differ from the name bindings, Delta + literal Delta,
+// Omega + literal Omega and mu + literal mu all coexist
+// warning-free as six glyphs (measured).  Where name and
+// literal do agree, declaring both stops with TH040
+// (literal Alpha + Alpha, literal final sigma + sigma1;
+// measured).  The look-alike names ohm, micro, finalsigma,
+// uni0394, uni03A9, uni03BC, Delta1 and alphaacute bind
+// nothing, and a uni03A9 next to Omega coexists warning-
+// free as a dead glyph (all measured).  Other Greek names
+// measured bind their Greek-block codepoints (Beta, Gamma,
+// Epsilon, Theta, Lambda, Pi, Sigma, Phi, Psi and beta,
+// gamma, delta, epsilon, theta, lambda, pi, phi, psi), the
+// tonos names bind too (alphatonos U+03AC, Alphatonos
+// U+0386, omegatonos U+03CE), and the symbol variants
+// theta1 (U+03D1), phi1 (U+03D5) and partialdiff (U+2202)
+// bind theirs.  OS/2 ulUnicodeRange reads back
+// 0x00000003 / 0 / 0 / 0 and ulCodePageRange 1 / 0, but
+// neither comes from the Greek letters: alpha / omega /
+// sigma alone give 0 / 0 / 0 / 0 and 0 / 0, space + alpha
+// gives the 0x1 bit, and mu alone gives the 0x2 bit and
+// codepage 1 (all measured).  Do not rely on the range
+// bits to advertise Greek coverage.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except Alpha, which drops
+// 1700 -> 1600 because its rsb 300 is not the mirror of
+// its lsb 200 (measured); declare the advance you mean.
+// Alpha at advance 4096 still builds with warning TH202,
+// at advance 1200 with TH201 + TH202 (measured).
+// Anchors follow the geometry.  Alpha and Omega have flat
+// tops at y = 1400, so CapHeight anchors them; Delta's
+// apex is a point with no horizontal edge in the CapHeight
+// band (1400 +/- 20), so CapHeight there stops with TH004
+// and Extremes.Top names the apex.  alpha tops out at
+// y = 1000, so CapHeight is TH004 there too, and there is
+// no XHeight or Descender selector at all (both TH004,
+// measured): use Extremes.Top / .Bottom.  mu keeps a
+// Baseline edge (the right stem bottoms at y = 0) plus
+// Extremes.Bottom for the descender, while sigma1 has no
+// horizontal edge at y = 0, so Baseline is TH004 there
+// (all measured).
+// Verified by reading the output back: glyph order
+// ['.notdef', 'Alpha', 'Delta', 'Omega', 'alpha', 'omega',
+// 'mu', 'sigma', 'sigma1', 'space'], cmap Format 4 and 12
+// both bind U+0020, U+00B5, U+0391, U+03B1, U+03C2,
+// U+03C3, U+03C9, U+2126 and U+2206 (9 entries), bboxes
+// (200, 0, 1400, 1400) for the capitals, (200, 0, 1000,
+// 1000) alpha, (200, 0, 1200, 1000) omega, (200, -400,
+// 1100, 1000) mu and sigma1, (200, 0, 1100, 1000) sigma,
+// instruction lengths Alpha 34, Delta 28, Omega 34,
+// alpha 20, omega 24, mu 24, sigma 20, sigma1 14 bytes,
+// hmtx (1700, 200) / (1600, 200) / (1600, 200) /
+// (1200, 200) / (1400, 200) / (1300, 200) / (1300, 200) /
+// (1300, 200) / space (512, 0), head bbox (100, -400,
+// 1400, 1400) -- xMin from the automatic .notdef, the
+// rest from the letters -- hhea ascent/descent 1400/-400
+// and advanceWidthMax 1700, OS/2 sTypoAscender/Descender
+// 1400/-400, usWinAscent/usWinDescent 1400/400, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum 0xB1B0AFBA.
+// Shaping in a real text engine (Greek text, final-sigma
+// handling, whether U+2126 / U+00B5 text is normalised to
+// the Greek codepoints before font lookup, fallback) and
+// rendering in a rasterizer were not verified.
+metrics("Alpha") {
+  advance = 1700.funits;
+  lsb = 200.funits;
+  rsb = 300.funits;
+}
+metrics("Delta") {
+  advance = 1600.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Omega") {
+  advance = 1600.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("alpha") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("omega") {
+  advance = 1400.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("mu") {
+  advance = 1300.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("sigma") {
+  advance = 1300.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("sigma1") {
+  advance = 1300.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("Alpha") {
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+}
+glyph("Delta") {
+  Baseline.AlignToGrid();
+  // Pointed apex: no CapHeight edge, Extremes.Top instead.
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+}
+glyph("Omega") {
+  Baseline.AlignToGrid();
+  CapHeight.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+}
+glyph("alpha") {
+  Baseline.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+}
+glyph("omega") {
+  Baseline.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+}
+glyph("mu") {
+  Baseline.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+}
+glyph("sigma") {
+  Baseline.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+}
+glyph("sigma1") {
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[0].Extremes.Left.AlignToGrid();
+}
+glyph("space") {}
