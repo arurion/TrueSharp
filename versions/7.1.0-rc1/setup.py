@@ -95,6 +95,7 @@ EXAMPLES = [
     "greek-letters.tsharp", "outline-greek.json",
     "math-operators.tsharp", "outline-math.json",
     "brackets.tsharp", "outline-brackets.json",
+    "currency-symbols.tsharp", "outline-currency.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

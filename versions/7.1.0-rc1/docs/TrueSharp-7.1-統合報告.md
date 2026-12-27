@@ -2694,6 +2694,20 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler144.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百四十三弾（2026-12-28）: beta2保守モード第16弾。
+  A 実使用検証（Kruskal/Union-Find・IPA音符・
+  Noto Sans Symbols、診断表示改善、新規51/51）、
+  B 申し送り（-output警告docs同期、TH001床除算判定
+  高速化8.98→4.77ms/回等・照合155,718件不一致0、
+  残り8件は別判別変形で実測し判断材料整理、新規55/55）、
+  C 例1件（currency-symbols）と文書同期（新規72/72）、
+  D CLI・設定・輪郭JSONヒント拡充と結果不変の高速化
+  （グリフ名提案275.25→180.23ms等、新規69/69）。
+  統合回帰551スイート全exit 0、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler145-draft.zip`
+  （詳細は `reports/compiler145.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

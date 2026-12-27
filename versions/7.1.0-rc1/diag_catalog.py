@@ -501,6 +501,23 @@ def _inside_named_block(source: str, line: int | None,
 _BLOCK_SCAN_RE = re.compile(r"//|/\*|\"")
 _STRING_SCAN_RE = re.compile(
     r'"(?:[^"\\\n]|\\[^\n])*\\?(?:"|$)', re.MULTILINE)
+# Partitions a prefix into code runs and whole comment/string
+# tokens with the per-line string rule of _block_segments (a
+# string ends at its line end, unlike _CONSUME_RE): the match
+# reaches a position iff that position is not inside a token,
+# and otherwise stops at the token's start.  A stop at ``/*``
+# therefore means the position is inside a block comment
+# (compiler145: one such C-speed match replaces the Python
+# token loop of _block_segments, which cost several ms per
+# TH001 display on a large block-commented source).
+_PARTITION_RE = re.compile(
+    r"(?:[^/\"]+|//[^\n]*\n|/\*.*?\*/"
+    r"|\"(?:[^\"\\\n]|\\[^\n])*\\?(?:\"|\n)"
+    r"|/(?![/*]))*", re.DOTALL)
+# splitlines() also breaks on these; the partition scan and
+# the line offsets below assume "\n" is the only boundary, so
+# sources containing them keep the _block_segments path.
+_EXOTIC_LINE_CHARS = "\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
 
 
 def _mask_one_line(raw_line: str, in_block: bool):
@@ -663,6 +680,18 @@ def floor_div_comment_position(source: str, line: int | None,
     state at a line start comes from _block_segments, and
     per-line code presence from _line_scan, both exact
     reproductions of the whole-source mask.
+
+    compiler145: the state queries below (the reported line
+    and the nearest preceding code line, usually its
+    neighbour) no longer build every block segment of the
+    prefix.  One _PARTITION_RE match to a line start decides
+    its state, neighbouring lines are derived through the
+    exact one-line transition (_line_scan end state, or its
+    unique preimage when walking up), and shapes that would
+    need repeated whole-prefix matches -- or exotic line
+    boundaries -- fall back to _block_segments.  Results are
+    unchanged (verified against the previous implementation
+    on generated sources during development).
     """
     try:
         if not source or not line or line < 1 \
@@ -671,10 +700,20 @@ def floor_div_comment_position(source: str, line: int | None,
         lines = source.splitlines()
         if line > len(lines):
             return None
-        segments = _block_segments(lines[:line - 1])
-        seg_offsets = [off for off, _state in segments]
-        starts = []
-        if segments:
+        # Lazy block-state oracle.  ``starts``/``segments``
+        # are built only when a query actually needs them.
+        state_cache: dict[int, bool] = {}
+        starts: list[int] = []
+        segments = None
+        seg_offsets: list[int] = []
+        partition_scans = 0
+        has_block_start = "/*" in source
+        partition_ok = has_block_start and not any(
+            c in source for c in _EXOTIC_LINE_CHARS)
+
+        def build_starts() -> None:
+            if starts:
+                return
             offset = 0
             for ln in lines[:line]:
                 starts.append(offset)
@@ -683,12 +722,73 @@ def floor_div_comment_position(source: str, line: int | None,
         def state_at(line_no: int) -> bool:
             """Block-comment state at the start of a line at
             or before the reported line."""
-            if not segments:
+            nonlocal segments, seg_offsets, partition_scans
+            if line_no <= 1:
                 return False
-            from bisect import bisect_right
-            idx = bisect_right(seg_offsets,
-                               starts[line_no - 1])
-            return segments[idx - 1][1] if idx else False
+            if line_no in state_cache:
+                return state_cache[line_no]
+            result = None
+            if line_no - 1 in state_cache:
+                # End state of the previous line.
+                result = _line_scan(
+                    lines[line_no - 2],
+                    state_cache[line_no - 1])[1]
+            elif line_no + 1 in state_cache:
+                # Unique preimage of the next line's start
+                # state through this line's transition, when
+                # the transition distinguishes its inputs.
+                end_known = state_cache[line_no + 1]
+                end_false = _line_scan(
+                    lines[line_no - 1], False)[1]
+                end_true = _line_scan(
+                    lines[line_no - 1], True)[1]
+                if end_false != end_true:
+                    result = end_true == end_known
+            if result is None and state_cache:
+                # Chain forward from the nearest known line
+                # below (the preceding-code search may have
+                # skipped non-code lines above it).
+                below = [k for k in state_cache
+                         if k < line_no]
+                if below:
+                    start = max(below)
+                    if line_no - start <= 128:
+                        result = state_cache[start]
+                        for i in range(start, line_no):
+                            result = _line_scan(
+                                lines[i - 1], result)[1]
+            if result is None and not has_block_start:
+                result = False
+            if result is None and partition_ok \
+                    and partition_scans < 2:
+                pos = sum(map(len, lines[:line_no - 1])) \
+                    + line_no - 1
+                if source.find("/*", 0, pos) < 0:
+                    result = False
+                else:
+                    partition_scans += 1
+                    stop = _PARTITION_RE.match(
+                        source, 0, pos).end()
+                    result = stop < pos and \
+                        source.startswith("/*", stop)
+            if result is None:
+                if segments is None:
+                    segments = _block_segments(
+                        lines[:line - 1])
+                    seg_offsets = [
+                        off for off, _state in segments]
+                    if segments:
+                        build_starts()
+                if not segments:
+                    result = False
+                else:
+                    from bisect import bisect_right
+                    idx = bisect_right(
+                        seg_offsets, starts[line_no - 1])
+                    result = segments[idx - 1][1] \
+                        if idx else False
+            state_cache[line_no] = result
+            return result
 
         def candidate(masked: str, c_col):
             """``//`` column if it follows an expression-like
@@ -707,6 +807,15 @@ def floor_div_comment_position(source: str, line: int | None,
         if line > 1 and not lines[line - 1][:column - 1].strip():
             prev = None
             for cand in range(line - 1, 0, -1):
+                # A line with no code under either block
+                # state is not the preceding code line
+                # whatever its state is; skipping it without
+                # resolving the state keeps the partition
+                # scan for the line that decides the search.
+                if not _line_scan(lines[cand - 1], False)[0] \
+                        and not _line_scan(
+                            lines[cand - 1], True)[0]:
+                    continue
                 if _line_scan(lines[cand - 1],
                               state_at(cand))[0]:
                     prev = cand
@@ -1294,6 +1403,35 @@ def contextual_hint(code: str, line_text: str = "",
                        "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Music part selectors (compiler145 real-use: IPA P
+        # Gothic quarter/eighth/beamed notes, Modify
+        # Noto Sans Symbols flat/natural).  All fell through
+        # to the raw_pt generic hint; a note head, stem, flag
+        # and beam are one contour, and an accidental is its
+        # own contours.
+        m = re.search(r"\b(NoteHead|Notehead|Flag|Beam|Note"
+                      r"|Accidental|Flat|Natural|Sharp|Clef)\b",
+                      text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Accidental", "Flat", "Natural",
+                        "Sharp"):
+                alt = ("変化記号は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）")
+            elif name == "Clef":
+                alt = ("音部記号は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）")
+            else:
+                alt = ("音符の頭も符幹も旗・連桁も輪郭の一部"
+                       "です。Contour[i].Extremes.Left / "
+                       ".Bottom 等（iは0始まりの輪郭番号）。"
+                       "符幹の太さなら VerticalPair.Leftmost."
+                       "Width.ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1364,12 +1502,13 @@ def contextual_hint(code: str, line_text: str = "",
                           r"(sum|count|any|all|min|max|size"
                           r"|capacity|len|indexOf|find|contains"
                           r"|startsWith|endsWith|slice|reverse"
-                          r"|sort|fill|copy|push|pop|join"
-                          r"|has|includes|add|weight|value"
+                          r"|sort_by|sortBy|sort|fill|copy|push|pop"
+                          r"|join|has|includes|add|weight|value"
                           r"|cost|price|append|enqueue|dequeue"
                           r"|shift|empty|front|back|peek"
-                          r"|isEmpty|is_empty)"
-                          r"\s*(\([^)]*\))?",
+                          r"|isEmpty|is_empty|parent|rank|root"
+                          r"|leader|representative|src|dst|from|to)"
+                          r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
                                + re.escape(m.group(1)) + r"\b",
@@ -1391,6 +1530,28 @@ def contextual_hint(code: str, line_text: str = "",
                 # Record-field guesses (compiler143 knapsack
                 # items): data.weight did-you-meaned to the
                 # Height selector, data.value was bare.
+                # Union-find / edge record fields from a
+                # Kruskal scan (compiler145): parent/rank/
+                # root/src/dst/from/to were all bare TH059.
+                if meth in ("parent", "rank", "root",
+                            "leader", "representative",
+                            "src", "dst", "from", "to"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（構造体・レコード型は"
+                            "無く、要素はスカラだけです）。"
+                            "親配列は要素そのもの"
+                            f"（{name}[x]）、辺は (始点, 終点, "
+                            "重み) の3つ組を平坦化して"
+                            f"ください（例: {name}[20 + e * 3] / "
+                            f"{name}[21 + e * 3] / "
+                            f"{name}[22 + e * 3]）。")
+                if meth in ("sort_by", "sortBy"):
+                    return (f"tape に `.{meth}()` はありません"
+                            "（比較関数・キー関数も渡せません）。"
+                            "重みのようなキーの添字を見て"
+                            "for / while ループで交換して"
+                            "ください（例: 辺の3つ組なら "
+                            f"{name}[22 + e * 3] 同士を比較）。")
                 if meth in ("weight", "value", "cost",
                             "price"):
                     return (f"tape に `.{meth}` フィールドは"
@@ -1871,7 +2032,16 @@ def contextual_hint(code: str, line_text: str = "",
             return ("アクセス修飾子（public / private 等）は"
                     "ありません。修飾子を外して宣言して"
                     "ください。")
-        if re.search(r"=\s*\([^)]*\)\s*=>", text):
+        # Comparator lambdas from sorting Kruskal edges
+        # (compiler145): data.sort((a, b) => a - b) was
+        # misdiagnosed as a comma-separated declaration, and
+        # sort_by(data, a => a) was bare.  Kerning pair(...)
+        # => and when arms are the only real => forms.
+        if (re.search(r"=\s*\([^)]*\)\s*=>", text)
+                or (re.search(r"\([^()]*\)\s*=>", text)
+                    and not re.search(r"\bpair\s*\(", text))
+                or re.search(r"[,\(]\s*[A-Za-z_]\w*\s*=>",
+                             text)):
             return ("ラムダ式はありません。関数は fpgm 内に "
                     "fn 名前(...) -> 型 { ... } と定義して"
                     "ください（関数を値として渡す形も"
@@ -1888,6 +2058,18 @@ def contextual_hint(code: str, line_text: str = "",
             return ("小数点から始まるリテラル（.5.px 等）は"
                     "ありません。0 を付けて 0.5.px と書いて"
                     "ください。")
+        # Disjoint-set declarations from a Kruskal scan
+        # (compiler145): disjoint_set<int> d; / union_find d;
+        # were bare generic TH001, unlike queue<...> below.
+        m = re.search(r"(?:^|[{;]\s*)(disjoint_set|union_find"
+                      r"|DisjointSet|UnionFind|DSU|dsu)\b", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "素集合は親配列の tape で表してください"
+                    "（例: tape<int, 7> parent; prep で "
+                    "parent[i] = i; と初期化し、根は "
+                    "while (parent[r] != r) { r = parent[r]; } "
+                    "で辿ります）。")
         # Also inside prep { list<int> dist; } (compiler142
         # Dijkstra): the line does not start with the type.
         m = re.search(r"(?:^|[{;]\s*)(Array|Vec|Vector|List"
@@ -2707,6 +2889,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "走査は添字の for ループで書いてください"
                     "（例: for (var i: int = 0; i < 5; "
                     "i += 1) { ... }）。")
+        # Sorting / union-find builtins assumed while writing
+        # Kruskal (compiler145): sort/sorted/union/mst were
+        # all bare TH057.
+        if word in ("sort", "sorted"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "tape の並べ替えは for / while ループで"
+                    "要素を比較して交換してください（辺の"
+                    "3つ組なら重みの添字同士を比較します）。")
+        if word in ("union", "kruskal", "prim", "mst"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "素集合は親配列の tape で表し、根は "
+                    "while (parent[r] != r) { r = parent[r]; } "
+                    "で辿って、併合は parent[ru] = rv; と"
+                    "書いてください。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -2764,6 +2960,11 @@ def contextual_hint(code: str, line_text: str = "",
                  "u8", "u16", "u32", "i32", "i64"):
             return (f"`{w}` 型はありません。整数は符号付き"
                     "32ビットの int だけです。")
+        if w in ("dsu", "disjoint_set", "union_find",
+                 "DisjointSet", "UnionFind"):
+            return (f"`{w}` 型はありません。素集合は親配列の "
+                    "tape で表してください（例: "
+                    "tape<int, 7> parent;）。")
         if w in ("float", "double", "real"):
             return (f"`{w}` 型はありません。計算は int"
                     "（固定小数点として使う）、変位は px、"
@@ -3251,7 +3452,25 @@ def contextual_hint(code: str, line_text: str = "",
                      "three-dots": ("…", "ellipsis"),
                      "horizontal-ellipsis":
                          ("…", "ellipsis"),
-                     "dots": ("…", "ellipsis")}
+                     "dots": ("…", "ellipsis"),
+                     # Music note / accidental guesses
+                     # (compiler145).  uni2669 etc. resolve
+                     # as post names in the fonts probed.
+                     "quarter-note": ("♩", "uni2669"),
+                     "quarter_note": ("♩", "uni2669"),
+                     "eighth-note": ("♪", "musicalnote"),
+                     "musical-note": ("♪", "musicalnote"),
+                     "music-note": ("♪", "musicalnote"),
+                     "beamed-eighth-notes":
+                         ("♫", "musicalnotedbl"),
+                     "beamed-sixteenth-notes":
+                         ("♬", "uni266C"),
+                     "flat-sign": ("♭", "uni266D"),
+                     "accidental-flat": ("♭", "uni266D"),
+                     "natural-sign": ("♮", "uni266E"),
+                     "accidental-natural": ("♮", "uni266E"),
+                     "sharp-sign": ("♯", "uni266F"),
+                     "accidental-sharp": ("♯", "uni266F")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

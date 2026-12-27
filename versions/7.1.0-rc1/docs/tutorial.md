@@ -892,6 +892,78 @@ python3 truesharp.py examples/brackets.tsharp \
   鏡像・行高による切り取り・フォールバックと、ラスタライザ
   での見え方は未検証です。
 
+### 2.19 通貨記号: `pound`／`euro` は入らない `currency-symbols.tsharp`
+
+通貨記号は名前選びが罠です。
+[`examples/currency-symbols.tsharp`](../examples/currency-symbols.tsharp)
+は `dollar`／`cent`／`sterling`／`currency`／`yen`／
+`Euro` を輪郭
+（[`examples/outline-currency.json`](../examples/outline-currency.json)）
+と送り幅（`Euro` 1250、他1100、`space` 512）で宣言
+します。`dollar`／`cent` の縦棒は y = −100〜1500 と
+本体の上下へはみ出し、`currency` は y = 200〜1200 に
+浮いています。
+
+```sh
+python3 truesharp.py examples/currency-symbols.tsharp \
+  --outline-json examples/outline-currency.json \
+  -o currency-symbols.ttf
+```
+
+- 6名は U+0024／U+00A2／U+00A3／U+00A4／U+00A5／
+  U+20AC へ入ります（cmap は Format 4／12 とも7件、
+  読み戻し実測）。字面の `$`／`£`／`€`／`¥` との両宣言は
+  `TH040` です（実測）。直感的な `pound` と `euro` は
+  cmap に入らない死にグリフで `sterling`／`Euro` と
+  共存します（実測）。正解は `sterling` と大文字始まりの
+  `Euro` です。`Dollar`／`uni20AC` や接尾辞付きの名前も
+  入りません。
+- 他の通貨名も確認してください。`*Sign` 形
+  （`dollarSign`／`euroSign` 等8件）と `won`／`rupee`／
+  `ruble`／`bitcoin`／`peso`／`IndianRupee` は入らず、
+  `florin` U+0192／`franc` U+20A3／`lira` U+20A4／
+  `peseta` U+20A7／`dong` U+20AB は入って `shekel` は
+  入りません（実測）。字面は常に入り、`$`／`¢`／`£`／
+  `¤`／`¥` は字面が post 名になる一方 `€` は
+  `uni20AC` になります。全角字面と新しい通貨字面
+  （`₩`／`₹`／`₽`／`₿` 等）も `uniFFxx`／`uni20xx` の
+  post 名で入ります（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000003／0／0／0 と
+  `ulCodePageRange` 0x20000001／0 について、分離実測では
+  `dollar` 単独で 0x1 とコードページ全体、`cent` 単独で
+  0x2 とコードページ 0x1、`Euro` 単独ではどちらも0です
+  （実測）。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `Euro`（lsb／rsb 150／300）だけ送り幅が1250から
+  1100へ落ちます（実測）。`Euro` の送り幅4096は
+  `TH202`、650は `TH201`＋`TH202` で生成はされます
+  （実測）。
+- アンカーは形で選びます。`Baseline` は縦棒が
+  y = −100 まで伸びる `dollar`／`cent` でも受け付けられ
+  （本体の下辺が y = 0）、`sterling`／`yen`／`Euro` と
+  合わせて5種で `Contour[0].Extremes.Bottom` の代わりに
+  使えます。浮いた `currency` は `TH004` です（実測）。
+  `CapHeight` は縦棒上端1500が `head.yMax` の
+  `dollar`／`cent` だけ可で、上端1400／1200 の他は
+  `TH004` です。それでも `sCapHeight` は0のままです。
+  `HorizontalBar.Middle` は `sterling`（横棒1本）と
+  `yen`（横棒2本）で可、`dollar`／`Euro` は候補が
+  一意でなく `TH067`、`currency` は `TH004` です
+  （実測）。横棒2本でも `yen` と `Euro` で違います。
+  例では全グリフを `Extremes` の Left／Bottom／Top で
+  拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'dollar', 'cent', 'sterling', 'currency', 'yen', 'Euro', 'space']`、
+  `hmtx` は (1100, 250)／(1100, 300)／(1100, 200)／
+  (1100, 200)／(1100, 200)／(1250, 150)／(512, 0)、
+  命令長は `dollar`／`cent`／`currency` 26バイト・他
+  14バイト、`head` 矩形 (100, −100, 950, 1500)、
+  `hhea` ascent／descent 1500／−100、
+  `advanceWidthMax` 1250（`Euro` 由来）、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの金額表記・右から左への横書きでの配置・
+  フォールバックと、ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

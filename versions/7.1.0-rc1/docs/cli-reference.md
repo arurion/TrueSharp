@@ -36,7 +36,14 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   書かないので警告も出ません）。`-o -` も標準出力ではなく
   カレントディレクトリの `-` という名前のファイルに書き、
   同様に警告が出ます（意図した場合は `./-` と書けば警告は
-  出ません）。
+  出ません）。単一ダッシュの `-output` は `--output` の
+  省略形ではなく、`-o` に値 `utput` が付いた形として
+  解釈され、`utput` という名前のファイルに書いて同様に
+  警告が出ます（終了コードは 0 のまま、JSON では
+  `output_warning` と `warnings`。明示した `-o utput` と、
+  書かない `--check` では警告は出ません）。出力先を
+  指定する場合は `--output <パス>`（または `-o <パス>`）と
+  書いてください。
 - 空ソース・コメントのみ・`prep` のみのソースは成功します
   が、`glyph(...)` 宣言が無い旨の警告が出ます（JSON では
   `warnings`。対象を `[[modify.glyphs]]` のみで指定する
@@ -377,7 +384,7 @@ name = ".notdef"
 | `output` | 出力パス（`--check` 等では出ない場合あり） |
 | `glyphs` | Standalone: 生成グリフ名の配列 |
 | `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`、読み替え提案があれば `glyph_name_suggestions`） |
-| `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合、または `-o -` で `-` という名前のファイルに書いた場合のみ |
+| `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合、`-o -` で `-` という名前のファイルに書いた場合、または `-output`（`-o`＋値 `utput`）で `utput` という名前のファイルに書いた場合のみ |
 | `warnings` | CLI 警告の配列（出力名の拡張子、グリフ宣言なし、効いていない設定・オプション。ある場合のみ） |
 | `input_font`／`mode` | Modify: 入力フォントとモード |
 | `glyph_gids`／`target_gids` | Modify: グリフ名→gid、対象 gid 列 |

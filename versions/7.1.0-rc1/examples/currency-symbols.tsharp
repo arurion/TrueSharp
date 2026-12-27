@@ -1,0 +1,180 @@
+// Currency symbols: dollar / cent / sterling / currency /
+// yen / Euro.
+//   python3 truesharp.py examples/currency-symbols.tsharp \
+//     --outline-json examples/outline-currency.json \
+//     -o currency-symbols.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// currency forms.  dollar and cent each have a second
+// contour, a vertical stem (x = 500..600, y = -100..1500)
+// that pokes below the baseline and above the body top
+// (1400); currency is a floating octagon ring
+// (y = 200..1200) with a counter contour; sterling, yen and
+// Euro sit on the baseline with body top 1400, yen and Euro
+// each carrying two horizontal bars and sterling one
+// crossbar.  Advances are 1100 for dollar / cent / sterling
+// / currency / yen and 1250 for Euro (lsb/rsb 150/300,
+// deliberately asymmetric), space 512.
+// The names are the trap here.  dollar / cent / sterling /
+// currency / yen / Euro bind U+0024 / U+00A2 / U+00A3 /
+// U+00A4 / U+00A5 / U+20AC (read back), so the literal
+// '$', pound sign, euro sign and yen sign each duplicate
+// their name binding and stop with TH040 (all measured).
+// But the obvious-looking names pound and euro bind
+// nothing: they compile warning-free as dead glyphs and
+// coexist next to sterling / Euro (measured) -- the
+// binding names are sterling and capital-E Euro.  Dollar
+// and uni20AC also bind nothing and coexist dead next to
+// dollar / Euro, and the suffixed names dollar.oldstyle /
+// euro.alt / yen.full / dollar.tabular / Euro.alt bind
+// nothing (all measured).  The *Sign spellings dollarSign /
+// centSign / poundSign / yenSign / euroSign / currencySign
+// / wonSign / rupeeSign all bind nothing, as do won /
+// rupee / ruble / bitcoin / peso / IndianRupee /
+// indianrupee (measured).  Older AGL currency names do
+// bind: florin U+0192, franc U+20A3, lira U+20A4, peseta
+// U+20A7 and dong U+20AB, while shekel binds nothing
+// (measured).  Literal characters always bind, but the
+// post name differs: literal '$', cent, pound, currency
+// and yen signs keep the literal character as post name,
+// while the literal euro sign becomes uni20AC (measured).
+// Fullwidth literals bind U+FF04 / U+FFE0 / U+FFE1 /
+// U+FFE5 / U+FFE6 with uniFFxx post names, and the newer
+// currency literals (won, rupee, ruble, bitcoin, lira,
+// hryvnia and tenge signs) bind U+20A9 / U+20B9 / U+20BD /
+// U+20BF / U+20BA / U+20B4 / U+20B8 with uni20xx post
+// names (all measured) -- for those, the literal is the
+// only route measured here, since the English names above
+// bind nothing.
+// OS/2 ulUnicodeRange reads back 0x00000003 / 0 / 0 / 0
+// and ulCodePageRange 0x20000001 / 0.  Isolated: dollar
+// alone gives range bit 0x1 with the full codepage
+// 0x20000001, cent alone gives 0x2 with codepage 0x1, and
+// Euro alone gives 0 / 0 (all measured), so the euro sign
+// at U+20AC contributes neither range value here.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except Euro, which drops
+// 1250 -> 1100 because its rsb 300 is not the mirror of
+// its lsb 150 (measured).  Euro at advance 4096 still
+// builds with warning TH202, at advance 650 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry.  Baseline is accepted on
+// dollar and cent even though their stem contour reaches
+// y = -100 (the body bottom edge sits at y = 0), and on
+// sterling / yen / Euro; it can replace
+// Contour[0].Extremes.Bottom on all five (measured).
+// Floating currency is TH004 for Baseline (measured).
+// CapHeight is accepted only on dollar and cent, whose
+// stem top y = 1500 is the font head.yMax their stems
+// raise; sterling / yen / Euro (top 1400) and currency
+// (top 1200) are TH004, and OS/2 sCapHeight stays 0
+// either way (all measured).  HorizontalBar.Middle is
+// accepted on sterling (one crossbar) and yen (two bars)
+// and can replace Contour[0].Extremes.Bottom on both, but
+// is TH067 (ambiguous extraction) on dollar and Euro and
+// TH004 on currency (all measured) -- two bars do not
+// behave the same on yen and Euro.  VerticalPair.Leftmost
+// is accepted on dollar and can replace
+// Contour[0].Extremes.Left there, but is TH067 on Euro
+// and TH068 on currency (measured).  Descender and
+// XHeight are TH004 on sterling (measured).  This example
+// anchors every glyph with Extremes Left / Bottom / Top
+// (plus the second contour where there is one) so all six
+// are treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'dollar', 'cent', 'sterling', 'currency',
+// 'yen', 'Euro', 'space'], cmap Format 4 and 12 both bind
+// U+0020, U+0024, U+00A2, U+00A3, U+00A4, U+00A5 and
+// U+20AC (7 entries), bboxes dollar (250, -100, 850,
+// 1500), cent (300, -100, 800, 1500), sterling
+// (200, 0, 900, 1400), currency (200, 200, 900, 1200),
+// yen (200, 0, 900, 1400), Euro (150, 0, 950, 1400),
+// instruction lengths 26 bytes for dollar / cent /
+// currency and 14 for sterling / yen / Euro, hmtx
+// (1100, 250) / (1100, 300) / (1100, 200) / (1100, 200) /
+// (1100, 200) / (1250, 150) / space (512, 0), head bbox
+// (100, -100, 950, 1500) -- xMin from the automatic
+// .notdef, yMin and yMax from the dollar/cent stems,
+// xMax from Euro -- hhea ascent/descent 1500/-100 and
+// advanceWidthMax 1250 (Euro, above .notdef at 1024),
+// OS/2 sTypoAscender/Descender 1500/-100,
+// usWinAscent/usWinDescent 1500/100, sxHeight and
+// sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1496 bytes).
+// Shaping in a real text engine (currency amount
+// formatting, right-to-left placement, fallback) and
+// rendering in a rasterizer were not verified.
+metrics("dollar") {
+  advance = 1100.funits;
+  lsb = 250.funits;
+  rsb = 250.funits;
+}
+metrics("cent") {
+  advance = 1100.funits;
+  lsb = 300.funits;
+  rsb = 300.funits;
+}
+metrics("sterling") {
+  advance = 1100.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("currency") {
+  advance = 1100.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("yen") {
+  advance = 1100.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Euro") {
+  advance = 1250.funits;
+  lsb = 150.funits;
+  rsb = 300.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("dollar") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("cent") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("sterling") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("currency") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("yen") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("Euro") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

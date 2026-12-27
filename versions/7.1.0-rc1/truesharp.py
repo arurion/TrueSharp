@@ -911,31 +911,54 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
     so the note cannot stall a CJK-scale outline.
     """
     import difflib
+    from collections import Counter
 
     def normalized(name: str) -> str:
         return re.sub(r"[-_. ]", "", name).casefold()
 
+    # Per-name facts the pair scan used to recompute for
+    # every pair (compiler145): the digit-stripped form and
+    # digit presence (two re.sub calls per pair), the length,
+    # and the character counts behind quick_ratio.  The
+    # counts give quick_ratio exactly -- difflib's matches
+    # count is sum(min(count_a, count_b)) over characters,
+    # and its ratio is 2.0 * matches / (len_a + len_b) --
+    # so a pair failing that bound (or the length bound,
+    # which is real_quick_ratio) never pays for a
+    # SequenceMatcher at all.  Scores, thresholds, and the
+    # ratio() of surviving pairs are unchanged.
+    def facts(name: str, norm: str):
+        return (norm, re.sub(r"\d", "", name),
+                any(ch.isdigit() for ch in name),
+                Counter(name), len(name))
+
     def score(extra: str, declared: str,
-              extra_norm: str, declared_norm: str):
+              extra_facts, declared_facts):
         """(score, match kind) or None when not pairable."""
+        (extra_norm, extra_stripped, extra_digit,
+         extra_counts, extra_len) = extra_facts
+        (declared_norm, declared_stripped, declared_digit,
+         declared_counts, declared_len) = declared_facts
         if extra_norm and extra_norm == declared_norm:
             return 2.0, "case-or-separator-only"
-        if min(len(extra), len(declared)) < 3:
+        if min(extra_len, declared_len) < 3:
             return None
-        if re.sub(r"\d", "", extra) == \
-                re.sub(r"\d", "", declared) and \
-                any(ch.isdigit() for ch in extra + declared):
+        if extra_stripped == declared_stripped and \
+                (extra_digit or declared_digit):
             return None
-        # Length bound on the ratio, checked before paying
-        # for SequenceMatcher on every pair.
-        if 2 * min(len(extra), len(declared)) < \
-                0.8 * (len(extra) + len(declared)):
+        if 2 * min(extra_len, declared_len) < \
+                0.8 * (extra_len + declared_len):
             return None
-        matcher = difflib.SequenceMatcher(None, extra, declared)
-        if matcher.real_quick_ratio() < 0.8 or \
-                matcher.quick_ratio() < 0.8:
+        if len(extra_counts) <= len(declared_counts):
+            small, big = extra_counts, declared_counts
+        else:
+            small, big = declared_counts, extra_counts
+        matches = sum(min(count, big.get(ch, 0))
+                      for ch, count in small.items())
+        if 2.0 * matches / (extra_len + declared_len) < 0.8:
             return None
-        ratio = matcher.ratio()
+        ratio = difflib.SequenceMatcher(
+            None, extra, declared).ratio()
         if ratio < 0.8:
             return None
         return ratio, "similar-spelling"
@@ -972,12 +995,16 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
                     declared: (2.0, "case-or-separator-only")
                     for declared in hits}
     else:
+        ignored_facts = {name: facts(name, ignored_norm[name])
+                         for name in ignored}
+        missing_facts = {name: facts(name, missing_norm[name])
+                         for name in missing}
         for extra in ignored:
             row = {}
             for declared in missing:
                 paired = score(extra, declared,
-                               ignored_norm[extra],
-                               missing_norm[declared])
+                               ignored_facts[extra],
+                               missing_facts[declared])
                 if paired is not None:
                     row[declared] = paired
             if row:
@@ -2184,10 +2211,20 @@ def _selector_band(text: str):
             hint = (f"; write {int(stripped, 2)} in decimal")
         elif re.fullmatch(r"[+-]?0[oO][0-7]+", stripped):
             hint = (f"; write {int(stripped, 8)} in decimal")
-        elif re.fullmatch(r"[+-]?\d+\s*(?:px|funits?)",
+        elif re.fullmatch(r"[+-]?\d+\s*(?:px|funits?|units?)",
                           stripped, re.IGNORECASE):
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
+        elif re.fullmatch(r"[+-]?\d+%", stripped):
+            # A percentage of what is unknowable, so name
+            # the unit instead of suggesting the number
+            # (compiler145).
+            hint = ("; it is a count of funits, not a "
+                    "percentage -- give an integer or 'none'")
+        elif stripped.lower() == "none":
+            # Only the surrounding spaces keep this from
+            # being the clearing spelling (compiler145).
+            hint = "; write none without spaces"
         elif stripped.lower() in ("null", "nil"):
             # The clearing spelling is 'none' (compiler144);
             # null/nil are the same intent in other tools.
@@ -2589,6 +2626,66 @@ class _Parser(argparse.ArgumentParser):
                     "there is no --no-stab-host-time; "
                     "give --stab-host-time forbid or "
                     "relocate",
+                # compiler145: profile names as flags
+                # (--modify was mis-suggested as --mode),
+                # --output-format/--input-format (the
+                # latter mis-suggested as --input-font),
+                # validate/verify spellings (--verify was
+                # mis-suggested as --version), help
+                # spellings, and settings this CLI does
+                # not have (encoding/locale/timeout).
+                "--standalone": "the profile option is "
+                                "--profile standalone",
+                "--modify": "the profile option is "
+                            "--profile modify (with "
+                            "--input-font)",
+                "--modify-mode": "the mode option is "
+                                 "--mode keep-append|replace",
+                "--hint": "hinting an existing font is "
+                          "--profile modify with "
+                          "--input-font FONT",
+                "--output-format": "the diagnostic format "
+                                   "option is --format "
+                                   "text|json (-o/--output "
+                                   "is the output path)",
+                "--input-format": "there is no "
+                                  "--input-format; --format "
+                                  "text|json is the "
+                                  "diagnostic format, a font "
+                                  "input is --input-font "
+                                  "(Modify) or "
+                                  "--outline-font "
+                                  "(Standalone)",
+                "--validate-only": "the validate-only flag "
+                                   "is --check",
+                "--verify": "the validate-only flag is "
+                            "--check",
+                "--usage": "the help flag is --help",
+                "--examples": "there is no --examples "
+                              "flag; --help lists example "
+                              "command lines",
+                "--man": "there is no man page flag; "
+                         "--help prints the usage",
+                "--font-file": "name the font input meant: "
+                               "--input-font (Modify) or "
+                               "--outline-font (Standalone "
+                               "outline borrowing)",
+                "--band-width": "the selector band option "
+                                "is --selector-band FUNITS",
+                "--glyph": "there is no --glyph option; "
+                           "target glyphs are "
+                           "[[modify.glyphs]] entries in "
+                           "the config file",
+                "--encoding": "there is no encoding option; "
+                              "the source, config, and "
+                              "outline JSON are UTF-8",
+                "--locale": "there is no locale option; "
+                            "diagnostics are not localized",
+                "--lang": "there is no language option; "
+                          "diagnostics are not localized",
+                "--timeout": "there is no timeout option; "
+                             "runs are single-process and "
+                             "not time-limited",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -2664,6 +2761,11 @@ class _Parser(argparse.ArgumentParser):
                     ("--stab-host-time", "error"): "forbid",
                     ("--stab-host-time", "fail"): "forbid",
                     ("--stab-host-time", "reject"): "forbid",
+                    # compiler145: merging new instructions
+                    # into the kept existing ones is
+                    # keep-append; edit distance reached
+                    # neither choice.
+                    ("--mode", "merge"): "keep-append",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -2700,7 +2802,7 @@ class _Parser(argparse.ArgumentParser):
                 # A case-flipped short option (-Q for -q,
                 # -O for -o) likewise names its fix.
                 m = re.search(
-                    r"unrecognized arguments: (-[A-Za-z])"
+                    r"unrecognized arguments: (-[A-Za-z?])"
                     r"(?:\s|$)", message)
                 if m:
                     # Short spellings other tools use
@@ -2733,6 +2835,15 @@ class _Parser(argparse.ArgumentParser):
                               "on internal error)",
                         "-j": "there is no jobs option; runs "
                               "are single-process",
+                        # compiler145: -i/-n/-? drew the
+                        # bare text.
+                        "-i": "the input font option is "
+                              "--input-font FONT (Modify); "
+                              "the source file is the "
+                              "positional argument",
+                        "-n": "there is no -n; the "
+                              "validate-only flag is --check",
+                        "-?": "the help flag is -h/--help",
                     }.get(m.group(1))
                     if synonym:
                         message += f" ({synonym})"

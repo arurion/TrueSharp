@@ -116,6 +116,13 @@ fontTools を入れた Python が同じか確認してください
   その場合は警告が出ます（終了コードは 0 のまま、JSON では
   `output_warning` と `warnings`）。意図した名前でなければ
   `.ttf` に直してください。
+- 単一ダッシュの `-output` は `--output` の省略形ではなく、
+  `-o` に値 `utput` が付いた形として解釈され、`utput` と
+  いう名前のファイルに書いて警告が出ます（終了コードは
+  0 のまま、JSON では `output_warning` と `warnings`）。
+  明示した `-o utput` と、書かない `--check` では警告は
+  出ません。出力先は `--output <パス>`（または
+  `-o <パス>`）と書いてください。
 
 ### `--check` は速い検査か
 
@@ -782,6 +789,75 @@ U+2191、`arrowdown` U+2193。輪郭は
   ありません。実シェーパでの括弧の対応付け・右から左への横書きでの
   鏡像・行高による背の高いインクの切り取り・フォールバック
   と、ラスタライザでの描画は未検証です。
+
+### 通貨記号（`sterling`／`Euro`）で詰まる
+
+実例は [`../examples/currency-symbols.tsharp`](../examples/currency-symbols.tsharp)
+（`dollar`／`cent`／`sterling`／`currency`／`yen`／
+`Euro`。輪郭は
+[`../examples/outline-currency.json`](../examples/outline-currency.json)）で、
+次を実測しています。
+
+- **`pound` と `euro` は入りません。** バインドされる
+  名前は `dollar` U+0024、`cent` U+00A2、`sterling`
+  U+00A3、`currency` U+00A4、`yen` U+00A5、`Euro`
+  U+20AC です（cmap は Format 4／12 とも）。字面の
+  `$`／`£`／`€`／`¥` との両宣言は `TH040` です。
+  `pound`／`euro` は警告なしで生成されても cmap に
+  入らず、`sterling`／`Euro` の隣で死にグリフとして
+  共存します。`Dollar`／`uni20AC` と接尾辞付きの
+  `dollar.oldstyle`／`euro.alt`／`yen.full`／
+  `dollar.tabular`／`Euro.alt` も入りません。
+- **他の通貨名は混在します。** `dollarSign`／
+  `centSign`／`poundSign`／`yenSign`／`euroSign`／
+  `currencySign`／`wonSign`／`rupeeSign` と `won`／
+  `rupee`／`ruble`／`bitcoin`／`peso`／`IndianRupee`／
+  `indianrupee` は入りません。`florin` U+0192、`franc`
+  U+20A3、`lira` U+20A4、`peseta` U+20A7、`dong`
+  U+20AB は入りますが `shekel` は入りません。字面は
+  常に入り、`$`／`¢`／`£`／`¤`／`¥` は字面そのものが
+  post 名、`€` は `uni20AC` になります。全角字面は
+  U+FF04／U+FFE0／U+FFE1／U+FFE5／U+FFE6、新しい
+  通貨字面 `₩`／`₹`／`₽`／`₿`／`₺`／`₴`／`₸` は
+  U+20A9／U+20B9／U+20BD／U+20BF／U+20BA／U+20B4／
+  U+20B8 で入ります。英語名が入らない通貨は、ここで
+  実測した範囲では字面が唯一の経路です。
+- `OS/2` の `ulUnicodeRange` 0x00000003／0／0／0 と
+  `ulCodePageRange` 0x20000001／0 は、`dollar` 単独で
+  0x1 とコードページ全体、`cent` 単独で 0x2 と
+  コードページ 0x1、`Euro` 単独ではどちらも0です。
+  U+20AC はどちらの値にも寄与しません。
+- **`metrics` 省略は非対称な `Euro` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されますが、
+  `Euro`（lsb／rsb 150／300）は1250から1100へ落ち
+  ます。送り幅4096は `TH202`、650は `TH201`＋`TH202`
+  でどちらも生成されます。
+- **縦棒が下へはみ出しても `Baseline` は使えます。**
+  `dollar`／`cent` の縦棒は y = −100 まで伸びますが
+  本体の下辺が y = 0 にあるため `Baseline` を受け付け、
+  `sterling`／`yen`／`Euro` と合わせて5種で
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  y = 200〜1200 に浮いた `currency` は `TH004` です。
+  `CapHeight` は縦棒上端1500が `head.yMax` の
+  `dollar`／`cent` だけ受け付け（`dollar` では
+  `Contour[0].Extremes.Top` の代わりに使えます）、
+  上端1400の `sterling`／`yen`／`Euro` と上端1200の
+  `currency` は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`HorizontalBar.Middle`
+  は横棒1本の `sterling` と横棒2本の `yen` で受け付け
+  られ（どちらも `Contour[0].Extremes.Bottom` の代替可）、
+  `dollar`／`Euro` は候補が一意でなく `TH067`、
+  `currency` は `TH004` です。横棒2本でも `yen` と
+  `Euro` で挙動が違います。`VerticalPair.Leftmost` は
+  `dollar` で受け付けられ `Contour[0].Extremes.Left` の
+  代替可ですが、`Euro` は `TH067`、`currency` は
+  `TH068` です。`Descender`／`XHeight` は `sterling`
+  で `TH004` です。扱いを揃えるなら `Extremes` の
+  Left／Bottom／Top で拘束してください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの金額表記・右から左への
+  横書きでの配置・フォールバックと、ラスタライザでの
+  描画は未検証です。
 
 ### 複合グリフ（`compose`）の書き方と止まり方
 

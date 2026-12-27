@@ -60,6 +60,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-math.json`](../examples/outline-math.json) | 輪郭 JSON | `math-operators.tsharp` の実演輪郭（演算子8種／`space`） |
 | [`../examples/brackets.tsharp`](../examples/brackets.tsharp) | Standalone ソース | 括弧類の背の高いインクと形で変わる `Baseline`／`CapHeight` |
 | [`../examples/outline-brackets.json`](../examples/outline-brackets.json) | 輪郭 JSON | `brackets.tsharp` の実演輪郭（括弧6種／`space`） |
+| [`../examples/currency-symbols.tsharp`](../examples/currency-symbols.tsharp) | Standalone ソース | 通貨記号の名前バインド（`pound`／`euro` は死に名前、`sterling`／`Euro` が正解） |
+| [`../examples/outline-currency.json`](../examples/outline-currency.json) | 輪郭 JSON | `currency-symbols.tsharp` の実演輪郭（通貨6種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1182,6 +1184,114 @@ U+005D／U+007B／U+007D の7件、外接矩形は丸括弧・角括弧が
 COLR／CPAL テーブルはありません。全体チェックサムは
 `0xB1B0AFBA` です。実シェーパでの括弧の対応付け・右から左への横書き
 での鏡像・行高による背の高いインクの切り取り・
+フォールバックと、ラスタライザでの描画は未検証です。
+
+## currency-symbols.tsharp と outline-currency.json
+
+```sh
+python3 truesharp.py examples/currency-symbols.tsharp \
+  --outline-json examples/outline-currency.json \
+  -o currency-symbols.ttf
+```
+
+通貨記号 `dollar`／`cent`／`sterling`／`currency`／
+`yen`／`Euro` の例です。輪郭は実演用多角形です。
+`dollar` と `cent` は縦棒の第2輪郭（y = −100〜1500）が
+ベースラインの下と本体上端1400の上へはみ出し、
+`currency` は y = 200〜1200 に浮いた八角形リング
+（カウンター輪郭付き）、`sterling`／`yen`／`Euro` は
+ベースラインに乗って上端1400（`yen` と `Euro` は横棒
+2本、`sterling` は横棒1本）です。送り幅は `Euro` の
+1250（lsb／rsb 150／300 と意図的に非対称）以外は1100、
+`space` 512 です。
+
+- **名前が罠です。** `dollar`／`cent`／`sterling`／
+  `currency`／`yen`／`Euro` は U+0024／U+00A2／U+00A3／
+  U+00A4／U+00A5／U+20AC へバインドされ（読み戻し実測）、
+  字面の `$`／`£`／`€`／`¥` との両宣言は重複で `TH040`
+  です（実測）。しかし直感的な `pound` と `euro` は
+  cmap に入らない死にグリフで、警告なしで生成され
+  `sterling`／`Euro` の隣に共存します（実測）。正解は
+  `sterling` と大文字始まりの `Euro` です。`Dollar` と
+  `uni20AC` も入らず死にグリフとして共存し、接尾辞付きの
+  `dollar.oldstyle`／`euro.alt`／`yen.full`／
+  `dollar.tabular`／`Euro.alt` も入りません（実測）。
+- **他の通貨名は入るものと入らないものが混ざります。**
+  `dollarSign`／`centSign`／`poundSign`／`yenSign`／
+  `euroSign`／`currencySign`／`wonSign`／`rupeeSign` の
+  `*Sign` 形は全て入らず、`won`／`rupee`／`ruble`／
+  `bitcoin`／`peso`／`IndianRupee`／`indianrupee` も
+  入りません（実測）。古い AGL 名は入ります。`florin`
+  U+0192、`franc` U+20A3、`lira` U+20A4、`peseta`
+  U+20A7、`dong` U+20AB で、`shekel` は入りません
+  （実測）。字面は常に入りますが post 名が違い、字面の
+  `$`／`¢`／`£`／`¤`／`¥` は字面そのものが post 名に
+  なる一方、字面の `€` は `uni20AC` になります（実測）。
+  全角字面は U+FF04／U+FFE0／U+FFE1／U+FFE5／U+FFE6
+  （post 名 `uniFFxx`）、新しい通貨字面 `₩`／`₹`／`₽`／
+  `₿`／`₺`／`₴`／`₸` は U+20A9／U+20B9／U+20BD／
+  U+20BF／U+20BA／U+20B4／U+20B8（post 名 `uni20xx`）
+  で入ります（実測）。後者は英語名が入らないため、
+  ここで実測した範囲では字面が唯一の経路です。
+- `OS/2` の `ulUnicodeRange` は 0x00000003／0／0／0、
+  `ulCodePageRange` は 0x20000001／0 です。分離実測では
+  `dollar` 単独で範囲ビット 0x1 とコードページ
+  0x20000001 全体、`cent` 単独で 0x2 とコードページ
+  0x1、`Euro` 単独ではどちらも0です。U+20AC のユーロ
+  記号はどちらの値にも寄与しません（実測）。
+- **`metrics` 省略は非対称な `Euro` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は再現
+  されますが、`Euro` は rsb 300 が lsb 150 の鏡像で
+  ないため1250から1100へ落ちます（実測）。`Euro` の
+  送り幅4096は `TH202`、650は `TH201`＋`TH202` で
+  どちらも生成されます（実測）。
+- アンカーは形に合わせます。`Baseline` は縦棒が
+  y = −100 まで伸びる `dollar`／`cent` でも受け付け
+  られます（本体の下辺が y = 0 にあります）。`sterling`／
+  `yen`／`Euro` でも可で、5種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  浮いた `currency` は `TH004` です（実測）。
+  `CapHeight` は縦棒上端1500が `head.yMax` になる
+  `dollar`／`cent` だけ受け付け、上端1400の
+  `sterling`／`yen`／`Euro` と上端1200の `currency` は
+  `TH004` です。それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`HorizontalBar.Middle` は横棒1本の
+  `sterling` と横棒2本の `yen` で受け付けられ
+  （どちらも `Contour[0].Extremes.Bottom` の代替可）、
+  `dollar` と `Euro` では候補が一意でなく `TH067`、
+  `currency` では `TH004` です（実測）。横棒2本でも
+  `yen` と `Euro` で挙動が違います。
+  `VerticalPair.Leftmost` は `dollar` で受け付けられ
+  `Contour[0].Extremes.Left` の代替可ですが、`Euro` は
+  `TH067`、`currency` は `TH068` です（実測）。
+  `Descender`／`XHeight` は `sterling` で `TH004` です。
+  例では扱いを揃えるため全グリフを `Extremes` の
+  Left／Bottom／Top（第2輪郭があるものはそちらも）で
+  拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'dollar', 'cent', 'sterling', 'currency', 'yen', 'Euro', 'space']`、
+cmap は Format 4／12 とも U+0020／U+0024／U+00A2／
+U+00A3／U+00A4／U+00A5／U+20AC の7件、外接矩形は
+`dollar` (250, −100, 850, 1500)、`cent`
+(300, −100, 800, 1500)、`sterling` (200, 0, 900, 1400)、
+`currency` (200, 200, 900, 1200)、`yen`
+(200, 0, 900, 1400)、`Euro` (150, 0, 950, 1400)、
+命令長は `dollar`／`cent`／`currency` 26バイト、
+`sterling`／`yen`／`Euro` 14バイト、`hmtx` は
+(1100, 250)／(1100, 300)／(1100, 200)／(1100, 200)／
+(1100, 200)／(1250, 150)／`space` (512, 0) です。
+`head` 矩形は (100, −100, 950, 1500)（xMin は自動
+`.notdef`、yMin と yMax は `dollar`／`cent` の縦棒、
+xMax は `Euro` 由来）、`hhea` の ascent／descent
+1500／−100、`advanceWidthMax` 1250（`.notdef` の1024
+ではなく `Euro` 由来）、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1500／−100、
+`usWinAscent`／`usWinDescent` 1500／100で、`sxHeight`
+と `sCapHeight` はどちらも0です。出力に GSUB／GPOS／
+GDEF／COLR／CPAL テーブルはありません。全体
+チェックサムは `0xB1B0AFBA`（1496バイト）です。
+実シェーパでの金額表記・右から左への横書きでの配置・
 フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example

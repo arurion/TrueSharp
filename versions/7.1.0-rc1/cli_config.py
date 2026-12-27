@@ -330,6 +330,12 @@ def _str(path, where, value, choices=None) -> str:
             # append-only is keep-append (compiler144);
             # edit distance reached neither spelling.
             hint = "; did you mean 'keep-append'?"
+        elif norm == "merge" and "keep-append" in choices:
+            # Merging into the kept existing instructions
+            # is keep-append, as on the CLI (compiler145).
+            hint = ("; did you mean 'keep-append' "
+                    "(existing instructions are kept and "
+                    "the new ones appended)?")
         elif where == "profile" and norm in ("edit", "patch"):
             hint = ("; editing an existing font is 'modify' "
                     "(with [modify] input), synthesizing one "
@@ -380,6 +386,12 @@ def _bool(path, where, value) -> bool:
                 hint = (f"; write "
                         f"{'true' if word == 'enabled' else 'false'} "
                         "without quotes")
+            elif word in ("y", "n", "t", "f"):
+                # One-letter spellings other config
+                # formats accept (compiler145).
+                hint = (f"; write "
+                        f"{'true' if word in ('y', 't') else 'false'} "
+                        "without quotes")
             # yes/no/on/off keep the plain message: it already
             # names true/false, and that exact wording is pinned
             # by test_compiler125_residual_c.
@@ -424,7 +436,8 @@ def _int_hint(value) -> str:
             if int(text) < 0:
                 return "; it must not be negative"
             return f"; write {int(text)} without quotes"
-        match = re.fullmatch(r"(\d+)\s*(?:px|pt|funits?)", text)
+        match = re.fullmatch(r"(\d+)\s*(?:px|pt|funits?|units?)",
+                             text)
         if match:
             return (f"; write {int(match.group(1))} "
                     "without the unit or quotes")
@@ -432,6 +445,17 @@ def _int_hint(value) -> str:
         if match:
             return (f"; write {int(match.group(1), 16)} "
                     "in decimal, without quotes")
+        match = re.fullmatch(r"0[bB]([01]+)|0[oO]([0-7]+)", text)
+        if match:
+            # Binary/octal quoted spellings, as the CLI
+            # selector-band already names (compiler145).
+            value = int(match.group(1), 2) if match.group(1) \
+                else int(match.group(2), 8)
+            return (f"; write {value} in decimal, "
+                    "without quotes")
+        if re.fullmatch(r"\d+%", text):
+            return ("; give a plain integer, not a "
+                    "percentage")
         match = re.fullmatch(r"(\d+)\.0+", text)
         if match:
             return (f"; write {int(match.group(1))} "
@@ -1069,6 +1093,38 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "opt-in belongs in the [modify] "
                               "table as 'modify."
                               "auto_remove_referencing_glyphs'")
+        # compiler145: bare/mis-suggested spellings --
+        # band/selector, targets, validate_only,
+        # log_level, and font_input (mis-suggested as
+        # 'output').
+        if canonical in ("band", "selector"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "selector band belongs in the "
+                              "[modify] table as "
+                              "'modify.selector_band'")
+        if canonical in ("targets", "target_glyphs"):
+            raise _fail(path, f"unknown key '{key}'; target "
+                              "glyphs go in [[modify.glyphs]] "
+                              "entries (double brackets, one "
+                              "per glyph)")
+        if canonical == "validate_only":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "validate-only setting is "
+                              "'check'")
+        if canonical == "log_level":
+            raise _fail(path, f"unknown key '{key}'; there "
+                              "is no log-level setting -- "
+                              "'verbose' shows a traceback on "
+                              "internal error and 'quiet' "
+                              "suppresses only the success "
+                              "summary")
+        if canonical == "font_input":
+            raise _fail(path, f"unknown key '{key}'; name "
+                              "the font input meant: "
+                              "'modify.input' (Modify input "
+                              "font, in [modify]) or "
+                              "'outline_font' (Standalone "
+                              "outline borrowing, top level)")
         if canonical in _MODIFY_KEYS:
             raise _fail(path, f"unknown key '{key}'; it belongs in "
                               f"the [modify] table as "
@@ -1150,10 +1206,36 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "'modify.output'")
             if canonical in ("input_file", "input_path",
                              "font_file", "font_path",
+                             "font_input",
                              "infile", "inputfile"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify input font is "
                                   "'modify.input'")
+            # compiler145: remove_glyphs was mis-suggested
+            # as 'glyphs'; targets/validate_only/log_level
+            # drew the bare text.
+            if canonical == "remove_glyphs":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the opt-in key is 'modify."
+                                  "auto_remove_referencing_"
+                                  "glyphs'")
+            if canonical in ("targets", "target_glyphs"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "target glyphs go in "
+                                  "[[modify.glyphs]] entries "
+                                  "(double brackets, one per "
+                                  "glyph)")
+            if canonical == "validate_only":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the validate-only setting "
+                                  "is 'check' at top level "
+                                  "(before the [modify] "
+                                  "header)")
+            if canonical == "log_level":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "there is no log-level "
+                                  "setting -- 'verbose' and "
+                                  "'quiet' are top-level keys")
             if canonical in ("dest", "destination", "target"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify output path is "

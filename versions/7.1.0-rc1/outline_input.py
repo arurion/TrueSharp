@@ -224,7 +224,33 @@ def _vertex_detail(p: dict) -> str | None:
         hint = ("; a vertex holds only x, y, and onCurve -- "
                 "remove the extra field(s)"
                 if extra and not missing else "")
-        if "onCurve" in missing:
+        if any(isinstance(p.get(field), list)
+                 and not isinstance(p.get(field), _Obj)
+                 and len(p[field]) == 2
+                 and _is_int(p[field][0])
+                 and _is_int(p[field][1])
+                 for field in ("pos", "point", "coords",
+                               "position")) \
+                and {"x", "y"} <= missing:
+            # A [x, y] pair under pos/point/coords
+            # instead of x/y fields (compiler145);
+            # name the object form with its values.
+            field = next(
+                f for f in ("pos", "point", "coords",
+                            "position")
+                if isinstance(p.get(f), list)
+                and not isinstance(p.get(f), _Obj)
+                and len(p[f]) == 2
+                and _is_int(p[f][0])
+                and _is_int(p[f][1]))
+            on = p.get("onCurve")
+            hint = ('; write {"x": %d, "y": %d, '
+                    '"onCurve": %s} instead of %r'
+                    % (p[field][0], p[field][1],
+                       str(on).lower()
+                       if isinstance(on, bool)
+                       else "true/false", field))
+        elif "onCurve" in missing:
             # Exporter point-kind spellings in place of
             # onCurve (compiler143): offCurve carries the
             # opposite boolean, and a type string names
@@ -303,6 +329,23 @@ def _vertex_detail(p: dict) -> str | None:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write {number} in decimal, "
                         "without quotes")
+            match = re.fullmatch(
+                r"([+-]?)(?:0[bB]([01]+)|0[oO]([0-7]+))", text)
+            if match:
+                # Binary/octal string coordinates, beside
+                # the hex spelling above (compiler145).
+                number = int(match.group(2), 2) \
+                    if match.group(2) else \
+                    int(match.group(3), 8)
+                if match.group(1) == "-":
+                    number = -number
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; write {number} in decimal, "
+                        "without quotes")
+            if re.fullmatch(r"[+-]?\d+%", text):
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; coordinates are whole "
+                        "funits, not percentages")
             match = re.fullmatch(r"([+-]?\d+)\.0+", text)
             if match:
                 return (f"{axis} must be an integer, got str "
@@ -350,10 +393,12 @@ def _vertex_detail(p: dict) -> str | None:
         if isinstance(on_curve, str) and \
                 on_curve.strip().lower() in ("true", "false",
                                              "yes", "no",
-                                             "on", "off"):
+                                             "on", "off",
+                                             "y", "n", "t", "f"):
             word = on_curve.strip().lower()
             value = word if word in ("true", "false") else \
-                "true" if word in ("yes", "on") else "false"
+                "true" if word in ("yes", "on", "y", "t") \
+                else "false"
             return (f"onCurve must be a boolean, got str "
                     f"{on_curve!r}; write {value} without quotes")
         if isinstance(on_curve, str) and \
@@ -824,7 +869,13 @@ def load_outline_json(path) -> dict:
                 # source, not the outline item
                 # (compiler140).
                 extra = set(item) - {"contours"}
-                hint = ("; metrics are not part of outline "
+                hint = ("; a composite glyph is defined by "
+                        "compose in the source, not by "
+                        "components in outline JSON -- an "
+                        "item holds only contours"
+                        if extra == {"components"}
+                        and "contours" not in item
+                        else "; metrics are not part of outline "
                         "JSON -- set them in the source "
                         "(metrics()) and remove the field"
                         if extra and extra <= {
@@ -923,6 +974,17 @@ def load_outline_json(path) -> dict:
                             'so wrap the vertices of one '
                             'contour in [...]: "contours": '
                             '[[vertex, ...]]')
+                elif isinstance(contour, _Obj) and \
+                        len(contour) == 1 and contour[0][0] in (
+                            "points", "vertices") and \
+                        isinstance(contour[0][1], list):
+                    # {"points": [vertex, ...]} wrapper
+                    # (compiler145): the contour is the
+                    # list itself.
+                    hint = ('; a contour is the list of '
+                            'vertices itself -- drop the '
+                            f'{contour[0][0]!r} wrapper: '
+                            '"contours": [[vertex, ...]]')
                 elif isinstance(contour, _Obj):
                     hint = ('; a contour is a list of vertex '
                             'objects, not an object')
@@ -1029,6 +1091,39 @@ def load_outline_json(path) -> dict:
                             "array" % (p[0], p[1],
                                        "true" if p[2]
                                        else "false"))
+                elif isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 3 \
+                        and _is_int(p[0]) and _is_int(p[1]) \
+                        and isinstance(p[2], str) \
+                        and p[2].strip().lower() in (
+                            "true", "false", "yes", "no",
+                            "on", "off", "y", "n", "t", "f",
+                            "1", "0"):
+                    # [x, y, "true"] array vertex
+                    # (compiler145).
+                    word = p[2].strip().lower()
+                    hint = ('; write {"x": %d, "y": %d, '
+                            '"onCurve": %s} instead of an '
+                            "array" % (p[0], p[1],
+                                       "true" if word in (
+                                           "true", "yes", "on",
+                                           "y", "t", "1")
+                                       else "false"))
+                elif isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 3 \
+                        and _is_int(p[0]) and _is_int(p[1]) \
+                        and p[2] is None:
+                    # [x, y, null]: onCurve must not be
+                    # omitted or null, and guessing it
+                    # would change the outline
+                    # (compiler145).
+                    hint = ('; write {"x": %d, "y": %d, '
+                            '"onCurve": true/false} '
+                            "instead of an array -- onCurve "
+                            "must not be omitted or null"
+                            % (p[0], p[1]))
                 elif isinstance(p, list) \
                         and not isinstance(p, _Obj) \
                         and len(p) == 2 \
