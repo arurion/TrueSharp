@@ -295,7 +295,15 @@ name = ".notdef"
   輪郭入力なし Standalone の `space` compute／空本体の
   `TH002` には、理由を説明する `注記:` 行が付きます
   （JSON では `diagnostics[].cli_note`。診断コード自体は
-  変わりません）。位置を持たない `Baseline`／`CapHeight`
+  変わりません）。`7 // 2`／`x //= 2` のような床除算の
+  つもりの `//` は行コメントのため行の残りがコメント化
+  しますが、形が一意に判別できる場合は診断位置
+  （ヘッダ・ソース行・キャレット）を無実の次行ではなく
+  原因の `//` 自体へ寄せ、`注記:` 行にパーサの元の
+  報告位置を残します（除算は `/`、複合代入は
+  `x /= 2;`。識別子右辺 `7 // y;` 等、通常コメントと
+  区別できない形は寄せず報告位置のままです）。
+  位置を持たない `Baseline`／`CapHeight`
   帯域外 `TH004` でも `実測:` 行が付きます（候補が複数
   ある場合は原因を断定せず候補ごとの実測を一覧します。
   テキストは先頭10件まで）。
@@ -343,14 +351,15 @@ name = ".notdef"
 | `code`／`name` | 例: `TH004`／`UndefinedSelector` |
 | `severity` | `error`／`warning` |
 | `phase` | 診断フェーズ（位置を持つ診断等） |
-| `line`／`column` | 1始まりの位置（ある場合） |
+| `line`／`column` | 1始まりの位置（ある場合。`//` 床除算形では原因の `//` へ寄せた位置） |
+| `reported_line`／`reported_column` | 診断位置を寄せた実行でのみ出る、パーサの元の報告位置（`//` 床除算形等） |
 | `message` | 説明本文（仕様 7.1 節）。無い場合は `null` |
 | `hint` | 修正提案。無い場合は `null` |
 | `context_hint` | 文脈依存の具体策（ある場合） |
 | `detail` | Modify 側の具体的理由（ある場合） |
 | `references`／`reference_count`／`target_gids`／`glyphs_snippet` | `TH073` 孤立参照の場合（内訳の `glyph_reference_count` 等も付く） |
 | `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲。位置なしで候補が複数ある場合は `ambiguous: true`・`candidate_count`・`candidates`（候補ごとの同項目）） |
-| `cli_note` | 軸の紛らわしい `TH002`（`Baseline.ShiftX` 等）と輪郭入力なし Standalone の compute のみ／空本体 `TH002` の理由説明（ある場合） |
+| `cli_note` | 軸の紛らわしい `TH002`（`Baseline.ShiftX` 等）と輪郭入力なし Standalone の compute のみ／空本体 `TH002` の理由説明、`//` 床除算形で診断位置を寄せた旨と元の報告位置（ある場合） |
 
 診断コードは仕様 7.1 節の全92コード分の説明・提案を同梱し、
 網羅をテストで機械確認しています。ただし全診断の発火条件の

@@ -239,15 +239,21 @@ _SFNT_MAGICS = (b"\x00\x01\x00\x00", b"true", b"typ1", b"OTTO",
                 b"ttcf", b"wOFF", b"wOF2")
 
 
+_PY_LITERAL = re.compile(r"True|False|None|nan|inf(?:inity)?",
+                         re.IGNORECASE)
+
+
 def _json_syntax_hint(text: str, e: json.JSONDecodeError) -> str:
     """'; ...' fix for the hand-edit slips behind a bare
-    JSONDecodeError position (compiler136): a trailing comma,
-    single-quoted strings, unquoted property names, and
-    comments are the usual ways a hand-written or
-    JavaScript-flavoured outline file fails, and the stock
-    message ("Expecting property name enclosed in double
-    quotes") names none of them.  Anything unrecognized keeps
-    the plain message."""
+    JSONDecodeError position (compiler136/137): a trailing
+    comma, single-quoted strings, unquoted property names,
+    comments, non-JSON number spellings (0x10, 02048, 2_048,
+    +2048, .5), Python True/False/None, a missing comma or
+    colon, an unterminated string, and extra data after the
+    top-level object are the usual ways a hand-written or
+    JavaScript/Python-flavoured outline file fails, and the
+    stock message ("Expecting ',' delimiter") names none of
+    them.  Anything unrecognized keeps the plain message."""
     pos = e.pos
     ch = text[pos:pos + 1]
     if text[pos:pos + 2] in ("//", "/*"):
@@ -264,6 +270,83 @@ def _json_syntax_hint(text: str, e: json.JSONDecodeError) -> str:
             (ch.isalpha() or ch in ("_", "$")):
         return ('; property names must be double-quoted, '
                 'e.g. "unitsPerEm"')
+    if e.msg.startswith("Unterminated string"):
+        return "; the string starting here is not closed"
+    if e.msg.startswith("Extra data"):
+        if ch == "{":
+            return ("; the file holds exactly one JSON object; "
+                    "a second object starts here -- remove it "
+                    "or merge its glyphs into the first")
+        return ("; remove everything after the closing '}' of "
+                "the top-level object; the file holds exactly "
+                "one JSON object")
+    # Number spellings JSON does not allow.  The decoder stops
+    # inside the token, so look at the characters around pos.
+    if ch in "xXbBoO" and text[pos - 1:pos] == "0" and \
+            text[pos - 2:pos - 1] in ("", ":", ",", "[", "-",
+                                      " ", "\t", "\r", "\n"):
+        kind = {"x": "hexadecimal", "b": "binary",
+                "o": "octal"}[ch.lower()]
+        digits = re.match(r"[0-9A-Fa-f]+", text[pos + 1:])
+        value = ""
+        if digits:
+            try:
+                value = (f"; write "
+                         f"{int(digits.group(0), {'x': 16, 'b': 2, 'o': 8}[ch.lower()])} "
+                         "in decimal")
+            except ValueError:
+                value = ""
+        return (f"; JSON numbers are decimal only, no "
+                f"{kind} 0{ch} prefix{value}")
+    if ch == "_" and text[pos - 1:pos].isdigit():
+        token = re.match(r"[0-9_]+", text[pos:])
+        head = re.search(r"[0-9]+$", text[:pos])
+        whole = (head.group(0) if head else "") + \
+            (token.group(0) if token else "")
+        return ("; JSON numbers allow no '_' separators; write "
+                f"{whole.replace('_', '')}")
+    if ch.isdigit() and text[pos - 1:pos] == "0" and \
+            text[pos - 2:pos - 1] in ("", ":", ",", "[", "-",
+                                      " ", "\t", "\r", "\n"):
+        token = re.match(r"[0-9]+", text[pos - 1:])
+        whole = token.group(0) if token else "0"
+        sign = "-" if text[pos - 2:pos - 1] == "-" else ""
+        return ("; JSON numbers allow no leading zero; write "
+                f"{sign}{whole.lstrip('0') or '0'}")
+    if ch == "+" and text[pos + 1:pos + 2].isdigit():
+        token = re.match(r"\+[0-9]+", text[pos:])
+        whole = token.group(0)[1:] if token else ""
+        return ("; JSON numbers allow no leading '+'; write "
+                f"{whole}")
+    if ch == "." and text[pos + 1:pos + 2].isdigit():
+        token = re.match(r"\.[0-9]+", text[pos:])
+        whole = token.group(0) if token else ".0"
+        return f"; write 0{whole}, not {whole} (and coordinates " \
+               "must be integers in any case)"
+    if ch == "." and text[pos - 1:pos].isdigit():
+        return ("; a decimal point needs digits after it, and "
+                "coordinates/unitsPerEm must be integers")
+    literal = _PY_LITERAL.match(text, pos)
+    if literal and e.msg.startswith("Expecting value"):
+        word = literal.group(0)
+        if word in ("True", "False"):
+            return (f"; JSON booleans are lowercase: write "
+                    f"{word.lower()}, not {word}")
+        if word == "None":
+            return "; JSON spells it null, not None"
+        return (f"; {word} is not valid JSON; coordinates and "
+                "unitsPerEm must be integers")
+    if e.msg.startswith("Expecting ':' delimiter"):
+        return ("; a ':' belongs between the property name "
+                "and its value")
+    if e.msg.startswith("Expecting ',' delimiter") and ch and \
+            ch in '"{[-0123456789tfn':
+        return "; a ',' is probably missing before this"
+    if not ch and e.msg.startswith(
+            ("Expecting value", "Expecting property name",
+             "Expecting ',' delimiter")):
+        return ("; the file ends here -- it looks truncated "
+                "(a closing '}' or ']' is missing)")
     return ""
 
 
@@ -430,9 +513,12 @@ def load_outline_json(path) -> dict:
             # through to the per-vertex loop below, which keeps
             # every message and the error precedence (a later
             # schema error still wins over an earlier range
-            # error, recorded there as first_bad).
+            # error, recorded there as first_bad).  onCurve is
+            # a verified bool on every path that reaches a
+            # conversion, so 1/0 by conditional replaces int()
+            # (compiler137, result identical).
             try:
-                fast = [(x, y, int(on)) for p in contour
+                fast = [(x, y, 1 if on else 0) for p in contour
                         if type(p) is obj_type
                         for (kx, x), (ky, y), (ko, on) in (p,)
                         if kx == "x" and ky == "y"
@@ -468,7 +554,7 @@ def load_outline_json(path) -> dict:
                         x = y = on = None
                     if type(x) is int and type(y) is int \
                             and type(on) is bool:
-                        append((x, y, int(on)))
+                        append((x, y, 1 if on else 0))
                         if first_bad is None and not (
                                 -32768 <= x <= 32767
                                 and -32768 <= y <= 32767):
@@ -491,7 +577,7 @@ def load_outline_json(path) -> dict:
                                  f"at contour {ci} point {pi}: "
                                  f"{detail}")
                 x, y = p["x"], p["y"]
-                append((x, y, int(p["onCurve"])))
+                append((x, y, 1 if p["onCurve"] else 0))
                 if first_bad is None and not (
                         -32768 <= x <= 32767
                         and -32768 <= y <= 32767):
@@ -515,38 +601,61 @@ def load_outline_json(path) -> dict:
 
 # --- borrowing from an existing TrueType font ------------------------
 
+_UNI_NAME = re.compile(r"uni([0-9A-Fa-f]{4})|u([0-9A-Fa-f]{4,6})")
+_AGL2UV = None
+_AGL_TRIED = False
+
+
+def _agl2uv():
+    """fontTools AGL table, imported once (compiler137: the
+    per-glyph import in _resolve_in_font repeated for every
+    declared glyph of a many-glyph borrow).  None when the
+    import fails, as before."""
+    global _AGL2UV, _AGL_TRIED
+    if not _AGL_TRIED:
+        _AGL_TRIED = True
+        try:
+            from fontTools.agl import AGL2UV
+            _AGL2UV = AGL2UV
+        except Exception:
+            _AGL2UV = None
+    return _AGL2UV
+
+
 def _resolve_in_font(name: str, order: set, cmap: dict):
     """Glyph name in the outline font for a declared name, or None
     (compiler then reports TH071).  Exact post name and cmap
     character (single-char name, AGL name, uniXXXX/uXXXXX) must
     agree when both resolve, else TH072."""
-    hits = set()
-    if name in order:
-        hits.add(name)
+    result = name if name in order else None
     cps = []
     if len(name) == 1:
         cps.append(ord(name))
-    m = re.fullmatch(r"uni([0-9A-Fa-f]{4})", name) or \
-        re.fullmatch(r"u([0-9A-Fa-f]{4,6})", name)
+    m = _UNI_NAME.fullmatch(name)
     if m:
-        cps.append(int(m.group(1), 16))
-    try:
-        from fontTools.agl import AGL2UV
-        if name in AGL2UV:
-            cps.append(AGL2UV[name])
-    except Exception:
-        pass
+        cps.append(int(m.group(1) or m.group(2), 16))
+    agl = _agl2uv()
+    if agl is not None and name in agl:
+        cps.append(agl[name])
     for cp in cps:
-        if cp in cmap:
-            hits.add(cmap[cp])
-    if len(hits) > 1:
-        raise OutlineError(
-            "TH072", f"glyph {name!r} resolves ambiguously in the "
-                     f"outline font: {sorted(hits)} (its post name "
-                     "and its cmap character point at different "
-                     "glyphs); make the two agree in the outline "
-                     "font, or give this glyph via --outline-json")
-    return hits.pop() if hits else None
+        hit = cmap.get(cp)
+        if hit is None or hit == result:
+            continue
+        if result is not None:
+            # Ambiguous: rebuild the full hit set so the
+            # diagnostic lists exactly what it listed before
+            # the set-free fast path (compiler137).
+            hits = {result}
+            hits.update(cmap[cp] for cp in cps if cp in cmap)
+            raise OutlineError(
+                "TH072", f"glyph {name!r} resolves ambiguously "
+                         f"in the outline font: {sorted(hits)} "
+                         "(its post name and its cmap character "
+                         "point at different glyphs); make the "
+                         "two agree in the outline font, or give "
+                         "this glyph via --outline-json")
+        result = hit
+    return result
 
 
 def load_outline_font(path, declared) -> dict:
@@ -623,13 +732,18 @@ def load_outline_font(path, declared) -> dict:
             # 4 phantom points (spec 1.1.2(3)).
             coords, end_pts, flags = g.getCoordinates(glyf)
             contours, start = [], 0
+            contours_append = contours.append
             for end in end_pts:
                 # zip over the contour's slice instead of
                 # indexing coords/flags point by point
-                # (compiler136); int() truncation of a scaled
-                # composite coordinate is kept.
-                contours.append(
-                    [(int(x), int(y), flag & 1)
+                # (compiler136).  Plain glyf coordinates are
+                # already int and pass through; int()
+                # truncation of a scaled composite coordinate
+                # is kept for the float case (compiler137).
+                contours_append(
+                    [(x if type(x) is int else int(x),
+                      y if type(y) is int else int(y),
+                      flag & 1)
                      for (x, y), flag in zip(
                          coords[start:end + 1],
                          flags[start:end + 1])])
@@ -677,8 +791,12 @@ def prepare_outline(src: str, json_path=None, font_path=None):
                 # fails as TH071, with no sign of the near miss.
                 ignored = sorted(n for n in contours
                                  if n not in declared_names)
-                contours = {n: c for n, c in contours.items()
-                            if n in declared_names}
+                if ignored:
+                    # With nothing extra the filter is the
+                    # identity; skip copying a many-glyph dict
+                    # (compiler137, result identical).
+                    contours = {n: c for n, c in contours.items()
+                                if n in declared_names}
         else:
             contours = load_outline_font(font_path, declared)
     except OutlineError:

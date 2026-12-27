@@ -1234,12 +1234,23 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line_text: str = "", references=None,
                 target_gids=None, source: str = "",
                 band_note=None, note_text: str = "",
-                conflict_note=None) -> dict:
+                conflict_note=None, position_override=None) -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
         entry["phase"] = phase
-    if line is not None:
+    if position_override is not None:
+        # Display position moved to the cause (compiler137:
+        # a `//` floor-division lookalike reported on the
+        # following line); the parser's own position stays
+        # available as reported_line/reported_column, and
+        # the contextual hint below is still derived from
+        # the original line/column.
+        entry["line"] = position_override[0]
+        entry["column"] = position_override[1]
+        entry["reported_line"] = position_override[2]
+        entry["reported_column"] = position_override[3]
+    elif line is not None:
         entry["line"] = line
         entry["column"] = column
     entry["message"] = info["message"] or None
@@ -1314,7 +1325,7 @@ def _caret_line(text: str, col: int) -> str:
 
 def _format_diag(src_name: str, src: str, d, catalog,
                  band_text: str = "", note_text: str = "",
-                 position=None) -> str:
+                 position=None, display_position=None) -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
     label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
     # position: a caller-computed _line_col result for d.pos.
@@ -1323,10 +1334,17 @@ def _format_diag(src_name: str, src: str, d, catalog,
     # diagnostic (twice itself, once here) (compiler134).
     line, col, text = position if position is not None else \
         _line_col(src, getattr(d, "pos", 0) or 0)
-    out = [f"{src_name}:{line}:{col}: {sev}: {label} [{d.phase}]"]
-    if text.strip():
-        out.append(f"  {text.rstrip()}")
-        out.append(_caret_line(text, col))
+    # display_position (compiler137): header, source line,
+    # and caret point at the cause, while the explanation
+    # (contextual hint) is still derived from the parser's
+    # reported position above.
+    d_line, d_col, d_text = display_position \
+        if display_position is not None else (line, col, text)
+    out = [f"{src_name}:{d_line}:{d_col}: {sev}: {label} "
+           f"[{d.phase}]"]
+    if d_text.strip():
+        out.append(f"  {d_text.rstrip()}")
+        out.append(_caret_line(d_text, d_col))
     out.extend(_explain(catalog, d.code, text, column=col,
                         source=src, line=line, band_text=band_text,
                         note_text=note_text))
@@ -1357,6 +1375,115 @@ def _source_diag_pos(exc, code: str, msg: str) -> int | None:
     if m and m.group(1) == code:
         return int(m.group(2))
     return None
+
+
+def _floor_div_comment_position(src: str, code: str, pos):
+    """Cause position for a `//` floor-division lookalike.
+
+    compiler136 handoff: `7 // 2` / `x //= 2` is a line
+    comment here, so the rest of the line (including the
+    `;` and `}`) is swallowed and the parser reports
+    TH001 at the first token of a following line.  The
+    contextual hint already names the cause, but the
+    header/caret (and JSON line/column) pointed at the
+    innocent next line.  When the shape is unambiguous
+    enough, return ((line, column, text), note) naming
+    the `//` itself; the caller keeps the parser's
+    reported position in the note (text) and in JSON
+    reported_line/reported_column.  Diagnostic code,
+    semantics, and exit code are untouched.
+
+    Conservative criteria, so an unrelated error is not
+    relocated: TH001 reported at the first non-whitespace
+    character of its line, and the nearest preceding line
+    that contains code ends (outside strings and block
+    comments) with an expression-like token immediately
+    before a `//` whose comment text starts with `=` or
+    a (possibly negative) number -- the floor-division /
+    compound-assignment shapes.  A `;`-terminated line
+    with a trailing comment, a `//` inside a string or
+    block comment, intervening code lines, and an error
+    mid-line (the parser consumed a continuation first)
+    all return None and keep the reported position.
+    """
+    try:
+        if code != "TH001" or not isinstance(pos, int) \
+                or isinstance(pos, bool) or pos < 0:
+            return None
+        line, col, text = _line_col(src, pos)
+        if line <= 1 or text[:col - 1].strip():
+            return None
+        lines = src.splitlines()
+        # Per line: code with strings/block comments masked
+        # to spaces (columns preserved), plus the column of
+        # the first code-context `//`, if any.
+        masked = []
+        comment_col = []
+        in_block = False
+        for raw_line in lines:
+            chars = []
+            found = None
+            i = 0
+            while i < len(raw_line):
+                if in_block:
+                    if raw_line.startswith("*/", i):
+                        in_block = False
+                        chars.append("  ")
+                        i += 2
+                    else:
+                        chars.append(" ")
+                        i += 1
+                elif raw_line.startswith("/*", i):
+                    in_block = True
+                    chars.append("  ")
+                    i += 2
+                elif raw_line.startswith("//", i):
+                    found = i + 1
+                    break
+                elif raw_line[i] == '"':
+                    chars.append(" ")
+                    i += 1
+                    while i < len(raw_line) \
+                            and raw_line[i] != '"':
+                        if raw_line[i] == "\\" \
+                                and i + 1 < len(raw_line):
+                            chars.append("  ")
+                            i += 2
+                        else:
+                            chars.append(" ")
+                            i += 1
+                    if i < len(raw_line):
+                        chars.append(" ")
+                        i += 1
+                else:
+                    chars.append(raw_line[i])
+                    i += 1
+            masked.append("".join(chars))
+            comment_col.append(found)
+        prev = None
+        for cand in range(line - 1, 0, -1):
+            if masked[cand - 1].strip():
+                prev = cand
+                break
+        if prev is None or comment_col[prev - 1] is None:
+            return None
+        c_col = comment_col[prev - 1]
+        before = masked[prev - 1][:c_col - 1].rstrip()
+        if not before or not (before[-1].isalnum()
+                              or before[-1] in "_])"):
+            return None
+        after = lines[prev - 1][c_col + 1:]
+        if not re.match(r"(?:=|\s*-?\d)", after):
+            return None
+        note = (f"診断位置は原因の `//`（{prev}行目）へ"
+                f"寄せました（パーサの報告位置は{line}行目"
+                f"{col}列目です）。`//` は行コメントで"
+                "床除算・複合代入ではないため、行の残りが"
+                "コメント化しています。除算は `/`、"
+                "複合代入は `x /= 2;` と書いてください。")
+        return (prev, c_col, lines[prev - 1]), note
+    except Exception:
+        return None
 
 
 def _similar_path_hint(path_text: str) -> str:
@@ -2133,6 +2260,13 @@ def main(argv: list[str] | None = None) -> int:
                     if d.code == "TH068" else None
                 if conflict:
                     note = conflict[0]
+                # compiler137: point a `//` floor-division
+                # TH001 at the `//` line instead of the
+                # following line the parser reported.
+                floordiv = _floor_div_comment_position(
+                    src, d.code, d.pos)
+                if floordiv:
+                    note = floordiv[1]
                 if args.format == "json":
                     summary["diagnostics"].append(_diag_entry(
                         catalog, d.code,
@@ -2142,13 +2276,18 @@ def main(argv: list[str] | None = None) -> int:
                         band_note=band[1] if band else None,
                         note_text=note or "",
                         conflict_note=conflict[1]
-                        if conflict else None))
+                        if conflict else None,
+                        position_override=(
+                            floordiv[0][0], floordiv[0][1],
+                            line, col) if floordiv else None))
                 else:
                     print(_format_diag(
                         src_name, src, d, catalog,
                         band_text=band[0] if band else "",
                         note_text=note or "",
-                        position=(line, col, _txt)),
+                        position=(line, col, _txt),
+                        display_position=floordiv[0]
+                        if floordiv else None),
                         file=sys.stderr)
             if not result.ok:
                 if args.format == "text":
@@ -2275,6 +2414,12 @@ def main(argv: list[str] | None = None) -> int:
                 if code == "TH068" else None
             if conflict:
                 note = conflict[0]
+            # compiler137: same `//` cause position as the
+            # standalone route.
+            floordiv = _floor_div_comment_position(
+                src, code, diag_pos)
+            if floordiv:
+                note = floordiv[1]
             if args.format == "json":
                 # The summary is emitted only in JSON mode;
                 # building its entry (contextual-hint
@@ -2290,7 +2435,11 @@ def main(argv: list[str] | None = None) -> int:
                     band_note=band[1] if band else None,
                     note_text=note or "",
                     conflict_note=conflict[1]
-                    if conflict else None))
+                    if conflict else None,
+                    position_override=(
+                        floordiv[0][0], floordiv[0][1],
+                        diag_line, diag_col)
+                    if floordiv else None))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)
@@ -2315,11 +2464,19 @@ def main(argv: list[str] | None = None) -> int:
                     # Same shape as a standalone diagnostic; the
                     # redundant "ソース診断 THxxx (pos=N)" detail
                     # is replaced by the position it encoded.
-                    head = [f"{src_name}:{diag_line}:{diag_col}: "
+                    # A `//` floor-division TH001 instead heads
+                    # at the `//` cause line (compiler137);
+                    # _explain below still derives its hint
+                    # from the reported position.
+                    head_line, head_col, head_text = \
+                        floordiv[0] if floordiv else \
+                        (diag_line, diag_col, diag_text)
+                    head = [f"{src_name}:{head_line}:{head_col}: "
                             f"error: {label}"]
-                    if diag_text.strip():
-                        head.append(f"  {diag_text.rstrip()}")
-                        head.append(_caret_line(diag_text, diag_col))
+                    if head_text.strip():
+                        head.append(f"  {head_text.rstrip()}")
+                        head.append(
+                            _caret_line(head_text, head_col))
                     print("\n".join(
                         head + _explain(catalog, code,
                                         line_text=diag_text,

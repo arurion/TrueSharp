@@ -55,6 +55,7 @@ This is not a GA / freeze / completion declaration.
 from __future__ import annotations
 
 import difflib
+import re
 from pathlib import Path
 
 try:
@@ -316,6 +317,96 @@ def _parse_toml(path: Path, _tomllib):
     return _tomllib.loads(data.decode("utf-8"))
 
 
+_TOML_POS = re.compile(r"\(at line (\d+), column (\d+)\)\s*$")
+_BARE_WORD = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+
+
+def _toml_syntax_hint(path: Path, error: Exception) -> str:
+    """'; ...' fix for the hand-edit slips behind a bare
+    TOMLDecodeError position (compiler137): an unquoted string
+    or path, Python True/False/None, a Windows path pasted
+    into a basic string (where \\U is a unicode escape), a
+    duplicate key/table, JSON or // comments, a colon or
+    semicolon, a trailing comma in an inline table, and a
+    missing value/closing bracket/quote.  tomllib's message
+    ("Invalid value") names none of these.  Anything
+    unrecognized keeps the plain message; acceptance and the
+    exit-2 mapping are unchanged."""
+    message = str(error)
+    match = _TOML_POS.search(message)
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return ""
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    try:
+        lines = data.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        return ""
+    if match:
+        lineno, column = int(match.group(1)), int(match.group(2))
+        line = lines[lineno - 1] if 1 <= lineno <= len(lines) else ""
+    else:
+        line, column = "", 1
+    stripped = line.strip()
+    char = line[column - 1:column]
+    if stripped.startswith("//") or stripped.startswith("/*"):
+        return "; TOML comments start with #, not //"
+    if stripped.startswith("{"):
+        return ('; this looks like JSON; the config is TOML, '
+                'e.g. profile = "standalone" under no header, '
+                "or [modify] for Modify settings")
+    if message.startswith(("Cannot overwrite a value",
+                           "Cannot declare")):
+        return ("; a key or table is defined twice; keep one "
+                "definition and remove or merge the other")
+    if "\\" in line and message.startswith(
+            ("Unescaped", "Invalid escape", "Invalid hex")):
+        return ("; if this is a Windows path, write it in "
+                "single quotes (a literal string), with forward "
+                "slashes, or with doubled backslashes -- in a "
+                "double-quoted TOML string \\U and friends are "
+                "escape sequences")
+    if char == ";":
+        return ("; TOML statements end at the newline and "
+                "comments start with #; remove the ';'")
+    if char == ":" and "Expected '='" in message:
+        return "; TOML uses key = value, not key: value"
+    if char == "}" and line[:column - 1].rstrip().endswith(","):
+        return ("; inline tables allow no trailing comma "
+                "(arrays do); remove the comma before '}'")
+    if char == "=" and "Invalid value" in message:
+        return "; write a single '=' between the key and value"
+    if "Expected ']'" in message and stripped.startswith("["):
+        return "; close the table header, e.g. [modify]"
+    if ("Illegal character" in message
+            and line.count('"') % 2 == 1) or \
+            message.startswith('Expected "\'"'):
+        return "; a quoted string is not closed on this line"
+    if "Invalid value" in message:
+        rest = line[column - 1:]
+        word_match = _BARE_WORD.match(rest)
+        if word_match:
+            word = word_match.group(0)
+            if word in ("True", "False"):
+                return (f"; TOML booleans are lowercase: write "
+                        f"{word.lower()}, not {word}")
+            if word.lower() in ("none", "null"):
+                return ("; TOML has no null/None value; remove "
+                        "the key to use its default, or give it "
+                        "a value")
+            return (f'; strings need quotes: write "{word}"')
+        if rest.startswith("~") or rest.startswith("/"):
+            token = rest.split()[0].rstrip(",}]") if rest.split() \
+                else rest
+            return f'; paths need quotes: write "{token}"'
+        if not rest.strip() or rest.lstrip().startswith("#"):
+            return ("; give the key a value after '=', or "
+                    "remove the line to use its default")
+    return ""
+
+
 def declared_format(path: Path, _tomllib=tomllib) -> str | None:
     """Top-level format declared by a TOML-parseable config, or None.
 
@@ -359,7 +450,8 @@ def load(path: Path, _tomllib=tomllib) -> dict:
     except OSError as e:
         raise _fail(path, f"cannot read config file: {e}") from e
     except _tomllib.TOMLDecodeError as e:
-        raise _fail(path, f"invalid TOML: {e}") from e
+        raise _fail(path, f"invalid TOML: {e}"
+                          f"{_toml_syntax_hint(path, e)}") from e
     except UnicodeDecodeError as e:
         # Non-UTF-8 bytes are a config error (exit 2), not an
         # internal error (compiler125).
@@ -414,6 +506,29 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             raise _fail(path, f"unknown key '{key}'; the Modify "
                               "input font belongs in the [modify] "
                               "table as 'modify.input'")
+        if canonical in ("source", "src"):
+            # The source file is the one thing the config
+            # cannot set; edit distance finds nothing for it.
+            raise _fail(path, f"unknown key '{key}'; the source "
+                              "file is the CLI positional argument, "
+                              "not a config key")
+        if canonical == "font":
+            # Ambiguous between the two font inputs; edit
+            # distance misleadingly suggests 'format'.
+            raise _fail(path, f"unknown key '{key}'; name the "
+                              "font input meant: 'modify.input' "
+                              "(Modify input font, in [modify]) or "
+                              "'outline_font' (Standalone outline "
+                              "borrowing, top level)")
+        if canonical in ("components", "modify_components"):
+            raise _fail(path, f"unknown key '{key}'; component "
+                              "modes go under the "
+                              "[modify.components] table header")
+        if canonical in ("glyphs", "modify_glyphs"):
+            raise _fail(path, f"unknown key '{key}'; target "
+                              "glyphs go in [[modify.glyphs]] "
+                              "entries (double brackets, one per "
+                              "glyph)")
         if canonical in _MODIFY_KEYS:
             raise _fail(path, f"unknown key '{key}'; it belongs in "
                               f"the [modify] table as "
@@ -448,6 +563,22 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify input font is "
                                   "'modify.input'")
+            if canonical in ("font", "source", "src"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the Modify input font is "
+                                  "'modify.input' (the source "
+                                  ".tsharp file itself is the CLI "
+                                  "positional argument)")
+            if canonical == "glyph":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "target glyphs go in "
+                                  "[[modify.glyphs]] entries "
+                                  "(plural, double brackets)")
+            if canonical == "component":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "component modes go under the "
+                                  "[modify.components] table "
+                                  "header (plural)")
             if canonical in _TOP_KEYS - {"output"}:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   f"'{canonical}' is a top-level "
@@ -469,13 +600,41 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "array of tables "
                                   f"([[modify.glyphs]]){hint}")
             parsed = []
+            parsed_append = parsed.append
+            missing = object()
             for i, entry in enumerate(glyphs):
                 # Fast path for the well-formed entry a large
                 # target list repeats thousands of times
                 # (compiler136): no per-entry alias/allowed-set
                 # construction, _unknown call, or where-string
-                # unless something is actually wrong.  Every
-                # error below keeps its established message.
+                # unless something is actually wrong.  A
+                # single-key entry (the usual large-list shape,
+                # compiler137) additionally skips the key-set
+                # subset test and the probes for the other two
+                # keys.  Every error below keeps its
+                # established message and validation order.
+                if type(entry) is dict and len(entry) == 1:
+                    v = entry.get("unicode", missing)
+                    if v is not missing:
+                        if type(v) is int \
+                                and 0 <= v <= 0x10FFFF \
+                                and not 0xD800 <= v <= 0xDFFF:
+                            parsed_append({"unicode": v})
+                            continue
+                    else:
+                        v = entry.get("gid", missing)
+                        if v is not missing:
+                            if type(v) is int and v >= 0:
+                                parsed_append({"gid": v})
+                                continue
+                        else:
+                            v = entry.get("name", missing)
+                            if type(v) is str and v.strip():
+                                parsed_append({"name": v})
+                                continue
+                    # Bad value or unknown/alias key: the
+                    # general path below re-derives the exact
+                    # established diagnostic.
                 if not isinstance(entry, dict) or not entry:
                     raise _fail(path, f"'modify.glyphs[{i}]' must be "
                                       "a table with unicode, name, "
@@ -513,7 +672,7 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                     else:
                         item["name"] = _str(
                             path, f"modify.glyphs[{i}].name", v)
-                parsed.append(item)
+                parsed_append(item)
             modify["glyphs"] = parsed
         if "input" in section:
             modify["input"] = resolve(

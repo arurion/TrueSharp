@@ -510,6 +510,68 @@ def contextual_hint(code: str, line_text: str = "",
                         "一括指定はありません。輪郭ごとに "
                         "Contour[0]、Contour[1]、…と両軸を"
                         "書いてください（iは0始まり）。")
+        # Part/edge/bounds selector guesses (compiler137
+        # real-use: cmr10 $/?/#, Modify DejaVu Sans Bold
+        # germandbls/ae).  The generic TH004 hint sent all of
+        # these to raw_pt, although each has a plain selector
+        # form: a dot is its own contour, an edge is an
+        # Extremes side, and a stem width is a VerticalPair.
+        m = re.search(r"\b(Dot|TopEdge|BottomEdge|LeftEdge"
+                      r"|RightEdge|StemWidth|Outline|Glyph"
+                      r"|Bounds|BoundingBox)\b", text)
+        if m and code == "TH004":
+            alt = {
+                "Dot": "点（ドット）は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）",
+                "StemWidth": "ステム幅は VerticalPair.Leftmost."
+                             "Width.ConstrainTo(Tokens.<名前>)",
+                }.get(m.group(1),
+                      "辺・外形は Contour[i].Extremes.Left / "
+                      ".Right / .Top / .Bottom（iは0始まりの"
+                      "輪郭番号、複数輪郭では各輪郭に両軸）")
+            return (f"`{m.group(1)}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        if code == "TH014":
+            # Contour[0].Points[0] / Extremes.Left.X: points are
+            # not addressable through a selector chain (137).
+            if re.search(r"\.Points\s*\[", text):
+                return ("`.Points[n]` のような頂点指定は"
+                        "ありません。辺は Contour[i].Extremes.*、"
+                        "頂点番号で指定するなら unsafe(RawPoints) "
+                        "glyph(\"...\") { raw_pt(n)... } の形が"
+                        "必要です。")
+            m = re.search(r"\.Extremes\.(?:Left|Right|Top|Bottom)"
+                          r"\.(X|Y)\b", text)
+            if m:
+                return (f"辺に `.{m.group(1)}` は付きません。"
+                        "辺そのものへ AlignToGrid() / ShiftX(...) / "
+                        "ShiftY(...) を直接付けてください。")
+            # Directional/pin method guesses (137): ShiftLeft
+            # used to did-you-mean to Shift, which drops the
+            # direction the user meant.
+            m = re.search(r"\.(MoveX|MoveY|Nudge|ShiftLeft"
+                          r"|ShiftRight|ShiftUp|ShiftDown|Pin"
+                          r"|Lock|Fix|SnapToPixel|RoundToPixel"
+                          r"|AlignToGridX|AlignToGridY)\s*\(",
+                          text)
+            if m:
+                name = m.group(1)
+                if name in ("Pin", "Lock", "Fix", "SnapToPixel",
+                            "RoundToPixel", "AlignToGridX",
+                            "AlignToGridY"):
+                    return (f"`{name}()` メソッドはありません。"
+                            "グリッドへ合わせるのは軸を問わず "
+                            "`AlignToGrid()` です。")
+                axis = "Y" if name in ("MoveY", "ShiftUp",
+                                       "ShiftDown") else "X"
+                sign = ("負の量" if name in ("ShiftLeft",
+                                             "ShiftDown")
+                        else "量")
+                return (f"`{name}()` メソッドはありません。"
+                        f"変位は Shift{axis}(...) で、向きは"
+                        f"{sign}の符号で表してください"
+                        f"（例: Shift{axis}(-0.5.px)）。")
         # Snap/Align/Round method guesses (compiler135): the
         # did-you-mean used to blame the valid Extremes.Left
         # and suggest Leftmost, because Left was missing from
@@ -666,6 +728,97 @@ def contextual_hint(code: str, line_text: str = "",
                     "ありません（行の残りがコメント化して次の行で"
                     "報告されます）。除算は `/`、複合代入は "
                     "`x /= 2;` と書いてください。")
+        # Habits from other languages, batch 6 (compiler137
+        # real-use: an abelian sandpile in prep, cmr10 $/?/#,
+        # Modify germandbls/ae).  Each was a bare generic
+        # TH001; not/and/or also landed on the following token,
+        # past the word check further below.
+        m = re.search(r"\b(and|or|not)$", tail)
+        if m:
+            op = {"and": "&&", "or": "||", "not": "!"}[m.group(1)]
+            return (f"論理演算子に `{m.group(1)}` はありません。"
+                    f"`{op}` を使ってください。")
+        if word in ("elsif", "unless") or re.search(
+                r"\b(?:elsif|unless)\s*\([^)]*\)$", tail):
+            kw = word if word in ("elsif", "unless") else \
+                re.search(r"\b(elsif|unless)\b", tail).group(1)
+            alt = ("`else if (...) { ... }`" if kw == "elsif"
+                   else "`if (!(条件)) { ... }`")
+            return f"`{kw}` はありません。{alt} と書いてください。"
+        if word in ("foreach", "try", "catch", "finally",
+                    "throw") or re.search(
+                r"\b(?:foreach|for\s+each)\b[^;{]*$", tail) or \
+                re.search(r"\b(?:try|catch|finally)$", tail):
+            if "foreach" in text or "for each" in text:
+                return ("foreach / for-each はありません。添字の "
+                        "for (var i: int = 0; i < t.length; "
+                        "i += 1) { ... t[i] ... } と書いて"
+                        "ください。")
+            return ("例外（try / catch / throw）はありません。"
+                    "失敗しうる条件は if で先に分岐して"
+                    "ください。")
+        if re.match(r"\s*(?:import|include)\b", text):
+            return ("import / include はありません。ソースは"
+                    "単一ファイルで、関数は同じソースの fpgm "
+                    "内に定義してください。")
+        if word in ("public", "private", "protected") or \
+                re.search(r"\b(?:public|private|protected)$",
+                          tail):
+            return ("アクセス修飾子（public / private 等）は"
+                    "ありません。修飾子を外して宣言して"
+                    "ください。")
+        if re.search(r"=\s*\([^)]*\)\s*=>", text):
+            return ("ラムダ式はありません。関数は fpgm 内に "
+                    "fn 名前(...) -> 型 { ... } と定義して"
+                    "ください（関数を値として渡す形も"
+                    "ありません）。")
+        if re.match(r"\d[eE][+-]?\d", at):
+            return ("指数表記（1e3 等）はありません。10進の"
+                    "整数で書いてください（例: 1000）。")
+        if re.match(r"0[oO][0-7]", at):
+            return ("8進リテラル `0o...` はありません。10進か"
+                    "16進（例: 0x2A）で書いてください。")
+        if re.match(r"\.\d", at) and \
+                before.rstrip()[-1:] in ("(", ",", "=", "+",
+                                         "-", "*", "/"):
+            return ("小数点から始まるリテラル（.5.px 等）は"
+                    "ありません。0 を付けて 0.5.px と書いて"
+                    "ください。")
+        if re.match(r"\s*(?:Array|Vec|Vector|List|list|array)"
+                    r"\s*<", text):
+            return ("配列型は tape だけです（例: "
+                    "tape<int, 81> grid;）。要素は prep で"
+                    "添字ごとに代入してください。")
+        if "${" in text:
+            return ("文字列補間 `${...}` はありません。"
+                    "文字列型自体が無く、文字列リテラルは "
+                    "glyph(\"...\") 等の名前指定だけに"
+                    "使えます。")
+        if at.startswith("$"):
+            return ("`$` 始まりの名前はありません。変数は通常の"
+                    "識別子、トークンは Tokens.<名前> で"
+                    "参照してください。")
+        if at.startswith("..."):
+            return ("`...`（スプレッド / 可変長引数）は"
+                    "ありません。引数は固定個数を宣言順に"
+                    "位置で渡してください。")
+        if word == "in" and "when" not in text and \
+                re.search(r"[\w\]]\s*$", before):
+            return ("所属演算子 `in` はありません。tape の走査は "
+                    "for ループで要素と比較してください。")
+        if word == "is" and re.search(r"[\w\]]\s*$", before):
+            return ("`is` 演算子はありません。等値比較は `==`、"
+                    "型判定はありません（型は宣言で決まります）。")
+        if word in ("int", "px", "funits", "bool") and \
+                re.search(r"\bfn\s+[A-Za-z_]\w*\s*\([^)]*\)\s*$",
+                          before):
+            return ("戻り値型は矢印で書きます"
+                    f"（fn 名前(...) -> {word} {{ ... }} の形"
+                    "です）。")
+        if re.search(r"\bwhen\s*\(\s*(?:size|pointSize"
+                     r"|ppemSize|pixels)\b", text):
+            return ("when の条件は ppem だけです"
+                    "（when (ppem) { in 9..12 => ...; }）。")
         if at.startswith(":="):
             return ("`:=` 宣言はありません。宣言は "
                     "`var x: int = 0;` / `val x: int = 0;`、"
@@ -1075,10 +1228,35 @@ def contextual_hint(code: str, line_text: str = "",
         # both names resolve to U+0034, which the generic hint
         # never states.
         m = re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
+        # compiler137: the same twin shape beyond digits --
+        # glyph("ß") + glyph("germandbls"), glyph("æ") +
+        # glyph("ae"), glyph("§") + glyph("section") in
+        # Modify were bare TH040.  Common post names only;
+        # anything else stays generic rather than guessing.
         digits = {"zero": "0", "one": "1", "two": "2",
                   "three": "3", "four": "4", "five": "5",
                   "six": "6", "seven": "7", "eight": "8",
-                  "nine": "9"}
+                  "nine": "9",
+                  "germandbls": "ß", "ae": "æ", "AE": "Æ",
+                  "oe": "œ", "OE": "Œ", "oslash": "ø",
+                  "Oslash": "Ø", "aring": "å", "Aring": "Å",
+                  "ccedilla": "ç", "Ccedilla": "Ç",
+                  "ntilde": "ñ", "Ntilde": "Ñ",
+                  "eacute": "é", "Eacute": "É",
+                  "egrave": "è", "agrave": "à",
+                  "uuml": "ü", "Uuml": "Ü", "ouml": "ö",
+                  "Ouml": "Ö", "auml": "ä", "Auml": "Ä",
+                  "section": "§", "paragraph": "¶",
+                  "dagger": "†", "daggerdbl": "‡",
+                  "copyright": "©", "registered": "®",
+                  "yen": "¥", "Euro": "€", "sterling": "£",
+                  "cent": "¢", "degree": "°",
+                  "plusminus": "±", "multiply": "×",
+                  "divide": "÷", "exclam": "!", "question": "?",
+                  "dollar": "$", "numbersign": "#",
+                  "percent": "%", "ampersand": "&",
+                  "at": "@", "asterisk": "*", "plus": "+",
+                  "space": " "}
         if m and source:
             name = m.group(1)
             char = digits.get(name, name if len(name) == 1
@@ -1144,13 +1322,25 @@ def contextual_hint(code: str, line_text: str = "",
             return ("null / None に当たる値はなく、変数は必ず"
                     "初期値を持ちます。番兵が要るなら 0 や -1 "
                     "など通常の値で表してください。")
-        # A token referenced bare inside tokens itself
-        # (val half = stem / 2) is not a variable; the derived
-        # token form is Tokens.stem (compiler135 real-use,
-        # halving a stem token for lowercase r).
+        # console.log / Point[n] guesses (compiler137
+        # real-use: checking a sandpile result, addressing a
+        # $ point).  Both were bare TH010.
+        if word == "console":
+            return ("`console.log` のような出力手段は"
+                    "ありません。結果はグリフの変位など観測"
+                    "できる形に変えてください。")
+        if word == "Point" and re.search(r"\bPoint\s*\[", text):
+            return ("`Point[n]` のような頂点指定はありません。"
+                    "辺は Contour[i].Extremes.*、頂点番号で"
+                    "指定するなら unsafe(RawPoints) "
+                    "glyph(\"...\") { raw_pt(n)... } の形が"
+                    "必要です。")
+        # A token referenced bare (val half = stem / 2 inside
+        # tokens, compiler135; ConstrainTo(stem) in a glyph,
+        # compiler137) is not a variable; the reference form
+        # is Tokens.stem in both places.
         if word and source and word in \
-                _declared_names(source)["tokens"] and \
-                re.search(r"\btokens\s*\{", text):
+                _declared_names(source)["tokens"]:
             return (f"トークン `{word}` の参照は裸の名前では"
                     f"なく `Tokens.{word}` です（tokens 内の"
                     "派生トークンでも同じです。例: "
@@ -1173,6 +1363,34 @@ def contextual_hint(code: str, line_text: str = "",
                        if word == "print" else
                        "fpgm 内に fn として定義してください"
                        "（if/else で書けます）。"))
+        # More assumed builtins (compiler137 real-use:
+        # verifying a sandpile total, addressing a $ anchor).
+        # println/assert/sqrt/pow/clamp/exit/Anchor were all
+        # bare TH057, unlike print/min/abs above.
+        if word in ("println", "printf", "debug", "trace",
+                    "dump"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "出力手段自体が無いため、結果はグリフの"
+                    "変位など観測できる形に変えてください。")
+        if word == "assert":
+            return ("`assert` はありません。条件は if で分岐し、"
+                    "結果はグリフの変位など観測できる形に"
+                    "変えてください。")
+        if word in ("sqrt", "pow", "clamp", "floor", "ceil",
+                    "round", "log", "exp", "sin", "cos"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "必要な計算は fpgm 内に fn として定義して"
+                    "ください（累乗は乗算の繰り返し、平方根は"
+                    "整数ループで書けます）。")
+        if word in ("exit", "panic", "abort"):
+            return (f"`{word}` はありません。早期終了は"
+                    "フラグ変数を立てて while の条件で見て"
+                    "ください。")
+        if word == "Anchor":
+            return ("`Anchor(...)` セレクタはありません。辺は "
+                    "Contour[i].Extremes.Left / .Bottom 等"
+                    "（iは0始まりの輪郭番号）で拘束して"
+                    "ください。")
     if code in ("TH005", "TH010", "TH057") and source:
         # Did-you-mean against the source's own declarations.
         # TH010/TH057 point at the offending name; TH005 points
@@ -1514,6 +1732,17 @@ def contextual_hint(code: str, line_text: str = "",
                 return (f"`{name}` 形式のグリフ名は解決され"
                         "ません。post 名か cmap の文字で書いて"
                         f"ください（U+{cp:04X} なら {shown}）。")
+            # Digraph guesses for ligature letters
+            # (compiler137 Modify: glyph("ss") for ß was
+            # generic).  Name the spellings that resolve.
+            digraph = {"ss": ("ß", "germandbls"),
+                       "oe": ("œ", "oe"), "th": ("þ", "thorn")}
+            if name in digraph and name != digraph[name][1]:
+                char, post = digraph[name]
+                return (f"`{name}` というグリフ名は解決され"
+                        f"ません。{char} なら glyph(\"{char}\") "
+                        f"か post 名 glyph(\"{post}\") で書いて"
+                        "ください。")
             if "." in name:
                 base = name.split(".", 1)[0]
                 return (f"`{name}` のような代替名（.alt 等）は"

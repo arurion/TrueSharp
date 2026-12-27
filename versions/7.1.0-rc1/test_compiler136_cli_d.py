@@ -208,8 +208,11 @@ def main():
             code, msg = outline_error(text)
             check(f"outline syntax hint {label}",
                   code == "TH070" and needle in msg, msg[-160:])
+        # (compiler137 recognizes the missing-comma case this
+        # used to pin as unrecognized; a string that swallows
+        # the next property stays unrecognized.)
         code, msg = outline_error(
-            '{"unitsPerEm":2048 "glyphs":{}}')
+            '{"unitsPerEm":"2048,"glyphs":{}}')
         check("outline syntax unrecognized: no hint",
               code == "TH070" and "malformed:" in msg
               and ";" not in msg.split("malformed:", 1)[1],

@@ -470,6 +470,45 @@ python3 truesharp.py examples/tabular-digits.tsharp \
   `seven = (1200, 100)`、cmap は U+0020／U+0031／U+0037
   の3件です。ラスタライザでの見え方は未検証です。
 
+### 2.11 全角かな: 送り幅＝UPEM と字面名 `fullwidth-kana.tsharp`
+
+ラテン文字・数字・約物と違い、全角かなは送り幅が
+`unitsPerEm` そのものになる字種です。
+[`examples/fullwidth-kana.tsharp`](../examples/fullwidth-kana.tsharp)
+は実演輪郭（`あ`: x = 200〜1850、y = 0〜1800 の十字型＋
+分離した塊、`ー`: x = 200〜1850、y = 950〜1150 の横棒）で
+その形を示します。
+
+```sh
+python3 truesharp.py examples/fullwidth-kana.tsharp \
+  --outline-json examples/outline-kana.json \
+  -o fullwidth-kana.ttf
+```
+
+- 送り幅は `metrics` で両方とも2048（＝UPEM）に固定し、
+  インク幅1650を lsb 200／rsb 198 で内側に置きます。
+  省略すると補完規則で両方とも2050になり em をはみ出し
+  （実測）、1024を明示すると警告 `TH201` が出ます（実測）。
+  全角の維持は作者側の責任です。
+- 名前はソース・輪郭 JSON とも字面（`あ`／`ー`）で
+  書いてください。cmap は U+3042／U+30FC へバインドされ、
+  出力 post 名は `uni3042`／`uni30FC` になります。
+  `uni3042` と宣言すると post 名は同じでも cmap に
+  入りません（実測）。エスケープ書き `"\u{3042}"` は
+  輪郭 JSON の字面キーと一致せず `TH071` で、エスケープ
+  キーで合わせても post 名が文字列のまま残ります（実測）。
+- `あ` の上端はキャップハイトではなく em ボックスの
+  上端なので `Contour[0].Extremes.Top` で拘束します
+  （`CapHeight` でも通りますが指す帯域が違います。実測）。
+  分離した第2輪郭には輪郭ごとのアンカーが要り、省くと
+  `TH002` です（実測）。`ー` は浮いているため
+  `Baseline` は `TH004` で（実測）、`HorizontalBar.Middle`
+  を使います。
+- 読み戻し確認済み: `hmtx` は `uni3042 = (2048, 200)`、
+  `uni30FC = (2048, 200)`、cmap は U+0020／U+3042／
+  U+30FC の3件です。ラスタライザでの見え方と縦書きは
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

@@ -44,6 +44,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-punctuation.json`](../examples/outline-punctuation.json) | 輪郭 JSON | `punctuation.tsharp` の実演輪郭（`period`／`comma`／`hyphen`／`space`） |
 | [`../examples/tabular-digits.tsharp`](../examples/tabular-digits.tsharp) | Standalone ソース | 等幅ライニング数字の送り幅固定と斜め画のアンカー |
 | [`../examples/outline-digits.json`](../examples/outline-digits.json) | 輪郭 JSON | `tabular-digits.tsharp` の実演輪郭（`one`／`seven`／`space`） |
+| [`../examples/fullwidth-kana.tsharp`](../examples/fullwidth-kana.tsharp) | Standalone ソース | 全角かなの送り幅＝UPEM と字面名による cmap バインド |
+| [`../examples/outline-kana.json`](../examples/outline-kana.json) | 輪郭 JSON | `fullwidth-kana.tsharp` の実演輪郭（`あ`／`ー`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -519,6 +521,65 @@ python3 truesharp.py examples/tabular-digits.tsharp \
 `usWinAscent`／`usWinDescent` 1400／0で、`sxHeight` と
 `sCapHeight` はどちらも0です。全体チェックサムは
 `0xB1B0AFBA` です。ラスタライザでの描画は未検証です。
+
+## fullwidth-kana.tsharp と outline-kana.json
+
+```sh
+python3 truesharp.py examples/fullwidth-kana.tsharp \
+  --outline-json examples/outline-kana.json \
+  -o fullwidth-kana.ttf
+```
+
+既存例がラテン文字・数字・約物中心なのに対し、こちらは
+全角かなの例です。輪郭は実演用の多角形で、`あ`
+（x = 200〜1850、y = 0〜1800、十字型の輪郭＋分離した
+塊の輪郭）と `ー`（x = 200〜1850、y = 950〜1150 の横棒）
+は描かれた字形ではありません。示すのは全角の約束事で、
+送り幅を `unitsPerEm` と同じ2048に固定し、インク幅1650を
+lsb 200／rsb 198 でその内側に置きます。
+
+- **全角はコンパイラが保証しません。** `metrics` を省略
+  すると補完規則（`lsb` を `rsb` に鏡写し）で送り幅は
+  両方とも2050になり、em をはみ出します（実測）。
+  送り幅1024を明示しても生成はされますが、インクが
+  送り幅に収まらないため警告 `TH201`（MetricOverlap）が
+  出ます（実測）。送り幅＝UPEM は作者側の宣言です。
+- **名前は字面で書きます。** ソースの `glyph("あ")` と
+  輪郭 JSON のキー `"あ"` の両方を字面にすると、cmap は
+  Format 4／12 とも U+3042／U+30FC へバインドされ、出力
+  post 名は `uni3042`／`uni30FC` になります。宣言名を
+  `uni3042`／`uni30FC` にしても同じ post 名で生成されます
+  が、cmap にはどちらも入らなくなります（実測）。
+  エスケープ書き `"\u{3042}"` も U+3042 へバインド
+  されますが、輪郭 JSON の項目とは同じエスケープキーで
+  しか一致せず（字面キーは `TH071`。実測）、その場合も
+  出力 post 名は `uni3042` ではなく文字列 `"\u{3042}"`
+  のまま残ります（実測）。字面とエスケープ書きの両宣言は
+  重複で `TH050` です（実測）。
+- アンカーは字種に合わせます。`あ` はベースラインに座る
+  ので `Baseline` が使えますが、上端 y = 1800 はラテンの
+  キャップハイトではなく em ボックスの上端なので、
+  `Contour[0].Extremes.Top` で実際の上端を拘束します
+  （代わりに `CapHeight` を書いてもこの輪郭では通ります
+  が、アンカーの指す先がラテンの帯域になります。実測）。
+  分離した第2輪郭には輪郭ごとの X／Y アンカーが要り、
+  省くと `TH002` です（実測）。浮いた横棒の `ー` は
+  `Baseline` が `TH004` で（実測）、`HorizontalBar.Middle`
+  が合います。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni3042', 'uni30FC', 'space']`、外接矩形は
+`uni3042` (200, 0, 1850, 1800)、`uni30FC`
+(200, 950, 1850, 1150)、命令列は28／25バイト、`hmtx` は
+`uni3042 = (2048, 200)`、`uni30FC = (2048, 200)`、
+`space = (512, 0)` です。垂直メトリクスは `head` 矩形
+(100, 0, 1850, 1800)（xMin 100 は自動 `.notdef` 由来）、
+`hhea` の ascent／descent 1800／0、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1800／0、
+`usWinAscent`／`usWinDescent` 1800／0で、`sxHeight` と
+`sCapHeight` はどちらも0です。全体チェックサムは
+`0xB1B0AFBA` です。ラスタライザでの描画と縦書き
+（`vmtx`／`vert`）は未検証です。
 
 ## truesharp.toml.example
 
