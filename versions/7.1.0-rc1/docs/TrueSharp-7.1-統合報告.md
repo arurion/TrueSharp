@@ -2678,6 +2678,22 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler143.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百四十二弾（2026-12-28）: beta2保守モード第15弾。
+  A 実使用検証（7×7迷路BFS・DejaVu Sans矢印・
+  DejaVu Serif bullet/ellipsis、診断表示改善、
+  新規45/45）、B 申し送り（TH001表示の
+  contextual_hint全体走査除去5.40→0.38ms/回等・
+  照合30,000件不一致0、残りは別判別変形で実測し
+  判断材料整理、新規61/61。空値CLI・複数compose
+  TH050等は判断待ち）、C 例1件（brackets）と文書同期
+  （新規54/54）、D 未知フラグ・設定・輪郭JSON
+  ヒント拡充と結果不変の高速化（位置導出
+  348.66→4.15ms等、新規70/70）。
+  統合回帰547スイート全exit 0、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler144-draft.zip`
+  （詳細は `reports/compiler144.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

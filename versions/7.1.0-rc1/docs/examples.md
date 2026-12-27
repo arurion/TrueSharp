@@ -58,6 +58,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-greek.json`](../examples/outline-greek.json) | 輪郭 JSON | `greek-letters.tsharp` の実演輪郭（ギリシャ8種／`space`） |
 | [`../examples/math-operators.tsharp`](../examples/math-operators.tsharp) | Standalone ソース | 数学演算子の名前バインド（`minus` は U+2212、U+002D は不在）と浮いたインクのアンカー |
 | [`../examples/outline-math.json`](../examples/outline-math.json) | 輪郭 JSON | `math-operators.tsharp` の実演輪郭（演算子8種／`space`） |
+| [`../examples/brackets.tsharp`](../examples/brackets.tsharp) | Standalone ソース | 括弧類の背の高いインクと形で変わる `Baseline`／`CapHeight` |
+| [`../examples/outline-brackets.json`](../examples/outline-brackets.json) | 輪郭 JSON | `brackets.tsharp` の実演輪郭（括弧6種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1082,6 +1084,105 @@ GDEF／COLR／CPAL テーブルはありません。全体
 チェックサムは `0xB1B0AFBA` です。実シェーパでの
 ハイフンマイナスの置換・演算子の間隔・フォールバックと
 ラスタライザでの描画は未検証です。
+
+## brackets.tsharp と outline-brackets.json
+
+```sh
+python3 truesharp.py examples/brackets.tsharp \
+  --outline-json examples/outline-brackets.json \
+  -o brackets.ttf
+```
+
+括弧類 `parenleft`／`parenright`／`bracketleft`／
+`bracketright`／`braceleft`／`braceright` の例です。輪郭は
+実演用多角形で、右側は左側の鏡像です。インクは全て
+y = −300〜1700 と背が高く、ベースラインの下と自動
+`.notdef` の上端1400の上へはみ出します。送り幅は全括弧900、
+`braceright` だけ1000（lsb／rsb 200／300 と意図的に非対称で、
+波括弧の対は送り幅が揃いません）、`space` 512 です。
+
+- **名前は ASCII へ素直に入ります。** 6名は U+0028／U+0029／
+  U+005B／U+005D／U+007B／U+007D へバインドされ（読み戻し
+  実測）、字面の `(`／`[`／`{` との両宣言は重複で `TH040`
+  です（実測）。似た名前 `parenLeft`／`leftparen`／
+  `parenthesisleft`／`bracketLeft`／`squarebracketleft`／
+  `braceLeft`／`curlybracketleft`／`uni0028`／`uni005B`／
+  `uni007B` は警告なしで生成されても cmap に入らず、
+  `uni0028` を `parenleft` の隣に置いても死にグリフとして
+  共存します（実測）。大型括弧の部品名 `parenlefttp`／
+  `parenleftex`／`parenleftbt`／`bracketlefttp`／
+  `bracketleftex`／`bracketleftbt`／`bracelefttp`／
+  `braceleftmid`／`braceleftbt`／`braceex` も入りません
+  （実測）。組み立て用の名前経路はありません。
+- **他の括弧系の名前は行き先に注意が要ります。**
+  `angleleft`／`angleright` は数学用の U+27E8／U+27E9 では
+  なく、旧来の U+2329／U+232A へ入ります。字面の ⟨ は
+  U+27E8 へ post 名 `uni27E8` で入り、`angleleft` と共存
+  できます（実測）。`guilsinglleft`／`guilsinglright` は
+  U+2039／U+203A、`guillemotleft`／`guillemotright` は
+  U+00AB／U+00BB です（実測）。CJK の名前
+  `cornerbracketleft`／`cornerbracketright`／
+  `whitecornerbracketleft`／`whitecornerbracketright`／
+  `blacklenticularbracketleft`／
+  `blacklenticularbracketright`／
+  `tortoiseshellbracketleft`／
+  `tortoiseshellbracketright` は入りません（実測）。字面の
+  「 は U+300C へ post 名 `uni300C` で入り、死にグリフの
+  `cornerbracketleft` と共存できます。字面の全角 （ は
+  U+FF08（post 名 `uniFF08`）で `parenleft` と共存でき、
+  接尾辞付きの `parenleft.full`／`bracketleft.full`／
+  `braceleft.full` は入りません（いずれも実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0x20000001／0 です。`parenleft`
+  単独でも同じ組になり、`space` 単独では 0x1 ビットだけで
+  コードページ0です（実測）。コードページ値は ASCII 括弧
+  由来です。
+- **`metrics` 省略は非対称な `braceright` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は再現
+  されますが、`braceright` は rsb 300 が lsb 200 の鏡像で
+  ないため1000から900へ落ちます（実測）。省略で波括弧の対が
+  揃って見えるのは、宣言した字幅を捨てた結果です。
+  `braceright` の送り幅4096は `TH202`、650は
+  `TH201`＋`TH202` でどちらも生成されます（実測）。
+- アンカーは形に合わせます。どの括弧も y = 0 に水平辺が
+  無いため、`Baseline` は `parenleft` でも `bracketleft`
+  でも `braceleft` でも `TH004` です（実測）。ベースラインを
+  跨ぐことと、ベースラインに乗ることは別です。
+  `CapHeight` は形で分かれます。`H` の宣言が無い状態では
+  帯域はフォント全体の `head.yMax` に追随し、この例では
+  括弧が押し上げた1700です。上端が y = 1700 の水平辺である
+  `bracketleft`／`braceleft` は `CapHeight` を受け付け
+  （`bracketleft` では `Extremes.Top` の代わりに使えます）、
+  上端が斜めの先端で水平辺の無い `parenleft` は `TH004`
+  です（実測）。それでも `OS/2` の `sCapHeight` は0のまま
+  です（実測）。セレクタが通ることと大文字高の宣言は別です。
+  `Descender`／`XHeight` は `bracketleft` で `TH004`、
+  `HorizontalBar.Middle` は3形とも `TH004` で、角括弧の
+  セリフは水平バーとして認識されません（実測）。
+  `VerticalPair.Leftmost` は3形とも受け付けられ、
+  `parenleft`／`braceleft` では `Extremes.Left` の代わりに
+  使えます（実測）。例では対の扱いを揃えるため全括弧を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'parenleft', 'parenright', 'bracketleft', 'bracketright', 'braceleft', 'braceright', 'space']`、
+cmap は Format 4／12 とも U+0020／U+0028／U+0029／U+005B／
+U+005D／U+007B／U+007D の7件、外接矩形は丸括弧・角括弧が
+(250, −300, 650, 1700)、波括弧が (200, −300, 700, 1700)、
+命令長は全括弧14バイト、`hmtx` は (900, 250)／(900, 250)／
+(900, 250)／(900, 250)／(900, 200)／(1000, 200)／
+`space` (512, 0) です。`head` 矩形は (100, −300, 924, 1700)
+（xMin と xMax は自動 `.notdef` 由来、yMin と yMax は括弧
+由来）、`hhea` の ascent／descent 1700／−300、
+`advanceWidthMax` 1024（`braceright` の1000ではなく
+`.notdef` 由来）、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1700／−300、
+`usWinAscent`／`usWinDescent` 1700／300で、`sxHeight` と
+`sCapHeight` はどちらも0です。出力に GSUB／GPOS／GDEF／
+COLR／CPAL テーブルはありません。全体チェックサムは
+`0xB1B0AFBA` です。実シェーパでの括弧の対応付け・右から左への横書き
+での鏡像・行高による背の高いインクの切り取り・
+フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 

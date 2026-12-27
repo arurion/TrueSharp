@@ -38,6 +38,7 @@ include examples/astral-plane.tsharp examples/outline-astral.json
 include examples/arrows.tsharp examples/outline-arrows.json
 include examples/greek-letters.tsharp examples/outline-greek.json
 include examples/math-operators.tsharp examples/outline-math.json
+include examples/brackets.tsharp examples/outline-brackets.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

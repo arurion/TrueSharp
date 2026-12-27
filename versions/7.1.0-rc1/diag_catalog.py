@@ -295,17 +295,38 @@ def _glyph_at_position(source: str, line: int | None,
     return name
 
 
-def _inside_named_block(source: str, line: int | None,
-                        column: int | None, head: str) -> bool:
-    """True when the position sits inside a ``head ... { }`` block.
+_TOKEN_RE = re.compile(
+    r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\"", re.DOTALL)
+# Partitions a prefix into code runs and whole comment/string
+# tokens exactly as the blanking scan in
+# _inside_named_block_blanked does: a code run stops at the
+# next ``/`` or ``"``, a line comment must include its newline,
+# and a block comment / string must close.  The match therefore
+# reaches a position iff that position is in code, and otherwise
+# stops at the start of the token containing it (compiler144:
+# this replaces blanking the whole source character by
+# character, which cost tens of ms on a large commented source
+# for the TH001 advance/width/kerning/case hints).
+_CONSUME_RE = re.compile(
+    r"(?:[^/\"]+|//[^\n]*\n|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\""
+    r"|/(?![/*]))*", re.DOTALL)
+_WS_RUN_RE = re.compile(r"\s+")
+_BOUNDARY_RE = re.compile(r"\b")
+_WHEN_HEAD_RE = re.compile(r"\bwhen\s*\(")
+_BRACE_SCAN_RE = re.compile(
+    r"//[^\n]*|/\*.*?(?:\*/|$)|\"(?:[^\"\\]|\\.)*(?:\"|$)|[{}]",
+    re.DOTALL)
+_HEAD_WORD_RE = re.compile(r"^\\b([A-Za-z_][A-Za-z0-9_]*)\\s\*\\\($")
 
-    Used to tell ``advance = ...`` inside a glyph (metrics belong
-    in their own block) from the same line inside metrics, and
-    ``kerning { ... }`` nested in a glyph from the top-level form
-    (compiler136 real-use).  Strings/comments are blanked in place
-    so offsets stay valid; brace depth from the last head before
-    the position decides.
-    """
+
+def _inside_named_block_blanked(source: str, line: int | None,
+                                column: int | None,
+                                head: str) -> bool:
+    """Original whole-source blanking form of
+    _inside_named_block, kept as the fallback for shapes the
+    fast path does not prove equivalent (an unterminated block
+    comment or string, whose contents the blanking scan leaves
+    visible, or many head-shaped words inside comments)."""
     if not source or not line or line < 1:
         return False
     blanked = re.sub(
@@ -332,6 +353,149 @@ def _inside_named_block(source: str, line: int | None,
         elif ch == "}":
             depth -= 1
     return depth > 0
+
+
+def _code_brace_depth(source: str, start: int, offset: int):
+    """``(found, depth)`` of code braces in
+    ``source[start:offset]``, or None to fall back.  The caller
+    guarantees code state at ``start``; braces before the first
+    ``{`` are ignored, as in the blanked form.  Comment/string
+    tokens are skipped whole (a token crossing ``offset`` is
+    blanked up to ``offset`` in the original), while an
+    unterminated token is rescanned from inside, mirroring the
+    blanking scan."""
+    if offset - start > 8192:
+        # Long segment: the token/brace scan's truncated-token
+        # alternatives would skip the contents of an
+        # unterminated block/string that blanking leaves
+        # visible, so use it only when no such token starts
+        # before offset.  The consume scan stops at one, or at
+        # a line comment running to EOF (which the scan
+        # handles), or reaches the end of the source.
+        stop = _CONSUME_RE.match(source, start).end()
+        if stop < offset and not source.startswith("//", stop):
+            return None
+        found = False
+        depth = 0
+        for m in _BRACE_SCAN_RE.finditer(source, start, offset):
+            tok = m.group(0)
+            if tok == "{":
+                found = True
+                depth += 1
+            elif tok == "}":
+                if found:
+                    depth -= 1
+        return found, depth
+    found = False
+    depth = 0
+    i = start
+    while i < offset:
+        ch = source[i]
+        if ch == "{":
+            found = True
+            depth += 1
+            i += 1
+        elif ch == "}":
+            if found:
+                depth -= 1
+            i += 1
+        elif ch == "/" or ch == '"':
+            m = _TOKEN_RE.match(source, i)
+            i = min(m.end(), offset) if m else i + 1
+        else:
+            i += 1
+    return found, depth
+
+
+def _inside_named_block(source: str, line: int | None,
+                        column: int | None, head: str) -> bool:
+    """True when the position sits inside a ``head ... { }`` block.
+
+    Used to tell ``advance = ...`` inside a glyph (metrics belong
+    in their own block) from the same line inside metrics, and
+    ``kerning { ... }`` nested in a glyph from the top-level form
+    (compiler136 real-use).  Strings/comments are blanked in place
+    so offsets stay valid; brace depth from the last head before
+    the position decides.
+
+    compiler144: the last head is found by scanning backwards
+    for the head word instead of blanking the whole source.
+    A candidate counts only when the word boundary and the
+    ``\\s*\\(`` tail match in the blanked text (whitespace and
+    whole comment/string tokens, blanked to spaces, may sit
+    between the word and the parenthesis) and the consume scan
+    proves the candidate is in code.  Shapes that are not
+    proved equivalent fall back to the blanking form, so the
+    result is unchanged (verified against the previous
+    implementation on generated sources during development).
+    """
+    if not source or not line or line < 1:
+        return False
+    m = _HEAD_WORD_RE.match(head)
+    if not m:
+        return _inside_named_block_blanked(source, line, column,
+                                           head)
+    word = m.group(1)
+    parts = source.split("\n", line - 1)
+    if len(parts) < line:
+        return False
+    offset = min(len(source) - len(parts[-1])
+                 + max((column or 1) - 1, 0), len(source))
+    search_end = offset
+    rejected = 0
+    while True:
+        pos = source.rfind(word, 0, search_end)
+        if pos < 0:
+            return False
+        search_end = pos
+        if not _BOUNDARY_RE.match(source, pos):
+            continue
+        i = pos + len(word)
+        head_end = None
+        while i < offset:
+            ch = source[i]
+            if ch == "(":
+                head_end = i + 1
+                break
+            ws = _WS_RUN_RE.match(source, i)
+            if ws:
+                i = ws.end()
+                continue
+            if ch == "/" or ch == '"':
+                tok = _TOKEN_RE.match(source, i)
+                if not tok:
+                    break
+                i = tok.end()
+                continue
+            break
+        if head_end is None:
+            continue
+        stop = _CONSUME_RE.match(source, 0, pos).end()
+        if stop < pos:
+            # The candidate sits inside the token at stop,
+            # unless that token is unterminated in the whole
+            # source, in which case blanking leaves its
+            # contents visible and only the original form
+            # decides.
+            if source.startswith("/*", stop) \
+                    and "*/" not in source[stop + 2:]:
+                return _inside_named_block_blanked(
+                    source, line, column, head)
+            if source[stop] == '"' \
+                    and not _TOKEN_RE.match(source, stop):
+                return _inside_named_block_blanked(
+                    source, line, column, head)
+            rejected += 1
+            if rejected > 8:
+                return _inside_named_block_blanked(
+                    source, line, column, head)
+            continue
+        result = _code_brace_depth(source, head_end, offset)
+        if result is None:
+            return _inside_named_block_blanked(source, line,
+                                               column, head)
+        found, depth = result
+        return found and depth > 0
 
 
 _BLOCK_SCAN_RE = re.compile(r"//|/\*|\"")
@@ -1102,6 +1266,34 @@ def contextual_hint(code: str, line_text: str = "",
                        "（iは0始まりの輪郭番号）")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Arrow / bullet / ellipsis part selectors
+        # (compiler144 real-use: DejaVu Sans arrows,
+        # Modify DejaVu Serif bullet/ellipsis).  All fell
+        # through to the raw_pt generic hint.
+        m = re.search(r"\b(Arrow|Arrowhead|Head|Shaft|Tip"
+                      r"|Point|Barb|Bullet|Ellipsis|Dots)\b",
+                      text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Bullet",):
+                alt = ("箇条書きの点は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）")
+            elif name in ("Ellipsis", "Dots"):
+                alt = ("省略記号の各点は独立した輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）")
+            else:
+                alt = ("矢印の軸も矢じりも1つの輪郭です。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号）。軸の太さなら"
+                       "横向きは HorizontalBar.Middle.Height."
+                       "ConstrainTo(Tokens.<名前>)、縦向きは "
+                       "VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1174,7 +1366,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|startsWith|endsWith|slice|reverse"
                           r"|sort|fill|copy|push|pop|join"
                           r"|has|includes|add|weight|value"
-                          r"|cost|price)"
+                          r"|cost|price|append|enqueue|dequeue"
+                          r"|shift|empty|front|back|peek"
+                          r"|isEmpty|is_empty)"
                           r"\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1223,6 +1417,26 @@ def contextual_hint(code: str, line_text: str = "",
                             f"{name}.length; i += 1) "
                             f"{{ if ({name}[i] == 3) "
                             "{ ... } }）。")
+                # Queue spellings from a BFS maze scan
+                # (compiler144): append/enqueue/dequeue/
+                # empty/front/back/peek were bare TH059 and
+                # shift did-you-meaned to the Shift selector
+                # method.
+                if meth in ("append", "enqueue", "dequeue",
+                            "shift", "front", "back", "peek"):
+                    return (f"tape にキュー操作 `.{meth}()` "
+                            "はありません（長さ固定です）。"
+                            "キューは tape の区画と head / "
+                            "tail 添字で管理してください"
+                            f"（例: {name}[100 + tail] = v; "
+                            "tail += 1; / v = "
+                            f"{name}[100 + head]; head += 1;）。")
+                if meth in ("empty", "isEmpty", "is_empty"):
+                    return (f"tape に `.{meth}()` はありません"
+                            "（長さ固定です）。キューの空判定は"
+                            "添字の比較で書いてください"
+                            "（例: while (head < tail) "
+                            "{ ... }）。")
                 if meth in ("push", "pop"):
                     return (f"tape に `.{meth}()` はありません"
                             "（長さ固定です）。スタックは添字"
@@ -1677,7 +1891,8 @@ def contextual_hint(code: str, line_text: str = "",
         # Also inside prep { list<int> dist; } (compiler142
         # Dijkstra): the line does not start with the type.
         m = re.search(r"(?:^|[{;]\s*)(Array|Vec|Vector|List"
-                      r"|list|array|vector|set|Set|dict|map)"
+                      r"|list|array|vector|set|Set|dict|map"
+                      r"|queue|deque|stack|Queue|Deque|Stack)"
                       r"\s*<", text)
         if m:
             return (f"`{m.group(1)}<...>` 型はありません。"
@@ -1780,6 +1995,16 @@ def contextual_hint(code: str, line_text: str = "",
             return ("条件式の中では代入・複合代入はできません。"
                     "更新はループ本体か条件の手前へ移して"
                     "ください。")
+        # Tuple literal for a maze coordinate (compiler144
+        # BFS): var p: int = (1, 2); was misdiagnosed as a
+        # comma-separated declaration.
+        if at.startswith(",") and re.search(
+                r"=\s*\([^()]*$", before):
+            return ("タプル型・タプルリテラルはありません。"
+                    "座標のような組は別々の変数か、1次元に"
+                    "平坦化した添字で表してください"
+                    "（例: var x: int = 1; var y: int = 2; "
+                    "/ idx = y * 7 + x;）。")
         if at.startswith(",") and re.search(
                 r"\b(?:var|val)\s+[A-Za-z_]\w*"
                 r"(?:\s*:\s*[A-Za-z_]\w*)?"
@@ -1859,13 +2084,32 @@ def contextual_hint(code: str, line_text: str = "",
         # whether an enclosing when block is still open above.
         stripped = text.strip()
         in_when = "when" in text
-        if not in_when and source and line and line > 1:
-            above = source.splitlines()[:line - 1]
-            for i in range(len(above) - 1, -1, -1):
-                if re.search(r"\bwhen\s*\(", above[i]):
-                    tail = "\n".join(above[i:])
-                    in_when = tail.count("{") > tail.count("}")
+        _above_lines = None
+        if not in_when and source and line and line > 1 \
+                and "when" in source:
+            # compiler144: the original scanned every line
+            # above with a regex (the dominant TH001 cost on a
+            # large source, ~5-8ms).  The last line above that
+            # matches \bwhen\s*\( is the line holding the last
+            # such match, so search backwards for the word
+            # instead; the whitespace may not cross a newline,
+            # because the original matched per line.  Brace
+            # counts from that line's start over the lines
+            # above are the original tail counts.  The split
+            # lines are kept for the missing-semicolon check
+            # below, which used to split the source again.
+            _above_lines = source.splitlines()
+            above_text = "\n".join(_above_lines[:line - 1])
+            pos = above_text.rfind("when")
+            while pos >= 0:
+                m = _WHEN_HEAD_RE.match(above_text, pos)
+                if m and "\n" not in above_text[pos:m.end()]:
+                    line_start = above_text.rfind(
+                        "\n", 0, pos) + 1
+                    in_when = above_text.count("{", line_start) \
+                        > above_text.count("}", line_start)
                     break
+                pos = above_text.rfind("when", 0, pos)
         if in_when and re.match(r"(?:else|default)\b", stripped):
             return ("when (ppem) に else / default アームは"
                     "ありません。帯の外では変位は付きません。"
@@ -2051,10 +2295,14 @@ def contextual_hint(code: str, line_text: str = "",
         # suggest it when the previous non-empty line ends like a
         # complete statement without its semicolon and the error
         # sits at this line's first token (compiler131 real-use).
-        if source and line and line > 1 and column:
-            lines = source.splitlines()
-            if line <= len(lines) and \
-                    column == len(text) - len(text.lstrip()) + 1:
+        if source and line and line > 1 and column and \
+                column == len(text) - len(text.lstrip()) + 1:
+            # compiler144: the first-token test above used to
+            # run after splitting the whole source; it is pure,
+            # so run it first and reuse the when scan's split.
+            lines = _above_lines if _above_lines is not None \
+                else source.splitlines()
+            if line <= len(lines):
                 prev = next((ln.strip() for ln in
                              reversed(lines[:line - 1]) if ln.strip()),
                             "")
@@ -2980,7 +3228,30 @@ def contextual_hint(code: str, line_text: str = "",
                      "times": ("×", "multiply"),
                      "multiply-sign": ("×", "multiply"),
                      "multiplication-sign":
-                         ("×", "multiply")}
+                         ("×", "multiply"),
+                     # Arrow / bullet / ellipsis guesses
+                     # (compiler144).  middle-dot is the
+                     # middot, not the bullet.
+                     "left-arrow": ("←", "arrowleft"),
+                     "arrow-left": ("←", "arrowleft"),
+                     "leftarrow": ("←", "arrowleft"),
+                     "<-": ("←", "arrowleft"),
+                     "right-arrow": ("→", "arrowright"),
+                     "arrow-right": ("→", "arrowright"),
+                     "rightarrow": ("→", "arrowright"),
+                     "->": ("→", "arrowright"),
+                     "up-arrow": ("↑", "arrowup"),
+                     "arrow-up": ("↑", "arrowup"),
+                     "uparrow": ("↑", "arrowup"),
+                     "down-arrow": ("↓", "arrowdown"),
+                     "arrow-down": ("↓", "arrowdown"),
+                     "downarrow": ("↓", "arrowdown"),
+                     "bullet-point": ("•", "bullet"),
+                     "middle-dot": ("·", "middot"),
+                     "three-dots": ("…", "ellipsis"),
+                     "horizontal-ellipsis":
+                         ("…", "ellipsis"),
+                     "dots": ("…", "ellipsis")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

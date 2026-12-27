@@ -236,8 +236,14 @@ def _vertex_detail(p: dict) -> str | None:
                         f"{str(not p['offCurve']).lower()} "
                         "instead of 'offCurve' (the boolean "
                         "flips)")
-            elif isinstance(p.get("type"), str):
-                kind = p["type"].strip().lower()
+            elif isinstance(p.get("type"), str) \
+                    or isinstance(p.get("kind"), str):
+                # 'kind' is the same exporter point-kind
+                # field under another name (compiler144);
+                # it drew the bare field diff.
+                field = "type" if isinstance(
+                    p.get("type"), str) else "kind"
+                kind = p[field].strip().lower()
                 on = {"line": True, "curve": True,
                       "qcurve": True, "move": True,
                       "oncurve": True, "on-curve": True,
@@ -248,7 +254,16 @@ def _vertex_detail(p: dict) -> str | None:
                     hint = (f"; a {kind!r} point is "
                             f"\"onCurve\": "
                             f"{str(on).lower()} -- write "
-                            "that instead of 'type'")
+                            f"that instead of {field!r}")
+            elif isinstance(p.get("smooth"), bool):
+                # 'smooth' does not say whether the point
+                # is on or off the curve (compiler144);
+                # guessing true would silently change the
+                # outline, so name the missing field.
+                hint = ("; 'smooth' does not say whether "
+                        "the point is on the curve -- give "
+                        "\"onCurve\": true or false "
+                        "explicitly")
         return ("fields are " + f"{sorted(p)}"
                 + _field_detail(set(p), {"x", "y", "onCurve"})
                 + hint)
@@ -357,6 +372,18 @@ def _vertex_detail(p: dict) -> str | None:
         if isinstance(on_curve, int):
             return (f"onCurve must be a boolean, got int "
                     f"{on_curve}; write true or false")
+        if isinstance(on_curve, str) and \
+                on_curve.strip().lower() in (
+                    "on-curve", "oncurve", "line", "curve",
+                    "off-curve", "offcurve"):
+            # The point kind written as the onCurve value
+            # itself (compiler144) drew the bare type text.
+            word = on_curve.strip().lower()
+            value = "false" if word.startswith("off") \
+                else "true"
+            return ("onCurve must be a boolean, got str "
+                    f"{on_curve!r}; write {value} "
+                    "without quotes")
         if isinstance(on_curve, str) and not on_curve.strip():
             return ("onCurve must be a boolean, got str "
                     f"{on_curve!r}; write true or false")
@@ -989,6 +1016,31 @@ def load_outline_json(path) -> dict:
                             "array" % (p[0], p[1],
                                        "true" if p[2]
                                        else "false"))
+                elif isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 3 \
+                        and _is_int(p[0]) and _is_int(p[1]) \
+                        and _is_int(p[2]) and p[2] in (0, 1):
+                    # [x, y, 1] array vertex (compiler144):
+                    # the 0/1 third element is the onCurve
+                    # boolean in exporter tuple form.
+                    hint = ('; write {"x": %d, "y": %d, '
+                            '"onCurve": %s} instead of an '
+                            "array" % (p[0], p[1],
+                                       "true" if p[2]
+                                       else "false"))
+                elif isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 2 \
+                        and _is_int(p[0]) and _is_int(p[1]):
+                    # [x, y] array vertex: onCurve must not
+                    # be omitted, and guessing it would
+                    # change the outline (compiler144).
+                    hint = ('; write {"x": %d, "y": %d, '
+                            '"onCurve": true/false} '
+                            "instead of an array -- onCurve "
+                            "must not be omitted"
+                            % (p[0], p[1]))
                 else:
                     hint = ('; a vertex is {"x": int, '
                             '"y": int, "onCurve": bool}'

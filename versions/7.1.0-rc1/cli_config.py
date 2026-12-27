@@ -286,7 +286,8 @@ def _str(path, where, value, choices=None) -> str:
     if choices is not None and value not in choices:
         norm = value.strip().lower().replace("_", "-")
         if where == "modify.components.gasp" and \
-                norm in ("keep-append", "append"):
+                norm in ("keep-append", "append",
+                         "append-only"):
             hint = ("; gasp supports only keep/replace "
                     "(no keep-append mode)")
         elif (where, norm) in (
@@ -324,6 +325,29 @@ def _str(path, where, value, choices=None) -> str:
             hint = "; did you mean 'forbid'?"
         elif where == "modify.mode" and norm == "overwrite":
             hint = "; did you mean 'replace'?"
+        elif norm == "append-only" and \
+                "keep-append" in choices:
+            # append-only is keep-append (compiler144);
+            # edit distance reached neither spelling.
+            hint = "; did you mean 'keep-append'?"
+        elif where == "profile" and norm in ("edit", "patch"):
+            hint = ("; editing an existing font is 'modify' "
+                    "(with [modify] input), synthesizing one "
+                    "is 'standalone'")
+        elif where == "profile" and norm in (
+                "auto-detect", "detect"):
+            hint = "; did you mean 'auto'?"
+        elif where == "format" and norm in (
+                "ndjson", "jsonl", "json-lines"):
+            # Edit distance suggested 'json', but NDJSON
+            # is a different framing (compiler144).
+            hint = ('; there is no NDJSON format -- '
+                    'format = "json" prints one JSON '
+                    'object, format = "text" is the '
+                    'human-readable form')
+        elif where == "modify.stab_host_time" and norm in (
+                "error", "fail", "reject"):
+            hint = "; did you mean 'forbid'?"
         elif norm in ("none", "null"):
             # "none" clears a value on the CLI
             # (--selector-band none); in the config the way
@@ -923,9 +947,11 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "(Modify input font, in [modify]) or "
                               "'outline_font' (Standalone outline "
                               "borrowing, top level)")
-        if canonical in ("outfile", "outputfile"):
+        if canonical in ("outfile", "outputfile", "out_file",
+                         "output_path", "out_path"):
             # Edit distance misleadingly suggests 'profile'
-            # for outfile (compiler139).
+            # for outfile (compiler139) and out_file
+            # (compiler144).
             raise _fail(path, f"unknown key '{key}'; the "
                               "output path key is 'output' "
                               "(or 'modify.output' in [modify])")
@@ -1032,6 +1058,17 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "glyphs go in [[modify.glyphs]] "
                               "entries (double brackets, one per "
                               "glyph)")
+        if canonical in ("band_width", "bandwidth"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "selector band belongs in the "
+                              "[modify] table as "
+                              "'modify.selector_band'")
+        if canonical in ("auto_remove",
+                         "remove_referencing_glyphs"):
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "opt-in belongs in the [modify] "
+                              "table as 'modify."
+                              "auto_remove_referencing_glyphs'")
         if canonical in _MODIFY_KEYS:
             raise _fail(path, f"unknown key '{key}'; it belongs in "
                               f"the [modify] table as "
@@ -1106,7 +1143,8 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "[modify.components] table "
                                   "header (plural)")
             if canonical in ("outfile", "outputfile",
-                             "output_path"):
+                             "output_path", "out_file",
+                             "out_path"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify output path is "
                                   "'modify.output'")
@@ -1127,10 +1165,17 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "-- 'modify.output' gives "
                                   "the full output path, "
                                   "directory included")
-            if canonical == "band":
+            if canonical in ("band", "band_width",
+                             "bandwidth"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the selector band key is "
                                   "'modify.selector_band'")
+            if canonical in ("auto_remove",
+                             "remove_referencing_glyphs"):
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the opt-in key is 'modify."
+                                  "auto_remove_referencing_"
+                                  "glyphs'")
             if canonical in ("checksum", "allow_mismatch"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the checksum setting is "
@@ -1443,7 +1488,13 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                         "(--selector-band none) -- remove this "
                         "key to use the default band"
                         if isinstance(value, str)
-                        and value.strip().lower() == "none"
+                        and value.strip().lower()
+                        in ("none", "null", "nil")
+                        else "; remove this key to use the "
+                             "default band, or use 0 for a "
+                             "zero-width band"
+                        if isinstance(value, str)
+                        and value.strip().lower() == "off"
                         else "; remove this key to use the "
                              "default band (there is no "
                              "'default'/'auto' value)"

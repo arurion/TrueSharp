@@ -1,0 +1,172 @@
+// Brackets: parenleft / parenright / bracketleft /
+// bracketright / braceleft / braceright.
+//   python3 truesharp.py examples/brackets.tsharp \
+//     --outline-json examples/outline-brackets.json \
+//     -o brackets.ttf
+// The outlines are blocky demonstration polygons (the
+// right member of each pair is the mirror image of the
+// left), not drawn bracket forms.  Every bracket is tall:
+// the ink spans y = -300..1700, below the baseline and
+// above the automatic .notdef top (1400).  parenleft /
+// parenright / bracketleft / bracketright have bbox
+// x = 250..650, braceleft / braceright x = 200..700.
+// Advances are 900 for every bracket except braceright
+// at 1000 (lsb/rsb 200/300, deliberately asymmetric, so
+// the brace pair does not share an advance); space is 512.
+// The six AGL names bind the ASCII codepoints U+0028 /
+// U+0029 / U+005B / U+005D / U+007B / U+007D (read back),
+// so the literal '(', '[' and '{' each duplicate their
+// name binding and stop with TH040 (all measured).  The
+// look-alike names parenLeft, leftparen, parenthesisleft,
+// bracketLeft, squarebracketleft, braceLeft,
+// curlybracketleft, uni0028, uni005B and uni007B bind
+// nothing, and a uni0028 next to parenleft coexists
+// warning-free as a dead glyph (all measured).  The
+// large-bracket piece names parenlefttp / parenleftex /
+// parenleftbt / bracketlefttp / bracketleftex /
+// bracketleftbt / bracelefttp / braceleftmid /
+// braceleftbt / braceex also bind nothing (measured):
+// there is no glyph-assembly name route here.  Other
+// bracket-like names measured bind theirs, but not
+// always where you expect: angleleft / angleright bind
+// U+2329 / U+232A (the deprecated angle brackets), not
+// the mathematical U+27E8 / U+27E9 -- a literal
+// mathematical left angle bracket binds U+27E8 with post
+// name uni27E8 and coexists with angleleft (measured).
+// guilsinglleft / guilsinglright bind U+2039 / U+203A and
+// guillemotleft / guillemotright U+00AB / U+00BB
+// (measured).  The CJK names cornerbracketleft /
+// cornerbracketright / whitecornerbracketleft /
+// whitecornerbracketright / blacklenticularbracketleft /
+// blacklenticularbracketright / tortoiseshellbracketleft /
+// tortoiseshellbracketright bind nothing (measured); a
+// literal corner bracket binds U+300C with post name
+// uni300C and coexists with the dead cornerbracketleft,
+// and a literal fullwidth left parenthesis binds U+FF08
+// (post name uniFF08) next to parenleft, while the
+// suffixed names parenleft.full / bracketleft.full /
+// braceleft.full bind nothing (all measured).
+// OS/2 ulUnicodeRange reads back 0x00000001 / 0 / 0 / 0
+// and ulCodePageRange 0x20000001 / 0.  parenleft alone
+// gives the same pair, space alone gives the 0x1 bit
+// with codepage 0 (all measured), so the codepage value
+// comes from the ASCII brackets, not from space.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except braceright, which
+// drops 1000 -> 900 because its rsb 300 is not the
+// mirror of its lsb 200 (measured) -- omission happens
+// to equalise the brace pair, but only by discarding
+// the declared advance.  braceright at advance 4096
+// still builds with warning TH202, at advance 650 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry.  No bracket has a
+// horizontal edge at y = 0, so Baseline is TH004 on
+// parenleft, bracketleft and braceleft alike (measured):
+// tall ink crossing the baseline is not the same as
+// sitting on it.  CapHeight behaves differently per
+// shape: with no H declared its band follows the font
+// head.yMax, which these brackets raise to 1700, so
+// bracketleft and braceleft, whose top edge is
+// horizontal at y = 1700, accept CapHeight (it can
+// replace Extremes.Top on bracketleft, measured), while
+// parenleft, whose top is a diagonal tip with no
+// horizontal edge there, is TH004 (measured).  Even
+// then OS/2 sCapHeight stays 0 (measured): the selector
+// working does not declare a cap height.  Descender and
+// XHeight are TH004 on bracketleft (measured; there are
+// no such selectors), and HorizontalBar.Middle is TH004
+// on parenleft, bracketleft and braceleft -- the
+// bracket serifs are not a recognised horizontal bar
+// (measured).  VerticalPair.Leftmost is accepted on all
+// three shapes and can replace Extremes.Left on
+// parenleft and braceleft (measured).  This example
+// anchors every bracket with Extremes Left / Bottom /
+// Top so the pair members are treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'parenleft', 'parenright', 'bracketleft',
+// 'bracketright', 'braceleft', 'braceright', 'space'],
+// cmap Format 4 and 12 both bind U+0020, U+0028, U+0029,
+// U+005B, U+005D, U+007B and U+007D (7 entries), bboxes
+// (250, -300, 650, 1700) for the parens and brackets and
+// (200, -300, 700, 1700) for the braces, instruction
+// lengths 14 bytes for every bracket, hmtx (900, 250) /
+// (900, 250) / (900, 250) / (900, 250) / (900, 200) /
+// (1000, 200) / space (512, 0), head bbox
+// (100, -300, 924, 1700) -- xMin and xMax from the
+// automatic .notdef, yMin and yMax from the brackets --
+// hhea ascent/descent 1700/-300 and advanceWidthMax
+// 1024 (from .notdef, not from braceright at 1000),
+// OS/2 sTypoAscender/Descender 1700/-300,
+// usWinAscent/usWinDescent 1700/300, sxHeight and
+// sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA.
+// Shaping in a real text engine (bracket pairing,
+// mirroring in right-to-left text, line-height clipping
+// of the tall ink, fallback) and rendering in a
+// rasterizer were not verified.
+metrics("parenleft") {
+  advance = 900.funits;
+  lsb = 250.funits;
+  rsb = 250.funits;
+}
+metrics("parenright") {
+  advance = 900.funits;
+  lsb = 250.funits;
+  rsb = 250.funits;
+}
+metrics("bracketleft") {
+  advance = 900.funits;
+  lsb = 250.funits;
+  rsb = 250.funits;
+}
+metrics("bracketright") {
+  advance = 900.funits;
+  lsb = 250.funits;
+  rsb = 250.funits;
+}
+metrics("braceleft") {
+  advance = 900.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("braceright") {
+  advance = 1000.funits;
+  lsb = 200.funits;
+  rsb = 300.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("parenleft") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("parenright") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("bracketleft") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("bracketright") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("braceleft") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("braceright") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

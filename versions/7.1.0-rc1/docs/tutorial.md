@@ -827,6 +827,71 @@ python3 truesharp.py examples/math-operators.tsharp \
   ハイフンマイナスの置換・演算子の間隔・フォールバックと
   ラスタライザでの見え方は未検証です。
 
+### 2.18 括弧類: 背の高いインクと形で変わるセレクタ `brackets.tsharp`
+
+括弧は名前で宣言できますが、アンカーは形ごとに違います。
+[`examples/brackets.tsharp`](../examples/brackets.tsharp)
+は `parenleft`／`parenright`／`bracketleft`／
+`bracketright`／`braceleft`／`braceright` を輪郭
+（[`examples/outline-brackets.json`](../examples/outline-brackets.json)）
+と送り幅
+（全括弧900、`braceright` だけ1000、`space` 512）で宣言
+します。インクは全て y = −300〜1700 と背が高く、
+ベースラインの下と自動 `.notdef` の上端1400の上へ
+はみ出します。右側は左側の鏡像です。
+
+```sh
+python3 truesharp.py examples/brackets.tsharp \
+  --outline-json examples/outline-brackets.json \
+  -o brackets.ttf
+```
+
+- 6名は ASCII の U+0028／U+0029／U+005B／U+005D／U+007B／
+  U+007D へ入ります（cmap は Format 4／12 とも7件、読み戻し
+  実測）。字面の `(`／`[`／`{` との両宣言は `TH040` です
+  （実測）。`parenLeft`／`leftparen`／`squarebracketleft`／
+  `curlybracketleft`／`uni0028` 等や、大型括弧の部品名
+  `parenlefttp`／`braceleftmid`／`braceex` 等は cmap に
+  入らない死にグリフです（実測）。
+- 他の括弧系の名前は行き先を確認してください。
+  `angleleft`／`angleright` は U+27E8／U+27E9 ではなく
+  U+2329／U+232A へ入り、字面の ⟨ は U+27E8（post 名
+  `uni27E8`）で共存できます（実測）。`guilsinglleft`／
+  `guilsinglright` は U+2039／U+203A、`guillemotleft`／
+  `guillemotright` は U+00AB／U+00BB です（実測）。CJK の
+  `cornerbracketleft` 等は入らず、字面の 「 は U+300C
+  （post 名 `uni300C`）、字面の全角 （ は U+FF08
+  （post 名 `uniFF08`）で入ります（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0x20000001／0 は `parenleft` 単独でも
+  同じ組で、`space` 単独ではコードページ0です（実測）。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `braceright`（lsb／rsb 200／300）だけ送り幅が1000から
+  900へ落ちます（実測）。省略で波括弧の対が揃うのは宣言を
+  捨てた結果です。`braceright` の送り幅4096は `TH202`、
+  650は `TH201`＋`TH202` で生成はされます（実測）。
+- アンカーは形で選びます。y = 0 に水平辺が無いため
+  `Baseline` は3形とも `TH004` です（実測）。
+  `CapHeight` の帯域は `H` が無い状態では `head.yMax`
+  （この例では括弧が押し上げた1700）に追随し、上端が水平辺の
+  `bracketleft`／`braceleft` は受け付けますが、斜めの先端の
+  `parenleft` は `TH004` です（実測）。それでも
+  `sCapHeight` は0のままです。`HorizontalBar.Middle` は
+  3形とも `TH004` で角括弧のセリフは水平バーになりません。
+  `VerticalPair.Leftmost` は3形とも使えます（実測）。例では
+  全括弧を `Extremes` の Left／Bottom／Top で拘束して対の
+  扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'parenleft', 'parenright', 'bracketleft', 'bracketright', 'braceleft', 'braceright', 'space']`、
+  `hmtx` は (900, 250)／(900, 250)／(900, 250)／(900, 250)／
+  (900, 200)／(1000, 200)／(512, 0)、命令長は全括弧
+  14バイト、`head` 矩形 (100, −300, 924, 1700)、`hhea`
+  ascent／descent 1700／−300、`advanceWidthMax` 1024
+  （`.notdef` 由来）、出力に GSUB／GPOS／GDEF／COLR／CPAL は
+  ありません。実シェーパでの括弧の対応付け・右から左への横書きでの
+  鏡像・行高による切り取り・フォールバックと、ラスタライザ
+  での見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

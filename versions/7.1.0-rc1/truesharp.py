@@ -1358,18 +1358,31 @@ def _line_col(src: str, byte_pos: int) -> tuple[int, int, str]:
     the current line's prefix gives the identical
     (line, col, text), including the splitlines() text
     selection.  One entry only, keyed by identity, so at
-    most one source is retained.
+    most one source is retained.  Diagnostics arrive in
+    (mostly) increasing position order, so the last
+    (pos, line, line_start) is kept in the cache and a
+    forward position counts only the newlines since it
+    instead of rescanning the whole prefix per diagnostic
+    (compiler144); a backward position takes the original
+    full count.  Result is identical either way.
     """
     global _LINE_COL_CACHE
     cache = _LINE_COL_CACHE
     if cache is None or cache[0] is not src:
         cache = (src, src.encode("utf-8", errors="replace"),
-                 src.splitlines())
+                 src.splitlines(), [0, 1, 0])
         _LINE_COL_CACHE = cache
-    _src, raw, lines = cache
+    _src, raw, lines, last = cache
     byte_pos = max(0, min(byte_pos, len(raw)))
-    line = raw.count(b"\n", 0, byte_pos) + 1
-    line_start = raw.rfind(b"\n", 0, byte_pos) + 1
+    if byte_pos >= last[0]:
+        seg = raw[last[0]:byte_pos]
+        line = last[1] + seg.count(b"\n")
+        nl = seg.rfind(b"\n")
+        line_start = last[0] + nl + 1 if nl >= 0 else last[2]
+    else:
+        line = raw.count(b"\n", 0, byte_pos) + 1
+        line_start = raw.rfind(b"\n", 0, byte_pos) + 1
+    last[0], last[1], last[2] = byte_pos, line, line_start
     col = len(raw[line_start:byte_pos].decode(
         "utf-8", errors="replace")) + 1
     text = lines[line - 1] if 0 < line <= len(lines) else ""
@@ -2175,6 +2188,16 @@ def _selector_band(text: str):
                           stripped, re.IGNORECASE):
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
+        elif stripped.lower() in ("null", "nil"):
+            # The clearing spelling is 'none' (compiler144);
+            # null/nil are the same intent in other tools.
+            hint = "; give 'none' for the default band"
+        elif stripped.lower() == "off":
+            # 'off' is ambiguous between the default band
+            # and a zero-width one, so name both spellings
+            # instead of guessing (compiler144).
+            hint = ("; give 'none' for the default band, "
+                    "or 0 for a zero-width band")
         elif stripped.lower() in ("default", "auto"):
             # The default band is spelled 'none' on the CLI
             # (it clears a config value back to it); the
@@ -2375,11 +2398,27 @@ class _Parser(argparse.ArgumentParser):
         # candidates but not which one is the output
         # (compiler143); other ambiguous prefixes keep
         # the stock message.
-        if message.startswith("ambiguous option: --out "):
+        if message.startswith("ambiguous option: --out ") \
+                or message.startswith(
+                    "ambiguous option: --o "):
             message += (" (write the full option; the "
                         "output option is -o/--output, the "
                         "outline inputs are --outline-json "
                         "and --outline-font)")
+        elif message.startswith("ambiguous option: --c "):
+            # --config (a file) vs --check (validate only)
+            # are unrelated; the candidate list alone does
+            # not say which is which (compiler144).
+            message += (" (write the full option; --config "
+                        "takes the config file path, --check "
+                        "validates without writing output)")
+        elif message.startswith("ambiguous option: --a "):
+            message += (" (write the full option; "
+                        "--allow-checksum-mismatch tolerates "
+                        "a table checksum mismatch, "
+                        "--auto-remove-referencing-glyphs "
+                        "opts in to removing referencing "
+                        "glyph instructions)")
         m = re.search(r"unrecognized arguments: (--[A-Za-z0-9_-]+)",
                       message)
         if m:
@@ -2501,6 +2540,55 @@ class _Parser(argparse.ArgumentParser):
                                "internal error)",
                 "--settings": "the config option is "
                               "--config PATH",
+                # compiler144: --out-file was mis-suggested
+                # as --profile, --toml drew the bare text,
+                # and the --no-... forms of value options
+                # (and of --list-references, which has no
+                # negative) were mis-suggested as the
+                # positive option the user meant to turn
+                # off.
+                "--out-file": "the output option is "
+                              "-o/--output",
+                "--toml": "the config option is "
+                          "--config PATH (the config file "
+                          "is TOML)",
+                "--no-list-references":
+                    "there is no --no-list-references; "
+                    "drop --list-references to leave it "
+                    "off",
+                "--no-output": "there is no --no-output; "
+                               "the output path is "
+                               "-o/--output (default: "
+                               "<source-stem>.ttf)",
+                "--no-format": "there is no --no-format; "
+                               "give --format text or "
+                               "--format json",
+                "--no-profile": "there is no --no-profile; "
+                                "give --profile auto, "
+                                "standalone, or modify",
+                "--no-input-font":
+                    "there is no --no-input-font; drop "
+                    "--input-font (and any [modify] input) "
+                    "to run Standalone",
+                "--no-outline-json":
+                    "there is no --no-outline-json; drop "
+                    "--outline-json to use the placeholder "
+                    "contour",
+                "--no-outline-font":
+                    "there is no --no-outline-font; drop "
+                    "--outline-font to use the placeholder "
+                    "contour",
+                "--no-mode": "there is no --no-mode; give "
+                             "--mode keep-append or "
+                             "--mode replace",
+                "--no-selector-band":
+                    "there is no --no-selector-band; "
+                    "--selector-band none clears a config "
+                    "value back to the default band",
+                "--no-stab-host-time":
+                    "there is no --no-stab-host-time; "
+                    "give --stab-host-time forbid or "
+                    "relocate",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -2564,6 +2652,18 @@ class _Parser(argparse.ArgumentParser):
                     # plain-text diagnostics are text.
                     ("--profile", "new"): "standalone",
                     ("--format", "plain-text"): "text",
+                    # compiler144: editing/patching an
+                    # existing font is Modify, auto-detect
+                    # is auto, append-only is keep-append,
+                    # and error/fail/reject are forbid.
+                    ("--profile", "edit"): "modify",
+                    ("--profile", "patch"): "modify",
+                    ("--profile", "auto-detect"): "auto",
+                    ("--profile", "detect"): "auto",
+                    ("--mode", "append-only"): "keep-append",
+                    ("--stab-host-time", "error"): "forbid",
+                    ("--stab-host-time", "fail"): "forbid",
+                    ("--stab-host-time", "reject"): "forbid",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -2581,7 +2681,20 @@ class _Parser(argparse.ArgumentParser):
                     close = difflib.get_close_matches(
                         value, choices, n=1, cutoff=0.7)
                     suggestion = close[0] if close else None
-                if suggestion is not None and suggestion != value:
+                if arg_m and arg_m.group(1) == "--format" \
+                        and norm in ("ndjson", "jsonl",
+                                     "json-lines"):
+                    # Edit distance suggested 'json', but
+                    # NDJSON is a different framing: the
+                    # json format is one object, not one
+                    # object per line (compiler144).
+                    message += (" (there is no NDJSON "
+                                "format; --format json "
+                                "prints one JSON object, "
+                                "--format text is the "
+                                "human-readable form)")
+                elif suggestion is not None \
+                        and suggestion != value:
                     message += f" (did you mean '{suggestion}'?)"
             else:
                 # A case-flipped short option (-Q for -q,
@@ -2597,6 +2710,22 @@ class _Parser(argparse.ArgumentParser):
                     # so the flip suggestion below is
                     # unaffected.
                     synonym = {
+                        # compiler144: the one-letter forms
+                        # other tools use for the value
+                        # options; -f is ambiguous between
+                        # format and font, so name both.
+                        "-c": "the config option is "
+                              "--config PATH",
+                        "-p": "the profile option is "
+                              "--profile auto|standalone|"
+                              "modify",
+                        "-m": "the mode option is "
+                              "--mode keep-append|replace",
+                        "-f": "there is no -f; the format "
+                              "option is --format "
+                              "text|json, a font input is "
+                              "--input-font (Modify) or "
+                              "--outline-font (Standalone)",
                         "-v": "the verbose flag is --verbose "
                               "(--version prints the version)",
                         "-V": "the version flag is --version "
@@ -2692,6 +2821,61 @@ class _Parser(argparse.ArgumentParser):
                     message += (" (exactly one source file is "
                                 "taken; options may come "
                                 "before or after it)")
+        # Single-dash long options and colon values
+        # (compiler144): -format / -config / -check drew the
+        # bare unrecognized text (and -quiet surfaced as the
+        # baffling -uiet, -q having eaten the q), while
+        # --format:json matched no suggestion because the
+        # captured name was exactly a known option.  -output
+        # is the dangerous one: it parses as -o with the
+        # value 'utput', so the intended output path became
+        # a second positional.  Tokens after '--' are the
+        # source file, not options, and are not named.
+        if message.startswith("unrecognized arguments:"):
+            argv_head = []
+            for tok in self._argv:
+                if tok == "--":
+                    break
+                argv_head.append(tok)
+            single_dash = {
+                "-format": "--format", "-config": "--config",
+                "-check": "--check", "-verbose": "--verbose",
+                "-profile": "--profile", "-quiet": "--quiet",
+                "-version": "--version", "-mode": "--mode",
+                "-input-font": "--input-font",
+                "-outline-json": "--outline-json",
+                "-outline-font": "--outline-font",
+                "-selector-band": "--selector-band",
+                "-stab-host-time": "--stab-host-time",
+                "-list-references": "--list-references",
+                "-no-config": "--no-config",
+            }
+            known_long = {opt for action in self._actions
+                          for opt in action.option_strings
+                          if opt.startswith("--")}
+            for tok in argv_head:
+                if tok in single_dash:
+                    message += (f" (long options take two "
+                                f"dashes: write "
+                                f"{single_dash[tok]}, not "
+                                f"{tok})")
+                    break
+                colon = re.fullmatch(r"(--[A-Za-z0-9_-]+):(.*)",
+                                     tok)
+                if colon and colon.group(1) in known_long:
+                    val = colon.group(2)
+                    message += (f" (write {colon.group(1)} "
+                                f"{val or 'VALUE'} or "
+                                f"{colon.group(1)}="
+                                f"{val or 'VALUE'}, not "
+                                f"{tok})")
+                    break
+                if tok == "-output":
+                    message += (" (note: -output is -o with "
+                                "the value 'utput'; write "
+                                "--output PATH for the "
+                                "output file)")
+                    break
         # A value-taking option left without its value
         # (--output at end of line, --profile followed by
         # another flag) drew only "expected one argument",
@@ -2888,7 +3072,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    raw_argv = parser._argv
     catalog = _catalog()
     summary: dict = {"version": VERSION, "ok": False, "diagnostics": [],
                      "config": None}
@@ -3546,6 +3732,21 @@ def main(argv: list[str] | None = None) -> int:
     output_warning = _output_warning(
         (args.output if args.output else out_path)
         if out_path is not None else None)
+    if output_warning is None and out_path is not None \
+            and args.output == "utput" \
+            and "-output" in raw_argv[:raw_argv.index("--")
+                                        if "--" in raw_argv
+                                        else len(raw_argv)]:
+        # '-output' parsed as -o with the value 'utput'
+        # (compiler144): the run succeeded and wrote a file
+        # literally named 'utput', which is almost never
+        # the intent.  An explicit '-o utput' is not
+        # warned about; bytes/exit code are unchanged.
+        output_warning = (
+            "output path 'utput' came from '-output', "
+            "which is -o with the value 'utput', not the "
+            "--output option; write --output PATH (or "
+            "-o PATH) unless that name is intentional")
     if output_warning:
         summary["output_warning"] = output_warning
         summary.setdefault("warnings", []).append(output_warning)

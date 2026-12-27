@@ -715,6 +715,74 @@ U+2191、`arrowdown` U+2193。輪郭は
   置換・演算子の間隔・フォールバックとラスタライザでの
   描画は未検証です。
 
+### 括弧類（`parenleft`／`bracketleft`／`braceleft`）で詰まる
+
+実例は [`../examples/brackets.tsharp`](../examples/brackets.tsharp)
+（丸・角・波括弧の対。輪郭は
+[`../examples/outline-brackets.json`](../examples/outline-brackets.json)）で、
+次を実測しています。
+
+- **名前は ASCII へ入ります。** 6名は U+0028／U+0029／
+  U+005B／U+005D／U+007B／U+007D へバインドされ（cmap は
+  Format 4／12 とも）、字面の `(`／`[`／`{` との両宣言は
+  `TH040` です。`parenLeft`／`leftparen`／
+  `parenthesisleft`／`bracketLeft`／`squarebracketleft`／
+  `braceLeft`／`curlybracketleft`／`uni0028`／`uni005B`／
+  `uni007B` は警告なしで生成されても cmap に入らず、
+  `uni0028` は `parenleft` の隣で死にグリフとして共存
+  します。大型括弧の部品名 `parenlefttp`／`parenleftex`／
+  `parenleftbt`／`bracketlefttp`／`bracketleftex`／
+  `bracketleftbt`／`bracelefttp`／`braceleftmid`／
+  `braceleftbt`／`braceex` も入りません。
+- **他の括弧系は行き先がずれます。** `angleleft`／
+  `angleright` は数学用の U+27E8／U+27E9 ではなく
+  U+2329／U+232A へ入り、字面の ⟨ は U+27E8 へ post 名
+  `uni27E8` で入って共存できます。`guilsinglleft`／
+  `guilsinglright` は U+2039／U+203A、`guillemotleft`／
+  `guillemotright` は U+00AB／U+00BB です。CJK の
+  `cornerbracketleft`／`cornerbracketright`／
+  `whitecornerbracketleft`／`whitecornerbracketright`／
+  `blacklenticularbracketleft`／
+  `blacklenticularbracketright`／
+  `tortoiseshellbracketleft`／
+  `tortoiseshellbracketright` は入らず、字面の 「 は
+  U+300C（post 名 `uni300C`）で死にグリフの
+  `cornerbracketleft` と共存できます。字面の全角 （ は
+  U+FF08（post 名 `uniFF08`）で `parenleft` と共存でき、
+  `parenleft.full`／`bracketleft.full`／`braceleft.full`
+  は入りません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0x20000001／0 は `parenleft` 単独でも
+  同じ組で、`space` 単独では 0x1 ビットだけでコードページ
+  0です。
+- **`metrics` 省略は非対称な字幅だけずれます。** 全省略でも
+  生成され、対称な括弧の送り幅は再現されますが、
+  `braceright`（lsb／rsb 200／300）は1000から900へ落ち
+  ます。省略で波括弧の対が揃って見えるのは宣言を捨てた
+  結果です。送り幅4096は `TH202`、650は `TH201`＋`TH202`
+  でどちらも生成されます。
+- **背の高いインクでも `Baseline` は使えません。**
+  インクは y = −300〜1700 でベースラインを跨ぎますが、
+  y = 0 に水平辺が無いため `Baseline` は `parenleft`／
+  `bracketleft`／`braceleft` とも `TH004` です。
+  `CapHeight` は形で分かれます。`H` が無い状態では帯域が
+  `head.yMax`（括弧が押し上げた1700）に追随し、上端が
+  y = 1700 の水平辺である `bracketleft`／`braceleft` は
+  受け付け（`bracketleft` では `Extremes.Top` の代わりに
+  使えます）、斜めの先端の `parenleft` は `TH004` です。
+  それでも `OS/2` の `sCapHeight` は0のままです。
+  `Descender`／`XHeight` は `bracketleft` で `TH004`、
+  `HorizontalBar.Middle` は3形とも `TH004` で、角括弧の
+  セリフは水平バーとして認識されません。
+  `VerticalPair.Leftmost` は3形とも受け付けられ、
+  `parenleft`／`braceleft` では `Extremes.Left` の代わりに
+  使えます。対の扱いを揃えるなら `Extremes` の
+  Left／Bottom／Top で拘束してください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの括弧の対応付け・右から左への横書きでの
+  鏡像・行高による背の高いインクの切り取り・フォールバック
+  と、ラスタライザでの描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを
