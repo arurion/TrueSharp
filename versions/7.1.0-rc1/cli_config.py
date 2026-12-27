@@ -158,9 +158,12 @@ def _unknown(path: Path, where: str, keys: set, allowed: set,
         # all-caps spellings (compiler135/136).
         alias = (aliases or {}).get(key)
         if not alias:
+            # The key's normalized form is loop-invariant
+            # (compiler150); it was recomputed for every
+            # allowed name.  The exact list is unchanged.
+            norm_key = _normalized_key(key)
             exact = [name for name in allowed
-                     if _normalized_key(name)
-                     == _normalized_key(key)]
+                     if _normalized_key(name) == norm_key]
             alias = exact[0] if len(exact) == 1 else None
         close = [alias] if alias else \
             difflib.get_close_matches(key, sorted(allowed), n=1)
@@ -551,6 +554,148 @@ def _str(path, where, value, choices=None) -> str:
                          "reject-coexist",
                          "error-on-coexist"):
             hint = "; did you mean 'forbid'?"
+        # compiler150: the -existing/-new-font profile
+        # compounds, the -output format compounds, the
+        # append-*/add-*/combine mode spellings, and the
+        # moving/-host stab spellings drew the bare
+        # listing, as on the CLI.  json-doc/automatic/
+        # auto-mode already drew the rename suggestion
+        # here, and none already names removing the key.
+        elif where == "profile" and norm == \
+                "edit-existing":
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input), "
+                    "synthesizing one is 'standalone'")
+        elif where == "profile" and norm in (
+                "create-new-font", "generate-new-font",
+                "synthesize-new"):
+            hint = ("; synthesizing a font is "
+                    "'standalone' (hinting an existing "
+                    "one is 'modify')")
+        elif where == "profile" and norm in (
+                "build-font", "compile-font",
+                "make-font"):
+            hint = (f"; there is no {norm!r} profile -- "
+                    "'standalone' synthesizes a new font, "
+                    "'modify' hints an existing one, "
+                    "'auto' picks by whether [modify] "
+                    "input is given")
+        elif where == "profile" and norm in (
+                "in-place", "inplace"):
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input); the "
+                    "input font is never overwritten -- "
+                    "the 'output' key gives the output "
+                    "path")
+        elif where == "profile" and norm in (
+                "overwrite-font", "replace-font",
+                "keep-font", "append-font"):
+            hint = ("; that is a mode distinction, not "
+                    "a profile -- profile = \"modify\" "
+                    "hints an existing font, "
+                    "modify.mode picks how its "
+                    "instructions are treated")
+        elif where == "format" and norm in (
+                "json-document", "json-output",
+                "json-result", "machine-output",
+                "structured-json", "object"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "text-output", "plain-output",
+                "human-output", "console-output",
+                "terminal-output", "structured-text"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "both", "all", "readable"):
+            hint = ('; give one format -- format = '
+                    '"text" is the human-readable form, '
+                    'format = "json" prints one JSON '
+                    'object')
+        elif where == "format" and norm in (
+                "array", "list", "lines",
+                "line-delimited"):
+            hint = ('; there is no array or '
+                    'line-delimited format -- format = '
+                    '"json" prints one JSON object, '
+                    'format = "text" is the '
+                    'human-readable form')
+        elif where == "format" and norm in (
+                "default", "auto"):
+            hint = ("; the default format is 'text' -- "
+                    "remove the key, or give 'text' or "
+                    "'json'")
+        elif where == "modify.components.gasp" and \
+                norm in ("append-and-keep",
+                         "merge-existing",
+                         "append-to-existing",
+                         "add-new", "insert-new",
+                         "combine", "union",
+                         "append-new", "keep-existing",
+                         "merge-in", "append-merge"):
+            # The append-*/merge spellings are
+            # keep-append for the other components;
+            # gasp has no such mode (compiler150;
+            # append-new and kin drew the bare listing
+            # here, merge already named it).
+            hint = ("; gasp supports only keep/replace "
+                    "(no keep-append mode)")
+        elif norm in ("append-and-keep",
+                      "merge-existing",
+                      "append-to-existing", "add-new",
+                      "insert-new", "combine",
+                      "union") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.mode" and norm in (
+                "both", "default", "auto"):
+            hint = ("; the default mode is "
+                    "'keep-append' -- remove the key, "
+                    "or give 'keep-append' or 'replace'")
+        elif where.startswith("modify.components.") \
+                and norm in ("both", "default", "auto"):
+            hint = ("; remove the key to use its "
+                    "default, or give one of the "
+                    "values above")
+        elif norm in ("fresh", "clean", "reset",
+                      "clear", "drop", "remove",
+                      "delete", "strip") and \
+                "keep-append" in choices:
+            # A fresh/clean/drop word does not pick a
+            # mode (compiler150); name both, as on the
+            # CLI.  preserve/retain stay unnamed.
+            hint = (f"; {norm!r} does not pick a mode "
+                    "-- 'keep-append' keeps existing "
+                    "instructions and appends the new "
+                    "ones, 'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("fresh", "clean", "reset",
+                         "clear", "drop", "remove",
+                         "delete", "strip"):
+            hint = (f"; {norm!r} does not pick a mode "
+                    "-- gasp supports only 'keep' or "
+                    "'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("moving", "shifting",
+                         "move-host", "shift-host",
+                         "allow-host"):
+            hint = ("; allowing coexistence by "
+                    "relocating is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("fail-on-coexist",
+                         "error-if-coexist"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("both", "default", "auto"):
+            hint = ("; the default is 'forbid' -- "
+                    "remove the key, or give 'forbid' "
+                    "or 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("drop", "remove", "delete",
+                         "clear", "reset"):
+            hint = (f"; {norm!r} does not pick a stab "
+                    "host-time mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' allows "
+                    "it by moving the host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -647,7 +792,9 @@ def _int_hint(value) -> str:
         match = re.fullmatch(
             r"\d+\s*(em|rem|ex|ch|mm|cm|in|pc|vh|vw"
             r"|vmin|vmax|svw|svh|q|cap|ic|lh|rlh"
-            r"|deg|rad|grad|turn|s|ms|hz|dpi|dppx|fr)",
+            r"|deg|rad|grad|turn|s|ms|hz|dpi|dppx|fr"
+            r"|khz|mhz|ghz|min|sec|msec|us|ns|kg|lb|oz"
+            r"|km|ft|yd|mi|ml|db|rpm|fps|h|g|m|l|x)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -657,9 +804,25 @@ def _int_hint(value) -> str:
             # selector-band; compiler148 vmin/vmax/q/
             # cap/lh and kin, and fu above; compiler149
             # the angle/time/frequency/resolution units,
-            # as the CLI selector-band).
+            # as the CLI selector-band; compiler150 the
+            # prefixed/longer and mass/length/volume
+            # spellings, as the CLI selector-band).
             return ("; give a plain integer count of "
                     f"funits, not {match.group(1)}")
+        if re.fullmatch(r"\d+\s*/\s*\d+", text):
+            # A quoted fraction/range/ratio (compiler150)
+            # drew no hint; the value is one integer and
+            # the quotient is not suggested back.
+            return ("; give one plain integer, not a "
+                    "fraction")
+        if re.fullmatch(r"\d+\s*-\s*\d+", text):
+            return ("; give one plain integer, not a "
+                    "range")
+        if re.fullmatch(r"\d+\s*:\s*\d+", text):
+            return ("; give one plain integer, not a "
+                    "ratio")
+        if text.lower() == "zero":
+            return "; write 0 without quotes"
         if re.fullmatch(r"[+-]?\d+[eE][+-]?\d+", text):
             # Scientific notation (compiler147), as the
             # CLI selector-band.
@@ -1597,6 +1760,473 @@ def _absent_setting_hint(canonical: str) -> str | None:
         "yaml": "there is no YAML setting -- the "
                 "diagnostic format is the 'format' "
                 "key and the config file is TOML",
+        # compiler150: target-glyph, metrics, table,
+        # variable-font/format, metadata/style,
+        # glyph-set/layout, hinting-internal,
+        # execution/output/input/config, diagnostic,
+        # reference/checksum/band/stab, and profile
+        # spellings at both levels (math/mort/feat
+        # were mis-suggested as 'format' at top
+        # level, export_font/new_font as
+        # 'outline_font', diag_format as 'format',
+        # check_mode as 'check', glyph_names/
+        # glyph_id/glyph_ids as 'glyphs' and
+        # code_point as 'components' in [modify],
+        # referencing_glyphs/checksum_mismatch as
+        # the opt-in/checksum keys, code/move as
+        # 'mode' in [modify]; the rest drew the
+        # bare allowed list, although the CLI side
+        # now names them).  remove_glyphs in
+        # [modify] keeps its earlier opt-in text.
+        "glyph_names": "there is no glyph-names setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "glyph_id": "there is no glyph-id setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "glyph_ids": "there is no glyph-ids setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "char": "there is no char setting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "character": "there is no character setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "characters": "there is no characters setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "chars": "there is no chars setting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "code_point": "there is no code-point setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "char_code": "there is no char-code setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "unicode_codepoint": "there is no unicode-codepoint setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "advance": "there is no advance setting -- metrics are "
+                 "set in the source (metrics())",
+        "left_side_bearing": "there is no left-side-bearing setting -- "
+                 "metrics are set in the source (metrics())",
+        "right_side_bearing": "there is no right-side-bearing setting -- "
+                 "metrics are set in the source (metrics())",
+        "typo_ascender": "there is no typo-ascender setting -- metrics "
+                 "are set in the source (metrics())",
+        "typo_descender": "there is no typo-descender setting -- "
+                 "metrics are set in the source (metrics())",
+        "win_ascent": "there is no win-ascent setting -- metrics "
+                 "are set in the source (metrics())",
+        "win_descent": "there is no win-descent setting -- metrics "
+                 "are set in the source (metrics())",
+        "width": "there is no width setting -- the advance "
+                 "width is set in the source (metrics()) and "
+                 "the width class is not configurable",
+        "height": "there is no height setting -- metrics are "
+                 "set in the source (metrics())",
+        "font_size": "there is no font-size setting -- the "
+                 "Standalone unitsPerEm is fixed at 2048",
+        "point_size": "there is no point-size setting -- the "
+                 "Standalone unitsPerEm is fixed at 2048",
+        "em_size": "there is no em-size setting -- the "
+                 "Standalone unitsPerEm is fixed at 2048",
+        "hhea": "there is no hhea table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "vhea": "there is no vhea table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "vmtx": "there is no vmtx table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "gvar": "there is no gvar table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "fvar": "there is no fvar table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "avar": "there is no avar table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "hvar": "there is no hvar table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "mvar": "there is no mvar table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "stat": "there is no stat table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "meta": "there is no meta table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "gdef": "there is no gdef table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "base": "there is no base table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "jstf": "there is no jstf table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "math": "there is no math table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "sbix": "there is no sbix table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "cbdt": "there is no cbdt table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "cpal": "there is no cpal table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "hdmx": "there is no hdmx table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "ltsh": "there is no ltsh table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "vdmx": "there is no vdmx table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "morx": "there is no morx table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "mort": "there is no mort table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "feat": "there is no feat table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "dsig": "there is no dsig table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "ebdt": "there is no ebdt table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "eblc": "there is no eblc table setting -- only fpgm, "
+                 "prep, cvt, glyph_instr, and gasp have "
+                 "component modes ([modify.components])",
+        "variation": "there is no variation setting -- the output "
+                 "is a static TrueType font",
+        "variations": "there is no variations setting -- the output "
+                 "is a static TrueType font",
+        "named_instances": "there is no named-instances setting -- the "
+                 "output is a static TrueType font",
+        "instance": "there is no instance setting -- the output "
+                 "is a static TrueType font",
+        "eot": "there is no eot setting -- the output is "
+                 "always TrueType bytes",
+        "pfa": "there is no pfa setting -- the output is "
+                 "always TrueType bytes",
+        "pfb": "there is no pfb setting -- the output is "
+                 "always TrueType bytes",
+        "ttc": "there is no ttc setting -- the output is "
+                 "always TrueType bytes",
+        "otc": "there is no otc setting -- the output is "
+                 "always TrueType bytes",
+        "collection": "there is no collection setting -- the output "
+                 "is always TrueType bytes",
+        "font_collection": "there is no font-collection setting -- the "
+                 "output is always TrueType bytes",
+        "webfont": "there is no webfont setting -- the output is "
+                 "always TrueType bytes",
+        "svg_font": "there is no svg-font setting -- the output "
+                 "is always TrueType bytes",
+        "manufacturer": "there is no manufacturer setting",
+        "designer": "there is no designer setting",
+        "description": "there is no description setting",
+        "sample_text": "there is no sample-text setting",
+        "trademark": "there is no trademark setting",
+        "unique_id": "there is no unique-id setting",
+        "created": "there is no created setting",
+        "creation_date": "there is no creation-date setting",
+        "fs_type": "there is no fs-type setting",
+        "slant": "there is no slant setting",
+        "small_caps": "there is no small-caps setting",
+        "all_caps": "there is no all-caps setting",
+        "monospace": "there is no monospace setting",
+        "serif": "there is no serif setting",
+        "sans_serif": "there is no sans-serif setting",
+        "platform": "there is no platform setting",
+        "name_id": "there is no name-id setting",
+        "language_id": "there is no language-id setting",
+        "script_tag": "there is no script-tag setting",
+        "feature_tag": "there is no feature-tag setting",
+        "font_version": "there is no font-version setting -- the font "
+                 "version is not configurable",
+        "revision": "there is no revision setting -- the font "
+                 "version is not configurable",
+        "permissions": "there is no permissions setting -- embedding "
+                 "permissions are not configurable",
+        "language": "there is no language setting -- diagnostics "
+                 "are not localized and name-table languages "
+                 "are not configurable",
+        "keep_glyphs": "there is no keep-glyphs setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "drop_glyphs": "there is no drop-glyphs setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "glyph_set": "there is no glyph-set setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "character_set": "there is no character-set setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "string": "there is no string setting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "all_glyphs": "there is no all-glyphs setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "unused_glyphs": "there is no unused-glyphs setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "unused": "there is no unused setting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "remove_glyphs": "there is no remove-glyphs setting -- target "
+                 "glyphs are [[modify.glyphs]] entries, and "
+                 "the referencing-glyph opt-in is "
+                 "'modify.auto_remove_referencing_glyphs'",
+        "delete_glyphs": "there is no delete-glyphs setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "hint_glyphs": "there is no hint-glyphs setting -- hinting "
+                 "an existing font is profile = \"modify\" with "
+                 "[modify] input, target glyphs are "
+                 "[[modify.glyphs]] entries",
+        "glyph_count": "there is no glyph-count setting -- the glyph "
+                 "count comes from the source and the input "
+                 "font",
+        "num_glyphs": "there is no num-glyphs setting -- the glyph "
+                 "count comes from the source and the input "
+                 "font",
+        "glyph_index": "there is no glyph-index setting -- a glyph "
+                 "id target is a [[modify.glyphs]] gid entry",
+        "index": "there is no index setting -- a glyph id "
+                 "target is a [[modify.glyphs]] gid entry",
+        "feature": "there is no feature setting",
+        "opentype_features": "there is no opentype-features setting",
+        "alternates": "there is no alternates setting",
+        "stylistic_sets": "there is no stylistic-sets setting",
+        "instructions": "there is no instructions setting -- "
+                 "instructions come from the source, and "
+                 "modify.mode picks how existing ones are "
+                 "treated",
+        "instruction": "there is no instruction setting -- "
+                 "instructions come from the source, and "
+                 "modify.mode picks how existing ones are "
+                 "treated",
+        "bytecode": "there is no bytecode setting -- instructions "
+                 "come from the source",
+        "glyph_instructions": "there is no glyph-instructions setting -- "
+                 "the glyph-instruction component mode is "
+                 "[modify.components] glyph_instr",
+        "control_values": "there is no control-values setting -- the "
+                 "cvt component mode is [modify.components] "
+                 "cvt",
+        "dpi": "there is no dpi setting",
+        "resolution": "there is no resolution setting",
+        "gridfit": "there is no gridfit setting",
+        "grid_fitting": "there is no grid-fitting setting",
+        "stem": "there is no stem setting",
+        "stems": "there is no stems setting",
+        "blue_zones": "there is no blue-zones setting",
+        "zones": "there is no zones setting",
+        "delta": "there is no delta setting",
+        "hinted": "there is no hinted setting",
+        "unhinted": "there is no unhinted setting",
+        "autohinted": "there is no autohinted setting",
+        "manual_hinting": "there is no manual-hinting setting",
+        "cleartype": "there is no cleartype setting",
+        "clear_type": "there is no clear-type setting",
+        "grayscale": "there is no grayscale setting",
+        "subpixel": "there is no subpixel setting",
+        "rendering": "there is no rendering setting",
+        "interactive": "there is no interactive setting",
+        "prompt": "there is no prompt setting",
+        "yes": "there is no yes setting",
+        "assume_yes": "there is no assume-yes setting",
+        "non_interactive": "there is no non-interactive setting",
+        "benchmark": "there is no benchmark setting",
+        "temp_dir": "there is no temp-dir setting",
+        "tmp_dir": "there is no tmp-dir setting",
+        "work_dir": "there is no work-dir setting",
+        "cwd": "there is no cwd setting",
+        "chdir": "there is no chdir setting",
+        "out_path": "the output path key is 'output' (or "
+                 "'modify.output' in [modify])",
+        "result": "the output path key is 'output' (or "
+                 "'modify.output' in [modify])",
+        "export": "the output path key is 'output' (or "
+                 "'modify.output' in [modify])",
+        "export_font": "the output path key is 'output' (a font "
+                 "input is 'modify.input' for Modify or "
+                 "'outline_font' for Standalone)",
+        "save": "the output path key is 'output' (or "
+                 "'modify.output' in [modify])",
+        "save_as": "the output path key is 'output' (or "
+                 "'modify.output' in [modify])",
+        "write": "the output path key is 'output' ('check' "
+                 "writes no output)",
+        "generate": "there is no generate setting -- the source "
+                 "file is the CLI positional argument, profile "
+                 "= \"standalone\" synthesizes a new font and "
+                 "profile = \"modify\" hints an existing one",
+        "build": "there is no build setting -- the source file "
+                 "is the CLI positional argument, profile = "
+                 "\"standalone\" synthesizes a new font and "
+                 "profile = \"modify\" hints an existing one",
+        "compile": "there is no compile setting -- the source "
+                 "file is the CLI positional argument, profile "
+                 "= \"standalone\" synthesizes a new font and "
+                 "profile = \"modify\" hints an existing one",
+        "create": "there is no create setting -- the source "
+                 "file is the CLI positional argument, profile "
+                 "= \"standalone\" synthesizes a new font and "
+                 "profile = \"modify\" hints an existing one",
+        "inputs": "name the input meant: the source file is the "
+                 "CLI positional argument, the Modify input "
+                 "font is 'modify.input'",
+        "source_path": "the source file is the CLI positional "
+                 "argument, not a config key",
+        "script": "the source file is the CLI positional "
+                 "argument, not a config key",
+        "code": "the source file is the CLI positional "
+                 "argument, not a config key (modify.mode is "
+                 "keep-append|replace)",
+        "hint_source": "the source file is the CLI positional "
+                 "argument, not a config key",
+        "cfg": "the config file itself is chosen with "
+                 "--config PATH, not a key inside it",
+        "conf": "the config file itself is chosen with "
+                 "--config PATH, not a key inside it",
+        "ini": "there is no ini setting -- the config file "
+                 "is TOML, chosen with --config PATH",
+        "ignore_config": "--no-config is a CLI flag, not a config key",
+        "project": "there is no project setting",
+        "manifest": "there is no manifest setting",
+        "check_only": "the validate-only setting is 'check'",
+        "check_mode": "the validate-only setting is 'check'",
+        "test": "there is no test setting -- 'check' "
+                 "validates without writing output",
+        "self_test": "there is no self-test setting -- 'check' "
+                 "validates without writing output",
+        "doctor": "there is no doctor setting -- 'check' "
+                 "validates without writing output",
+        "lint_only": "the validate-only setting is 'check'",
+        "dryrun": "the validate-only setting is 'check'",
+        "inplace": "there is no inplace setting -- the input "
+                 "font and source are never overwritten; give "
+                 "the output path with the output key",
+        "force_overwrite": "there is no force-overwrite setting -- the "
+                 "output file is always replaced",
+        "clobber": "there is no clobber setting -- the output "
+                 "file is always replaced",
+        "no_clobber": "there is no no-clobber setting -- the output "
+                 "file is always replaced",
+        "create_dirs": "there is no create-dirs setting -- the "
+                 "'output' key gives the full output path and "
+                 "its directory is created as needed",
+        "mkdir": "there is no mkdir setting -- the 'output' "
+                 "key gives the full output path and its "
+                 "directory is created as needed",
+        "parents": "there is no parents setting -- the 'output' "
+                 "key gives the full output path and its "
+                 "directory is created as needed",
+        "copy": "there is no copy setting -- the output path "
+                 "key is 'output'",
+        "move": "there is no move setting -- the output path "
+                 "key is 'output' (modify.mode is "
+                 "keep-append|replace)",
+        "show_warnings": "there is no show-warnings setting -- "
+                 "diagnostics always show ('quiet' suppresses "
+                 "only the success summary)",
+        "hide_warnings": "there is no hide-warnings setting -- "
+                 "diagnostics cannot be turned off ('quiet' "
+                 "suppresses only the success summary)",
+        "suppress_warnings": "there is no suppress-warnings setting -- "
+                 "diagnostics cannot be turned off ('quiet' "
+                 "suppresses only the success summary)",
+        "warning_level": "there is no warning-level setting -- "
+                 "diagnostics are not capped or leveled by a "
+                 "setting",
+        "max_warnings": "there is no max-warnings setting -- "
+                 "diagnostics are not capped or leveled by a "
+                 "setting",
+        "diagnostic_format": "the diagnostic format key is 'format'",
+        "output_json": "for JSON diagnostics write format = \"json\" "
+                 "('output' is the output path)",
+        "json_diagnostics": "for JSON diagnostics write format = \"json\"",
+        "diagnostics_json": "for JSON diagnostics write format = \"json\"",
+        "diag_format": "the diagnostic format key is 'format'",
+        "sarif": "there is no sarif setting -- the diagnostic "
+                 "format is the 'format' key",
+        "xml": "there is no xml setting -- the diagnostic "
+                 "format is the 'format' key",
+        "warnings_only": "there is no warnings-only setting -- "
+                 "diagnostics follow the 'format' key and "
+                 "cannot be filtered by severity",
+        "errors_only": "there is no errors-only setting -- "
+                 "diagnostics follow the 'format' key and "
+                 "cannot be filtered by severity",
+        "summary": "there is no summary setting -- the summary "
+                 "follows the 'format' key",
+        "summary_only": "there is no summary-only setting -- 'check' "
+                 "validates without writing output and the "
+                 "summary follows the 'format' key",
+        "detailed": "there is no detailed setting -- 'verbose' "
+                 "shows a traceback on internal error and "
+                 "'quiet' suppresses only the success summary",
+        "brief": "there is no brief setting -- 'verbose' shows "
+                 "a traceback on internal error and 'quiet' "
+                 "suppresses only the success summary",
+        "human_readable": "for human-readable diagnostics write format "
+                 "= \"text\" (format = \"json\" is the "
+                 "machine-readable form)",
+        "message": "there is no message setting -- diagnostics "
+                 "follow the 'format' key",
+        "messages": "there is no messages setting -- diagnostics "
+                 "follow the 'format' key",
+        "stderr": "there is no stderr setting -- diagnostics "
+                 "follow the 'format' key",
+        "show_references": "--list-references is a CLI flag, not a "
+                 "config key",
+        "referencing_glyphs": "name the key meant: --list-references is a "
+                 "CLI flag, the opt-in key is "
+                 "'modify.auto_remove_referencing_glyphs'",
+        "ignore_checksums": "the checksum key is "
+                 "'modify.allow_checksum_mismatch'",
+        "fix_checksum": "there is no fix-checksum setting -- "
+                 "'modify.allow_checksum_mismatch' tolerates a "
+                 "table checksum mismatch",
+        "checksum_mismatch": "the checksum key is "
+                 "'modify.allow_checksum_mismatch'",
+        "band_size": "the selector band belongs in the [modify] "
+                 "table as 'modify.selector_band'",
+        "host": "there is no host setting -- the stab setting "
+                 "is 'modify.stab_host_time'",
+        "coexist": "there is no coexist setting -- "
+                 "modify.stab_host_time = \"relocate\" allows "
+                 "stab host-time coexistence",
+        "relocate": "the stab setting is modify.stab_host_time = "
+                 "\"relocate\"",
+        "forbid": "the stab setting is modify.stab_host_time = "
+                 "\"forbid\"",
+        "patch_font": "hinting an existing font is profile = "
+                 "\"modify\" with [modify] input",
+        "edit_existing": "hinting an existing font is profile = "
+                 "\"modify\" with [modify] input",
+        "new_font": "synthesizing a new font is profile = "
+                 "\"standalone\" (a font input is 'modify.input' "
+                 "for Modify or 'outline_font' for Standalone)",
+        "from_scratch": "synthesizing a new font is profile = "
+                 "\"standalone\"",
+        "table": "there is no table setting",
+        "tables": "there is no tables setting",
+        "table_tag": "there is no table-tag setting",
+        "drop_table": "there is no drop-table setting",
+        "keep_table": "there is no keep-table setting",
+        "remove_table": "there is no remove-table setting",
+        "strip": "there is no strip setting",
+        "strip_hints": "there is no strip-hints setting",
+        "strip_tables": "there is no strip-tables setting",
+        "prune": "there is no prune setting",
+        "normalize": "there is no normalize setting",
+        "sort_glyphs": "there is no sort-glyphs setting",
+        "sort_tables": "there is no sort-tables setting",
+        "table_order": "there is no table-order setting",
+        "recalculate": "there is no recalculate setting",
+        "update_checksums": "there is no update-checksums setting",
+        "fix": "there is no fix setting",
+        "repair": "there is no repair setting",
     }.get(canonical)
 
 
@@ -2570,6 +3200,67 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                       "a table with unicode, name, "
                                       f"and/or gid{hint}")
                 if not entry.keys() <= _GLYPH_ENTRY_KEYS:
+                    # A metrics/kerning/editor/outline
+                    # field in a target entry drew only
+                    # the allowed list (compiler150);
+                    # name where it belongs instead.
+                    # Only the first unknown key in
+                    # sorted order is named, exactly the
+                    # key _unknown would have reported,
+                    # so precedence is unchanged.
+                    first_unknown = sorted(
+                        set(entry) - _GLYPH_ENTRY_KEYS)[0]
+                    entry_hint = (
+                        "metrics are set in the source "
+                        "(metrics()), not in a target "
+                        "entry"
+                        if first_unknown in (
+                            "advance", "width", "lsb",
+                            "rsb", "advance_width",
+                            "left_side_bearing",
+                            "right_side_bearing",
+                            "advanceWidth")
+                        else "kerning/anchors are not "
+                        "part of a target entry"
+                        if first_unknown in (
+                            "kerning", "anchors")
+                        else "components/layers/masters "
+                        "are not part of a target entry"
+                        if first_unknown in (
+                            "components", "layer",
+                            "layers", "master",
+                            "masters")
+                        else "presentation/editor/"
+                        "metadata fields are not part "
+                        "of a target entry"
+                        if first_unknown in (
+                            "color", "visible", "locked",
+                            "note", "comment", "group",
+                            "groups", "tags", "category",
+                            "script", "language",
+                            "direction")
+                        else "hints/instructions come "
+                        "from the source, not a target "
+                        "entry"
+                        if first_unknown in (
+                            "hint", "hints",
+                            "instructions")
+                        else "outlines belong in the "
+                        "outline JSON, not a target "
+                        "entry"
+                        if first_unknown in (
+                            "outline", "outlines",
+                            "contours", "points", "x",
+                            "y", "onCurve", "on_curve")
+                        else None)
+                    if entry_hint is not None:
+                        raise _fail(
+                            path,
+                            f"unknown key "
+                            f"'modify.glyphs[{i}]."
+                            f"{first_unknown}'; "
+                            f"{entry_hint}; allowed: "
+                            "gid, name, unicode")
                     _unknown(path, f"modify.glyphs[{i}].",
                              set(entry), _GLYPH_ENTRY_KEYS,
                              aliases=_GLYPH_ENTRY_ALIASES)
@@ -2741,7 +3432,12 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                         "svg", "meta", "stat", "gdef",
                         "base", "jstf", "math", "vhea",
                         "vmtx", "vert", "vrt2", "ltsh",
-                        "vdmx"):
+                        "vdmx",
+                        # compiler150: the remaining
+                        # layout/variation/signature
+                        # tables drew the bare list.
+                        "morx", "mort", "feat", "dsig",
+                        "hvar", "mvar"):
                     # Another sfnt table (or "hinting" in
                     # general) has no component mode here;
                     # the allowed list alone does not say

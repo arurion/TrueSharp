@@ -1,0 +1,245 @@
+// Thai letters: ก / ข / ค / ง / จ / น / ม (literal glyph
+// names) plus space.
+//   python3 truesharp.py examples/thai-letters.tsharp \
+//     --outline-json examples/outline-thai.json \
+//     -o thai-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Thai forms.  ก is a countered body on two legs reaching
+// y = 1750, ข a narrow counter with a right stem to the
+// baseline (its left part stops at y = 300) and top
+// y = 1600, ค a hanging body whose bottom is y = 350,
+// ง a top bar, right stem and bottom bar, จ teeth on a
+// base bar (y = 0..720) with a separate top bar
+// (y = 1380..1600), น three stems with the middle stem
+// descending to y = -500 while the side stems end at
+// y = 0, and ม a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (ม is deliberately
+// asymmetric: lsb/rsb 200/250 over a 750-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512.
+// Mark stacking and clusters are not made here.  The seven
+// letters bind only their own codepoints (U+0E01, U+0E02,
+// U+0E04, U+0E07, U+0E08, U+0E19, U+0E21); the output has
+// no GSUB, GPOS or GDEF table (measured), so nothing in
+// this font positions an above/below vowel sign or a tone
+// mark over its base, stacks marks, substitutes a cluster
+// or ligature, silences a letter under thanthakhat, or
+// decomposes/composes sara am -- that shaping belongs to
+// the text engine, which was not verified.  Writing the
+// sequence as a glyph name binds nothing either:
+// กา / กิ / กี / กุ, the preposed-vowel spellings
+// เก / แก / โก / ไก (vowel sign written before the
+// consonant), กำ and its decomposed spelling กํา
+// (ก + nikhahit + sara aa), ก่ / ก๊ / ก์ (thanthakhat) /
+// กฺ (phinthu) read back as dead post names _0E01_0E32,
+// _0E01_0E34, ..., _0E40_0E01, ..., _0E01_0E33,
+// _0E01_0E4D_0E32, _0E01_0E48, _0E01_0E4A, _0E01_0E4C
+// and _0E01_0E3A (measured), and the clusters
+// กร / กว / กล / ทร / อย / รร / กระ are dead the same
+// way (_0E01_0E23, _0E01_0E27, ...).  The parts bind
+// separately instead: กา declared next to ก and า, เก
+// next to เ and ก, กำ next to ก and ำ, and กํา next to
+// ก, ํ and า all coexist dead while the parts bind their
+// own codepoints (measured).
+// The names are the trap.  The hyphenated and camelCase
+// names ko-thai / kho-thai / ngo-thai / cho-thai /
+// no-thai / mo-thai, ko-kai / kho-khai / kho-khwai /
+// ngo-ngu / cho-chan / no-nu / mo-ma, koKai / khoKhai /
+// khoKhwai / ngoNgu / choChan / noNu / moMa, the
+// concatenated kokai / khokhai / khokhwai / ngongu /
+// chochan / nonu / moma, kothai / khothai / ngothai /
+// chothai / nothai / mothai, kokai-thai / thaikokai,
+// bare ko / kho / ngo / cho / no / mo, thai /
+// thailetterkokai / letterkokai / thai-kokai /
+// thai-ko-kai, vowel and mark names saraaa / sara-aa /
+// saraa / sarai / sara-i / saraii / saraam / sara-am /
+// maiek / mai-ek / maitho / mai-tho / maitri /
+// maichattawa / thanthakhat / nikhahit / phinthu /
+// maihanakat / maitaikhu / sarae / sara-e / saraae /
+// sarao / sara-o / saraaimaimuan / saraaimaimalai /
+// lakkhangyao / yamakkan, digit, sign and currency names
+// zerothai / one-thai / onethai / thaidigitone /
+// digitone / baht / bahtthai / thai-baht / paiyannoi /
+// maiyamok / fongman / angkhankhu / khomut / ru / lu,
+// and uni0E01 / uni0E02 / u0E01 / u0E02 / uni0E19 /
+// uni0E21 all compile warning-free as dead glyphs with an
+// empty cmap (measured) -- baht included, so the baht
+// sign is reachable only as the literal ฿.  Only the
+// literal characters bind, reading back with post names
+// uni0E01 / uni0E02 / uni0E04 / uni0E07 / uni0E08 /
+// uni0E19 / uni0E21 (measured) -- so uni0E01 is what the
+// literal ก becomes, not a name you can declare to get
+// there; declaring glyph("uni0E01") next to the literal
+// ก stops with TH050 (duplicate declaration), because
+// both want the post name uni0E01 (measured), while the
+// dead name kokai coexists next to ก warning-free
+// (measured).  Suffixed literal names ก.alt / ก.mark /
+// ม.alt also bind nothing, read back as _0E01.alt /
+// _0E01.mark / _0E21.alt, and ก.alt coexists next to ก
+// (measured).  Declaring the same literal twice stops
+// with TH050 (measured).
+// The rest of the block binds the same literal way: the
+// consonants U+0E01..U+0E2E (46 glyphs), paiyannoi and
+// the sara a / mai han-akat / sara aa / sara am group
+// U+0E2F..U+0E33 (5), the above/below vowel signs and
+// phinthu U+0E34..U+0E3A (7), the baht sign U+0E3F, the
+// preposed vowels with lakkhangyao and maiyamok
+// U+0E40..U+0E46 (7), maitaikhu, the tone marks,
+// thanthakhat, nikhahit and yamakkan U+0E47..U+0E4E (8),
+// and fongman, the digits and angkhankhu/khomut
+// U+0E4F..U+0E5B (13) all bind with uni0Exx post names
+// (measured; the unassigned U+0E3B..U+0E3E are not
+// included).  A combining mark gets no automatic zero
+// advance from its codepoint: ิ / ุ / ่ / ์ declared
+// without metrics() over an 800-wide outline at lsb 150
+// all read back with advance 1100 (measured), and the
+// spacing vowels า / เ read back 1100 the same way, so a
+// zero advance has to be written in metrics() explicitly.
+// Thai is written without spaces between words, so the
+// word-break control matters: U+200B (ZWSP) binds when
+// declared as the literal character, as do U+200C/U+200D,
+// while zwsp / zwnj / zwj bind nothing (measured).
+// OS/2 ulUnicodeRange reads back 0x00000001 / 0 / 0 / 0
+// and ulCodePageRange 0 / 0.  Isolated: Thai ก alone
+// gives 0 / 0 for both (the baht sign and a Thai digit
+// alone give 0 / 0 too), space alone gives range bit 0x1
+// with codepage 0, and Latin A alone gives 0x1 with
+// codepage 0x20000001 (all measured), so the single range
+// bit here comes from space, not from the Thai letters,
+// and no Thai codepage bit is set.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except ม, which drops
+// 1200 -> 1150 because its rsb 250 is not the mirror of
+// its lsb 200 (measured).  ม at advance 4096 still builds
+// with warning TH202, at advance 700 with TH201 + TH202
+// (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on ก / ข / ง / จ / น / ม and can
+// replace Contour[0].Extremes.Bottom on all six -- ข
+// included, whose right stem reaches y = 0 although its
+// left part stops at 300, and น included, whose side
+// stems end at y = 0 although its middle stem descends
+// to -500 -- but is TH004 on ค, whose hanging bottom is
+// y = 350 (measured).  CapHeight is accepted only on ก,
+// whose top y = 1750 is the font head.yMax, and can
+// replace Contour[0].Extremes.Top there; the rest (all
+// with tops at 1600) are TH004, and OS/2 sCapHeight
+// stays 0 either way (measured).  XHeight is TH004 on
+// all seven, and Descender is TH004 on all seven too,
+// including น at y = -500 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ข / น / ม (and can
+// replace their Contour[0].Extremes.Bottom); ก / ค are
+// TH068 and ง / จ are TH004 (measured), จ included
+// although its teeth sit on a base bar under a separate
+// top bar.  VerticalPair.Leftmost is accepted on all
+// seven and can replace Contour[0].Extremes.Left on all
+// seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are
+// treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni0E01', 'uni0E02', 'uni0E04', 'uni0E07',
+// 'uni0E08', 'uni0E19', 'uni0E21', 'space'], cmap
+// Format 4 and 12 both bind U+0020, U+0E01, U+0E02,
+// U+0E04, U+0E07, U+0E08, U+0E19 and U+0E21 (8 entries),
+// bboxes ก (200, 0, 1000, 1750), ข (200, 0, 1000, 1600),
+// ค (200, 350, 1000, 1600), ง (200, 0, 1000, 1600),
+// จ (200, 0, 1000, 1600), น (200, -500, 1000, 1600),
+// ม (200, 0, 950, 1600), instruction lengths 26 / 26 /
+// 14 / 14 / 26 / 14 / 14 bytes in glyph order, hmtx
+// (1200, 200) for all seven letters and space (512, 0),
+// head bbox (100, -500, 1000, 1750) -- xMin from .notdef,
+// yMin from น, xMax from the 1000-wide letters, yMax
+// from ก -- hhea ascent/descent 1750/-500 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1750/-500, usWinAscent/usWinDescent 1750/500, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1568 bytes).
+// Shaping in a real text engine (above/below mark and
+// tone-mark positioning and stacking, preposed-vowel
+// placement, sara am decomposition, thanthakhat
+// silencing, cluster formation, word breaking at ZWSP,
+// fallback) and rendering in a rasterizer were not
+// verified.
+metrics("ก") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ข") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ค") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ง") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("จ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("น") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ม") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 250.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ก") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ข") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ค") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ง") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("จ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("น") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ม") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

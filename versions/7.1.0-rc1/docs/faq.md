@@ -1186,6 +1186,121 @@ U+2191、`arrowdown` U+2193。輪郭は
   ヌクタ合成・頭線の接続・フォールバックと、
   ラスタライザでの描画は未検証です。
 
+### タイ文字（`ก`／`เก`／`กำ`）で詰まる
+
+実例は [`../examples/thai-letters.tsharp`](../examples/thai-letters.tsharp)
+（字面の `ก`／`ข`／`ค`／`ง`／`จ`／`น`／`ม`。輪郭は
+[`../examples/outline-thai.json`](../examples/outline-thai.json)）で、
+次を実測しています。
+
+- **上下記号・声調記号の配置は行われません。** 7文字は
+  `ก` U+0E01、`ข` U+0E02、`ค` U+0E04、`ง` U+0E07、`จ`
+  U+0E08、`น` U+0E19、`ม` U+0E21 へ入るだけで、出力に
+  GSUB／GPOS／GDEF テーブルはないため上下の母音記号や
+  声調記号の配置・重ね置き・子音結合の置換・
+  タントゥカートの無音化・サラ・アムの分解／合成は
+  このフォントでは行われません。文字列をグリフ名に
+  書いても入らず、`กา`／`กิ`／`กี`／`กุ`、前置母音の
+  `เก`／`แก`／`โก`／`ไก`、`กำ` と分解形 `กํา`、
+  `ก่`／`ก๊`／`ก์`／`กฺ` は post 名 `_0E01_0E32`／
+  `_0E01_0E34` 等／`_0E40_0E01` 等／`_0E01_0E33`／
+  `_0E01_0E4D_0E32`／`_0E01_0E48`／`_0E01_0E4A`／
+  `_0E01_0E4C`／`_0E01_0E3A` の死にグリフで、子音結合
+  `กร`／`กว`／`กล`／`ทร`／`อย`／`รร`／`กระ` も
+  同様です。部品は別々に入ります。`กา` を `ก` と `า`、
+  `เก` を `เ` と `ก`、`กำ` を `ก` と `ำ`、`กํา` を `ก` と
+  `ํ` と `า` の隣に宣言すると文字列名は死んだまま
+  共存し、部品がそれぞれのコードポイントへ入ります。
+- **入る転写名がありません。** `ko-thai`／`kho-thai`／
+  `ngo-thai`／`cho-thai`／`no-thai`／`mo-thai`、
+  `ko-kai`／`kho-khai`／`kho-khwai`／`ngo-ngu`／
+  `cho-chan`／`no-nu`／`mo-ma`、`koKai`／`khoKhai`／
+  `khoKhwai`／`ngoNgu`／`choChan`／`noNu`／`moMa`、
+  連結形 `kokai`／`khokhai`／`khokhwai`／`ngongu`／
+  `chochan`／`nonu`／`moma`、`kothai`／`khothai`／
+  `ngothai`／`chothai`／`nothai`／`mothai`、
+  `kokai-thai`／`thaikokai`、裸の `ko`／`kho`／`ngo`／
+  `cho`／`no`／`mo`、`thai`／`thailetterkokai`／
+  `letterkokai`／`thai-kokai`／`thai-ko-kai`、母音・
+  記号名 `saraaa`／`sara-aa`／`saraa`／`sarai`／
+  `sara-i`／`saraii`／`saraam`／`sara-am`／`maiek`／
+  `mai-ek`／`maitho`／`mai-tho`／`maitri`／
+  `maichattawa`／`thanthakhat`／`nikhahit`／`phinthu`／
+  `maihanakat`／`maitaikhu`／`sarae`／`sara-e`／
+  `saraae`／`sarao`／`sara-o`／`saraaimaimuan`／
+  `saraaimaimalai`／`lakkhangyao`／`yamakkan`、数字・
+  記号・通貨名 `zerothai`／`one-thai`／`onethai`／
+  `thaidigitone`／`digitone`／`baht`／`bahtthai`／
+  `thai-baht`／`paiyannoi`／`maiyamok`／`fongman`／
+  `angkhankhu`／`khomut`／`ru`／`lu`、`uni0E01`／
+  `uni0E02`／`u0E01`／`u0E02`／`uni0E19`／`uni0E21` は
+  警告なしで生成されても cmap に入りません。`baht` も
+  入らないのでバーツ記号は字面 `฿` でしか届きません。
+  バインドされるのは字面だけです（cmap は Format
+  4／12 とも）。post 名は `uni0E01` 等になりますが、
+  `glyph("uni0E01")` と字面 `ก` の両宣言は post 名
+  衝突で `TH050` です。死に名前 `kokai` は字面 `ก` の
+  隣で共存し、接尾辞付き字面 `ก.alt`／`ก.mark`／
+  `ม.alt` は入らず post 名 `_0E01.alt`／`_0E01.mark`／
+  `_0E21.alt` で、`ก.alt` は `ก` と共存します。同じ
+  字面の二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。子音 U+0E01〜U+0E2E の
+  46件、パイヤンノーイとサラ・ア／マイ・ハンアーカート／
+  サラ・アー／サラ・アム U+0E2F〜U+0E33 の5件、上下の
+  母音記号とピントゥ U+0E34〜U+0E3A の7件、バーツ記号
+  U+0E3F、前置母音とラックハンギャーオ／マイ・ヤモック
+  U+0E40〜U+0E46 の7件、マイ・タイクー・声調記号・
+  タントゥカート・ニッカヒット・ヤマッカン
+  U+0E47〜U+0E4E の8件、フォンマンと数字と
+  アンクハンカー／コームート U+0E4F〜U+0E5B の13件は
+  全て `uni0Exx` の post 名で入ります（未割り当ての
+  U+0E3B〜U+0E3E は含めていません）。結合記号に
+  送り幅0は自動では付きません。`ิ`／`ุ`／`่`／`์` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100になり、間隔母音 `า`／`เ` も1100に
+  なりますので、送り幅0は `metrics` に明示して
+  ください。語境界の U+200B（ZWSP）は字面だけが入り
+  （U+200C／U+200D も同様）、`zwsp`／`zwnj`／`zwj` は
+  入りません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、タイ `ก` 単独でどちらも0
+  （バーツ記号・タイ数字単独でも0／0）、`space` 単独で
+  範囲ビット 0x1 とコードページ0、ラテン `A` 単独で
+  0x1 とコードページ 0x20000001 です。範囲ビットは
+  `space` 由来で、タイのコードページビットは
+  立ちません。
+- **`metrics` 省略は非対称な `ม` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されますが、
+  `ม`（lsb／rsb 200／250）は1200から1150へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ค` で止まります。** `Baseline` は
+  `ก`／`ข`／`ง`／`จ`／`น`／`ม` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 300 止まりの `ข` でも右縦棒が y = 0 に
+  届くため可、中央が −500 まで下りる `น` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `ค` では `TH004` です。`CapHeight` は上端1750が
+  `head.yMax` になる `ก` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1600の
+  他は `TH004` です。それでも `OS/2` の `sCapHeight` は
+  0のままです。`XHeight` と `Descender` は7種全て
+  `TH004` です（`Descender` は −500 の `น` でも）。
+  `HorizontalBar.Middle` は `ข`／`น`／`ม` で受け付け
+  られ（`Contour[0].Extremes.Bottom` の代替可）、
+  `ก`／`ค` は `TH068`、`ง`／`จ` は `TH004` です（歯が
+  基部バーの上にあり上バーが分離している `จ` でも）。
+  `VerticalPair.Leftmost` は7種全てで受け付けられ、
+  `Contour[0].Extremes.Left` の代替にもなります。扱いを
+  揃えるなら全輪郭を `Extremes` の Left／Bottom／Top で
+  拘束してください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの上下記号・声調記号の配置と
+  重ね置き・前置母音の配置・サラ・アムの分解・
+  タントゥカートの無音化・子音結合の形成・ZWSP での
+  語境界・フォールバックと、ラスタライザでの描画は
+  未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

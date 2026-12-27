@@ -2757,6 +2757,37 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler148.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百四十七弾（2026-12-28）: beta2保守モード第20弾。
+  A 実使用検証（パーセプトロンAND学習・Noto Sans
+  Symbols2サイコロ・Noto Sans Georgian、診断表示改善、
+  新規51/51）、B 申し送り（TH001 brace深度長区間へ
+  省略述語を投入・照合5,902,788件＋62,600件で
+  不一致0・最小8.157→6.853ms。判断待ち8件は別判別
+  変形で実測し判断材料整理、新規72/72）、
+  C 例1件（devanagari-letters）と文書同期（新規111/111）、
+  D CLI・設定・輪郭JSONヒント拡充と結果不変の高速化
+  （参照件数1.556→1.419ms等、新規245/245）。
+  統合回帰567スイート（初回FAIL 1件は文面ピン追随・
+  再実行PASS）、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler149-draft.zip`
+  （詳細は `reports/compiler149.md`）。
+  GA・凍結・完了宣言ではない。
+
+- 第百四十八弾（2026-12-28）: beta2保守モード第21弾。
+  A 実使用検証（ハフマン符号化・Noto Sans Runic・
+  Noto Sans Armenian、診断表示改善、新規52/52）、
+  B 申し送り（TH001 consume正規表現の効率形を投入・
+  照合1,400万件超で不一致0・長いブロック最小
+  1.797→0.105ms。判断待ち8件は別判別変形で実測し
+  判断材料整理、新規64/64）、C 例1件（thai-letters）と
+  文書同期（新規118/118）、D CLI・設定・輪郭JSON
+  ヒント拡充と結果不変の高速化（名前提案
+  12.924→9.822ms等、新規392/392）。
+  統合回帰571スイート全exit 0、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler150-draft.zip`
+  （詳細は `reports/compiler150.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

@@ -307,9 +307,25 @@ _TOKEN_RE = re.compile(
 # this replaces blanking the whole source character by
 # character, which cost tens of ms on a large commented source
 # for the TH001 advance/width/kerning/case hints).
+# compiler150: the block-comment and string alternatives use
+# the run-based forms ``/\*[^*]*\*+(?:[^/*][^*]*\*+)*/`` and
+# ``"[^"\\]*(?:\\.[^"\\]*)*"`` instead of ``/\*.*?\*/`` and
+# ``"(?:[^"\\]|\\.)*"``.  Each matches exactly the same
+# tokens (a block comment up to its first ``*/``; a string
+# whose escapes consume the following character), so the
+# match end is unchanged for every input, start and endpos
+# (checked exhaustively and on random soup in
+# test_compiler150_handoff_b.py); the run-based forms scan
+# long block comments / strings in C-speed runs instead of
+# character by character.  Star-dense block comments are
+# somewhat slower than the old form; that trade-off and the
+# measurements are recorded in reports/compiler150-b.md.
+# The other token regexes (_TOKEN_RE, _PARTITION_RE,
+# _BRACE_SCAN_RE) keep the old forms: rewriting them would
+# widen the equivalence surface beyond this change.
 _CONSUME_RE = re.compile(
-    r"(?:[^/\"]+|//[^\n]*\n|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\""
-    r"|/(?![/*]))*", re.DOTALL)
+    r"(?:[^/\"]+|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
+    r"|\"[^\"\\]*(?:\\.[^\"\\]*)*\"|/(?![/*]))*", re.DOTALL)
 _WS_RUN_RE = re.compile(r"\s+")
 _BOUNDARY_RE = re.compile(r"\b")
 _WHEN_HEAD_RE = re.compile(r"\bwhen\s*\(")
@@ -1716,6 +1732,58 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Runic / Armenian / Glagolitic letter selectors
+        # (compiler150 real-use: Modify Noto Sans Runic
+        # fehu/v/uruz/yr, Modify Noto Sans Armenian
+        # small ayb/ben).  All fell through to the raw_pt
+        # generic hint; a rune's stave and branches and an
+        # Armenian/Glagolitic letter are plain contours.
+        # Generic part names (Staff/Branch/...) are gated
+        # on a runic glyph on the same line, like Face
+        # above.
+        m = re.search(r"\b(Fehu|Feoh|Uruz|Thurisaz|Ansuz"
+                      r"|Raidho|Kenaz|Rune|Staff|Stave"
+                      r"|Branch|Twig)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) not in ("Staff", "Stave",
+                                   "Branch", "Twig")
+                or any("\u16a0" <= c <= "\u16ff"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("ルーン文字は主幹（ステイヴ）も枝も輪郭の"
+                   "集まりです（文字ごとに輪郭数が変わり"
+                   "ます）。Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。主幹の"
+                   "太さなら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Ayb|Ben|Gim|Armenian|Azu|Buky"
+                      r"|Vede|Glagolitic)\b", text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("Azu", "Buky", "Vede",
+                        "Glagolitic"):
+                alt = ("グラゴル文字は文字名では選べず、"
+                       "字形は輪郭の集まりです（文字ごとに"
+                       "複数輪郭のことがあります）。"
+                       "Contour[i].Extremes.Left / .Bottom "
+                       "等（iは0始まりの輪郭番号、複数輪郭"
+                       "では各輪郭に両軸）。ステムの太さ"
+                       "なら VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            else:
+                alt = ("アルメニア文字は文字名では選べず、"
+                       "字形は輪郭の集まりです（文字ごとに"
+                       "複数輪郭のことがあります）。"
+                       "Contour[i].Extremes.Left / .Bottom "
+                       "等（iは0始まりの輪郭番号、複数輪郭"
+                       "では各輪郭に両軸）。ステムの太さ"
+                       "なら VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1798,7 +1866,10 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|solutions|solution|board"
                           r"|bias|weights|epoch|epochs|error"
                           r"|errors|loss|accuracy|output"
-                          r"|input|activation)"
+                          r"|input|activation"
+                          r"|left|right|children|child|leaf"
+                          r"|code|codes|depth|frequency|freq"
+                          r"|symbol)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1906,6 +1977,28 @@ def contextual_hint(code: str, line_text: str = "",
                             "別の tape の区画）、"
                             "エポック数・誤差数・損失は"
                             "数えた変数そのものです。")
+                # Huffman-tree fields from a coding scan
+                # (compiler150): node.left/right/depth were
+                # did-you-meaned to Left/Right/Width, the
+                # rest were bare TH059.  There is no tree/
+                # record type; a node is a tape index and
+                # weight/parent/children are elements of
+                # separate tapes.
+                if meth in ("left", "right", "children",
+                            "child", "leaf", "code", "codes",
+                            "depth", "frequency", "freq",
+                            "symbol"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（木・符号表・構造体型は"
+                            "無く、要素はスカラだけです）。"
+                            "節点は tape の添字そのもので、"
+                            "重み・親・左右の子は別の tape の"
+                            f"要素（例: weight[{name}] / "
+                            f"parent[{name}] / left[{name}] / "
+                            f"right[{name}]）、深さ・符号長は"
+                            "親を辿って数えた変数、符号は"
+                            "その経路の左右を 0/1 で tape の"
+                            "区画へ置いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2488,6 +2581,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "tape<int, 3> w; として w[0] / w[1] が"
                     "重み、w[2] がバイアス。学習は while "
                     "ループで誤差のある行だけ更新します）。")
+        # Huffman / tree declarations from a coding scan
+        # (compiler150): huffman h; / tree t; / node n; /
+        # heap h; / codebook c; were bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(huffman|Huffman"
+                      r"|tree|Tree|node|Node|heap|Heap"
+                      r"|codebook|frequency|leaf)"
+                      r"(?:\s*<|\s+[A-Za-z_]\w*)", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "木・ヒープ・符号表型自体が無く、節点は"
+                    " tape の添字、重み・親・左右の子は"
+                    "別々の tape の要素で持ちます（例: "
+                    "tape<int, 11> weight; tape<int, 11> "
+                    "parent; として weight[node] が頻度、"
+                    "parent[node] が親。最小2つの選択は"
+                    "走査ループで書きます）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3387,6 +3496,33 @@ def contextual_hint(code: str, line_text: str = "",
                     "ください（例: var s: int = w[0] * x1 "
                     "+ w[1] * x2 + w[2]; var p: int = 0; "
                     "if (s > 0) { p = 1; }）。")
+        # Huffman-coding builtins assumed while writing a
+        # merge loop (compiler150): all bare TH057.  There
+        # is no tree/heap type, so construction is a scan
+        # for the two smallest active nodes and encoding
+        # is the parent chain read as 0/1.
+        if word in ("huffman", "build_tree", "merge",
+                    "prefix_code"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "木の構築は while ループで書いて"
+                    "ください（有効な節点を走査して最小"
+                    "2つを選び、新しい節点の重み・親・"
+                    "左右の子を tape の要素へ書いて"
+                    "併合を繰り返します）。")
+        if word in ("encode", "decode", "compress",
+                    "decompress"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "符号化は葉から親を辿る経路の左右を"
+                    " 0/1 として tape の区画へ置き、復号は"
+                    "ビットを読みながら左右の子の添字を"
+                    "辿って書いてください（符号長は"
+                    "辿った段数そのものです）。")
+        if word in ("frequency", "code_length"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "頻度は重み tape の要素そのもの、"
+                    "符号長は葉から根まで親を辿って数えた"
+                    "段数です（走査ループで数えて"
+                    "ください）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3472,6 +3608,14 @@ def contextual_hint(code: str, line_text: str = "",
                     "tape<int, 3> w; として w[2] が"
                     "バイアス、学習データは tape の区画へ"
                     "平坦化）。")
+        if w in ("tree", "Tree", "node", "Node", "heap",
+                 "Heap", "codebook", "frequency",
+                 "huffman", "Huffman", "leaf"):
+            return (f"`{w}` 型はありません。節点は tape の"
+                    "添字、重み・親・左右の子は別々の "
+                    "tape の要素で持ちます（例: "
+                    "tape<int, 11> weight; として "
+                    "weight[node] が頻度）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -4083,7 +4227,32 @@ def contextual_hint(code: str, line_text: str = "",
                      "kani": ("კ", "uni10D9"),
                      "georgian-ani": ("ა", "uni10D0"),
                      "mkhedruli-ani": ("ა", "uni10D0"),
-                     "georgian-a": ("ა", "uni10D0")}
+                     "georgian-a": ("ა", "uni10D0"),
+                     # Runic / Armenian / Glagolitic letter
+                     # guesses (compiler150).  uni16A0 etc.
+                     # resolve as post names in Noto Sans
+                     # Runic, uni0531/uni0561 etc. in Noto
+                     # Sans Armenian, uni2C00 etc. in Noto
+                     # Sans Glagolitic.
+                     "fehu": ("ᚠ", "uni16A0"),
+                     "feoh": ("ᚠ", "uni16A0"),
+                     "uruz": ("ᚢ", "uni16A2"),
+                     "thurisaz": ("ᚦ", "uni16A6"),
+                     "ansuz": ("ᚨ", "uni16A8"),
+                     "rune-fehu": ("ᚠ", "uni16A0"),
+                     "runic-fehu": ("ᚠ", "uni16A0"),
+                     "ayb": ("Ա", "uni0531"),
+                     "ben": ("Բ", "uni0532"),
+                     "gim": ("Գ", "uni0533"),
+                     "small-ayb": ("ա", "uni0561"),
+                     "small-ben": ("բ", "uni0562"),
+                     "small-gim": ("գ", "uni0563"),
+                     "armenian-ayb": ("Ա", "uni0531"),
+                     "armenian-small-ayb": ("ա", "uni0561"),
+                     "azu": ("Ⰰ", "uni2C00"),
+                     "buky": ("Ⰱ", "uni2C01"),
+                     "vede": ("Ⰲ", "uni2C02"),
+                     "glagolitic-azu": ("Ⰰ", "uni2C00")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

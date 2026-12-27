@@ -62,4 +62,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-arabic.json` | `arabic-letters.tsharp` 用の輪郭 JSON（アラビア7種／`space`） |
 | `devanagari-letters.tsharp` | デーヴァナーガリー文字: 半形・結合字は GSUB なしでは作られず、`kadeva`／`ka-deva`／`ka.half` は入らない名前の罠 |
 | `outline-devanagari.json` | `devanagari-letters.tsharp` 用の輪郭 JSON（デーヴァナーガリー7種／`space`） |
+| `thai-letters.tsharp` | タイ文字: 上下の母音記号・声調記号の配置は GPOS なしでは行われず、`kokai`／`ko-kai`／`baht` は入らない名前の罠 |
+| `outline-thai.json` | `thai-letters.tsharp` 用の輪郭 JSON（タイ7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

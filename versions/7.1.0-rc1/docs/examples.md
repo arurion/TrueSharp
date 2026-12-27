@@ -70,6 +70,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-arabic.json`](../examples/outline-arabic.json) | 輪郭 JSON | `arabic-letters.tsharp` の実演輪郭（アラビア7種／`space`） |
 | [`../examples/devanagari-letters.tsharp`](../examples/devanagari-letters.tsharp) | Standalone ソース | デーヴァナーガリー文字の字面バインド（半形・結合字は GSUB なしでは作られず、マトラに送り幅0は自動で付かない） |
 | [`../examples/outline-devanagari.json`](../examples/outline-devanagari.json) | 輪郭 JSON | `devanagari-letters.tsharp` の実演輪郭（デーヴァナーガリー7種／`space`） |
+| [`../examples/thai-letters.tsharp`](../examples/thai-letters.tsharp) | Standalone ソース | タイ文字の字面バインド（上下記号・声調記号の配置は GPOS なしでは行われず、結合記号に送り幅0は自動で付かない） |
+| [`../examples/outline-thai.json`](../examples/outline-thai.json) | 輪郭 JSON | `thai-letters.tsharp` の実演輪郭（タイ7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1790,6 +1792,162 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 配置・イー・マトラの並べ替え・ヌクタ合成・頭線の
 接続・フォールバックと、ラスタライザでの描画は
 未検証です。
+
+## thai-letters.tsharp と outline-thai.json
+
+```sh
+python3 truesharp.py examples/thai-letters.tsharp \
+  --outline-json examples/outline-thai.json \
+  -o thai-letters.ttf
+```
+
+タイ文字 `ก`／`ข`／`ค`／`ง`／`จ`／`น`／`ม`（字面名）の
+例です。輪郭は実演用多角形です。`ก` はカウンター付きの
+胴が2本の脚で立ち上端1750、`ข` は細いカウンターと
+ベースラインまで届く右縦棒（左部は y = 300 止まり）で
+上端1600、`ค` は下端350で吊り下がり、`ง` は上バー・
+右縦棒・下バー、`จ` は基部バーの上の歯（y = 0〜720）と
+分離した上バー（y = 1380〜1600）、`น` は3本の縦棒で
+中央だけ y = −500 まで下り両側は y = 0 で終わり、`ม` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`ม` は幅750に対し lsb／rsb 200／250 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **上下記号・声調記号の配置は行われません。** 7文字は
+  それぞれ U+0E01／U+0E02／U+0E04／U+0E07／U+0E08／
+  U+0E19／U+0E21 へバインドされるだけで、出力に GSUB／
+  GPOS／GDEF テーブルはないため（実測）、上下の母音記号や
+  声調記号の基字への配置・記号の重ね置き・子音結合の
+  置換・タントゥカートによる無音化・サラ・アムの分解／
+  合成はこのフォントでは行われません。文字列をそのまま
+  グリフ名に書いても入らず、`กา`／`กิ`／`กี`／`กุ`、
+  前置母音の `เก`／`แก`／`โก`／`ไก`（母音記号を子音の
+  前に書く綴り）、`กำ` とその分解形 `กํา`
+  （`ก`＋ニッカヒット＋サラ・アー）、`ก่`／`ก๊`／
+  `ก์`（タントゥカート）／`กฺ`（ピントゥ）は post 名
+  `_0E01_0E32`／`_0E01_0E34` 等／`_0E40_0E01` 等／
+  `_0E01_0E33`／`_0E01_0E4D_0E32`／`_0E01_0E48`／
+  `_0E01_0E4A`／`_0E01_0E4C`／`_0E01_0E3A` の死に
+  グリフです（実測）。子音結合 `กร`／`กว`／`กล`／
+  `ทร`／`อย`／`รร`／`กระ` も同様です。部品は別々に
+  入ります。`กา` を `ก` と `า`、`เก` を `เ` と `ก`、
+  `กำ` を `ก` と `ำ`、`กํา` を `ก` と `ํ` と `า` の隣に
+  宣言すると文字列名は死んだまま共存し、部品がそれぞれの
+  コードポイントへ入ります（実測）。
+- **入る転写名がありません。** `ko-thai`／`kho-thai`／
+  `ngo-thai`／`cho-thai`／`no-thai`／`mo-thai`、
+  `ko-kai`／`kho-khai`／`kho-khwai`／`ngo-ngu`／
+  `cho-chan`／`no-nu`／`mo-ma`、`koKai`／`khoKhai`／
+  `khoKhwai`／`ngoNgu`／`choChan`／`noNu`／`moMa`、
+  連結形 `kokai`／`khokhai`／`khokhwai`／`ngongu`／
+  `chochan`／`nonu`／`moma`、`kothai`／`khothai`／
+  `ngothai`／`chothai`／`nothai`／`mothai`、
+  `kokai-thai`／`thaikokai`、裸の `ko`／`kho`／`ngo`／
+  `cho`／`no`／`mo`、`thai`／`thailetterkokai`／
+  `letterkokai`／`thai-kokai`／`thai-ko-kai`、母音・
+  記号名 `saraaa`／`sara-aa`／`saraa`／`sarai`／
+  `sara-i`／`saraii`／`saraam`／`sara-am`／`maiek`／
+  `mai-ek`／`maitho`／`mai-tho`／`maitri`／
+  `maichattawa`／`thanthakhat`／`nikhahit`／`phinthu`／
+  `maihanakat`／`maitaikhu`／`sarae`／`sara-e`／
+  `saraae`／`sarao`／`sara-o`／`saraaimaimuan`／
+  `saraaimaimalai`／`lakkhangyao`／`yamakkan`、数字・
+  記号・通貨名 `zerothai`／`one-thai`／`onethai`／
+  `thaidigitone`／`digitone`／`baht`／`bahtthai`／
+  `thai-baht`／`paiyannoi`／`maiyamok`／`fongman`／
+  `angkhankhu`／`khomut`／`ru`／`lu`、`uni0E01`／
+  `uni0E02`／`u0E01`／`u0E02`／`uni0E19`／`uni0E21` は
+  全て cmap に入らない死にグリフです（実測）。`baht` も
+  入らないので、バーツ記号は字面 `฿` でしか届きません。
+  入るのは字面だけで、post 名は `uni0E01`／`uni0E02`／
+  `uni0E04`／`uni0E07`／`uni0E08`／`uni0E19`／`uni0E21`
+  になります（読み戻し実測）。つまり `uni0E01` は字面
+  `ก` の行き先であって宣言して届く名前ではなく、
+  `glyph("uni0E01")` と字面 `ก` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `kokai` は字面
+  `ก` の隣に警告なしで共存します（実測）。接尾辞付き
+  字面 `ก.alt`／`ก.mark`／`ม.alt` も入らず post 名は
+  `_0E01.alt`／`_0E01.mark`／`_0E21.alt` で、`ก.alt` は
+  `ก` と共存します（実測）。同じ字面の二重宣言は
+  `TH050` です（実測）。
+- ブロックの残りも字面で入ります。子音 U+0E01〜U+0E2E の
+  46件、パイヤンノーイとサラ・ア／マイ・ハンアーカート／
+  サラ・アー／サラ・アム U+0E2F〜U+0E33 の5件、上下の
+  母音記号とピントゥ U+0E34〜U+0E3A の7件、バーツ記号
+  U+0E3F、前置母音とラックハンギャーオ／マイ・ヤモック
+  U+0E40〜U+0E46 の7件、マイ・タイクー・声調記号・
+  タントゥカート・ニッカヒット・ヤマッカン
+  U+0E47〜U+0E4E の8件、フォンマンと数字と
+  アンクハンカー／コームート U+0E4F〜U+0E5B の13件は
+  全て `uni0Exx` の post 名で入ります（実測。未割り当ての
+  U+0E3B〜U+0E3E は含めていません）。結合記号に送り幅0は
+  コードポイントから自動では付きません。`ิ`／`ุ`／
+  `่`／`์` を `metrics` なしで幅800・lsb 150 の輪郭で
+  宣言すると全て送り幅1100になり、間隔母音 `า`／`เ` も
+  同じく1100です（実測）ので、送り幅0は `metrics` に
+  明示してください。タイ語は単語間に空白を置かないため
+  語境界の制御が効きます。U+200B（ZWSP）は字面で宣言
+  すれば入り、U+200C／U+200D も同様ですが、`zwsp`／
+  `zwnj`／`zwj` は入りません（実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測ではタイ `ก`
+  単独でどちらも0（バーツ記号・タイ数字単独でも0／0）、
+  `space` 単独で範囲ビット 0x1 とコードページ0、ラテン
+  `A` 単独で 0x1 とコードページ 0x20000001 です（実測）。
+  範囲ビットは `space` 由来で、タイのコードページ
+  ビットは立ちません。
+- **`metrics` 省略は非対称な `ม` だけずれます。** 全て
+  省略しても警告なしで生成され、他の送り幅は再現され
+  ますが、`ม` は rsb 250 が lsb 200 の鏡像でないため
+  1200から1150へ落ちます（実測）。`ม` の送り幅4096は
+  `TH202`、700は `TH201`＋`TH202` でどちらも生成され
+  ます（実測）。
+- アンカーは文字体系でなく形に合わせます。`Baseline`
+  は `ก`／`ข`／`ง`／`จ`／`น`／`ม` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 300 止まりの `ข` でも右縦棒が y = 0 に
+  届くため可、中央が −500 まで下りる `น` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `ค` では `TH004` です（実測）。`CapHeight` は上端
+  1750が `head.yMax` になる `ก` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端が1600の
+  他は `TH004`、それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −500（`head.yMin`）の `น` を含む
+  7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `ข`／`น`／`ม` で受け付け
+  られ（`Contour[0].Extremes.Bottom` の代替可）、
+  `ก`／`ค` は `TH068`、`ง`／`จ` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離している
+  `จ` でも `TH004` です。`VerticalPair.Leftmost` は
+  7種全てで受け付けられ、7種全てで
+  `Contour[0].Extremes.Left` の代替になります（実測）。
+  例では扱いを揃えるため全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0E01', 'uni0E02', 'uni0E04', 'uni0E07', 'uni0E08', 'uni0E19', 'uni0E21', 'space']`、
+cmap は Format 4／12 とも U+0020／U+0E01／U+0E02／
+U+0E04／U+0E07／U+0E08／U+0E19／U+0E21 の8件、外接
+矩形は `ก` (200, 0, 1000, 1750)、`ข` (200, 0, 1000,
+1600)、`ค` (200, 350, 1000, 1600)、`ง` (200, 0, 1000,
+1600)、`จ` (200, 0, 1000, 1600)、`น` (200, −500,
+1000, 1600)、`ม` (200, 0, 950, 1600)、命令長は
+グリフ順に26／26／14／14／26／14／14バイト、`hmtx`
+は7文字とも (1200, 200)、`space` (512, 0) です。
+`head` 矩形は (100, −500, 1000, 1750)（xMin は
+`.notdef`、yMin は `น`、xMax は幅1000の文字、yMax は
+`ก` 由来）、`hhea` の ascent／descent 1750／−500、
+`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1750／−500、
+`usWinAscent`／`usWinDescent` 1750／500で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1568バイト）です。
+実シェーパでの上下記号・声調記号の配置と重ね置き・
+前置母音の配置・サラ・アムの分解・タントゥカートの
+無音化・子音結合の形成・ZWSP での語境界・
+フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 
