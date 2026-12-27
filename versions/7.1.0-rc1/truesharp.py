@@ -56,9 +56,31 @@ import cli_config  # noqa: E402
 import diag_catalog  # noqa: E402
 
 
-def _catalog() -> diag_catalog.Catalog:
-    return diag_catalog.Catalog(
-        ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md")
+class _LazyCatalog:
+    """Diagnostic catalog loaded on first use (compiler134).
+
+    Building the catalog reads and regex-scans the ~1 MB spec
+    to extract the section 7.1 messages (measured ~9 ms),
+    but a successful compile and most usage/IO errors never
+    describe a diagnostic: in a warm process that scan was
+    most of a missing-source error's ~10 ms and over half of
+    a hello --check's ~16 ms.  Deferring it to the first
+    describe() changes no output -- the same Catalog is built
+    then -- and successful/usage-error runs never pay it.
+    """
+
+    def __init__(self):
+        self._catalog = None
+
+    def describe(self, code: str) -> dict:
+        if self._catalog is None:
+            self._catalog = diag_catalog.Catalog(
+                ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md")
+        return self._catalog.describe(code)
+
+
+def _catalog() -> _LazyCatalog:
+    return _LazyCatalog()
 
 
 def _glyphs_snippet(gids) -> str:
@@ -598,11 +620,20 @@ def _band_diagnostic_fallback(src: str, msg: str, profile: str,
     declared glyphs for Baseline/CapHeight uses (direct or
     one-step alias), re-derives the band for each through
     _band_diagnostic itself (which stays silent unless that
-    band is actually empty), and attaches the note only when
-    exactly one (selector, glyph) candidate remains -- a
-    selector named in msg, or the glyph containing pos when
-    pos is known, narrows the scan first.  Ambiguous or
-    band-nonempty cases stay silent, as before.
+    band is actually empty) -- a selector named in msg, or
+    the glyph containing pos when pos is known, narrows the
+    scan first.  Exactly one (selector, glyph) candidate
+    keeps the established single-measurement note and JSON
+    shape.  Several candidates (compiler133 handoff) are
+    listed as candidates, each with its own measurement,
+    explicitly without claiming which one raised the
+    diagnostic: that is the measured information the
+    positionless diagnostic lacked, and labelling it as a
+    candidate list avoids the misattribution that kept
+    compiler133 silent here.  The text list is capped at
+    ten entries; the JSON form carries every candidate
+    under selector_band.candidates with ambiguous=true.
+    Band-nonempty cases stay silent, as before.
     """
     try:
         glyphs = _parse_glyphs(src)
@@ -612,7 +643,16 @@ def _band_diagnostic_fallback(src: str, msg: str, profile: str,
                  if name in (msg or "")]
         at = _glyph_at(glyphs, pos)
         found = {}
-        for name, body, _decl in glyphs:
+        # compiler134 (performance, result unchanged): each
+        # _band_diagnostic call re-parses the source and (for
+        # Modify) re-opens the input font, so twenty
+        # Baseline uses in one glyph cost twenty identical
+        # derivations (measured ~510 ms for one glyph against
+        # DejaVu Sans).  A (declaration, selector) pair always
+        # derives the same band, so derive it once and reuse
+        # it for every repeated use in that declaration.
+        seen = set()
+        for decl_index, (name, body, _decl) in enumerate(glyphs):
             if at is not None and name != at[0]:
                 continue
             texts = [t.text for t in body]
@@ -621,6 +661,8 @@ def _band_diagnostic_fallback(src: str, msg: str, profile: str,
                 if texts[i] == "val" and texts[i + 2] == "=" and \
                         texts[i + 3] in ("Baseline", "CapHeight"):
                     aliases[texts[i + 1]] = texts[i + 3]
+            used_heads = {texts[j] for j in range(len(texts) - 1)
+                          if texts[j + 1] == "."}
             for i, tok in enumerate(body):
                 selector = None
                 if tok.text in ("Baseline", "CapHeight"):
@@ -631,23 +673,41 @@ def _band_diagnostic_fallback(src: str, msg: str, profile: str,
                         selector = tok.text
                     elif i >= 2 and texts[i - 1] == "=" and \
                             texts[i - 2] in aliases and \
-                            any(texts[j] == texts[i - 2] and
-                                j + 1 < len(texts) and
-                                texts[j + 1] == "."
-                                for j in range(len(texts))):
+                            texts[i - 2] in used_heads:
                         selector = tok.text
                 if selector is None or \
                         (named and selector not in named):
                     continue
+                if (decl_index, selector) in seen:
+                    continue
+                seen.add((decl_index, selector))
                 band = _band_diagnostic(
                     src, tok.pos, profile, outline_contours,
                     input_font, selector_band_arg)
                 if band is not None:
                     found[(band[1]["selector"],
                            band[1]["glyph"])] = band
+        if not found:
+            return None
         if len(found) == 1:
             return next(iter(found.values()))
-        return None
+        candidates = list(found.values())
+        lines = [
+            f"診断位置だけでは対象を1件に特定できないため、"
+            f"帯域外候補{len(candidates)}件の実測を並べます"
+            "（どの候補が原因かの断定ではありません）:"]
+        lines.extend(f"    - {text}"
+                     for text, _info in candidates[:10])
+        if len(candidates) > 10:
+            lines.append(
+                f"    - 他{len(candidates) - 10}件"
+                "（全件は JSON diagnostics[].selector_band."
+                "candidates）")
+        return "\n".join(lines), {
+            "ambiguous": True,
+            "candidate_count": len(candidates),
+            "candidates": [info for _text, info in candidates],
+        }
     except Exception:
         return None
 
@@ -718,6 +778,91 @@ def _output_warning(out_path) -> str | None:
             f"{implied}; the file is a TrueType "
             f"font under {article} {suffix} name (rename to .ttf "
             f"unless the {suffix} name is intentional)")
+
+
+def _inert_cli_flag_warnings(cli_flags: dict, profile: str,
+                             components: dict,
+                             effective_mode: str,
+                             list_references: bool) -> list[str]:
+    """Warnings for CLI options that cannot take effect.
+
+    compiler133 warned about inert [modify] *config* settings
+    under an explicit standalone profile, but the same
+    Modify-only options given as CLI flags (--mode,
+    --selector-band, --stab-host-time,
+    --allow-checksum-mismatch, --auto-remove-referencing-
+    glyphs, including their --no-... / 'none' forms) were
+    silently dropped whenever the effective profile was
+    Standalone -- explicit or auto (compiler133 handoff).
+    A CLI flag is per-run intent, unlike a shared config
+    file, so it warns under auto too; config-sourced values
+    keep the compiler133 rule and are not re-warned here
+    (``cli_flags`` is the pre-merge snapshot, where None
+    means "not given on the CLI"; False is the explicit
+    --no-... / --selector-band none form).  --input-font and
+    --list-references under Standalone, and the outline
+    options under Modify, are already usage errors and need
+    no warning.  One Modify-side case is the same class:
+    --auto-remove-referencing-glyphs only removes anything
+    when glyph instructions are replaced and the run is not
+    a --list-references listing (which deliberately never
+    removes), so giving it under keep-append/keep or with
+    --list-references warns instead of silently doing
+    nothing.  Warnings never change acceptance, exit codes,
+    or generated bytes.
+    """
+    if profile == "standalone":
+        named = []
+        if cli_flags.get("mode") is not None:
+            named.append("--mode")
+        allow = cli_flags.get("allow_checksum_mismatch")
+        if allow is not None:
+            named.append("--allow-checksum-mismatch" if allow
+                         else "--no-allow-checksum-mismatch")
+        if cli_flags.get("selector_band") is not None:
+            named.append("--selector-band")
+        if cli_flags.get("stab_host_time") is not None:
+            named.append("--stab-host-time")
+        auto_remove = cli_flags.get(
+            "auto_remove_referencing_glyphs")
+        if auto_remove is not None:
+            named.append(
+                "--auto-remove-referencing-glyphs" if auto_remove
+                else "--no-auto-remove-referencing-glyphs")
+        if not named:
+            return []
+        warning = (
+            f"CLI option(s) {', '.join(named)} have no effect "
+            "under the standalone profile (Modify-only; no "
+            "input font is read")
+        if "--selector-band" in named:
+            warning += (" and the Standalone selector band is "
+                        "fixed at 20 funits")
+        warning += ("). Give --input-font to run Modify, or "
+                    "drop the option(s) if Standalone is "
+                    "intended")
+        return [warning]
+    if profile == "modify" and \
+            cli_flags.get("auto_remove_referencing_glyphs"):
+        glyph_instr = (components or {}).get(
+            "glyph_instr", effective_mode)
+        reasons = []
+        if glyph_instr != "replace":
+            reasons.append(
+                f"glyph instructions are {glyph_instr}, "
+                "not replace")
+        if list_references:
+            reasons.append(
+                "--list-references only lists references and "
+                "never removes them")
+        if reasons:
+            return [
+                "CLI option --auto-remove-referencing-glyphs "
+                "has no effect in this run ("
+                + "; ".join(reasons)
+                + "); no referencing glyph instructions will "
+                "be removed automatically"]
+    return []
 
 
 def _explain(catalog, code: str, line_text: str = "",
@@ -829,10 +974,16 @@ def _caret_line(text: str, col: int) -> str:
 
 
 def _format_diag(src_name: str, src: str, d, catalog,
-                 band_text: str = "", note_text: str = "") -> str:
+                 band_text: str = "", note_text: str = "",
+                 position=None) -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
     label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
-    line, col, text = _line_col(src, getattr(d, "pos", 0) or 0)
+    # position: a caller-computed _line_col result for d.pos.
+    # _line_col encodes/decodes/splits the whole source, and
+    # the standalone loop used to pay it three times per
+    # diagnostic (twice itself, once here) (compiler134).
+    line, col, text = position if position is not None else \
+        _line_col(src, getattr(d, "pos", 0) or 0)
     out = [f"{src_name}:{line}:{col}: {sev}: {label} [{d.phase}]"]
     if text.strip():
         out.append(f"  {text.rstrip()}")
@@ -867,6 +1018,56 @@ def _source_diag_pos(exc, code: str, msg: str) -> int | None:
     if m and m.group(1) == code:
         return int(m.group(2))
     return None
+
+
+def _similar_path_hint(path_text: str) -> str:
+    """' (did you mean ...?)' for a mistyped file name, else ''.
+
+    A one-character typo in a source / input-font / outline /
+    config path used to end at a bare "not found" even when
+    the intended file sits in the same directory
+    (examples/hello.tshrp, DejaVuSans.tff) (compiler134).
+    Only a close name in the same directory is suggested
+    (cutoff 0.8, so a merely same-extension name is not);
+    an existing path, an unreadable directory, and an
+    unrelated name keep the existing message byte-for-byte.
+    This runs on error paths only.
+    """
+    try:
+        path = Path(path_text)
+        name = path.name
+        if not name:
+            return ""
+        parent = path.parent
+        entries = os.listdir(parent if str(parent) else ".")
+        if name in entries or len(entries) > 50000:
+            return ""
+        import difflib
+        close = difflib.get_close_matches(name, entries, n=1,
+                                          cutoff=0.8)
+        if not close:
+            return ""
+        suggested = str(parent / close[0]) \
+            if str(parent) not in ("", ".") else close[0]
+        return f" (did you mean {suggested!r}?)"
+    except Exception:
+        return ""
+
+
+def _not_found_message(kind: str, path_text: str) -> str:
+    """Not-found vs not-a-file wording for an input path.
+
+    A directory (or FIFO/device/dangling link) given where a
+    file is required is not "not found"; saying so sent users
+    looking for a missing file that was in front of them.
+    A genuinely missing path keeps the established
+    "<kind> not found: <path>" wording, plus a similar-name
+    suggestion when one is close (see _similar_path_hint).
+    """
+    if os.path.lexists(path_text):
+        return f"{kind} is not a file: {path_text}"
+    return (f"{kind} not found: {path_text}"
+            + _similar_path_hint(path_text))
 
 
 def _output_rejection(path: Path) -> str | None:
@@ -1177,6 +1378,57 @@ class _Parser(argparse.ArgumentParser):
                                               n=1, cutoff=0.7)
             if close and close[0] != m.group(1):
                 message += f" (did you mean {close[0]}?)"
+        else:
+            # A mistyped enum value (--profile standalon,
+            # --mode keep_append, --format JSON) got the same
+            # bare listing as an unrelated value, although
+            # the config side has named the intended value
+            # since compiler131 (compiler134).  Suggest only
+            # a recognizable near miss -- case/underscore
+            # spelling, a unique prefix, or a close typo --
+            # so unrelated values (bogus, yaml) keep the
+            # stock message byte-for-byte.
+            m = re.search(
+                r"invalid choice: '([^']*)' \(choose from (.+)\)$",
+                message)
+            if m:
+                import difflib
+                value = m.group(1)
+                choices = re.findall(r"'([^']*)'", m.group(2))
+                norm = value.strip().lower().replace("_", "-")
+                suggestion = None
+                for choice in choices:
+                    if norm and norm == choice.lower() \
+                            .replace("_", "-"):
+                        suggestion = choice
+                        break
+                if suggestion is None and len(norm) >= 3:
+                    prefix = [c for c in choices
+                              if c.startswith(norm)]
+                    if len(prefix) == 1:
+                        suggestion = prefix[0]
+                if suggestion is None:
+                    close = difflib.get_close_matches(
+                        value, choices, n=1, cutoff=0.7)
+                    suggestion = close[0] if close else None
+                if suggestion is not None and suggestion != value:
+                    message += f" (did you mean '{suggestion}'?)"
+            else:
+                # A case-flipped short option (-Q for -q,
+                # -O for -o) likewise names its fix.
+                m = re.search(
+                    r"unrecognized arguments: (-[A-Za-z])"
+                    r"(?:\s|$)", message)
+                if m:
+                    known = [opt for action in self._actions
+                             for opt in action.option_strings
+                             if len(opt) == 2
+                             and opt.startswith("-")]
+                    flipped = [opt for opt in known
+                               if opt.lower() == m.group(1).lower()
+                               and opt != m.group(1)]
+                    if len(flipped) == 1:
+                        message += f" (did you mean {flipped[0]}?)"
         json_errors, config = _parse_error_shape(self._argv, self)
         if json_errors:
             print(json.dumps(
@@ -1322,7 +1574,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.config:
             cfg_path = Path(args.config)
             if not cfg_path.is_file():
-                return usage_error(f"config file not found: {args.config}")
+                return usage_error(
+                    _not_found_message("config file",
+                                       args.config))
         else:
             # A start that cannot be resolved (deleted cwd,
             # symlink loop in the source path) discovers
@@ -1360,6 +1614,15 @@ def main(argv: list[str] | None = None) -> int:
     explicit_standalone = args.profile == "standalone" or (
         args.profile is None
         and cfg["top"].get("profile") == "standalone")
+    # Pre-merge snapshot of the Modify-only CLI flags (None =
+    # not given on the CLI), for the inert-option warning
+    # below; merge() fills these from config/defaults, after
+    # which CLI-given and config-sourced values are
+    # indistinguishable (compiler134).
+    cli_modify_flags = {
+        key: getattr(args, key) for key in (
+            "mode", "allow_checksum_mismatch", "selector_band",
+            "stab_host_time", "auto_remove_referencing_glyphs")}
     profile, components, config_glyphs = cli_config.merge(args, cfg, cli_format)
     if args.selector_band is False:  # --selector-band none
         args.selector_band = None
@@ -1377,7 +1640,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             src = src_path.read_text(encoding="utf-8")
         except OSError as e:
-            return usage_error(f"cannot read source: {e}")
+            hint = "" if os.path.lexists(args.source) else \
+                _similar_path_hint(args.source)
+            return usage_error(f"cannot read source: {e}{hint}")
         except UnicodeDecodeError as e:
             return usage_error(f"source is not valid UTF-8: {e}")
 
@@ -1391,13 +1656,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_references and profile != "modify":
         return usage_error("--list-references requires the modify "
                            "profile (--input-font FONT)")
-    # Config settings that cannot take effect under the
-    # effective profile (compiler133): warn, never reject.
-    # JSON carries them as summary["warnings"]; text prints
-    # them on stderr (not suppressed by --quiet, like the
+    # Config settings (compiler133) and CLI options
+    # (compiler134) that cannot take effect under the
+    # effective profile: warn, never reject.  JSON carries
+    # them as summary["warnings"]; text prints them on
+    # stderr (not suppressed by --quiet, like the
     # output-extension warning).  Normal runs gain neither.
     cli_warnings = cli_config.inert_config_warnings(
         cfg, profile, explicit_standalone)
+    cli_warnings += _inert_cli_flag_warnings(
+        cli_modify_flags, profile, components, args.mode,
+        args.list_references)
     if cli_warnings:
         summary["warnings"] = list(cli_warnings)
         if args.format == "text":
@@ -1421,7 +1690,8 @@ def main(argv: list[str] | None = None) -> int:
                            "the standalone profile (Modify outlines "
                            "come from --input-font)")
     if outline_path and not Path(outline_path).is_file():
-        return usage_error(f"outline input not found: {outline_path}")
+        return usage_error(
+            _not_found_message("outline input", outline_path))
 
     out_path: Path | None = None
     if not args.check and not args.list_references:
@@ -1438,6 +1708,11 @@ def main(argv: list[str] | None = None) -> int:
                 resolved_out == Path(args.source).resolve()
             same_outline = bool(outline_path) and \
                 resolved_out == Path(outline_path).resolve()
+            # The config file that shaped this run is an input
+            # too: -o truesharp.toml used to silently replace
+            # it with font bytes (compiler134).
+            same_config = cfg_path is not None and \
+                resolved_out == cfg_path.resolve()
         except (OSError, RuntimeError, ValueError) as e:
             # Symlink loop (or embedded NUL from a config path
             # that predates validation) in the output/input
@@ -1453,6 +1728,10 @@ def main(argv: list[str] | None = None) -> int:
         if same_outline:
             return usage_error("output must differ from the outline "
                                "input (outline input is never "
+                               "overwritten)")
+        if same_config:
+            return usage_error("output must differ from the config "
+                               "file (config file is never "
                                "overwritten)")
         # Existing directory / special file as output: usage/IO
         # error before compiling (exit 2, not internal error 3).
@@ -1481,8 +1760,12 @@ def main(argv: list[str] | None = None) -> int:
             result = compile_entry(src, profile="standalone",
                                    contours=contours)
             for d in result.diagnostics:
-                line, col, _ = _line_col(src, d.pos or 0)
-                _ln, _cl, _txt = _line_col(src, d.pos or 0)
+                # One _line_col per diagnostic, shared by the
+                # JSON entry and the text rendering; the JSON
+                # entry (with its contextual-hint derivation)
+                # is built only in JSON mode, where the summary
+                # is actually emitted (compiler134).
+                line, col, _txt = _line_col(src, d.pos or 0)
                 band = _band_diagnostic(
                     src, d.pos, profile, contours, None, None) \
                     if d.code == "TH004" else None
@@ -1493,18 +1776,20 @@ def main(argv: list[str] | None = None) -> int:
                 note = _th002_note(
                     src, d.pos, profile, bool(outline_path)) \
                     if d.code == "TH002" else None
-                summary["diagnostics"].append(_diag_entry(
-                    catalog, d.code,
-                    "warning" if d.is_warning else "error",
-                    phase=d.phase, line=line, column=col,
-                    line_text=_txt, source=src,
-                    band_note=band[1] if band else None,
-                    note_text=note or ""))
-                if args.format == "text":
+                if args.format == "json":
+                    summary["diagnostics"].append(_diag_entry(
+                        catalog, d.code,
+                        "warning" if d.is_warning else "error",
+                        phase=d.phase, line=line, column=col,
+                        line_text=_txt, source=src,
+                        band_note=band[1] if band else None,
+                        note_text=note or ""))
+                else:
                     print(_format_diag(
                         src_name, src, d, catalog,
                         band_text=band[0] if band else "",
-                        note_text=note or ""),
+                        note_text=note or "",
+                        position=(line, col, _txt)),
                         file=sys.stderr)
             if not result.ok:
                 if args.format == "text":
@@ -1524,7 +1809,9 @@ def main(argv: list[str] | None = None) -> int:
                 _atomic_write(out_path, result.font_bytes)
         else:
             if not Path(args.input_font).is_file():
-                return usage_error(f"input font not found: {args.input_font}")
+                return usage_error(
+                    _not_found_message("input font",
+                                       args.input_font))
             config = {
                 "mode": args.mode,
                 "components": components,
@@ -1561,8 +1848,10 @@ def main(argv: list[str] | None = None) -> int:
                                     input_path=args.input_font,
                                     output_path=str(target), config=config)
                 for code in getattr(gen, "warnings", []) or []:
-                    summary["diagnostics"].append(_diag_entry(
-                        catalog, code, "warning", phase="warning"))
+                    if args.format == "json":
+                        summary["diagnostics"].append(_diag_entry(
+                            catalog, code, "warning",
+                            phase="warning"))
                     if args.format == "text":
                         label = f"{code} " \
                             f"{catalog.describe(code)['name']}".rstrip()
@@ -1615,19 +1904,28 @@ def main(argv: list[str] | None = None) -> int:
                     and band is None:
                 # Positionless generation-stage TH004 (or a
                 # position that names no selector): attach the
-                # measured band only when one candidate is
-                # unambiguous (see _band_diagnostic_fallback).
+                # measured band, as a labelled candidate list
+                # when several glyphs/selectors are band-empty
+                # (see _band_diagnostic_fallback).
                 band = _band_diagnostic_fallback(
                     src, msg, profile, None, args.input_font,
                     args.selector_band, pos=diag_pos)
             note = _th002_note(src, diag_pos, profile, False) \
                 if code == "TH002" else None
-            summary["diagnostics"].append(_diag_entry(
-                catalog, code, "error", line=diag_line,
-                column=diag_col, detail=msg, line_text=diag_text,
-                references=references, target_gids=target_gids,
-                source=src, band_note=band[1] if band else None,
-                note_text=note or ""))
+            if args.format == "json":
+                # The summary is emitted only in JSON mode;
+                # building its entry (contextual-hint
+                # derivation included) in text mode duplicated
+                # _explain's work below (compiler134).
+                summary["diagnostics"].append(_diag_entry(
+                    catalog, code, "error", line=diag_line,
+                    column=diag_col, detail=msg,
+                    line_text=diag_text,
+                    references=references,
+                    target_gids=target_gids,
+                    source=src,
+                    band_note=band[1] if band else None,
+                    note_text=note or ""))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)
@@ -1705,8 +2003,9 @@ def main(argv: list[str] | None = None) -> int:
                      entry.get("gid"))) is not None), None)
             if placeholder is not None:
                 msg = f"gid={placeholder} が範囲外"
-                summary["diagnostics"].append(_diag_entry(
-                    catalog, "TH071", "error", detail=msg))
+                if args.format == "json":
+                    summary["diagnostics"].append(_diag_entry(
+                        catalog, "TH071", "error", detail=msg))
                 if args.format == "text":
                     label = f"TH071 {catalog.describe('TH071')['name']}" \
                         .strip()

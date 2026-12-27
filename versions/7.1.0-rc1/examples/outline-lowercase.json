@@ -1,0 +1,114 @@
+{
+  "unitsPerEm": 2048,
+  "glyphs": {
+    "i": {
+      "contours": [
+        [
+          {
+            "x": 400,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 1000,
+            "onCurve": true
+          },
+          {
+            "x": 400,
+            "y": 1000,
+            "onCurve": true
+          }
+        ],
+        [
+          {
+            "x": 400,
+            "y": 1250,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 1250,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 1550,
+            "onCurve": true
+          },
+          {
+            "x": 400,
+            "y": 1550,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "p": {
+      "contours": [
+        [
+          {
+            "x": 100,
+            "y": -500,
+            "onCurve": true
+          },
+          {
+            "x": 400,
+            "y": -500,
+            "onCurve": true
+          },
+          {
+            "x": 400,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 1200,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 1200,
+            "y": 1000,
+            "onCurve": true
+          },
+          {
+            "x": 100,
+            "y": 1000,
+            "onCurve": true
+          }
+        ],
+        [
+          {
+            "x": 700,
+            "y": 300,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 900,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 900,
+            "y": 300,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "space": {
+      "contours": []
+    }
+  }
+}

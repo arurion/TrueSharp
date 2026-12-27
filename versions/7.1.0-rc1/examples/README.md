@@ -30,4 +30,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-compose.json` | `compose-acute.tsharp` 用の輪郭 JSON（`A`／`acute`／`space`） |
 | `round-O.tsharp` | 曲線字形: オーバーシュートとカウンターを `Extremes` で拘束 |
 | `outline-O.json` | `round-O.tsharp` 用の輪郭 JSON（`O`／`space`） |
+| `lowercase-i-p.tsharp` | 小文字: `i` の分離した点と `p` のディセンダー |
+| `outline-lowercase.json` | `lowercase-i-p.tsharp` 用の輪郭 JSON（`i`／`p`／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

@@ -1,0 +1,72 @@
+// Lowercase glyphs: a detached dot ("i") and a descender ("p").
+//   python3 truesharp.py examples/lowercase-i-p.tsharp \
+//     --outline-json examples/outline-lowercase.json -o lowercase.ttf
+// The outlines are blocky demonstration rectangles, not drawn
+// letterforms: "i" is a stem (x = 400..700, y = 0..1000, the
+// x-height) plus a separate dot contour (y = 1250..1550), and
+// "p" is a stem descending to y = -500 with a bowl counter
+// (contour 1).  There is no XHeight or Descender selector:
+// writing either name stops with TH004 (measured), and
+// CapHeight is not a substitute -- without a declared "H" its
+// band centre is the font's head.yMax, which here is the dot
+// top (1550), so CapHeight on "p" stops with TH004 (band
+// 1530..1570, nearest edge 1000; measured) and CapHeight on
+// "i" anchors the dot contour, not the stem.  Use
+// Contour[i].Extremes.Top / .Bottom for the x-height top and
+// the descender bottom instead.
+// "i" also cannot use VerticalPair: stem and dot have the same
+// x range, so Leftmost and Rightmost are both ambiguous and
+// stop with TH067 (measured).  Each contour is therefore
+// anchored with Extremes on both axes; leaving the dot (or
+// the "p" counter) unanchored stops with TH002.  On "p" the
+// semantic selectors do work: VerticalPair.Leftmost finds the
+// descending stem and Baseline finds the bowl's bottom edge
+// at y = 0, with Extremes adding the descender bottom and
+// the x-height top.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'i', 'p', 'space'], "i" bbox (400, 0, 700,
+// 1550) with hmtx (1100, 400), "p" bbox (100, -500, 1200,
+// 1000) with hmtx (1300, 100), space = (512, 0), cmap
+// Format 4/12 bind U+0020 -> space, U+0069 -> i and
+// U+0070 -> p, head bbox (100, -500, 1200, 1550), hhea
+// ascent/descent 1550/-500, OS/2 sTypoAscender/Descender
+// 1550/-500 and usWinAscent/usWinDescent 1550/500, while
+// sxHeight and sCapHeight stay 0 (they derive only from
+// declared "x" / "H" glyphs).  Overall checksum 0xB1B0AFBA.
+// Rendering in a rasterizer was not verified.
+metrics("i") {
+  advance = 1100.funits;
+  lsb = 400.funits;
+  rsb = 400.funits;
+}
+metrics("p") {
+  advance = 1300.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("i") {
+  // Stem (contour 0): x-height top is Extremes.Top.
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  // Dot (contour 1) is a separate contour and needs its own
+  // anchors on both axes.
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("p") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+  // Descender bottom and x-height top of the outer contour.
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  // Bowl counter (contour 1).
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+}
+glyph("space") {}

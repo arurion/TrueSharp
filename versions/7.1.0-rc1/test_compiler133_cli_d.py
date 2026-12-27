@@ -20,9 +20,11 @@ semantics, exit-code, or generated-byte change anywhere):
   Modify / with an explicit "contours": [] outline item.
 - A positionless Modify TH004 naming Baseline/CapHeight
   gains the measured selector_band note when exactly one
-  band-empty candidate exists, and stays silent when
-  ambiguous (unit-level: the generation-stage shape is not
-  reachable from a plain CLI source on demand).
+  band-empty candidate exists (unit-level: the
+  generation-stage shape is not reachable from a plain CLI
+  source on demand).  The ambiguous case originally stayed
+  silent; compiler134 lists the candidates instead, and
+  the checks below follow that.
 - .woff/.woff2/.ttc/.otc output names warn like .otf
   (bytes and exit 0 unchanged, --check silent).
 - [modify] config settings under an explicit standalone
@@ -235,15 +237,25 @@ def main():
                   str(band)[:240])
             two = one + (' glyph("y") { Baseline.AlignToGrid(); '
                          'CapHeight.AlignToGrid(); }')
-            check("ambiguous positionless TH004 stays silent",
-                  truesharp._band_diagnostic_fallback(
-                      two, "セレクタ未定義: CapHeight", "modify",
-                      None, str(DEJAVU), None) is None)
-            check("unnamed-selector TH004 with two candidates "
-                  "stays silent",
-                  truesharp._band_diagnostic_fallback(
-                      two, "セレクタ未定義", "modify", None,
-                      str(DEJAVU), None) is None)
+            # compiler134 supersedes the silence pinned here
+            # originally: several candidates are now listed as
+            # labelled candidates with their measurements.
+            amb = truesharp._band_diagnostic_fallback(
+                two, "セレクタ未定義: CapHeight", "modify",
+                None, str(DEJAVU), None)
+            check("ambiguous positionless TH004 lists candidates",
+                  amb is not None
+                  and amb[1].get("ambiguous") is True
+                  and amb[1].get("candidate_count") == 2
+                  and [c["glyph"] for c in amb[1]["candidates"]]
+                  == ["x", "y"]
+                  and "断定ではありません" in amb[0])
+            unnamed = truesharp._band_diagnostic_fallback(
+                two, "セレクタ未定義", "modify", None,
+                str(DEJAVU), None)
+            check("unnamed-selector TH004 lists all candidates",
+                  unnamed is not None
+                  and unnamed[1].get("candidate_count") == 3)
             vp = ('glyph("x") { VerticalPair.Leftmost.'
                   'AlignToGrid(); Baseline.AlignToGrid(); }')
             check("VerticalPair TH004 gains no band note",

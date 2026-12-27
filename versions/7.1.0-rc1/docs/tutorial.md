@@ -347,6 +347,49 @@ python3 truesharp.py examples/round-O.tsharp \
   cmap は `U+0020 → space` と `U+004F → O` です。
   ラスタライザでの見え方は未検証です。
 
+### 2.8 小文字: 分離した点とディセンダー `lowercase-i-p.tsharp`
+
+小文字には大文字にない形が2つあります。`i` の点のように
+本体から分離した輪郭と、`p` のようにベースラインより下へ
+伸びるディセンダーです。
+[`examples/lowercase-i-p.tsharp`](../examples/lowercase-i-p.tsharp)
+は矩形の実演輪郭（`i`: ステム y = 0〜1000＋点
+y = 1250〜1550、`p`: ステム下端 y = −500＋ボウルと
+カウンター）でその2つを示します。
+
+```sh
+python3 truesharp.py examples/lowercase-i-p.tsharp \
+  --outline-json examples/outline-lowercase.json -o lowercase.ttf
+```
+
+- **x-height／ディセンダー用のセレクタはありません。**
+  `XHeight`／`Descender` と書くと未知のセレクタで `TH004`
+  です（実測）。x-height の上端は `Contour[i].Extremes.Top`、
+  ディセンダーの下端は `Contour[i].Extremes.Bottom` で
+  直接拘束してください。
+- `CapHeight` は代用になりません。`H` を宣言していないと
+  帯域中心はフォント全体の最上端（この例では `i` の点の
+  上端1550）になるため、`p` への `CapHeight` は `TH004`、
+  `i` への `CapHeight` はステムではなく点を拘束します
+  （実測）。診断の `実測:` 行で中心とその由来を確認して
+  ください。
+- `i` では `VerticalPair.Leftmost`／`Rightmost` が使えません。
+  ステムと点の x 範囲が同じで候補が一意に決まらず `TH067`
+  です（実測）。分離輪郭は輪郭ごとに `Extremes` で両軸を
+  拘束してください。点やカウンターを放置すると `TH002`
+  です。
+- `p` では意味的セレクタが働きます。
+  `VerticalPair.Leftmost` はディセンダー付きステムを、
+  `Baseline` は y = 0 のボウル下辺を捉えます。そこへ
+  `Extremes.Bottom`／`.Top` を足してディセンダー下端と
+  x-height 上端もグリッドへ合わせるのが例の形です。
+- 読み戻し確認済み: `i` の外接矩形は (400, 0, 700, 1550)、
+  `p` は (100, −500, 1200, 1000)、cmap は `U+0069 → i` と
+  `U+0070 → p` を含み、`hhea` の ascent／descent は
+  1550／−500 です。一方 `OS/2` の `sxHeight`／`sCapHeight`
+  は0のままで、`i`／`p` からは導出されません。
+  ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

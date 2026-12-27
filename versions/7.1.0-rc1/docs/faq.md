@@ -49,6 +49,17 @@ python3 truesharp.py --format json prog.tsharp -o prog.ttf
 する警告が出ます（終了コードは変わらず、JSON では `warnings`
 配列）。`auto` のまま `[modify]` だけがある共有設定では警告は
 出ません（Modify 実行と共用する設定を邪魔しないためです）。
+一方、Modify 専用オプション（`--mode`／`--selector-band`／
+`--stab-host-time`／`--allow-checksum-mismatch`／
+`--auto-remove-referencing-glyphs`、`--no-...` 形と
+`--selector-band none` を含む）を CLI で指定して
+Standalone になった場合は、明示・`auto` を問わず、効いて
+いないオプションを名指しする警告が出ます（CLI 指定はその
+実行限りの意図のためです。終了コード・生成バイトは不変）。
+Modify でも、`--auto-remove-referencing-glyphs` を
+glyph 命令が replace でない実行（既定の keep-append 等）や
+`--list-references` と併せて指定すると、除去は行われず
+その旨の警告が出ます。
 
 空ソース・コメントのみ・`prep` のみのソースも成功しますが、
 `glyph(...)` 宣言が1つも無い旨の警告が出ます（ファイルの
@@ -154,6 +165,9 @@ UPEM が 2048 でないフォントは、黙って換算せず `TH070` で拒否
 
 幾何軸の位置が一意に決まらない状態です。反対側セレクタへの
 `AlignToGrid`／`ConstrainTo` 等で拘束アンカーを追加してください。
+`具体策:` 行には未拘束のグリフ名が出ます。複数輪郭の
+グリフでは輪郭ごとに両軸のアンカーが要るので、名前の
+グリフの各輪郭を見直してください。
 意図的に未拘束でよい場合は、診断の具体策が示す
 `unsafe(IgnoreDof)` で明示します（黙って素通りはしません）。
 
@@ -219,8 +233,11 @@ Standalone で `H` を宣言せず `E` だけに `CapHeight` を
 付けると、中心は自動 `.notdef` の ymax 1400 になります。
 位置を持たない Modify の `TH004`（生成段の
 「セレクタ未定義: Baseline」等）でも、帯域外の候補が
-1件に定まる場合は同じ実測が付きます（候補が複数ある
-場合は誤帰属を避けて付けません）。
+1件に定まる場合は同じ実測が付きます。候補が複数ある
+場合は、どれが原因かの断定はせず、候補ごとの実測を
+一覧で付けます（テキストは先頭10件まで、JSON では
+`diagnostics[].selector_band.candidates` に全件と
+`ambiguous: true`・`candidate_count`）。
 それでも合わない要素は
 `Contour[i].Extremes.*`（輪郭 `i` の極値にある単一頂点。
 輪郭番号の範囲外は `TH108`）か、`unsafe(RawPoints)` の
@@ -267,6 +284,40 @@ Standalone で `H` を宣言せず `E` だけに `CapHeight` を
 - Standalone の帯域半幅は20 funits 固定で、
   `--selector-band` は Modify 専用です。帯域を広げて
   通すのではなく、極値指定へ切り替えるのが確実です。
+
+### 小文字（`i` の点・`p` のディセンダー）で詰まる
+
+実例は
+[`../examples/lowercase-i-p.tsharp`](../examples/lowercase-i-p.tsharp)
+（`i` のステム＋分離した点、`p` のディセンダー＋カウンター。
+輪郭は
+[`../examples/outline-lowercase.json`](../examples/outline-lowercase.json)）
+で、次を実測しています。
+
+- **`XHeight`／`Descender` セレクタはありません。** 書くと
+  未知のセレクタとして `TH004` です。x-height の上端は
+  `Contour[i].Extremes.Top`、ディセンダーの下端は
+  `Contour[i].Extremes.Bottom` で直接拘束してください。
+- `CapHeight` は x-height の代用になりません。`H` の宣言が
+  無いと帯域中心はフォント全体の `head.yMax`（この例では
+  `i` の点の上端1550）で、`p`（上端1000）への `CapHeight`
+  は帯域1530〜1570の外で `TH004`、`i` への `CapHeight` は
+  ステムではなく点の輪郭を拘束します。中心の由来は診断の
+  `実測:` 行に出ます。
+- `i` のようにステムと点の x 範囲が同じ字形では、
+  `VerticalPair.Leftmost`／`Rightmost` とも候補が一意に
+  決まらず `TH067` です。分離輪郭は輪郭ごとに
+  `Contour[i].Extremes.*` で両軸を拘束してください。
+  点やカウンターを放置すると `TH002` です。
+- `p` では `VerticalPair.Leftmost`（ディセンダー付きステム）と
+  `Baseline`（y = 0 のボウル下辺）が使えます。ディセンダー
+  下端そのものを合わせたい場合は `Extremes.Bottom` を
+  追加してください。
+- 生成フォントの垂直メトリクスは外接矩形から導出されます
+  （この例では `hhea` ascent／descent = 1550／−500）。
+  ただし `OS/2` の `sxHeight`／`sCapHeight` は、宣言した
+  `x`／`H` の輪郭からのみ決まるため、この例ではどちらも
+  0です。`i`／`p` を宣言しても埋まりません。
 
 ### 複合グリフ（`compose`）の書き方と止まり方
 

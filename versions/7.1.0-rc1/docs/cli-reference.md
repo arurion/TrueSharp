@@ -51,9 +51,10 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
 `--input-font` を渡す、Modify に入力フォントが無い、といった
 矛盾は使用法エラー（終了コード 2）です。
 
-入力フォント・ソース・輪郭入力は上書きしません。出力先が
-それらと同じパスだと使用法エラーになります。出力書き込みは
-一時ファイル経由で置き換えます。`-o` 省略時の出力先は
+入力フォント・ソース・輪郭入力・設定ファイルは
+上書きしません。出力先がそれらと同じパスだと使用法
+エラーになります。出力書き込みは一時ファイル経由で
+置き換えます。`-o` 省略時の出力先は
 カレントディレクトリではなく**ソースと同じディレクトリ**の
 `<ソース名>.ttf` で、既存の出力ファイルは確認なしに
 上書きされます。
@@ -130,11 +131,15 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   保持 prep／fpgm の参照は解消できず、その場合は部分除去せず
   `TH073` です。参照命令自体の書き換えは行いません
   （未実装）。到達不能な参照も対象になる保守的な判定です。
+  glyph 命令が replace でない実行や `--list-references`
+  と併せて CLI で指定した場合は除去されず、効いていない
+  旨の警告が出ます（終了コード・生成バイトは不変）。
 - `--selector-band`: Baseline／CapHeight の帯域半幅
   （funits）です。既定は UPEM 比例
   （`max(1, floor(UPEM/100 + 0.5))`。UPEM 2048 で 20）。
   負数は使用法エラーです。Modify 専用で、Standalone の
-  帯域半幅は 20 funits 固定です。帯域内に水平候補辺が
+  帯域半幅は 20 funits 固定です（Standalone 実行へ CLI で
+  指定すると、効いていない旨の警告が出ます）。帯域内に水平候補辺が
   無くて `TH004` になる場合は、診断に帯域
   （中心・半幅・中心の由来）と最も近い水平候補辺の平均Y・
   グリフのY範囲が実測として付きます（テキストの `実測:`
@@ -191,7 +196,13 @@ Modify は一時ファイルへの実生成まで行って捨てるので、
   効いていないキーを名指しする警告が出ます（テキストは
   標準エラー、JSON は `warnings`。終了コード・生成バイトは
   不変）。`auto` のまま `[modify]` だけがある場合は警告は
-  出ません（Modify 実行と共用する設定のためです）。
+  出ません（Modify 実行と共用する設定のためです）。一方、
+  Modify 専用オプション（`--mode`／`--selector-band`／
+  `--stab-host-time`／`--allow-checksum-mismatch`／
+  `--auto-remove-referencing-glyphs`、`--no-...` 形と
+  `--selector-band none` を含む）を CLI で指定して
+  Standalone になった場合は、明示・`auto` を問わず
+  警告が出ます（設定由来の値は対象外です）。
 
 雛形は
 [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example)
@@ -265,7 +276,8 @@ name = ".notdef"
   を標準出力へ1行。`--quiet` で抑止できます。輪郭入力の
   余分な項目（`ignored_glyphs`）がある場合は続けて
   `note:` 行が出ます（`--quiet` で抑止）。CLI 警告
-  （出力名の拡張子、グリフ宣言なし、効いていない設定）は
+  （出力名の拡張子、グリフ宣言なし、効いていない設定・
+  オプション）は
   標準エラーへ出て、`--quiet` でも抑止されません。
 - 診断: 標準エラーへ
   `ファイル:行:列: error: TH004 UndefinedSelector [geometry]`
@@ -278,8 +290,9 @@ name = ".notdef"
   `TH002` には、理由を説明する `注記:` 行が付きます
   （JSON では `diagnostics[].cli_note`。診断コード自体は
   変わりません）。位置を持たない `Baseline`／`CapHeight`
-  帯域外 `TH004` でも、候補が1件に定まれば `実測:` 行が
-  付きます。
+  帯域外 `TH004` でも `実測:` 行が付きます（候補が複数
+  ある場合は原因を断定せず候補ごとの実測を一覧します。
+  テキストは先頭10件まで）。
   `TH073` の孤立参照では、原因保持コードの全件列挙と
   貼り付け可能な対象リスト（件数が多い場合は
   `--list-references` への誘導）を含みます。
@@ -306,7 +319,7 @@ name = ".notdef"
 | `glyphs` | Standalone: 生成グリフ名の配列 |
 | `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`） |
 | `output_warning` | 出力名が `.otf`／`.woff`／`.woff2`／`.ttc`／`.otc` で TrueType バイトを書いた場合のみ |
-| `warnings` | CLI 警告の配列（出力名の拡張子、グリフ宣言なし、効いていない設定。ある場合のみ） |
+| `warnings` | CLI 警告の配列（出力名の拡張子、グリフ宣言なし、効いていない設定・オプション。ある場合のみ） |
 | `input_font`／`mode` | Modify: 入力フォントとモード |
 | `glyph_gids`／`target_gids` | Modify: グリフ名→gid、対象 gid 列 |
 | `components`／`config_glyphs` | 設定で指定された場合のみ |
@@ -330,7 +343,7 @@ name = ".notdef"
 | `context_hint` | 文脈依存の具体策（ある場合） |
 | `detail` | Modify 側の具体的理由（ある場合） |
 | `references`／`reference_count`／`target_gids`／`glyphs_snippet` | `TH073` 孤立参照の場合（内訳の `glyph_reference_count` 等も付く） |
-| `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲。位置なしでも候補が1件に定まれば付く） |
+| `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲。位置なしで候補が複数ある場合は `ambiguous: true`・`candidate_count`・`candidates`（候補ごとの同項目）） |
 | `cli_note` | 軸の紛らわしい `TH002`（`Baseline.ShiftX` 等）と輪郭入力なし Standalone の compute のみ／空本体 `TH002` の理由説明（ある場合） |
 
 診断コードは仕様 7.1 節の全92コード分の説明・提案を同梱し、
@@ -361,11 +374,11 @@ CLI 側の問題は終了コード 2 になります。理由は
 
 | 状況 | 例 |
 |---|---|
-| ソース・入力フォント・輪郭入力・設定ファイルが読めない | パスの誤り、権限、UTF-8 でないソース |
-| 未知のオプション／値の誤り | `--bogus`、`--mode` の列挙値違い、`--selector-band` の負数 |
+| ソース・入力フォント・輪郭入力・設定ファイルが読めない | パスの誤り（同ディレクトリに近い名前があれば `did you mean ...?` 付き）、権限、UTF-8 でないソース。ディレクトリを指定した場合は「not found」ではなく `is not a file` |
+| 未知のオプション／値の誤り | `--bogus`、`--mode` の列挙値違い（`keep_append` のような近い綴りは `did you mean 'keep-append'?` 付き）、`--selector-band` の負数、大文字小文字を間違えた短縮形（`-Q` → `-q` の提案付き） |
 | プロファイルとオプションの矛盾 | `--profile standalone` と `--input-font` の併用、`--profile modify` で入力フォントなし、`--outline-json` と `--outline-font` の併用、輪郭入力と Modify の組み合わせ |
 | 標準入力で出力先が無い | `-` に対して `-o` なし（`--check`／`--list-references` を除く） |
-| 出力先が入力と同じパス | ソース／入力フォント／輪郭入力と同一の `-o` |
+| 出力先が入力と同じパス | ソース／入力フォント／輪郭入力／設定ファイルと同一の `-o` |
 | 設定ファイルの不正 | 未知キー（did-you-mean 付き）、型不正、列挙値不正、`--config` と `--no-config` の併用、指定した `--config` が無い |
 
 意図しない動作（Standalone のはずが Modify になる、出力先が

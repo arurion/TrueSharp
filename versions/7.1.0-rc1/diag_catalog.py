@@ -246,6 +246,54 @@ def _declared_glyphs(source: str) -> list[str]:
     return re.findall(r'\bglyph\(\s*"([^"]*)"\s*\)', src)
 
 
+def _glyph_at_position(source: str, line: int | None,
+                       column: int | None) -> str | None:
+    """Glyph declaration enclosing a diagnostic position.
+
+    The TH002 hint used to take the last glyph("...") on or
+    before the diagnostic *line*, ignoring the column, so a
+    one-line source such as
+    ``glyph("p") { ... } glyph("space") {}`` named ``space``
+    (the last declaration on the line / in the source) instead
+    of the unanchored ``p``, and a trailing comment mentioning
+    glyph("space") did the same (compiler134 integration, from
+    the compiler134 examples handoff).  Resolve by character
+    offset instead: the last declaration starting at or before
+    the diagnostic position, with comments blanked in place so
+    offsets stay valid.  An empty glyph reports at its own
+    declaration start, which the at-or-before rule still names.
+    Without a column the position cannot separate declarations
+    sharing a line, so name a glyph only when exactly one
+    declaration precedes the line end; otherwise stay silent
+    rather than name the wrong glyph.
+    """
+    if not source or not line or line < 1:
+        return None
+    blanked = re.sub(
+        r"//[^\n]*|/\*.*?\*/",
+        lambda m: re.sub(r"[^\n]", " ", m.group(0)),
+        source, flags=re.DOTALL)
+    decls = [(m.start(), m.group(1)) for m in
+             re.finditer(r'\bglyph\(\s*"([^"]*)"\s*\)', blanked)]
+    if not decls:
+        return None
+    lines = source.split("\n")
+    if line > len(lines):
+        return None
+    line_start = sum(len(ln) + 1 for ln in lines[:line - 1])
+    if column is None:
+        upto = [name for start, name in decls
+                if start < line_start + len(lines[line - 1])]
+        return upto[0] if len(upto) == 1 else None
+    offset = line_start + max(column - 1, 0)
+    name = None
+    for start, decl_name in decls:
+        if start > offset:
+            break
+        name = decl_name
+    return name
+
+
 def contextual_hint(code: str, line_text: str = "",
                     detail: str = "",
                     column: int | None = None,
@@ -256,7 +304,51 @@ def contextual_hint(code: str, line_text: str = "",
                         text)
     words = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text)
     if code in ("TH004", "TH014", "TH059", "TH067"):
+        # Height-line selectors a hinting user reaches for first
+        # (compiler134 real-use, lowercase b/d/p/q): only Baseline
+        # and CapHeight exist as named horizontal lines.  The
+        # generic TH004 hint sent these to raw_pt instead.
+        m = re.search(r"\b(XHeight|Ascender|Descender|Overshoot"
+                      r"|MeanLine|BaselineShift)\b", text)
+        if m and code in ("TH004", "TH014"):
+            alt = {"XHeight": "小文字の上端は Contour[i].Extremes.Top",
+                   "Ascender": "アセンダーの上端は "
+                               "Contour[i].Extremes.Top",
+                   "Descender": "ディセンダーの下端は "
+                                "Contour[i].Extremes.Bottom",
+                   "Overshoot": "オーバーシュート込みの上端・下端は "
+                                "Contour[i].Extremes.Top / .Bottom",
+                   }.get(m.group(1),
+                         "その高さは Contour[i].Extremes.Top / "
+                         ".Bottom")
+            return (f"`{m.group(1)}` セレクタはありません。"
+                    "名前のある水平線は Baseline と CapHeight "
+                    f"だけです。{alt} で拘束してください"
+                    "（iは0始まりの輪郭番号、複数輪郭では各輪郭に"
+                    "両軸）。")
         if code == "TH014":
+            # Extremes.TopLeft: a corner is two sides, not one
+            # member (compiler134 real-use).
+            m = re.search(r"\.Extremes\.(TopLeft|TopRight|"
+                          r"BottomLeft|BottomRight)\b", text)
+            if m:
+                vert = "Top" if m.group(1).startswith("Top") \
+                    else "Bottom"
+                horiz = "Left" if m.group(1).endswith("Left") \
+                    else "Right"
+                return ("Extremes に角のメンバーはありません。"
+                        f"`Extremes.{horiz}` と `Extremes.{vert}` "
+                        "を別々の文で拘束してください。")
+            # Baseline.Width: Width belongs to a stem pair, not to
+            # a horizontal line (compiler134 real-use).
+            m = re.search(r"\b(Baseline|CapHeight|HorizontalBar"
+                          r"(?:\.Middle)?)\.(Width|Height)\b", text)
+            if m:
+                return (f"`{m.group(1)}` は水平線で、"
+                        f"`.{m.group(2)}` は付きません。ステム幅の"
+                        "固定は VerticalPair.Leftmost.Width."
+                        "ConstrainTo(Tokens.<名前>)、水平線そのものの"
+                        f"拘束は `{m.group(1)}.AlignToGrid()` です。")
             # Extremes.Leftmost: Leftmost is a VerticalPair member,
             # so the did-you-mean below saw a known name and said
             # nothing (compiler133 real-use).  Extremes names the
@@ -346,6 +438,70 @@ def contextual_hint(code: str, line_text: str = "",
         word = _word_at(text, column)
         at = text[column - 1:] if column else ""
         before = text[:column - 1] if column else ""
+        # Habits from other languages, batch 3 (compiler134
+        # real-use: a Brainfuck interpreter in prep, ppem bands
+        # on lowercase b/d/p/q).  Each was a bare generic TH001.
+        # These keywords parse as plain identifiers, so the
+        # diagnostic lands on the token after them; look behind.
+        tail = before.rstrip()
+        if word in ("switch", "case") or re.search(
+                r"\b(?:switch\s*\([^)]*\)|case\s+\S+)$", tail):
+            return ("`switch` / `case` はありません。if / else if "
+                    "の連鎖で分岐してください。")
+        if word == "do" or re.search(r"\bdo$", tail):
+            return ("do-while はありません。while で書くか、"
+                    "初回分をループ前に置いてください。")
+        if word == "let" or re.search(r"\blet$", tail):
+            return ("`let` はありません。可変なら "
+                    "`var x: int = ...;`、不変なら "
+                    "`val x: int = ...;` と書いてください。")
+        if word == "mut" or re.search(r"\bmut$", tail):
+            return ("`mut` はありません。var が可変、val が不変"
+                    "です（例: var x: int = 0;）。")
+        if re.match(r"0[bB][01]", at):
+            return ("2進リテラル `0b...` はありません。10進か"
+                    "16進（例: 0x2A）で書いてください。")
+        if at.startswith("[") and before.rstrip().endswith("="):
+            return ("配列リテラルはありません。tape の要素へ "
+                    "prep で1つずつ代入してください"
+                    "（例: t[0] = 1; t[1] = 2;）。")
+        if at.startswith(";") and re.search(
+                r"\b(?:var|val)\s+[A-Za-z_]\w*\s*:\s*[A-Za-z_]\w*\s*$",
+                before):
+            return ("変数宣言には初期値が要ります"
+                    "（例: var x: int = 0;）。")
+        m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*$",
+                      before + at[:1])
+        if m and m.group(2).strip() and ":" not in m.group(2):
+            return ("仮引数には型注釈が要ります"
+                    f"（例: fn {m.group(1)}(a: int) -> int "
+                    "{ ... }）。")
+        # when (ppem) arms: else/default, a single value, and
+        # inequality bands are all natural first guesses.  The
+        # arm line itself need not contain "when", so look at
+        # whether an enclosing when block is still open above.
+        stripped = text.strip()
+        in_when = "when" in text
+        if not in_when and source and line and line > 1:
+            above = source.splitlines()[:line - 1]
+            for i in range(len(above) - 1, -1, -1):
+                if re.search(r"\bwhen\s*\(", above[i]):
+                    tail = "\n".join(above[i:])
+                    in_when = tail.count("{") > tail.count("}")
+                    break
+        if in_when and re.match(r"(?:else|default)\b", stripped):
+            return ("when (ppem) に else / default アームは"
+                    "ありません。帯の外では変位は付きません。"
+                    "残りにも付けるなら帯を明示してください"
+                    "（例: in 21..56 => ...;）。")
+        if in_when and re.match(r"in\s+\d+\s*=>", stripped):
+            return ("when (ppem) の帯は範囲で書きます。1サイズ"
+                    "だけなら `in 12..12 => ...;` の形です。")
+        if in_when and re.match(r"in\s*(?:<=|>=|<|>)", stripped):
+            return ("when (ppem) の帯に不等号は使えません。"
+                    "下限・上限を明示してください"
+                    "（例: in 9..12 => ...;。9未満まで含めると"
+                    " TH206 警告が出ます）。")
         # Habits from other languages, batch 2 (compiler133
         # real-use): each was a bare generic TH001 at a position
         # that does not name the actual problem.
@@ -392,11 +548,32 @@ def contextual_hint(code: str, line_text: str = "",
                 "pair(" in before:
             return ("kerning ペアは pair(\"H\", \"H\") => "
                     "-40.funits; の形です（`=` ではなく `=>`）。")
-        if at.startswith('"') and before.rstrip().endswith("="):
+        # x == "+": the diagnostic column sits inside the string.
+        m = re.match(r'(.)"', at)
+        if m and before.endswith('"') and ("==" in before
+                                           or "!=" in before):
+            return ("文字列型・文字型はありません。1文字を"
+                    "コードとして扱うなら数値で書いてください"
+                    f"（\"{m.group(1)}\" は {ord(m.group(1))}）。")
+        if at.startswith('"') and (before.rstrip().endswith("=")
+                                   or "==" in before
+                                   or "!=" in before):
+            # A one-character string compared/assigned as a code
+            # (Brainfuck '+' etc., compiler134): the next step is
+            # its numeric code, not a name position.
+            m = re.match(r'"(.)"', at)
+            if m:
+                return ("文字列型・文字型はありません。1文字を"
+                        "コードとして扱うなら数値で書いてください"
+                        f"（\"{m.group(1)}\" は "
+                        f"{ord(m.group(1))}）。文字列リテラルは "
+                        "glyph(\"...\") 等の名前指定だけに"
+                        "使えます。")
             return ("文字列型はありません。文字列リテラルは "
                     "glyph(\"...\") / metrics(\"...\") / "
                     "pair(\"...\", \"...\") 等の名前指定だけに"
-                    "使えます。")
+                    "使えます。プログラム等の列は tape の要素へ"
+                    "数値コードで1つずつ代入してください。")
         if at.startswith(";") and before.rstrip().endswith("}"):
             return ("ブロックの閉じ括弧 `}` の後にセミコロンは"
                     "付けません（文の末尾だけに付けます）。")
@@ -454,8 +631,19 @@ def contextual_hint(code: str, line_text: str = "",
                     "定数は tokens { const 名前 = 値; } か、"
                     "prep 内の val で宣言してください。")
         # glyph('H'): single quotes are not string syntax here.
+        # But '+' in an expression is a character code the user
+        # wants as a number, where "use double quotes" misleads
+        # (compiler134 Brainfuck interpreter).
         at = text[column - 1:] if column else ""
         if at.startswith("'"):
+            m = re.match(r"'(.)'", at)
+            if m and not re.search(r"\b(?:glyph|metrics|pair)\s*\($",
+                                   before.rstrip()):
+                return ("文字リテラルはありません。1文字をコード"
+                        "として扱うなら数値で書いてください"
+                        f"（'{m.group(1)}' は "
+                        f"{ord(m.group(1))}）。グリフ名は二重引用符"
+                        "です（例: glyph(\"H\")）。")
             return ("文字列は単一引用符ではなく二重引用符で"
                     "書きます（例: glyph(\"H\")）。")
         # if (x = 1): assignment where a comparison was meant.
@@ -511,6 +699,12 @@ def contextual_hint(code: str, line_text: str = "",
         if word in ("True", "False"):
             return (f"真偽値は小文字の `{word.lower()}` です"
                     f"（`{word}` という変数はありません）。")
+        if word in ("xHeight", "ascender", "descender",
+                    "overshoot"):
+            return (f"`{word}` セレクタはありません。名前の"
+                    "ある水平線は Baseline と CapHeight だけ"
+                    "です。その高さは Contour[i].Extremes.Top / "
+                    ".Bottom で拘束してください。")
         if word in ("None", "null"):
             return ("null / None に当たる値はなく、変数は必ず"
                     "初期値を持ちます。番兵が要るなら 0 や -1 "
@@ -584,6 +778,70 @@ def contextual_hint(code: str, line_text: str = "",
             if fix:
                 return (f"unsafe フラグ `{w}` は未知です。"
                         f"もしかして `{fix}` ですか。")
+    if code == "TH016":
+        # Selector methods have fixed arity and no overloads:
+        # AlignToGrid(1.px) / ShiftX(a, b) read as a generic
+        # count mismatch (compiler134 real-use).
+        m = re.search(r"\.(AlignToGrid|Touch)\s*\(\s*[^)\s]",
+                      text)
+        if m:
+            return (f"`{m.group(1)}()` は引数を取りません。"
+                    "量を指定して動かすなら ShiftX(0.5.px) / "
+                    "ShiftY(0.5.px) を別文で使ってください。")
+        m = re.search(r"\.(ShiftX|ShiftY|Shift)\s*\(([^)]*)\)",
+                      text)
+        if m and "," in m.group(2):
+            return (f"`{m.group(1)}` の引数は変位量1つだけ"
+                    "です（例: ShiftX(0.5.px)）。XとYの両方は "
+                    "ShiftX と ShiftY を別文で書いてください。")
+    if code == "TH025" and source:
+        # Name the tape and its length: t[4] against
+        # tape<int, 4> t used to leave the user counting the
+        # declaration themselves (compiler134 real-use).
+        m = re.search(r"\b([A-Za-z_]\w*)\s*\[\s*(-?\d+)\s*\]",
+                      text)
+        if m:
+            decl = re.search(r"\btape\s*<[^,>]+,\s*(\d+)\s*>\s+"
+                             + re.escape(m.group(1)) + r"\b",
+                             source)
+            if decl:
+                n = int(decl.group(1))
+                return (f"tape `{m.group(1)}` の長さは {n} で、"
+                        f"添字は 0..{n - 1} です"
+                        f"（{m.group(2)} は範囲外）。長くするなら"
+                        f" tape<型, {n}> の {n} を増やして"
+                        "ください。")
+    if code == "TH029":
+        # var x: float = 1.5 is reported at the literal, and
+        # "add .px" misleads: there is no float type at all
+        # (compiler134 real-use).
+        m = re.search(r":\s*(float|double|real)\b", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。計算は "
+                    "int（固定小数点として使う）、変位は px、"
+                    "フォント単位は funits で書いてください"
+                    "（例: var x: px = 1.5.px;）。")
+    if code == "TH063":
+        m = re.search(r"\b(advance|lsb|rsb)\s*=\s*(-\d+)",
+                      text)
+        if m and m.group(1) == "advance":
+            return ("metrics の advance は負にできません"
+                    "（0以上の funits です。例: "
+                    "advance = 1400.funits;）。左へ寄せたい"
+                    "場合は lsb の調整を検討してください。")
+    if code == "TH068":
+        # The b/d/p/q shape that led here: Width.ConstrainTo on
+        # the stem plus Extremes.Left.AlignToGrid on the same
+        # stem edge are two different static constraints on one
+        # vertex/axis (compiler134, Liberation Serif Italic b).
+        return ("同じ頂点・同じ軸に異なる静的拘束が重なって"
+                "います。よくある形は、ステムの "
+                "Width.ConstrainTo(Tokens.…) と同じ辺への "
+                "Extremes.Left / AlignToGrid の併記です。"
+                "どちらか一方を外してください（同じ拘束の"
+                "重複そのものは競合しません）。複合グリフの"
+                "構成頂点が重なっている場合も同じ診断に"
+                "なります。")
     if code == "TH016" and source:
         # add2(1) against fn add2(a, b): the generic hint made
         # the user recount both sides (compiler132).
@@ -644,12 +902,7 @@ def contextual_hint(code: str, line_text: str = "",
         # closing brace), so in a multi-glyph source the user
         # had to count blocks to learn which glyph failed
         # (compiler133 real-use, Liberation Sans Italic "a").
-        glyph_name = None
-        if source and line:
-            upto = "\n".join(source.splitlines()[:line])
-            decls = re.findall(r'glyph\(\s*"([^"]*)"\s*\)', upto)
-            if decls:
-                glyph_name = decls[-1]
+        glyph_name = _glyph_at_position(source, line, column)
         prefix = (f"グリフ `{glyph_name}` で未拘束の軸が"
                   "残っています。" if glyph_name else
                   "未拘束の軸が残っています。")
@@ -739,6 +992,18 @@ def contextual_hint(code: str, line_text: str = "",
                     "入力フォントと一致するか確認してください"
                     "（併記時は全指定が同一 gid 必須）。")
     if code == "TH104":
+        # tokens hold CVT (funits) values only: a px/int/bool
+        # token used to get the generic cast hint, which cannot
+        # fix it (compiler134 real-use).
+        m = re.search(r"\btokens\s*\{[^}]*\b(?:val|const)\s+"
+                      r"([A-Za-z_]\w*)\s*=\s*([^;]*);", text)
+        if m and ".funits" not in m.group(2):
+            return ("tokens に置けるのは funits の値だけです"
+                    "（CVTに登録されます。例: "
+                    "tokens { val stem = 260.funits; }）。"
+                    "px の変位量は ShiftX(0.5.px) のように"
+                    "使用箇所へ直接書き、int の定数は prep 内の "
+                    "val で宣言してください。")
         # metrics advance/lsb/rsb are funits: a bare number or a
         # .px literal used to get no hint, or the misleading
         # generic "cast it" one (compiler133 real-use).

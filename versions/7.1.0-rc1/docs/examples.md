@@ -38,6 +38,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-compose.json`](../examples/outline-compose.json) | 輪郭 JSON | `compose-acute.tsharp` の成分輪郭（`A`／`acute`／`space`） |
 | [`../examples/round-O.tsharp`](../examples/round-O.tsharp) | Standalone ソース | 曲線字形のオーバーシュート／カウンターと `Extremes` 拘束 |
 | [`../examples/outline-O.json`](../examples/outline-O.json) | 輪郭 JSON | `round-O.tsharp` の曲線輪郭（`O`／`space`、off-curve 頂点含む） |
+| [`../examples/lowercase-i-p.tsharp`](../examples/lowercase-i-p.tsharp) | Standalone ソース | 小文字の分離輪郭（`i` の点）とディセンダー（`p`） |
+| [`../examples/outline-lowercase.json`](../examples/outline-lowercase.json) | 輪郭 JSON | `lowercase-i-p.tsharp` の矩形輪郭（`i`／`p`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -340,6 +342,57 @@ on-curve 頂点の間に off-curve 制御点を置いた二次ベジェ
 `U+0020 → space` と `U+004F → O`、全体チェックサムは
 `0xB1B0AFBA` です。ラスタライザでの描画（小サイズでの
 見え方）は未検証です。
+
+## lowercase-i-p.tsharp と outline-lowercase.json
+
+```sh
+python3 truesharp.py examples/lowercase-i-p.tsharp \
+  --outline-json examples/outline-lowercase.json -o lowercase.ttf
+```
+
+既存例が大文字中心なのに対し、こちらは小文字の例です。
+輪郭は実演用の矩形で、`i` はステム（x = 400〜700、
+y = 0〜1000。上が x-height）と分離した点の輪郭
+（y = 1250〜1550）、`p` は y = −500 まで下がるステムと
+ボウル（y = 0〜1000）・カウンター輪郭からなります。
+
+要点は、**x-height やディセンダー用のセレクタが無い**
+ことです。`XHeight.AlignToGrid()`／
+`Descender.AlignToGrid()` と書くと、未知のセレクタとして
+`TH004` で止まります（実測）。`CapHeight` も代用になりません。
+`H` を宣言していない状態では帯域中心はフォント全体の
+`head.yMax` で、この例では `i` の点の上端1550です。そのため
+`p` への `CapHeight` は帯域1530〜1570に対して最近辺1000で
+`TH004`、`i` への `CapHeight` はステムではなく点の輪郭を
+拘束します（いずれも実測）。x-height の上端とディセンダーの
+下端は `Contour[i].Extremes.Top`／`.Bottom` で直接拘束
+してください。
+
+`i` は `VerticalPair` も使えません。ステムと点の x 範囲が
+同じため、`Leftmost`／`Rightmost` とも候補が一意に決まらず
+`TH067` です（実測）。そこで例では各輪郭を `Extremes` で
+両軸とも拘束しています。点や `p` のカウンターを放置すると
+`TH002` です（輪郭ごとに両軸のアンカーが必要）。
+一方 `p` では意味的セレクタが働き、
+`VerticalPair.Leftmost` がディセンダー付きステムを、
+`Baseline` が y = 0 のボウル下辺を捉えます。例ではそれに
+`Extremes.Bottom`（ディセンダー下端 −500）と
+`Extremes.Top`（x-height 上端1000）を足しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'i', 'p', 'space']`、`i` は2輪郭・外接矩形
+(400, 0, 700, 1550)・`hmtx` (1100, 400)、`p` は2輪郭・
+外接矩形 (100, −500, 1200, 1000)・`hmtx` (1300, 100)、
+`space = (512, 0)`、cmap は Format 4／12 とも
+`U+0020 → space`、`U+0069 → i`、`U+0070 → p` です。
+垂直メトリクスは外接矩形から導出され、`head` の矩形は
+(100, −500, 1200, 1550)、`hhea` の ascent／descent は
+1550／−500、`OS/2` の `sTypoAscender`／`sTypoDescender` は
+1550／−500、`usWinAscent`／`usWinDescent` は1550／500です。
+ただし `sxHeight` と `sCapHeight` はどちらも0のままで、
+`i`／`p` の宣言からは導出されません（それぞれ宣言した
+`x`／`H` の輪郭からのみ決まります）。全体チェックサムは
+`0xB1B0AFBA` です。ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 
