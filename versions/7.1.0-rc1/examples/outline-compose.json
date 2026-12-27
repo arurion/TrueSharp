@@ -1,0 +1,97 @@
+{
+  "unitsPerEm": 2048,
+  "glyphs": {
+    "A": {
+      "contours": [
+        [
+          {
+            "x": 100,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 400,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 550,
+            "y": 500,
+            "onCurve": true
+          },
+          {
+            "x": 850,
+            "y": 500,
+            "onCurve": true
+          },
+          {
+            "x": 1000,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 1300,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 900,
+            "y": 1400,
+            "onCurve": true
+          },
+          {
+            "x": 500,
+            "y": 1400,
+            "onCurve": true
+          }
+        ],
+        [
+          {
+            "x": 575,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 825,
+            "y": 700,
+            "onCurve": true
+          },
+          {
+            "x": 700,
+            "y": 1100,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "acute": {
+      "contours": [
+        [
+          {
+            "x": 150,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 450,
+            "y": 0,
+            "onCurve": true
+          },
+          {
+            "x": 300,
+            "y": 250,
+            "onCurve": true
+          },
+          {
+            "x": 0,
+            "y": 250,
+            "onCurve": true
+          }
+        ]
+      ]
+    },
+    "space": {
+      "contours": []
+    }
+  }
+}

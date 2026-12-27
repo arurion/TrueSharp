@@ -26,4 +26,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `modify-capitals.tsharp` | 必須用途3: Modify で複数グリフへ一括追加 |
 | `font-metrics.tsharp` | Standalone の仕上げ: `metrics`／`kerning`／`[Render]` |
 | `explicit-points.tsharp` | セレクタが合わない時の明示指定（`Extremes`／`raw_pt`） |
+| `compose-acute.tsharp` | Standalone の複合グリフ（`compose`）と cmap バインド |
+| `outline-compose.json` | `compose-acute.tsharp` 用の輪郭 JSON（`A`／`acute`／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

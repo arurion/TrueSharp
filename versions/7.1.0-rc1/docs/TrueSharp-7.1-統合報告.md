@@ -2475,6 +2475,35 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   を別名で梱包（詳細は `reports/compiler131.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百三十弾（2026-12-27）: beta2保守モード第3弾。
+  実使用改善4系統並行＋統合直列。A 実使用検証
+  （別実フォント・実例で必須3用途、unsafe配置形・
+  void誘導是正・TH104/TH014/TH016具体策・
+  did-you-mean拡張等の診断表示改善、新規29/29、
+  正常入力バイト不変）、
+  B 新規例1件（compose-acute.tsharp＋
+  outline-compose.json。compiler131系統E修正の
+  compose複合レコード・cmap AGLバインドの例）と
+  文書同期（MANIFEST.in・setup.py追随済み）、
+  C Modify高速化（中央値で約11–13%短縮、出力
+  バイト同一、新規61/61。性能保証の宣言ではない）、
+  D 前弾申し送り5件の処理（CapHeight/Baseline
+  帯域外TH004への帯域値・実測提示、`.otf` 拡張子
+  警告、`--list-references` 要約行、テキスト形式
+  `ignored_glyphs` 表示、faq/cli-reference追記。
+  新規26/26、終了コード契約・診断コード不変）。
+  言語条項・診断コード・生成意味論の変更なしのため
+  仕様変更履歴132は追記せず、仕様SHA-256 `03f55a18…`・
+  MUST行300・条項527・曖昧70不変。版番号は
+  7.1.0-beta2のまま。統合回帰500スイート4並列
+  全exit 0（期待緩和なし）、
+  受け入れPASS 31 / FAIL 0 / 全31件。
+  beta2成果物ZIP・rc64凍結ZIPは上書きせず不変照合し、
+  作業用draft ZIP
+  `TrueSharp-7.1.0-beta2+compiler132-draft.zip`
+  を別名で梱包（詳細は `reports/compiler132.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

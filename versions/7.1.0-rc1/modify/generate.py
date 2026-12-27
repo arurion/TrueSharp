@@ -657,14 +657,55 @@ def _check_outline_maxp_overflow(font) -> None:
 
     # compiler131 系統C (性能、結果不変): 超過判定を展開し、
     # base の保持命中は呼出なしで読む。欄の優先順は従来どおり。
+    glyphs_get = glyphs.get if type(glyphs) is dict else None
     for name in order:
         info = base_cache.get(name)
         if info is None:
-            info = base(name)
+            # compiler132 系統C: 単純・空の生グリフ (通常形) は
+            # base 呼出なしに数える。複合・展開済み・壊れた形は
+            # 従来の base へ戻す (modify_proto 側と同形)。
+            glyph = glyphs_get(name) if glyphs_get is not None \
+                else None
+            glyph_dict = getattr(glyph, "__dict__", None) \
+                if glyph is not None else None
+            raw = glyph_dict.get("data") \
+                if type(glyph_dict) is dict else None
+            if type(raw) is bytes:
+                if not raw:
+                    info = ("empty", 0, 0, None)
+                elif len(raw) < 10:
+                    info = ("unknown", 0, 0, None)
+                else:
+                    n_contours = (raw[0] << 8) | raw[1]
+                    if n_contours == 0:
+                        info = ("empty", 0, 0, None)
+                    elif n_contours < 32768:
+                        if 10 + 2 * n_contours <= len(raw):
+                            last = (raw[8 + 2 * n_contours] << 8) \
+                                | raw[9 + 2 * n_contours]
+                            info = ("simple", last + 1,
+                                    n_contours, None)
+                        else:
+                            info = ("unknown", 0, 0, None)
+                if info is not None:
+                    base_cache[name] = info
+            if info is None:
+                info = base(name)
         kind, points, contours, comps = info
         if kind == "simple":
-            values = (("maxPoints", points),
-                      ("maxContours", contours))
+            # compiler132: 値タプルと内側ループを作らず判定する
+            # (欄の優先順は従来どおり)。
+            if points > 65535:
+                raise GenerateError(
+                    "TH063",
+                    f"グリフ {name!r} の実態 maxPoints が "
+                    "uint16 上限 65535 を超える")
+            if contours > 65535:
+                raise GenerateError(
+                    "TH063",
+                    f"グリフ {name!r} の実態 maxContours が "
+                    "uint16 上限 65535 を超える")
+            continue
         elif kind == "composite":
             result = flatten(name)
             values = (("maxCompositePoints",

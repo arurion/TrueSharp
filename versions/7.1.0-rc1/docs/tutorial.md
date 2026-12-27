@@ -262,6 +262,55 @@ python3 truesharp.py examples/explicit-points.tsharp \
   だけを明示指定へ落としてください。全面を `raw_pt` で
   書くと、輪郭の頂点順が変わるたびに壊れます。
 
+### 2.6 複合グリフと cmap: `compose-acute.tsharp`
+
+アクセント付き文字のように、既存グリフの組み合わせで
+作れる字形は、輪郭をコピーせず成分参照（Composite Glyph）
+として書けます。
+[`examples/compose-acute.tsharp`](../examples/compose-acute.tsharp)
+は `A` と `acute` から `Aacute`（Á）を作る例です。
+
+```text
+glyph("Aacute") {
+  compose("A" @(0.funits, 0.funits),
+          "acute" @(400.funits, 1550.funits));
+}
+glyph("space") {}
+```
+
+```sh
+python3 truesharp.py examples/compose-acute.tsharp \
+  --outline-json examples/outline-compose.json -o Aacute.ttf
+```
+
+- 輪郭入力（[`examples/outline-compose.json`](../examples/outline-compose.json)）
+  に要るのは成分 `A`／`acute` と `space` の輪郭だけで、
+  `Aacute` 自身の輪郭項目は要りません。`acute` の輪郭は
+  原点付近に描いてあり、オフセット (400, 1550) がそれを
+  `A` の上へ持ち上げます。`@(x, y)` の省略は (0, 0) です。
+- 出力の `Aacute` は複合レコード（`numberOfContours = -1`）
+  で、成分は `A@(0, 0)`／`acute@(400, 1550)`、展開後の
+  外接矩形は (100, 0, 1300, 1800)、送り幅はその矩形から
+  補完されて `hmtx` で (1400, 100) になります
+  （`metrics("Aacute")` で明示もできます）。読み戻しで
+  確認済みです。
+- 拘束は成分グリフ側に書きます。複合グリフの中に幾何
+  セレクタを書くと `TH032` です（純粋な `compute` は
+  置けます）。`compose` 文は1グリフに1つ、成分名が宣言に
+  無ければ `TH028`、展開後の矩形が int16 を超えれば
+  `TH063` です。
+- cmap には名前からコードポイントが決まるグリフが
+  入ります。この例では Format 4／12 とも
+  `U+0020 → space`、`U+0041 → A`、`U+00B4 → acute`、
+  `U+00C1 → Aacute` です。単一文字名と AGL 名
+  （`space`／`acute`／`Aacute` 等）はバインドされ、
+  `uni0043`／`u1F600`／`base_stem` のような開発用名は
+  されません。規則の詳細と制限は
+  [`faq.md`](faq.md) を参照してください。
+- Modify では `compose` で複合構造を作ったり変えたりは
+  できません。宣言が入力フォントの既存成分列と一致する
+  場合だけ受理され、不一致は `TH073` です（第3節）。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

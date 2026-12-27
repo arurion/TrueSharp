@@ -34,6 +34,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/modify-capitals.tsharp`](../examples/modify-capitals.tsharp) | 必須用途3 | Modify で大文字4グリフへヒンティング追加 |
 | [`../examples/font-metrics.tsharp`](../examples/font-metrics.tsharp) | Standalone ソース | `metrics`／`kerning`（GPOS）／`[Render]`（gasp） |
 | [`../examples/explicit-points.tsharp`](../examples/explicit-points.tsharp) | Standalone ソース | `Contour[i].Extremes`／`unsafe(RawPoints)` の明示指定 |
+| [`../examples/compose-acute.tsharp`](../examples/compose-acute.tsharp) | Standalone ソース | `compose` による複合グリフと cmap バインド |
+| [`../examples/outline-compose.json`](../examples/outline-compose.json) | 輪郭 JSON | `compose-acute.tsharp` の成分輪郭（`A`／`acute`／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -64,7 +66,11 @@ python3 truesharp.py examples/standalone-H.tsharp \
 `outline-H.json` は `unitsPerEm: 2048` で、`H` の輪郭
 （12頂点・1輪郭）と `space` の `"contours": []` を持ちます。
 頂点は `x`／`y`／`onCurve` の3字段です。輪郭入力なしで
-実行するとプレースホルダ輪郭になります。`--outline-font` は
+実行するとプレースホルダ輪郭になります。出力の cmap
+（Format 4／12 とも）は `U+0020 → space` と `U+0048 → H`
+の2件で、空白グリフも文字として引けます（名前から
+コードポイントが決まる規則は下記 `compose-acute.tsharp`
+と [`faq.md`](faq.md)）。`--outline-font` は
 輪郭のみ借用で、メトリクス・カーニングは借りません。
 UPEM が 2048 でないフォントは `TH070` です。
 
@@ -231,6 +237,64 @@ on-curve 頂点を指します（同点では最小の頂点番号）。
 輪郭を差し替えたら必ず数え直してください。まず意味的
 セレクタで書き、合わない要素だけを明示指定へ落とすのが
 安全な順序です。
+
+## compose-acute.tsharp と outline-compose.json
+
+```sh
+python3 truesharp.py examples/compose-acute.tsharp \
+  --outline-json examples/outline-compose.json -o Aacute.ttf
+```
+
+成分グリフを参照する複合グリフ（Composite Glyph）の例です。
+`outline-compose.json` に輪郭があるのは成分の `A`（外形と
+カウンターの2輪郭）と `acute`（原点付近に描いた小さい
+平行四辺形）、空白の `space` だけです。`Aacute` 自身の輪郭は
+無く、ソースの
+
+```text
+glyph("Aacute") {
+  compose("A" @(0.funits, 0.funits),
+          "acute" @(400.funits, 1550.funits));
+}
+```
+
+が `A` を原点に、`acute` を (400, 1550) ずらして重ねます。
+`@(x, y)` を省略した成分は (0, 0) に置かれます（実測）。
+複合グリフは成分の輪郭をコピーせず参照するので、成分側の
+輪郭やヒンティングを直せば複合側にも反映されます。
+拘束は成分グリフ側に書き、複合グリフの中に幾何セレクタを
+書くと `TH032` です（純粋な `compute` ブロックは置けます）。
+`compose` 文は1グリフに1つ書いてください。成分名が宣言に
+無いと `TH028`、展開後の外接矩形が int16 の範囲を超えると
+`TH063` で止まります（いずれも実測）。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'A', 'acute', 'Aacute', 'space']`、`Aacute` は
+複合レコード（`numberOfContours = -1`）で成分は
+`A@(0, 0)`／`acute@(400, 1550)`、展開後の外接矩形は
+(100, 0, 1300, 1800)、`hmtx` は `Aacute = (1400, 100)`
+（展開後矩形からの補完。`metrics("Aacute")` で送り幅は
+上書きできます）、`maxp` の複合欄は
+`maxCompositePoints = 15`／`maxCompositeContours = 3`／
+`maxComponentElements = 2`／`maxComponentDepth = 1`、
+全体チェックサムは `0xB1B0AFBA` です。
+
+この例は cmap の確認にもなります。Format 4／12 とも
+`U+0020 → space`、`U+0041 → A`、`U+00B4 → acute`、
+`U+00C1 → Aacute` の4件が入ります。単一文字のグリフ名と
+AGL 名（`space`／`acute`／`Aacute` のような Adobe Glyph
+List の名前）はコードポイントへバインドされますが、
+`uni0043`／`u1F600`／`base_stem` のような開発用名は
+バインドされません（実測）。名前の規則と制限
+（AGL 表の範囲、重複時の `TH040` 等）は
+[`faq.md`](faq.md) の「文字が cmap に入らない／入る名前」
+を参照してください。
+
+なお Modify では `compose` の意味が違います。既存フォントの
+複合構造を新規に作ったり変えたりはできず、宣言が入力
+フォントの既存成分列（名前とオフセット）と一致する場合
+だけ受理されます（不一致は `TH073`。DejaVu Sans の
+`Aacute` で実測）。
 
 ## truesharp.toml.example
 

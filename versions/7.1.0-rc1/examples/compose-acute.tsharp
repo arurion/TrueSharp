@@ -1,0 +1,37 @@
+// Standalone composite glyphs and cmap binding:
+//   python3 truesharp.py examples/compose-acute.tsharp \
+//     --outline-json examples/outline-compose.json -o Aacute.ttf
+// "Aacute" has no outline of its own in outline-compose.json.
+// compose() makes it a TrueType Composite Glyph record that
+// references "A" at (0, 0) and "acute" at (400, 1550) funits;
+// the acute outline itself is drawn near the origin, so the
+// offset is what lifts it above the A.  Omitting "@(x, y)"
+// means (0, 0).  Write one compose statement per glyph, and
+// put hinting constraints on the component glyphs, not on the
+// composite: geometric selectors inside a compose glyph are
+// TH032 (a pure compute block there is allowed).
+// Verified by reading the output back: Aacute is composite
+// (numberOfContours -1) with components A@(0,0) and
+// acute@(400,1550), expanded bbox (100, 0, 1300, 1800), and
+// hmtx Aacute = (1400, 100) derived from that expanded bbox
+// (metrics("Aacute") can still override the advance).
+// The cmap (Format 4 and 12) binds every name that denotes a
+// codepoint: space = U+0020, A = U+0041, acute = U+00B4 and
+// Aacute = U+00C1.  Single-character names and AGL names bind;
+// development names such as uni0043, u1F600 or base_stem do
+// not.  See docs/faq.md for the naming rules and their limits.
+glyph("A") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+}
+glyph("acute") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+}
+glyph("Aacute") {
+  compose("A" @(0.funits, 0.funits),
+          "acute" @(400.funits, 1550.funits));
+}
+glyph("space") {}

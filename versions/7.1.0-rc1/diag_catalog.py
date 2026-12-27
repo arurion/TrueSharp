@@ -29,7 +29,7 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH002": ("UnresolvedDoF", "対象軸に拘束アンカーを追加するか、セレクタ/軸指定を実輪郭のある要素へ変えてください。"),
     "TH004": ("UndefinedSelector", "セレクタ名の綴りと、そのトポロジー要素がグリフ内に存在するか確認してください（存在しない要素は指定できません）。"),
     "TH005": ("UndefinedToken", "tokens内の名前の綴り・宣言順を確認し、後方参照や循環参照を解消してください。"),
-    "TH007": ("UnsafeRawPointsRequired", "raw_ptを使うブロックに unsafe(RawPoints) を付けるか、通常セレクタで書き換えてください。"),
+    "TH007": ("UnsafeRawPointsRequired", "unsafe(RawPoints) glyph(\"...\") { raw_pt(n)... } の形でグリフ宣言の前に付けるか、glyph 内の unsafe(RawPoints) { ... } ブロックで囲むか、通常セレクタで書き換えてください。"),
     "TH008": ("InvalidLValue", "左辺は代入可能な変数/tape要素にしてください（tape.length等は読み取り専用です）。"),
     "TH009": ("ReassignmentToVal", "valは不変です。再代入が必要ならvarで宣言し直してください。"),
     "TH010": ("UndefinedVariable", "名前の綴りと宣言スコープを確認し、未宣言なら使用前に宣言してください。"),
@@ -42,8 +42,8 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH017": ("ReturnTypeMismatch", "return式を戻り値型に合わせるか、関数の戻り値型宣言を直してください。"),
     "TH018": ("DuplicateFunction", "同名関数のどちらかを改名するか、重複宣言を削除してください。"),
     "TH019": ("RecursionDisallowed", "再帰をループ（while/for）へ書き換えてください（再帰呼び出しは禁止です）。"),
-    "TH020": ("MissingReturn", "全ての制御パス末尾にreturnを追加するか、戻り値型をvoidにしてください。"),
-    "TH021": ("InvalidReturnValue", "void関数では値を返さず、非void関数ではreturnに値を付けてください。"),
+    "TH020": ("MissingReturn", "全ての制御パス末尾にreturnを追加するか、値を返さない関数なら戻り値型の宣言（-> 型）自体を省略してください（void型はありません）。"),
+    "TH021": ("InvalidReturnValue", "戻り値型を省略した関数では値を返さず、値を返す関数では fn 名(...) -> 型 と戻り値型を宣言してreturnに値を付けてください（void型はありません）。"),
     "TH022": ("GeometricOpInPrepDisallowed", "幾何操作はglyphブロック内へ移してください（prep/fpgm/トップレベルでは使えません）。"),
     "TH023": ("RelationalTypeMismatch", "比較する両辺の単位型を揃えるか、castで変換してから比較してください。boolは等値比較のみです。"),
     "TH024": ("UnaryTypeMismatch", "その型に使える単項演算子へ変えるか、被演算子の型を変換してください。"),
@@ -67,8 +67,8 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH044": ("ConstantExpressionRequired", "その箇所は定数式専用です。リテラル/定数宣言で置き換えてください。"),
     "TH045": ("InvalidTapeDeclarationScope", "tape宣言を許容スコープ（トップレベル/グリフ直下等）へ移してください。"),
     "TH046": ("InvalidStabPlacement", "stabは単一グリフ直下に1つだけ配置してください（compute/制御構文内は不可）。"),
-    "TH047": ("UnsafeCorruptorRequired", "stabを使うブロックに unsafe(AllowCorruptor) を付けてください。"),
-    "TH048": ("UnsafeStackGlitchRequired", "asm/inject_bytecode_glitchには unsafe(AllowStackGlitch) を付けてください。"),
+    "TH047": ("UnsafeCorruptorRequired", "unsafe(AllowCorruptor) glyph(\"...\") { stab { ... } } の形でグリフ宣言の前に付けるか、glyph 内の unsafe(AllowCorruptor) { stab { ... } } ブロックで囲んでください。"),
+    "TH048": ("UnsafeStackGlitchRequired", "unsafe(AllowStackGlitch) { asm { ... } } の形でブロックで囲むか、グリフ宣言の前に unsafe(AllowStackGlitch) を付けてください。"),
     "TH049": ("IntegerOverflow", "値を32ビット符号付き（26.6含む）範囲内に収めるようリテラル/定数式を直してください。"),
     "TH050": ("DuplicateDeclaration", "重複した宣言・属性・ペア・プロパティのどちらかを削除/統合してください。"),
     "TH051": ("UnknownType", "型名の綴りを確認し、仕様にある型（int/px/funits/bool等）を指定してください。"),
@@ -239,6 +239,13 @@ def _declared_names(source: str) -> dict[str, list[str]]:
     return {"tokens": tokens, "fns": fns, "variables": variables}
 
 
+def _declared_glyphs(source: str) -> list[str]:
+    """Glyph names the source itself declares (compiler132)."""
+    src = re.sub(r"//[^\n]*|/\*.*?\*/", " ", source or "",
+                 flags=re.DOTALL)
+    return re.findall(r'\bglyph\(\s*"([^"]*)"\s*\)', src)
+
+
 def contextual_hint(code: str, line_text: str = "",
                     detail: str = "",
                     column: int | None = None,
@@ -260,13 +267,29 @@ def contextual_hint(code: str, line_text: str = "",
                 if fix:
                     return (f"`{c}` の `{part}` は既知のメンバーでは"
                             f"ありません。もしかして `{fix}` ですか。")
+        if code == "TH014":
+            m = re.search(r"\.(Width|Height)\.(AlignToGrid|ShiftX|"
+                          r"ShiftY|Shift|Touch)\b", text)
+            if m:
+                dim = m.group(1)
+                return (f"`.{dim}` はステムの寸法で、位置の拘束・"
+                        f"変位には使えません。寸法を固定するなら "
+                        f".{dim}.ConstrainTo(Tokens.<名前>)、位置を"
+                        f"拘束するなら `.{dim}` を外して"
+                        " AlignToGrid() 等を使ってください。")
         if code == "TH004":
             return ("その要素が輪郭に無い場合は、Contour[i].Extremes.* "
-                    "または unsafe(RawPoints) の raw_pt(...) で"
-                    "直接指定できます。")
+                    "（iは0始まりの輪郭番号）で直接指定できます。"
+                    "頂点番号で指定する場合は unsafe(RawPoints) "
+                    "glyph(\"...\") { raw_pt(n)... } の形が必要です"
+                    "（nは物理頂点番号で、範囲検査されません）。")
         if code == "TH067":
-            return ("候補が複数あります。Contour[i].Extremes.* や "
-                    "raw_pt(...) で対象を一意に絞ってください。")
+            return ("候補が複数あります。Contour[i].Extremes.* "
+                    "（iは0始まりの輪郭番号。複数輪郭では各輪郭に"
+                    "両軸）で対象を一意に絞ってください。頂点番号で"
+                    "指定する場合は unsafe(RawPoints) "
+                    "glyph(\"...\") { raw_pt(n)... } の形が必要です"
+                    "（nは物理頂点番号で、範囲検査されません）。")
     if code == "TH001":
         # fn select(...) / var when = ...: the declared name is a
         # reserved word, not a bracket/semicolon problem.
@@ -275,6 +298,48 @@ def contextual_hint(code: str, line_text: str = "",
         if m and m.group(1) in _RESERVED_WORDS:
             return (f"`{m.group(1)}` は言語の予約語で、関数・変数・"
                     "tape の名前には使えません。別名にしてください。")
+        word = _word_at(text, column)
+        # Misplaced unsafe: glyph("R") unsafe(...) / bare
+        # unsafe(...) statement inside the glyph body.
+        if word == "unsafe":
+            return ("unsafe(...) はグリフ宣言の前 "
+                    "(unsafe(RawPoints) glyph(\"...\") { ... }) か、"
+                    "ブロックを囲む形 (unsafe(RawPoints) { ... }) "
+                    "で書きます。glyph(\"...\") の後や、囲まずに"
+                    "文の前に置く形はありません。")
+        # C/Python habits with no such syntax here.
+        if word in ("and", "or", "not"):
+            op = {"and": "&&", "or": "||", "not": "!"}[word]
+            return (f"論理演算子に `{word}` はありません。"
+                    f"`{op}` を使ってください。")
+        if word == "tokens" and re.search(r"\btokens\.", text):
+            return ("トークン参照は大文字始まりの `Tokens.<名前>` "
+                    "です（宣言側の `tokens { ... }` は小文字）。")
+        # x++ is reported at the following ';' (x + +;), so the
+        # operator itself is what the line shows (compiler132).
+        bare = re.sub(r"//.*$|\"([^\"\\]|\\.)*\"", " ", text)
+        if "++" in bare:
+            return ("`++` はありません。`x += 1;` と書いて"
+                    "ください。")
+        if "--" in bare:
+            return ("`--` はありません。`x -= 1;` と書いて"
+                    "ください。")
+        # when (ppem) band shape: in 9..12 => ...
+        if "when" in text and re.search(
+                r"\bin\s+\d+\s*-\s*\d+|\bin\s+\d+\.\.\d+\s*:|"
+                r"\{\s*\d+\.\.\d+\s*=>", text):
+            return ("when (ppem) の帯は `in 9..12 => ...;` の形"
+                    "です（範囲は `..`、区切りは `=>`、"
+                    "`in` は省略できません）。")
+        # tape initializer list / top-level const.
+        if re.search(r"\btape\s*<[^>]*>\s+[A-Za-z_]\w*\s*=", text):
+            return ("tape に初期値リストは書けません。宣言だけ"
+                    "書いて、初期値は prep で要素ごとに代入して"
+                    "ください（例: prep { t[0] = 1; }）。")
+        if word == "const" and text.strip().startswith("const"):
+            return ("トップレベルに const 宣言はありません。"
+                    "定数は tokens { const 名前 = 値; } か、"
+                    "prep 内の val で宣言してください。")
         # glyph('H'): single quotes are not string syntax here.
         at = text[column - 1:] if column else ""
         if at.startswith("'"):
@@ -349,6 +414,9 @@ def contextual_hint(code: str, line_text: str = "",
             kind = "変数"
         if offending and offending not in _RESERVED_WORDS:
             fix = _close(offending, candidates)
+            if not fix and code == "TH010":
+                fix = _close(offending, _SELECTOR_HEADS +
+                             ["ppem", "raw_pt"])
             if fix:
                 return (f"`{offending}` という{kind}は宣言されて"
                         f"いません。もしかして `{fix}` ですか。")
@@ -357,6 +425,11 @@ def contextual_hint(code: str, line_text: str = "",
         # whole line suggested `px` for the variable name `x` in
         # `var x: integr` instead of `int` for `integr`.
         w = _word_at(text, column)
+        if w == "void":
+            return ("`void` 型はありません。値を返さない関数は"
+                    "戻り値型の宣言（-> 型）自体を省略し、値を"
+                    "返す関数は `-> int` のように実在の型を"
+                    "書いてください。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -368,6 +441,43 @@ def contextual_hint(code: str, line_text: str = "",
             if fix:
                 return (f"unsafe フラグ `{w}` は未知です。"
                         f"もしかして `{fix}` ですか。")
+    if code == "TH016" and source:
+        # add2(1) against fn add2(a, b): the generic hint made
+        # the user recount both sides (compiler132).
+        call = _word_at(text, column)
+        decl = re.search(r"\bfn\s+" + re.escape(call or "") +
+                         r"\s*\(([^)]*)\)", source) if call else None
+        m = re.search(re.escape(call or "") + r"\s*\(([^()]*)\)",
+                      text[column - 1:]) if call and column else None
+        if decl and m:
+            want = len([x for x in decl.group(1).split(",")
+                        if x.strip()])
+            got = len([x for x in m.group(1).split(",")
+                       if x.strip()])
+            if want != got:
+                return (f"`{call}` は引数{want}個の関数ですが、"
+                        f"この呼び出しは{got}個です。宣言"
+                        f"（fn {call}({decl.group(1).strip()}))に"
+                        "合わせてください。")
+    if code == "TH021":
+        m = re.search(r"\bfn\s+([A-Za-z_]\w*)\s*\([^)]*\)\s*\{",
+                      text)
+        if m:
+            return (f"関数 `{m.group(1)}` は戻り値型が省略されて"
+                    "いるため値を返せません。返すなら "
+                    f"fn {m.group(1)}(...) -> int のように戻り値型"
+                    "を宣言してください（void型はありません）。")
+    if code in ("TH033", "TH042") and source:
+        # metrics("Hh") / pair("H", "Hh") with glyph("H") declared
+        # in the same source got no candidate (compiler132).
+        declared = _declared_glyphs(source)
+        names = re.findall(r'"([^"]*)"', text)
+        for name in names:
+            if name not in declared:
+                fix = _close(name, declared)
+                if fix:
+                    return (f"グリフ `{name}` は宣言されていません。"
+                            f"もしかして `{fix}` ですか。")
     if code == "TH032":
         return ("複合グリフ自体ではなく、コンポーネント側の単純"
                 "グリフを対象に宣言してください。")
@@ -457,6 +567,20 @@ def contextual_hint(code: str, line_text: str = "",
             return ("[[modify.glyphs]] の unicode/name/gid 指定が"
                     "入力フォントと一致するか確認してください"
                     "（併記時は全指定が同一 gid 必須）。")
+    if code == "TH104":
+        m = re.search(r"\.ConstrainTo\s*\(\s*([^)]*)\)", text)
+        if m and not m.group(1).strip().startswith("Tokens."):
+            return ("ConstrainTo には数値リテラルを直接渡せません。"
+                    "tokens { val stem = 180.funits; } のように"
+                    "トークンを宣言して "
+                    "ConstrainTo(Tokens.stem) と渡してください。")
+        m = re.search(r"\.(ShiftX|ShiftY|Shift)\s*\(\s*([^)]*)\)",
+                      text)
+        if m and ".px" not in m.group(2) and \
+                "cast<px>" not in m.group(2):
+            return (f"{m.group(1)} の変位量は px 型です。"
+                    "リテラルなら `1.px` / `0.5.px`、int の式なら "
+                    "cast<px>(...) で変換してください。")
     if code == "TH104" and ".px" in text:
         return ("px リテラルが混ざっています。cast<int>(...) / "
                 "cast<funits>(...) で明示変換するか、左辺を px 型に"

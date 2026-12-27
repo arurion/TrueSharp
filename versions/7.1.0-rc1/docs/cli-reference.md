@@ -22,10 +22,17 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   同一形式です。`-` で標準入力から読みます（その場合は
   `-o` が必須です。ただし `--check`／`--list-references` では
   不要です）。
-- ソースは UTF-8 です（BOM は許容され、無視されます）。
+- ソースは UTF-8 です（単一の UTF-8 BOM は許容され、
+  無視されます。設定ファイル `truesharp.toml` と輪郭 JSON
+  も同様です。二重 BOM はエラーです）。
   UTF-8 でない場合は終了コード 2 です。
 - 出力は TrueType フォント（`.ttf`）です。拡張子自体は
-  検査されません。
+  検査されませんが、出力名が `.otf` で終わる場合は
+  TrueType（`glyf`）バイトを書く旨の警告が出ます
+  （CFF 輪郭の OpenType にはなりません。終了コードは
+  0 のまま、JSON では `output_warning` に入ります。
+  `--check`／`--list-references` は書かないので警告も
+  出ません）。
 
 ## プロファイルの決まり方
 
@@ -81,6 +88,13 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   `unitsPerEm` は 2048 固定、未知フィールドは `TH070`、
   宣言グリフの輪郭項目欠落は `TH071`、重複・不一致は
   `TH072` です。空白グリフは `"contours": []` と明示します。
+  単一の UTF-8 BOM は許容されます。宣言に無い余分な項目は
+  仕様どおり無視されますが、タイプミスに気づけるよう
+  JSON サマリの `outline.ignored_glyphs` とテキスト成功
+  サマリの `note:` 行に名前が出ます。宣言済み単純グリフで
+  輪郭項目が無いものは `outline.missing_glyphs` と
+  テキストのエラー注記に全件出ます（どちらも空なら
+  フィールド自体が出ません）。
 - `--outline-font` は UPEM 2048 の既存 TrueType フォントから
   宣言グリフの輪郭のみを借ります。メトリクス・カーニングは
   借りません。UPEM が違うフォントは換算せず `TH070` です。
@@ -97,7 +111,11 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
   できます（後述）。
 - `--list-references`: 出力ファイルを書かず、replace で
   孤立する保持コードを全件列挙し、設定へ貼れる
-  `[[modify.glyphs]]` 対象リストも出します。参照が残れば
+  `[[modify.glyphs]]` 対象リストも出します。テキストでは
+  列挙の前に件数の要約行（参照グリフ／保持 prep・fpgm の
+  内訳、除去可／不可、カテゴリ別件数、貼り付けリストの
+  件数、総行数）が出るので、実フォントで数千件・1万行超に
+  なる規模を先に知ることができます。参照が残れば
   終了コード 1、無ければ 0 です。Modify 専用で、この指定時は
   自動除去は行われません（列挙が目的のため）。
 - `--auto-remove-referencing-glyphs`: 明示した場合に限り、
@@ -110,7 +128,12 @@ python3 truesharp.py [オプション] <source>   # 作業場から直接実行
 - `--selector-band`: Baseline／CapHeight の帯域半幅
   （funits）です。既定は UPEM 比例
   （`max(1, floor(UPEM/100 + 0.5))`。UPEM 2048 で 20）。
-  負数は使用法エラーです。
+  負数は使用法エラーです。Modify 専用で、Standalone の
+  帯域半幅は 20 funits 固定です。帯域内に水平候補辺が
+  無くて `TH004` になる場合は、診断に帯域
+  （中心・半幅・中心の由来）と最も近い水平候補辺の平均Y・
+  グリフのY範囲が実測として付きます（テキストの `実測:`
+  行、JSON の `diagnostics[].selector_band`）。
 - `--stab-host-time forbid`（既定）は Storage[0]／stab の
   host-time 共存を拒否し、`relocate` は移設して共存させます。
 - `--allow-checksum-mismatch` は、チェックサム不一致のみで
@@ -157,6 +180,7 @@ Modify は一時ファイルへの実生成まで行って捨てるので、
   （`reports/compiler60-beta.md`）。
 - 未知キー・型不正・列挙値不正は、キー名と候補（did-you-mean
   含む）付きで終了コード 2 です。黙って無視されません。
+- 単一の UTF-8 BOM（Windows エディタ等）は許容されます。
 
 雛形は
 [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example)
@@ -227,7 +251,11 @@ name = ".notdef"
 ### テキスト（既定）
 
 - 成功: `ok: <ソース> -> <出力> (<プロファイル>, N bytes)`
-  を標準出力へ1行。`--quiet` で抑止できます。
+  を標準出力へ1行。`--quiet` で抑止できます。輪郭入力の
+  余分な項目（`ignored_glyphs`）がある場合は続けて
+  `note:` 行が出ます（`--quiet` で抑止）。出力名が
+  `.otf` の場合の警告は標準エラーへ出て、`--quiet` でも
+  抑止されません。
 - 診断: 標準エラーへ
   `ファイル:行:列: error: TH004 UndefinedSelector [geometry]`
   形式で、ソース行・キャレット・`説明:`（仕様 7.1 節の本文）・
@@ -258,13 +286,15 @@ name = ".notdef"
 | `source` | ソースパス（標準入力は `<stdin>`） |
 | `output` | 出力パス（`--check` 等では出ない場合あり） |
 | `glyphs` | Standalone: 生成グリフ名の配列 |
-| `outline` | Standalone で輪郭入力を使った場合の要約 |
+| `outline` | Standalone で輪郭入力を使った場合の要約（`kind`／`path`／`glyphs`、余分な項目があれば `ignored_glyphs`、宣言グリフの項目欠落があれば `missing_glyphs`） |
+| `output_warning` | 出力名が `.otf` で TrueType バイトを書いた場合のみ |
 | `input_font`／`mode` | Modify: 入力フォントとモード |
 | `glyph_gids`／`target_gids` | Modify: グリフ名→gid、対象 gid 列 |
 | `components`／`config_glyphs` | 設定で指定された場合のみ |
 | `helpers` | Modify: 使われた共有ヘルパ |
 | `auto_removed_gids`／`auto_removed_count` | 自動除去した場合のみ |
 | `references`／`reference_count`／`glyphs_snippet` | 孤立参照がある場合 |
+| `glyph_reference_count`／`removable_reference_count`／`not_removable_reference_count` | 孤立参照の内訳（`--list-references` では参照なしでも 0 で出る） |
 | `bytes` | 出力バイト数（`--check` では書かれるはずだった数） |
 | `error` | 使用法エラー・内部エラーの理由 |
 
@@ -280,7 +310,8 @@ name = ".notdef"
 | `hint` | 修正提案。無い場合は `null` |
 | `context_hint` | 文脈依存の具体策（ある場合） |
 | `detail` | Modify 側の具体的理由（ある場合） |
-| `references`／`reference_count`／`target_gids`／`glyphs_snippet` | `TH073` 孤立参照の場合 |
+| `references`／`reference_count`／`target_gids`／`glyphs_snippet` | `TH073` 孤立参照の場合（内訳の `glyph_reference_count` 等も付く） |
+| `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲） |
 
 診断コードは仕様 7.1 節の全92コード分の説明・提案を同梱し、
 網羅をテストで機械確認しています。ただし全診断の発火条件の

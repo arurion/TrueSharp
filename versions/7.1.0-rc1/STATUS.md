@@ -4644,3 +4644,27 @@ B 新規例2件（font-metrics／explicit-points）と文書同期
 draft ZIPは別名梱包し、beta2成果物・rc64凍結ZIPは
 不変照合済み。GA・凍結・完了宣言ではない。残FAIL・
 既知制限は `LIMITATIONS.md` のとおり残る。
+
+第百三十弾（compiler132）統合済み・保守モード第3弾。
+統合報告は `reports/compiler132.md`。実使用改善4系統
+並行＋統合直列で進めた。A 実使用検証（別実フォント・
+実例で必須3用途、unsafe配置形・void誘導是正・
+TH104/TH014/TH016具体策・did-you-mean拡張等の
+診断表示改善、新規29/29、正常入力バイト不変）、
+B 新規例1件（compose-acute／outline-compose）と
+文書同期（MANIFEST.in・setup.py追随済み）、
+C Modify高速化（中央値で約11–13%短縮、出力バイト
+同一、新規61/61、性能保証の宣言ではない）、
+D 前弾申し送り5件の処理（帯域外TH004への帯域値・
+実測提示、`.otf` 拡張子警告、`--list-references`
+要約行、テキスト形式 `ignored_glyphs` 表示、
+faq/cli-reference追記。新規26/26、終了コード契約・
+診断コード不変）。言語条項・診断コード・生成意味論の
+変更なしのため仕様変更履歴132は追記せず、仕様
+SHA-256 `03f55a18…07c0e` 不変。版番号は
+7.1.0-beta2のまま。統合回帰500スイート4並列
+全exit 0（期待緩和なし）、受け入れPASS 31 / FAIL 0 /
+全31件（分母分離）。draft ZIPは別名梱包し、beta2
+成果物・rc64凍結ZIPは不変照合済み。GA・凍結・完了
+宣言ではない。残FAIL・既知制限は `LIMITATIONS.md`
+のとおり残る。

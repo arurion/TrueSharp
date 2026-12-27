@@ -98,35 +98,413 @@ def _references_hint(references, target_gids) -> str:
             "解消しません）。")
 
 
+def _reference_counts(references, target_gids) -> dict:
+    """Scale of an orphan-reference listing, known before printing it.
+
+    A real font's --list-references runs to thousands of chunks
+    and ten thousand lines (compiler131: Noto Sans, 2,588 chunks
+    / 10,522 lines); the first line already carried the chunk
+    count, but not how much of it is removable glyphs versus
+    retained prep/fpgm, how large the pasteable target list is,
+    or how many lines follow.  The counts are derived from the
+    already-collected references, so showing them costs no
+    second scan.
+    """
+    removable = [r for r in references if r.get("removable")]
+    categories: dict = {}
+    for r in references:
+        for cat in sorted(set(r.get("categories") or [])):
+            categories[cat] = categories.get(cat, 0) + 1
+    paste_gids = sorted(
+        set(target_gids or [])
+        | {r["gid"] for r in removable}) if removable else []
+    return {
+        "glyph_reference_count": sum(
+            1 for r in references if r.get("kind") == "glyph"),
+        "removable_reference_count": len(removable),
+        "not_removable_reference_count":
+            len(references) - len(removable),
+        "categories": categories,
+        "pasteable_glyph_count": len(paste_gids),
+    }
+
+
 def _print_reference_listing(references, target_gids) -> None:
-    """--list-references text output: every cause + pasteable list."""
-    print(f"orphan references: {len(references)} retained chunk(s) "
-          "would reference replaced fpgm/cvt/Storage or collide "
-          "with new FDEFs")
+    """--list-references text output: counts first, then every cause.
+
+    The summary line directly under the headline states the
+    scale (glyph vs retained prep/fpgm chunks, removable split,
+    category counts, pasteable-list size, total line count)
+    before the enumeration itself, so the size of what follows
+    is known from the first screenful / `head` (compiler132).
+    Every other line is unchanged from before.
+    """
+    counts = _reference_counts(references, target_gids)
+    lines = [f"orphan references: {len(references)} retained chunk(s) "
+             "would reference replaced fpgm/cvt/Storage or collide "
+             "with new FDEFs"]
+    body = []
     for r in references:
         cats = ",".join(r.get("categories") or [])
         removable = "removable" if r.get("removable") else "not-removable"
-        print(f"- {r['label']} [{cats}] ({removable})")
+        body.append(f"- {r['label']} [{cats}] ({removable})")
         for reason in r.get("reasons") or []:
-            print(f"    {reason}")
+            body.append(f"    {reason}")
     removable = [r["gid"] for r in references if r.get("removable")]
     if removable:
-        print("# paste into truesharp.toml (declared targets + "
-              "referencing glyphs; listed glyphs without a source "
-              "declaration become explicit instruction removal "
-              "under replace):")
-        print(_glyphs_snippet(list(target_gids or []) + removable))
-    if any(not r.get("removable") for r in references):
-        print("# note: not-removable chunks (retained prep/fpgm or "
-              "keep/keep-append glyphs) are not fixed by the list "
-              "above; change their component mode or use "
-              "keep-append.")
+        body.append("# paste into truesharp.toml (declared targets + "
+                    "referencing glyphs; listed glyphs without a source "
+                    "declaration become explicit instruction removal "
+                    "under replace):")
+        body.extend(_glyphs_snippet(
+            list(target_gids or []) + removable).splitlines())
+    if counts["not_removable_reference_count"]:
+        body.append("# note: not-removable chunks (retained prep/fpgm or "
+                    "keep/keep-append glyphs) are not fixed by the list "
+                    "above; change their component mode or use "
+                    "keep-append.")
+    retained = len(references) - counts["glyph_reference_count"]
+    cats = ", ".join(f"{cat}={n}" for cat, n in
+                     sorted(counts["categories"].items())) or "none"
+    lines.append(
+        f"summary: {counts['glyph_reference_count']} referencing-glyph "
+        f"chunk(s), {retained} retained prep/fpgm chunk(s); "
+        f"removable {counts['removable_reference_count']}, "
+        f"not-removable {counts['not_removable_reference_count']}; "
+        # No literal [[modify.glyphs]] here: the pasteable
+        # snippet below is routinely extracted from its first
+        # occurrence, and the summary must not poison that.
+        f"categories (chunks): {cats}; pasteable target-list "
+        f"entries: {counts['pasteable_glyph_count']}; "
+        f"total listing: {len(lines) + 1 + len(body)} line(s) "
+        "including this summary")
+    print("\n".join(lines + body))
+
+
+def _fmt_coord(value) -> str:
+    """Exact funits coordinate (int or Fraction) for display."""
+    from fractions import Fraction
+    value = Fraction(value)
+    if value.denominator == 1:
+        return str(value.numerator)
+    if value.denominator in (2, 4, 5, 10, 20, 25, 50, 100):
+        text = f"{float(value):.10f}".rstrip("0").rstrip(".")
+        return text
+    return f"{value.numerator}/{value.denominator} " \
+           f"(approx {float(value):.2f})"
+
+
+def _coord_json(value):
+    from fractions import Fraction
+    value = Fraction(value)
+    if value.denominator == 1:
+        return value.numerator
+    return float(value)
+
+
+def _font_glyph_contours(font, gname):
+    """(contours, is_composite) with composites expanded, or
+    (None, False) for a missing/empty glyph.  Phantom points are
+    excluded by getCoordinates, as in outline_input."""
+    glyf = font["glyf"]
+    if gname not in glyf:
+        return None, False
+    glyph = glyf[gname]
+    if glyph.numberOfContours == 0:
+        return None, False
+    coords, end_pts, flags = glyph.getCoordinates(glyf)
+    contours, start = [], 0
+    for end in end_pts:
+        contours.append(
+            [(int(coords[i][0]), int(coords[i][1]),
+              int(flags[i]) & 1)
+             for i in range(start, end + 1)])
+        start = end + 1
+    return contours, bool(glyph.isComposite())
+
+
+def _band_diagnostic(src: str, pos, profile: str,
+                     outline_contours, input_font,
+                     selector_band_arg):
+    """Measured band/coordinate note for a Baseline/CapHeight TH004.
+
+    The extraction layer knows the band ([y0-band, y0+band],
+    spec 3.6.1 item 9) and raises with it in its message, but
+    that detail does not survive into the CLI diagnostic (a
+    Diagnostic carries code+pos only; the Modify route collapses
+    it to "ソース診断 TH004 (pos=N)"), so the user could not
+    tell by how much the glyph missed the band, or -- the
+    compiler131 Liberation Serif case -- that a lone declared
+    "E" is judged against the auto .notdef ymax 1400 because no
+    "H" is declared.  This presentation-layer recomputation
+    re-derives the same quantities from the same inputs (the
+    outline contours / input font the compile just used, the
+    same candidate-edge definition via extraction) and returns
+    (text, json_dict), or None when the TH004 is not a
+    band-empty Baseline/CapHeight at ``pos`` -- in particular
+    it stays silent when a candidate edge *is* in the band, so
+    it never misattributes another TH004 cause.  Any failure
+    here returns None: the diagnostic itself must never be
+    replaced by an annotation error.  Diagnostic code, exit
+    code, and generated bytes are untouched.
+    """
+    try:
+        if not isinstance(pos, int) or pos < 0:
+            return None
+        raw = src.encode("utf-8", "surrogatepass")
+        selector = None
+        for name in ("Baseline", "CapHeight"):
+            end = pos + len(name)
+            if raw[pos:end] == name.encode() and (
+                    end >= len(raw)
+                    or not (raw[end:end + 1].isalnum()
+                            or raw[end:end + 1] == b"_")) and (
+                    pos == 0
+                    or not (raw[pos - 1:pos].isalnum()
+                            or raw[pos - 1:pos] in (b"_", b"."))):
+                selector = name
+                break
+        if selector is None:
+            return None
+        for p in (str(ROOT), str(PATCHED)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import fullpath
+        lexed = fullpath.refparser.lex(raw)
+        if lexed.errors:
+            return None
+        bad, grammar = fullpath.validate_grammar(lexed.tokens)
+        if bad is not None:
+            return None
+        comp = fullpath.Compiler(src)
+        if not comp.parse(grammar.toks):
+            return None
+        glyph_name = None
+        for name, body, _text, _decl_pos in comp.glyphs:
+            if body and body[0].pos <= pos <= body[-1].pos:
+                if any(t.text == "compose" for t in body):
+                    return None  # geometric op on composite: TH032
+                glyph_name = name
+                break
+        if glyph_name is None:
+            return None
+
+        if profile == "standalone":
+            if not outline_contours:
+                return None  # placeholder RECT: band never empty
+            contours = outline_contours.get(glyph_name)
+            if not contours:
+                return None
+            half = 20  # Standalone UPEM 2048; --selector-band
+            # is Modify-only and does not move this band.
+            if selector == "Baseline":
+                y0, ref_desc = 0, "中心 y=0"
+            else:
+                # Mirror Compiler._cap_height_ref: a contoured
+                # declared H wins, else max(auto .notdef ymax
+                # 1400, declared glyphs' ymax).
+                ref, ymax = None, 1400
+                ymax_name = None
+                for name, _body, _text, _p in comp.glyphs:
+                    ys = [q[1] for c in
+                          outline_contours.get(name) or []
+                          for q in c]
+                    if not ys:
+                        continue
+                    if max(ys) > ymax:
+                        ymax, ymax_name = max(ys), name
+                    if name == "H":
+                        ref = max(ys)
+                if ref is not None:
+                    y0 = ref
+                    ref_desc = f"中心は宣言グリフ H の ymax {ref}"
+                elif ymax_name is not None:
+                    y0 = ymax
+                    ref_desc = (f"中心は宣言グリフ {ymax_name!r} の "
+                                f"ymax {ymax}（輪郭のある H の宣言が"
+                                "無いため）")
+                else:
+                    y0 = 1400
+                    ref_desc = ("中心は自動 .notdef の ymax 1400"
+                                "（輪郭のある H の宣言が無いため）")
+        else:
+            import outline_input
+            from fontTools.ttLib import TTFont
+            font = TTFont(str(input_font))
+            try:
+                upem = font["head"].unitsPerEm
+                # Mirror modify_proto.selector_band(upem).
+                half = selector_band_arg if \
+                    selector_band_arg is not None else \
+                    max(1, (upem + 50) // 100)
+                cmap = font.getBestCmap() or {}
+                gname = outline_input._resolve_in_font(
+                    glyph_name, set(font.getGlyphOrder()), cmap)
+                if gname is None:
+                    return None
+                contours, composite = _font_glyph_contours(
+                    font, gname)
+                if not contours or composite:
+                    return None
+                if selector == "Baseline":
+                    y0, ref_desc = 0, "中心 y=0"
+                else:
+                    # Mirror generate.cap_height_ref: expanded
+                    # ymax of U+0048 when contoured, else
+                    # head.yMax.
+                    h_name = cmap.get(0x48)
+                    h_contours = None
+                    if isinstance(h_name, str):
+                        h_contours, _c = _font_glyph_contours(
+                            font, h_name)
+                    if h_contours:
+                        y0 = max(q[1] for c in h_contours
+                                 for q in c)
+                        ref_desc = (f"中心は入力フォントの H "
+                                    f"(U+0048) の展開後 ymax {y0}")
+                    else:
+                        y0 = font["head"].yMax
+                        ref_desc = (f"中心は入力フォントの "
+                                    f"head.yMax {y0}（輪郭のある H "
+                                    "が無いため）")
+            finally:
+                font.close()
+
+        import extraction
+        from fractions import Fraction
+        coords = sorted({e["coord"] for e in
+                         extraction._candidate_edges(
+                             contours, axis_y=True)})
+        lo, hi = Fraction(y0 - half), Fraction(y0 + half)
+        if any(lo <= c <= hi for c in coords):
+            return None  # not band-empty: do not misattribute
+        below = max((c for c in coords if c < lo), default=None)
+        above = min((c for c in coords if c > hi), default=None)
+        ys = [q[1] for c in contours for q in c]
+        extreme = "Bottom" if selector == "Baseline" else "Top"
+        head = (f"glyph {glyph_name!r} の {selector} 帯域は "
+                f"y={y0}±{half}（[{_fmt_coord(lo)}, "
+                f"{_fmt_coord(hi)}] funits、{ref_desc}）。")
+        if not coords:
+            measured = ("水平候補辺自体がありません"
+                        f"（グリフのY範囲は [{min(ys)}, {max(ys)}]）。"
+                        "帯域を広げても候補は生まれないため、"
+                        f"Contour[i].Extremes.{extreme} / "
+                        "raw_pt(...) で直接指定してください。")
+        else:
+            nearest = []
+            if below is not None:
+                nearest.append(
+                    f"下側 {_fmt_coord(below)}（帯域下限より "
+                    f"{_fmt_coord(lo - below)} funits 下）")
+            if above is not None:
+                nearest.append(
+                    f"上側 {_fmt_coord(above)}（帯域上限より "
+                    f"{_fmt_coord(above - hi)} funits 上）")
+            measured = ("帯域に最も近い水平候補辺の平均Yは "
+                        + "、".join(nearest)
+                        + "で、帯域内の水平候補辺はありません"
+                        f"（グリフのY範囲は [{min(ys)}, {max(ys)}]）。")
+            if profile == "modify":
+                import math
+                needed = math.ceil(min(abs(c - y0) for c in coords))
+                measured += (
+                    f"--selector-band {needed} 以上で最も近い辺が"
+                    "帯域に入りますが、他の水平辺も候補に加わり"
+                    "得るため、意図した辺だけが入るか確認して"
+                    f"ください。代替は Contour[i].Extremes."
+                    f"{extreme} / raw_pt(...) です。")
+            else:
+                measured += (
+                    f"Contour[i].Extremes.{extreme} / raw_pt(...) "
+                    "で直接指定してください")
+                if selector == "CapHeight" and "H の ymax" not in \
+                        ref_desc:
+                    measured += ("。H を宣言して輪郭を与えると"
+                                 "中心はその ymax になります")
+                measured += ("（Standalone の帯域半幅は 20 funits "
+                             "固定で、--selector-band は Modify "
+                             "専用です）。")
+        info = {
+            "selector": selector,
+            "glyph": glyph_name,
+            "center_y": _coord_json(y0),
+            "half_width": half,
+            "band": [_coord_json(lo), _coord_json(hi)],
+            "reference": ref_desc,
+            "horizontal_candidate_edges": len(coords),
+            "nearest_edge_mean_y_below":
+                _coord_json(below) if below is not None else None,
+            "nearest_edge_mean_y_above":
+                _coord_json(above) if above is not None else None,
+            "glyph_y_min": min(ys),
+            "glyph_y_max": max(ys),
+        }
+        return head + measured, info
+    except Exception:
+        return None
+
+
+def _name_list(names, field: str, cap: int = 10) -> str:
+    shown = ", ".join(names[:cap])
+    if len(names) > cap:
+        shown += (f", and {len(names) - cap} more "
+                  f"(full list: JSON summary outline.{field})")
+    return shown
+
+
+def _outline_note_lines(summary: dict) -> list[str]:
+    """Text-form ignored/missing outline glyphs (compiler132).
+
+    The JSON summary has carried outline.ignored_glyphs /
+    missing_glyphs since compiler131, but text output showed
+    neither: a mistyped extra item (spcae for space) was
+    invisible on success, and on TH071 the missing list had to
+    be discovered one compile at a time.  Empty lists produce
+    no lines, so normal text output is unchanged.
+    """
+    outline = summary.get("outline") or {}
+    lines = []
+    ignored = outline.get("ignored_glyphs") or []
+    if ignored:
+        lines.append(
+            "note: ignored outline item(s) for undeclared "
+            f"glyph(s): {_name_list(ignored, 'ignored_glyphs')} "
+            "(spec 1.1.2(4); check for a mistyped glyph name)")
+    missing = outline.get("missing_glyphs") or []
+    if missing:
+        lines.append(
+            "note: declared glyph(s) with no outline item: "
+            f"{_name_list(missing, 'missing_glyphs')} "
+            "(add an item for each, or \"contours\": [] for a "
+            "blank glyph)")
+    return lines
+
+
+def _output_warning(out_path) -> str | None:
+    """Warning for a .otf output name, or None.
+
+    TrueSharp always writes TrueType (glyf) bytes; an .otf
+    name silently implied CFF-flavoured OpenType to every
+    downstream tool (compiler131 real-use).  The bytes, the
+    exit code (0), and the file itself are unchanged -- only
+    the silence ends.  Other extensions keep their existing
+    unchecked behavior.
+    """
+    if out_path is not None and \
+            Path(out_path).suffix.lower() == ".otf":
+        return (f"output path {out_path} ends in .otf, but "
+                "TrueSharp writes TrueType (glyf) bytes, not "
+                "CFF-flavoured OpenType; the file is a TrueType "
+                "font under an .otf name (rename to .ttf unless "
+                "the .otf name is intentional)")
+    return None
 
 
 def _explain(catalog, code: str, line_text: str = "",
              detail: str = "", references=None,
              target_gids=None, column=None, source: str = "",
-             line=None) -> list[str]:
+             line=None, band_text: str = "") -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -143,13 +521,16 @@ def _explain(catalog, code: str, line_text: str = "",
                                        line=line)
     if ctx:
         lines.append(f"  具体策: {ctx}")
+    if band_text:
+        lines.append(f"  実測: {band_text}")
     return lines
 
 
 def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line=None, column=None, detail=None,
                 line_text: str = "", references=None,
-                target_gids=None, source: str = "") -> dict:
+                target_gids=None, source: str = "",
+                band_note=None) -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -164,6 +545,13 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
     if references:
         entry["references"] = references
         entry["reference_count"] = len(references)
+        counts = _reference_counts(references, target_gids)
+        entry["glyph_reference_count"] = \
+            counts["glyph_reference_count"]
+        entry["removable_reference_count"] = \
+            counts["removable_reference_count"]
+        entry["not_removable_reference_count"] = \
+            counts["not_removable_reference_count"]
         entry["target_gids"] = list(target_gids or [])
         removable = [r["gid"] for r in references if r.get("removable")]
         entry["glyphs_snippet"] = _glyphs_snippet(
@@ -176,6 +564,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
                                        line=line)
     if ctx:
         entry["context_hint"] = ctx
+    if band_note:
+        entry["selector_band"] = band_note
     return entry
 
 
@@ -214,7 +604,8 @@ def _caret_line(text: str, col: int) -> str:
     return " " * width + "^"
 
 
-def _format_diag(src_name: str, src: str, d, catalog) -> str:
+def _format_diag(src_name: str, src: str, d, catalog,
+                 band_text: str = "") -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
     label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
     line, col, text = _line_col(src, getattr(d, "pos", 0) or 0)
@@ -223,7 +614,7 @@ def _format_diag(src_name: str, src: str, d, catalog) -> str:
         out.append(f"  {text.rstrip()}")
         out.append(_caret_line(text, col))
     out.extend(_explain(catalog, d.code, text, column=col,
-                        source=src, line=line))
+                        source=src, line=line, band_text=band_text))
     return "\n".join(out)
 
 
@@ -604,7 +995,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("source", help="TrueSharp source file (.tsharp or .trs), or - for stdin")
     p.add_argument("-o", "--output",
                    help="output .ttf (default: <source-stem>.ttf; "
-                        "required when source is -)")
+                        "required when source is -; a .otf name "
+                        "still gets TrueType bytes and warns)")
     # default=None marks "not given on CLI" so config values can
     # fill in; built-in defaults are applied after config merging.
     p.add_argument("--config", metavar="PATH",
@@ -648,10 +1040,12 @@ def build_parser() -> argparse.ArgumentParser:
                         "prep/fpgm reference blocks it; removed gids "
                         "are reported). Default: off (TH073 listing)")
     p.add_argument("--list-references", action="store_true",
-                   help="Modify: write no output; list every retained "
-                        "chunk that would orphan under replace, plus "
-                        "a pasteable [[modify.glyphs]] target list. "
-                        "Exit 1 if any reference remains, 0 if none")
+                   help="Modify: write no output; print the orphan-"
+                        "reference counts first, then list every "
+                        "retained chunk that would orphan under "
+                        "replace, plus a pasteable [[modify.glyphs]] "
+                        "target list. Exit 1 if any reference "
+                        "remains, 0 if none")
     p.add_argument("--check", action=argparse.BooleanOptionalAction,
                    default=None,
                    help="validate and generate, but write no output file")
@@ -771,6 +1165,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.list_references:
         summary["references"] = []
         summary["reference_count"] = 0
+        summary["glyph_reference_count"] = 0
+        summary["removable_reference_count"] = 0
+        summary["not_removable_reference_count"] = 0
     if args.selector_band is not None and args.selector_band < 0:
         return usage_error("--selector-band must be a non-negative integer")
     outline_path = args.outline_json or args.outline_font
@@ -844,15 +1241,24 @@ def main(argv: list[str] | None = None) -> int:
             for d in result.diagnostics:
                 line, col, _ = _line_col(src, d.pos or 0)
                 _ln, _cl, _txt = _line_col(src, d.pos or 0)
+                band = _band_diagnostic(
+                    src, d.pos, profile, contours, None, None) \
+                    if d.code == "TH004" else None
                 summary["diagnostics"].append(_diag_entry(
                     catalog, d.code,
                     "warning" if d.is_warning else "error",
                     phase=d.phase, line=line, column=col,
-                    line_text=_txt, source=src))
+                    line_text=_txt, source=src,
+                    band_note=band[1] if band else None))
                 if args.format == "text":
-                    print(_format_diag(src_name, src, d, catalog),
-                          file=sys.stderr)
+                    print(_format_diag(
+                        src_name, src, d, catalog,
+                        band_text=band[0] if band else ""),
+                        file=sys.stderr)
             if not result.ok:
+                if args.format == "text":
+                    for note in _outline_note_lines(summary):
+                        print(note, file=sys.stderr)
                 return emit(1)
             if not result.font_bytes:
                 summary["error"] = ("standalone synthesis produced no font "
@@ -949,14 +1355,26 @@ def main(argv: list[str] | None = None) -> int:
             if diag_pos is not None:
                 diag_line, diag_col, diag_text = _line_col(
                     src, diag_pos)
+            band = _band_diagnostic(
+                src, diag_pos, profile, None, args.input_font,
+                args.selector_band) \
+                if code == "TH004" and profile == "modify" \
+                and diag_pos is not None else None
             summary["diagnostics"].append(_diag_entry(
                 catalog, code, "error", line=diag_line,
                 column=diag_col, detail=msg, line_text=diag_text,
                 references=references, target_gids=target_gids,
-                source=src))
+                source=src, band_note=band[1] if band else None))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)
+                counts = _reference_counts(references, target_gids)
+                summary["glyph_reference_count"] = \
+                    counts["glyph_reference_count"]
+                summary["removable_reference_count"] = \
+                    counts["removable_reference_count"]
+                summary["not_removable_reference_count"] = \
+                    counts["not_removable_reference_count"]
                 removable = [r["gid"] for r in references
                              if r.get("removable")]
                 summary["glyphs_snippet"] = _glyphs_snippet(
@@ -983,7 +1401,9 @@ def main(argv: list[str] | None = None) -> int:
                                         references=references,
                                         target_gids=target_gids,
                                         column=diag_col,
-                                        source=src, line=diag_line)),
+                                        source=src, line=diag_line,
+                                        band_text=band[0]
+                                        if band else "")),
                         file=sys.stderr)
                 else:
                     print("\n".join(
@@ -993,6 +1413,8 @@ def main(argv: list[str] | None = None) -> int:
                                    target_gids=target_gids,
                                    source=src)),
                         file=sys.stderr)
+                for note in _outline_note_lines(summary):
+                    print(note, file=sys.stderr)
             return emit(1)
         # A huge config gid reaches Modify's range check, but
         # formatting its TH071 message (gid={gid!r}) raises
@@ -1048,6 +1470,17 @@ def main(argv: list[str] | None = None) -> int:
         return emit(3)
 
     summary["ok"] = True
+    # .otf name, TrueType bytes: warn once the file is actually
+    # written (out_path is None under --check/--list-references,
+    # which write nothing and stay silent).  Exit code and bytes
+    # are unchanged; JSON carries the same text as
+    # output_warning instead of a fabricated diagnostic code.
+    output_warning = _output_warning(out_path)
+    if output_warning:
+        summary["output_warning"] = output_warning
+        if args.format == "text":
+            print(f"truesharp: warning: {output_warning}",
+                  file=sys.stderr)
     if args.format == "text" and not args.quiet:
         if args.list_references:
             print("orphan references: 0 (no retained chunk references "
@@ -1064,6 +1497,8 @@ def main(argv: list[str] | None = None) -> int:
                   "glyph(s) (--auto-remove-referencing-glyphs); "
                   "gids are in the JSON summary "
                   "(auto_removed_gids)")
+        for note in _outline_note_lines(summary):
+            print(note)
     return emit(0)
 
 
