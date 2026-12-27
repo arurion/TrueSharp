@@ -84,11 +84,12 @@ def _catalog() -> _LazyCatalog:
 
 
 def _glyphs_snippet(gids) -> str:
-    lines = []
-    for gid in sorted(set(gids)):
-        lines.append("[[modify.glyphs]]")
-        lines.append(f"gid = {gid}")
-    return "\n".join(lines)
+    # One double-line string per gid in a comprehension
+    # instead of two appends per gid (compiler147); the
+    # joined text is identical.
+    return "\n".join(
+        [f"[[modify.glyphs]]\ngid = {gid}"
+         for gid in sorted(set(gids))])
 
 
 def _references_hint(references, target_gids) -> str:
@@ -999,9 +1000,44 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
                          for name in ignored}
         missing_facts = {name: facts(name, missing_norm[name])
                          for name in missing}
+        # Length bucketing (compiler147): a similar-spelling
+        # pair needs ratio >= 0.8, which needs the lengths
+        # within [2/3, 3/2] of each other (score()'s length
+        # bound), so pairs outside that window can only
+        # score through the case/separator-only rule, whose
+        # candidates the normalized-name index names
+        # directly.  Candidates are visited in missing-list
+        # order, so rows -- and every score in them -- are
+        # exactly the all-pairs scan's.
+        by_length: dict[int, list[int]] = {}
+        by_norm_idx: dict[str, list[int]] = {}
+        for idx, declared in enumerate(missing):
+            by_length.setdefault(len(declared), []).append(idx)
+            norm = missing_norm[declared]
+            if norm:
+                by_norm_idx.setdefault(norm, []).append(idx)
+        lengths = sorted(by_length)
+        # Candidate indices per distinct extra length,
+        # computed once (glyph names repeat lengths).
+        cand_by_len: dict[int, tuple] = {}
         for extra in ignored:
+            extra_len = len(extra)
+            cand = cand_by_len.get(extra_len)
+            if cand is None:
+                cand = tuple(sorted(
+                    idx for length in lengths
+                    if 2 * min(extra_len, length) >=
+                    0.8 * (extra_len + length)
+                    for idx in by_length[length]))
+                cand_by_len[extra_len] = cand
+            norm_hits = by_norm_idx.get(
+                ignored_norm[extra]) \
+                if ignored_norm[extra] else None
+            if norm_hits:
+                cand = tuple(sorted(set(cand) | set(norm_hits)))
             row = {}
-            for declared in missing:
+            for idx in cand:
+                declared = missing[idx]
                 paired = score(extra, declared,
                                ignored_facts[extra],
                                missing_facts[declared])
@@ -2235,13 +2271,26 @@ def _selector_band(text: str):
             # already names it (compiler146).
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
-        elif re.fullmatch(r"[+-]?\d+\s*em", stripped,
-                          re.IGNORECASE):
-            # An em is not a funit count (at UPEM 2048 it
-            # is 2048 of them), so name the unit instead
-            # of suggesting the number (compiler146).
-            hint = ("; it is a count of funits, not em -- "
-                    "give an integer or 'none'")
+        elif re.fullmatch(
+                r"[+-]?\d+\s*(?:em|rem|ex|ch|mm|cm|in|pc"
+                r"|vh|vw)", stripped, re.IGNORECASE):
+            # A relative/physical/viewport unit is not a
+            # funit count (an em at UPEM 2048 is 2048 of
+            # them), so name the unit instead of suggesting
+            # the number (compiler146 em; compiler147 the
+            # other CSS units, which drew the bare text).
+            unit = re.search(r"[A-Za-z]+$", stripped).group(0)
+            hint = (f"; it is a count of funits, not {unit} "
+                    "-- give an integer or 'none'")
+        elif re.fullmatch(r"[+-]?\d+[eE][+-]?\d+", stripped):
+            # Scientific notation from a spreadsheet/exporter
+            # (compiler147): name the plain integer when the
+            # value is whole, never round a fractional one.
+            value = float(stripped)
+            hint = (f"; write {int(value)} without an exponent"
+                    if value.is_integer()
+                    and abs(value) < 1e15 else
+                    "; it must be a whole number of funits")
         elif re.fullmatch(r"[+-]?\d+%", stripped):
             # A percentage of what is unknowable, so name
             # the unit instead of suggesting the number
@@ -2773,6 +2822,151 @@ class _Parser(argparse.ArgumentParser):
                                   "at 2048",
                 "--family": "there is no family option",
                 "--name": "there is no name option",
+                # compiler147: font-format spellings other
+                # tools have (--font-format was mis-suggested
+                # as --format, --output-type as --output,
+                # the rest drew the bare text), the
+                # --font-input/--units/--log-file/--errors/
+                # --ignore-checksum mis-suggestions, and
+                # absent log/autohint/metadata settings.
+                "--font-format": "there is no font-format "
+                                 "option; the output is "
+                                 "always TrueType bytes "
+                                 "(-o/--output is the path, "
+                                 "--format text|json is "
+                                 "the diagnostic format)",
+                "--output-type": "there is no output-type "
+                                 "option; the output is "
+                                 "always TrueType bytes "
+                                 "(-o/--output is the path)",
+                "--flavor": "there is no flavor option; the "
+                            "output is always TrueType "
+                            "bytes",
+                "--flavour": "there is no flavour option; "
+                             "the output is always "
+                             "TrueType bytes",
+                "--ttf": "there is no --ttf flag; the output "
+                         "is always TrueType bytes "
+                         "(-o/--output is the path)",
+                "--otf": "there is no --otf flag; the output "
+                         "is always TrueType bytes (an "
+                         ".otf output name still gets "
+                         "TrueType bytes and warns)",
+                "--woff": "there is no --woff flag; the "
+                          "output is always TrueType "
+                          "bytes (a .woff output name "
+                          "still gets TrueType bytes "
+                          "and warns)",
+                "--woff2": "there is no --woff2 flag; the "
+                           "output is always TrueType "
+                           "bytes (a .woff2 output name "
+                           "still gets TrueType bytes "
+                           "and warns)",
+                "--variable": "there is no variable-font "
+                              "option; the output is a "
+                              "static TrueType font",
+                "--font-input": "name the font input meant: "
+                                "--input-font (Modify) or "
+                                "--outline-font "
+                                "(Standalone outline "
+                                "borrowing)",
+                "--units": "there is no --units option; the "
+                           "Standalone unitsPerEm is "
+                           "fixed at 2048 and the "
+                           "selector band is "
+                           "--selector-band FUNITS",
+                "--log": "there is no log option; "
+                         "diagnostics follow --format "
+                         "text|json, --quiet suppresses "
+                         "only the success summary",
+                "--log-level": "there is no log-level "
+                               "option; --verbose shows a "
+                               "traceback on internal "
+                               "error and --quiet "
+                               "suppresses only the "
+                               "success summary",
+                "--log-file": "there is no log-file option; "
+                              "diagnostics follow "
+                              "--format text|json",
+                "--report": "there is no report option; "
+                            "the summary follows "
+                            "--format text|json",
+                "--diagnostics": "there is no diagnostics "
+                                 "option; the diagnostic "
+                                 "format is --format "
+                                 "text|json",
+                "--errors": "there is no errors option; "
+                            "diagnostics follow --format "
+                            "text|json and cannot be "
+                            "turned off",
+                "--autohint": "there is no autohint flag; "
+                              "instructions come from "
+                              "the source (Modify hints "
+                              "an existing font with "
+                              "--input-font)",
+                "--hinting": "there is no hinting flag; "
+                             "hinting an existing font "
+                             "is --profile modify with "
+                             "--input-font, and --mode "
+                             "keep-append|replace picks "
+                             "how existing instructions "
+                             "are treated",
+                "--no-hinting": "there is no --no-hinting "
+                                "flag; existing "
+                                "instructions are "
+                                "treated per --mode "
+                                "keep-append|replace",
+                "--drop-hints": "there is no --drop-hints "
+                                "flag; --mode replace "
+                                "replaces existing "
+                                "instructions",
+                "--keep-hints": "there is no --keep-hints "
+                                "flag; --mode keep-append "
+                                "keeps existing "
+                                "instructions and "
+                                "appends the new ones",
+                "--gasp": "there is no --gasp flag; the "
+                          "gasp component mode is "
+                          "[modify.components] gasp = "
+                          "\"keep\"|\"replace\" in the "
+                          "config file",
+                "--ppem": "there is no ppem option; the "
+                          "Standalone unitsPerEm is "
+                          "fixed at 2048",
+                "--size": "there is no size option; the "
+                          "Standalone unitsPerEm is "
+                          "fixed at 2048",
+                "--scale": "there is no scale option; "
+                           "coordinates are never "
+                           "rescaled silently",
+                "--rename": "there is no rename option",
+                "--copyright": "there is no copyright "
+                               "option",
+                "--author": "there is no author option",
+                "--source-file": "the source file is the "
+                                 "positional argument, "
+                                 "not an option",
+                "--stdout": "there is no stdout output; "
+                            "give the output path with "
+                            "-o/--output (-o - writes a "
+                            "file literally named -)",
+                "--refs": "the references listing is "
+                          "--list-references (Modify, "
+                          "writes no output)",
+                "--orphans": "the orphan-reference listing "
+                             "is --list-references "
+                             "(Modify, writes no output)",
+                "--ignore-checksum":
+                    "the checksum option is "
+                    "--allow-checksum-mismatch",
+                "--checksum-fix":
+                    "there is no checksum-fix flag; "
+                    "--allow-checksum-mismatch continues "
+                    "despite a table checksum mismatch",
+                "--fix-checksums":
+                    "there is no checksum-fix flag; "
+                    "--allow-checksum-mismatch continues "
+                    "despite a table checksum mismatch",
             }.get(m.group(1))
             if synonym:
                 message += f" ({synonym})"
@@ -2865,6 +3059,12 @@ class _Parser(argparse.ArgumentParser):
                     ("--profile", "existing-font"):
                         "modify",
                     ("--format", "pretty-json"): "json",
+                    # compiler147: pretty text is text (the
+                    # bare text before; pretty alone stays
+                    # ambiguous), structured diagnostics are
+                    # the json object.
+                    ("--format", "pretty-text"): "text",
+                    ("--format", "structured"): "json",
                 }.get((arg_m.group(1) if arg_m else "", norm))
                 suggestion = synonym if synonym in choices \
                     else None
@@ -2894,6 +3094,47 @@ class _Parser(argparse.ArgumentParser):
                                 "prints one JSON object, "
                                 "--format text is the "
                                 "human-readable form)")
+                elif arg_m and arg_m.group(1) == "--profile" \
+                        and norm in ("standard", "custom"):
+                    # Edit distance suggested 'standalone'
+                    # for standard and 'auto' for custom
+                    # (compiler147); neither word picks a
+                    # profile, so name the distinction
+                    # instead of guessing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile auto picks by "
+                                "whether an input font is "
+                                "given, standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one)")
+                elif arg_m and arg_m.group(1) == "--format" \
+                        and norm in ("text-json", "json-text"):
+                    # Edit distance suggested 'text' for a
+                    # value naming both formats
+                    # (compiler147).
+                    message += (" (give one format: "
+                                "--format text is the "
+                                "human-readable form, "
+                                "--format json prints one "
+                                "JSON object)")
+                elif arg_m and arg_m.group(1) == "--format" \
+                        and norm in ("compact", "minified"):
+                    message += (" (there is no compact "
+                                "format; --format json "
+                                "prints one indented JSON "
+                                "object, --format text is "
+                                "the human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" \
+                        and norm == "replace":
+                    # Edit distance suggested 'relocate'
+                    # (compiler147); replace is the --mode
+                    # value, not a stab-host-time value.
+                    message += (" (replace is a --mode "
+                                "value; --stab-host-time "
+                                "takes forbid or relocate)")
                 elif arg_m and arg_m.group(1) == "--format" \
                         and norm == "pretty":
                     # 'pretty' alone is ambiguous between

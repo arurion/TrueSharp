@@ -1037,6 +1037,79 @@ python3 truesharp.py examples/cyrillic-letters.tsharp \
   フォールバック・同形字の扱いと、ラスタライザでの
   見え方は未検証です。
 
+### 2.21 ヘブライ文字: 語末形は別コードポイント `hebrew-letters.tsharp`
+
+ヘブライ文字は語末形と名前選びが罠です。
+[`examples/hebrew-letters.tsharp`](../examples/hebrew-letters.tsharp)
+は字面の `א`／`ב`／`ה`／`ל`／`מ`／`ם`／`ן` を輪郭
+（[`examples/outline-hebrew.json`](../examples/outline-hebrew.json)）と
+送り幅（`ב` 1150、他1100、`space` 512）で宣言します。
+`ל` は y = 1750 まで届き、`ן` の縦棒は y = −650 まで
+下ります。
+
+```sh
+python3 truesharp.py examples/hebrew-letters.tsharp \
+  --outline-json examples/outline-hebrew.json \
+  -o hebrew-letters.ttf
+```
+
+- 語末形は別グリフです。`מ`（U+05DE）と `ם`（U+05DD）は
+  それぞれ自分のコードポイントへ入り、他の対 `כ`／`ך`、
+  `נ`／`ן`、`פ`／`ף`、`צ`／`ץ` も同様です（実測）。
+  出力に GSUB はないため、どちらが出るかはテキスト中の
+  コードポイントで決まります。
+- 入る転写名はありません（実測）。`alef`／`bet` 等の
+  転写名、`mem-final` 等の語末形名、`uni05D0`／`u05D0`
+  は全て cmap に入らない死にグリフです。字面の7文字は
+  U+05D0／U+05D1／U+05D4／U+05DC／U+05DE／U+05DD／U+05DF
+  へ入り（cmap は Format 4／12 とも8件、読み戻し実測）、
+  post 名は `uni05D0` 等になります。`glyph("uni05D0")`
+  と字面 `א` の両宣言は post 名衝突で `TH050`、死に名前
+  `alef` は `א` と共存します（実測）。近い綴りでは
+  `aleph` がアレフ記号 ℵ（U+2135）へ、`tau` がギリシャ
+  小文字 τ（U+03C4）へ入ります（実測）。
+- ブロックの残りも字面で入ります。語末形を含む全27文字、
+  ニクード U+05B0〜U+05BD、約物（`־`／`׃`／`׳` 等）、
+  表示形 U+FB20〜U+FB4F の標本44件は `uni05xx`／
+  `uniFBxx` の post 名で入ります（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測ではヘブライ
+  `א` 単独でどちらも0、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001 です
+  （実測）。範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `ב`（lsb／rsb 200／250）だけ送り幅が1150から1100へ
+  落ちます（実測）。`ב` の送り幅4096は `TH202`、650は
+  `TH201`＋`TH202` で生成はされます（実測）。
+- アンカーは形で選びます。`Baseline` は `א`／`ב`／`ה`／
+  `ל`／`מ`／`ם` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます）、
+  y = 0 に辺を持たず −650 まで通過する `ן` では `TH004`
+  です（実測）。`CapHeight` は上端1750が `head.yMax` の
+  `ל` だけ可で、`Contour[0].Extremes.Top` の代替可です。
+  上端1400の他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −650 の `ן` でも）。`HorizontalBar.Middle`
+  は7種とも不可で、`א`／`ב`／`ל` は `TH004`、`ה`／`מ`／
+  `ם`／`ן` は `TH068`、`VerticalPair.Leftmost` は `א`
+  以外で可（`א` は `TH004`）ですが、`ה` では
+  `Contour[0].Extremes.Left` の代替にすると左脚が
+  未拘束（`TH002`）になります（実測）。例では全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して扱いを
+  揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni05D0', 'uni05D1', 'uni05D4', 'uni05DC', 'uni05DE', 'uni05DD', 'uni05DF', 'space']`、
+  `hmtx` は (1100, 100)／(1150, 200)／(1100, 150)／
+  (1100, 300)／(1100, 150)／(1100, 200)／(1100, 350)／
+  (512, 0)、命令長はグリフ順に14／14／26／14／26／26／
+  14バイト、`head` 矩形 (100, −650, 1000, 1750)、
+  `hhea` ascent／descent 1750／−650、
+  `advanceWidthMax` 1150（`ב` 由来）、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの右横書きの組版・語末形の選択・ニクードの
+  配置・フォールバックと、ラスタライザでの見え方は
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

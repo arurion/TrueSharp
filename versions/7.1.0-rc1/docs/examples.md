@@ -64,6 +64,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-currency.json`](../examples/outline-currency.json) | 輪郭 JSON | `currency-symbols.tsharp` の実演輪郭（通貨6種／`space`） |
 | [`../examples/cyrillic-letters.tsharp`](../examples/cyrillic-letters.tsharp) | Standalone ソース | キリル文字の字面バインド（ASCII名は死に名前）とラテン同形字の共存 |
 | [`../examples/outline-cyrillic.json`](../examples/outline-cyrillic.json) | 輪郭 JSON | `cyrillic-letters.tsharp` の実演輪郭（キリル7種／`space`） |
+| [`../examples/hebrew-letters.tsharp`](../examples/hebrew-letters.tsharp) | Standalone ソース | ヘブライ文字の字面バインド（語末形は別コードポイント、`aleph` は U+2135） |
+| [`../examples/outline-hebrew.json`](../examples/outline-hebrew.json) | 輪郭 JSON | `hebrew-letters.tsharp` の実演輪郭（ヘブライ7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1402,6 +1404,122 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 実シェーパでのロシア語・ウクライナ語の組版・
 フォールバック・同形字の扱いと、ラスタライザでの描画は
 未検証です。
+
+## hebrew-letters.tsharp と outline-hebrew.json
+
+```sh
+python3 truesharp.py examples/hebrew-letters.tsharp \
+  --outline-json examples/outline-hebrew.json \
+  -o hebrew-letters.ttf
+```
+
+ヘブライ文字 `א`／`ב`／`ה`／`ל`／`מ`／`ם`／`ן`（字面名）の
+例です。輪郭は実演用多角形です。`א` は斜めの十字、`ב` は
+上辺バー・右縦棒・下辺バー、`ה` は上辺バーと右縦棒に
+分離した左脚、`ל` は y = 1750 まで届く背の高い鉤形、
+`מ` はカウンター付きの閉じた箱、`ם`（語末形メム）は
+やや狭い閉じた箱、`ן`（語末形ヌン）は上辺バーから
+y = −650 まで下りる縦棒です。送り幅は `ב` の1150
+（lsb／rsb 200／250 と意図的に非対称）を除き1100、
+`space` 512 です。
+
+- **語末形は別グリフです。** `מ` と `ם` は1つのグリフの
+  変形ではなく、それぞれ U+05DE と U+05DD へバインド
+  されます。他の語末形の対 `כ`／`ך`、`נ`／`ן`、`פ`／`ף`、
+  `צ`／`ץ` も同様です（実測）。出力に GSUB テーブルは
+  ないため（実測）、どちらが出るかはフォントでなく
+  テキスト中のコードポイントで決まります。
+- **入る転写名がありません。** `alef`／`bet`／`gimel`／
+  `dalet`／`he`／`vav`／`zayin`／`het`／`tet`／`yod`／
+  `kaf`／`lamed`／`mem`／`nun`／`samekh`／`ayin`／`pe`／
+  `tsadi`／`qof`／`resh`／`shin`／`tav`、語末形の
+  `kaf-final`／`mem-final`／`nun-final`／`pe-final`／
+  `tsadi-final` と `kaffinal`／`memfinal`／`nunfinal`／
+  `pefinal`／`tsadifinal`／`finalkaf`／`finalmem`、
+  `uni05D0`／`uni05D1`／`u05D0`／`uni05DA`／`uni05DD` は
+  全て cmap に入らない死にグリフです（実測）。入るのは
+  字面だけで、`א`／`ב`／`ה`／`ל`／`מ`／`ם`／`ן` が
+  U+05D0／U+05D1／U+05D4／U+05DC／U+05DE／U+05DD／U+05DF
+  へバインドされ、post 名は `uni05D0`／`uni05D1`／
+  `uni05D4`／`uni05DC`／`uni05DE`／`uni05DD`／`uni05DF`
+  になります（読み戻し実測）。つまり `uni05D0` は字面
+  `א` の行き先であって宣言して届く名前ではなく、
+  `glyph("uni05D0")` と字面 `א` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `alef` は字面
+  `א` の隣に警告なしで共存します（実測）。接尾辞付き
+  字面 `א.alt`／`ב.small` も入らず post 名は
+  `_05D0.alt`／`_05D1.small` で、`א.alt` は `א` と
+  共存します（実測）。
+- **近い綴り2つは別の場所へ入ります。** `aleph` は文字
+  `א`（U+05D0）でなくアレフ記号 ℵ（U+2135）へ、`tau` は
+  `ת`（U+05EA）でなくギリシャ小文字 τ（U+03C4）へ
+  バインドされます（実測）。`beth`／`gimmel`／`daleth`／
+  `heh`／`waw`／`zain`／`cheth`／`teth`／`yodh`／`kaph`／
+  `lamedh`／`samech`／`ain`／`phe`／`tzadi`／`kof`／`sin`
+  と `alef-hb`／`alefhebrew`／`hebrew-alef` は入りません
+  （実測）。同じ字面の二重宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。語末形5つを含む全27文字、
+  ニクード（母音記号）U+05B0〜U+05BD の14件、約物
+  （`־`／`׃`／`׀`／`׆`／`׳`／`״`）、表示形
+  （Alphabetic Presentation Forms）U+FB20〜U+FB4F の
+  標本44件は全て `uni05xx`／`uniFBxx` の post 名で
+  入ります（実測）。表示形は通常の文字とは別コード
+  ポイントで、ここではどちらかへ畳み込まれません。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測ではヘブライ
+  `א` 単独でどちらも0、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 とコードページ
+  0x20000001 です（実測）。範囲ビットは `space` 由来で、
+  ヘブライのコードページビットは立ちません。
+- **`metrics` 省略は非対称な `ב` だけずれます。** 全て
+  省略しても警告なしで生成され、他の送り幅は再現され
+  ますが、`ב` は rsb 250 が lsb 200 の鏡像でないため
+  1150から1100へ落ちます（実測）。`ב` の送り幅4096は
+  `TH202`、650は `TH201`＋`TH202` でどちらも生成され
+  ます（実測）。
+- アンカーは文字体系でなく形に合わせます。`Baseline` は
+  `א`／`ב`／`ה`／`ל`／`מ`／`ם` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可）、
+  縦棒が y = 0 に辺を持たず −650 まで通過する `ן` では
+  `TH004` です（実測）。`CapHeight` は上端1750が
+  `head.yMax` になる `ל` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1400の他は
+  `TH004`、それでも `OS/2` の `sCapHeight` は0のまま
+  です（実測）。`XHeight` は7種全て `TH004`、`Descender`
+  も y = −650（`head.yMin`）の `ן` を含む7種全てで
+  `TH004` です（実測）。`HorizontalBar.Middle` は7種の
+  どれでも受け付けられず、`א`／`ב`／`ל` は `TH004`、
+  `ה`／`מ`／`ם`／`ן` は `TH068` です（実測）。
+  `VerticalPair.Leftmost` は `ב`／`ה`／`ל`／`מ`／`ם`／
+  `ן` で受け付けられますが斜めの `א` は `TH004` です。
+  `Contour[0].Extremes.Left` の代替としては `ב`／`ל`／
+  `מ`／`ם`／`ן` で使えますが、`ה` は分離した左脚に
+  自前のアンカーが要るため未拘束（`TH002`）になります
+  （実測）。例では扱いを揃えるため全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni05D0', 'uni05D1', 'uni05D4', 'uni05DC', 'uni05DE', 'uni05DD', 'uni05DF', 'space']`、
+cmap は Format 4／12 とも U+0020／U+05D0／U+05D1／
+U+05D4／U+05DC／U+05DD／U+05DE／U+05DF の8件、外接矩形は
+`א` (100, 0, 1000, 1400)、`ב` (200, 0, 900, 1400)、
+`ה` (150, 0, 950, 1400)、`ל` (300, 0, 800, 1750)、
+`מ` (150, 0, 950, 1400)、`ם` (200, 0, 900, 1400)、
+`ן` (350, −650, 750, 1400)、命令長はグリフ順に
+14／14／26／14／26／26／14バイト、`hmtx` は
+(1100, 100)／(1150, 200)／(1100, 150)／(1100, 300)／
+(1100, 150)／(1100, 200)／(1100, 350)／`space` (512, 0)
+です。`head` 矩形は (100, −650, 1000, 1750)（yMin は
+`ן` の縦棒、yMax は `ל` の上端、xMax は `א` 由来）、
+`hhea` の ascent／descent 1750／−650、
+`advanceWidthMax` 1150（`.notdef` の1024ではなく `ב`
+由来）、`OS/2` の `sTypoAscender`／`sTypoDescender`
+1750／−650、`usWinAscent`／`usWinDescent` 1750／650で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1536バイト）です。
+実シェーパでの右横書きの組版・語末形の選択・ニクードの
+配置・フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 

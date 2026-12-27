@@ -56,4 +56,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-currency.json` | `currency-symbols.tsharp` 用の輪郭 JSON（通貨6種／`space`） |
 | `cyrillic-letters.tsharp` | キリル文字: ASCII名（`Acy`／`afii10017`／`uni0410`）は入らず字面だけが入る＋ラテン同形字 |
 | `outline-cyrillic.json` | `cyrillic-letters.tsharp` 用の輪郭 JSON（キリル7種／`space`） |
+| `hebrew-letters.tsharp` | ヘブライ文字: 語末形（`ם`／`ן`）は別コードポイント、`alef` は入らず `aleph` は U+2135 へ入る名前の罠 |
+| `outline-hebrew.json` | `hebrew-letters.tsharp` 用の輪郭 JSON（ヘブライ7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

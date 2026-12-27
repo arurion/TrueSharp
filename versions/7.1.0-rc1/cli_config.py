@@ -377,6 +377,41 @@ def _str(path, where, value, choices=None) -> str:
                     "synthesizing one is 'standalone'")
         elif where == "format" and norm == "pretty-json":
             hint = "; did you mean 'json'?"
+        elif where == "profile" and norm in (
+                "standard", "custom"):
+            # Edit distance suggested 'standalone' for
+            # standard and 'auto' for custom (compiler147);
+            # neither word picks a profile.
+            hint = (f"; there is no {norm!r} profile -- "
+                    "'auto' picks by whether [modify] input "
+                    "is given, 'standalone' synthesizes a "
+                    "new font, 'modify' hints an existing "
+                    "one")
+        elif where == "format" and norm in (
+                "text-json", "json-text"):
+            # Edit distance suggested 'text' for a value
+            # naming both formats (compiler147).
+            hint = ('; give one format -- format = "text" '
+                    'is the human-readable form, format = '
+                    '"json" prints one JSON object')
+        elif where == "format" and norm in (
+                "compact", "minified"):
+            hint = ('; there is no compact format -- '
+                    'format = "json" prints one indented '
+                    'JSON object, format = "text" is the '
+                    'human-readable form')
+        elif where == "format" and norm == "pretty-text":
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm == "structured":
+            hint = ("; structured diagnostics are 'json' "
+                    "(one JSON object)")
+        elif where == "modify.stab_host_time" and \
+                norm == "replace":
+            # Edit distance suggested 'relocate'
+            # (compiler147); replace is the mode value.
+            hint = ("; 'replace' is a mode value -- "
+                    "stab_host_time takes 'forbid' or "
+                    "'relocate'")
         elif where == "format" and norm == "pretty":
             # Ambiguous between pretty text and pretty
             # JSON; name both (compiler146).
@@ -478,12 +513,26 @@ def _int_hint(value) -> str:
         if re.fullmatch(r"\d+%", text):
             return ("; give a plain integer, not a "
                     "percentage")
-        if re.fullmatch(r"\d+\s*em", text, re.IGNORECASE):
-            # An em is not a funit count, so name the
-            # unit instead of suggesting the number
-            # (compiler146, as the CLI selector-band).
+        match = re.fullmatch(
+            r"\d+\s*(em|rem|ex|ch|mm|cm|in|pc|vh|vw)",
+            text, re.IGNORECASE)
+        if match:
+            # A relative/physical/viewport unit is not a
+            # funit count, so name the unit instead of
+            # suggesting the number (compiler146 em;
+            # compiler147 the other CSS units, as the CLI
+            # selector-band).
             return ("; give a plain integer count of "
-                    "funits, not em")
+                    f"funits, not {match.group(1)}")
+        if re.fullmatch(r"[+-]?\d+[eE][+-]?\d+", text):
+            # Scientific notation (compiler147), as the
+            # CLI selector-band.
+            value = float(text)
+            if value.is_integer() and abs(value) < 1e15 \
+                    and value >= 0:
+                return (f"; write {int(value)} without an "
+                        "exponent or quotes")
+            return "; it must be a whole number, without quotes"
         match = re.fullmatch(r"(\d+)\.0+", text)
         if match:
             return (f"; write {int(match.group(1))} "
@@ -946,6 +995,87 @@ def _absent_setting_hint(canonical: str) -> str | None:
                     "path with the output key",
         "references": "--list-references is a CLI flag, "
                       "not a config key",
+        # compiler147: font-format/log/autohint/metadata
+        # settings other tools have, at both levels
+        # (font_format was mis-suggested as 'format',
+        # units as 'quiet', log_file as 'profile', errors
+        # as 'verbose'; the rest drew the bare allowed
+        # list, although the CLI side names several).
+        "font_format": "there is no font-format setting "
+                       "-- the output is always TrueType "
+                       "bytes ('format' is the diagnostic "
+                       "format)",
+        "output_type": "there is no output-type setting "
+                       "-- the output is always TrueType "
+                       "bytes",
+        "flavor": "there is no flavor setting -- the "
+                  "output is always TrueType bytes",
+        "flavour": "there is no flavour setting -- the "
+                   "output is always TrueType bytes",
+        "ttf": "there is no ttf setting -- the output "
+               "is always TrueType bytes",
+        "otf": "there is no otf setting -- the output "
+               "is always TrueType bytes (an .otf "
+               "output name still gets TrueType bytes "
+               "and warns)",
+        "woff": "there is no woff setting -- the output "
+                "is always TrueType bytes (a .woff "
+                "output name still gets TrueType bytes "
+                "and warns)",
+        "woff2": "there is no woff2 setting -- the "
+                 "output is always TrueType bytes (a "
+                 ".woff2 output name still gets "
+                 "TrueType bytes and warns)",
+        "variable": "there is no variable-font setting "
+                    "-- the output is a static TrueType "
+                    "font",
+        "units": "there is no units setting -- the "
+                 "Standalone unitsPerEm is fixed at "
+                 "2048 and the selector band is "
+                 "modify.selector_band (funits)",
+        "log": "there is no log setting -- diagnostics "
+               "follow the 'format' key and 'quiet' "
+               "suppresses only the success summary",
+        "log_file": "there is no log-file setting -- "
+                    "diagnostics follow the 'format' key",
+        "report": "there is no report setting -- the "
+                  "summary follows the 'format' key",
+        "diagnostics": "there is no diagnostics setting "
+                       "-- the diagnostic format is "
+                       "the 'format' key",
+        "errors": "there is no errors setting -- "
+                  "diagnostics follow the 'format' key "
+                  "and cannot be turned off",
+        "autohint": "there is no autohint setting -- "
+                    "instructions come from the source",
+        "hinting": "there is no hinting setting -- "
+                   "hinting an existing font is "
+                   "profile = \"modify\" with [modify] "
+                   "input, and modify.mode picks how "
+                   "existing instructions are treated",
+        "gasp": "the gasp component mode goes under "
+                "[modify.components] as gasp = "
+                "\"keep\"|\"replace\"",
+        "ppem": "there is no ppem setting -- the "
+                "Standalone unitsPerEm is fixed at 2048",
+        "size": "there is no size setting -- the "
+                "Standalone unitsPerEm is fixed at 2048",
+        "scale": "there is no scale setting -- "
+                 "coordinates are never rescaled "
+                 "silently",
+        "rename": "there is no rename setting",
+        "copyright": "there is no copyright setting",
+        "author": "there is no author setting",
+        "encoding": "there is no encoding setting -- "
+                    "the source, config, and outline "
+                    "JSON are UTF-8",
+        "locale": "there is no locale setting -- "
+                  "diagnostics are not localized",
+        "lang": "there is no language setting -- "
+                "diagnostics are not localized",
+        "timeout": "there is no timeout setting -- "
+                   "runs are single-process and not "
+                   "time-limited",
     }.get(canonical)
 
 
@@ -1027,7 +1157,7 @@ def load(path: Path, _tomllib=tomllib) -> dict:
             raise _fail(path, f"unknown key '{key}'; the Modify "
                               "input font belongs in the [modify] "
                               "table as 'modify.input'")
-        if canonical in ("source", "src"):
+        if canonical in ("source", "src", "source_file"):
             # The source file is the one thing the config
             # cannot set; edit distance finds nothing for it.
             raise _fail(path, f"unknown key '{key}'; the source "
@@ -1177,10 +1307,31 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                               "glyphs go in [[modify.glyphs]] "
                               "entries (double brackets, one "
                               "per glyph)")
-        if canonical == "validate_only":
+        if canonical in ("validate_only", "validate",
+                         "verify"):
             raise _fail(path, f"unknown key '{key}'; the "
                               "validate-only setting is "
                               "'check'")
+        if canonical == "emit":
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "output path key is 'output' "
+                              "(or 'modify.output' in "
+                              "[modify])")
+        if canonical == "output_format":
+            # Edit distance suggested 'output'
+            # (compiler147).
+            raise _fail(path, f"unknown key '{key}'; the "
+                              "diagnostic format key is "
+                              "'format' ('output' is the "
+                              "output path)")
+        if canonical == "input_format":
+            raise _fail(path, f"unknown key '{key}'; there "
+                              "is no input-format setting "
+                              "-- 'format' is the "
+                              "diagnostic format, a font "
+                              "input is 'modify.input' "
+                              "(Modify) or 'outline_font' "
+                              "(Standalone)")
         if canonical == "log_level":
             raise _fail(path, f"unknown key '{key}'; there "
                               "is no log-level setting -- "
@@ -1280,7 +1431,8 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify input font is "
                                   "'modify.input'")
-            if canonical in ("font", "source", "src"):
+            if canonical in ("font", "source", "src",
+                             "source_file"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the Modify input font is "
                                   "'modify.input' (the source "
@@ -1323,12 +1475,31 @@ def load(path: Path, _tomllib=tomllib) -> dict:
                                   "[[modify.glyphs]] entries "
                                   "(double brackets, one per "
                                   "glyph)")
-            if canonical == "validate_only":
+            if canonical in ("validate_only", "validate",
+                             "verify"):
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "the validate-only setting "
                                   "is 'check' at top level "
                                   "(before the [modify] "
                                   "header)")
+            if canonical == "emit":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the Modify output path "
+                                  "is 'modify.output'")
+            if canonical == "output_format":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "the diagnostic format "
+                                  "key is 'format' at top "
+                                  "level ('modify.output' "
+                                  "is the output path)")
+            if canonical == "input_format":
+                raise _fail(path, f"unknown key 'modify.{key}'; "
+                                  "there is no "
+                                  "input-format setting -- "
+                                  "'format' at top level "
+                                  "is the diagnostic "
+                                  "format, the Modify font "
+                                  "input is 'modify.input'")
             if canonical == "log_level":
                 raise _fail(path, f"unknown key 'modify.{key}'; "
                                   "there is no log-level "

@@ -135,6 +135,14 @@ def _field_detail(got: set, required: set) -> str:
             # the rename would silently move every point
             # (compiler146).  The vertex detail names it.
             close = []
+        if key in ("px", "py", "x1", "y1", "x2", "y2") and \
+                required == {"x", "y", "onCurve"}:
+            # px/py (pixel or point coordinates) and the
+            # numbered x1/y1/x2/y2 of a cubic segment are
+            # likewise not spellings of x/y: edit distance
+            # suggested the rename, silently reinterpreting
+            # the values (compiler147).
+            close = []
         hint = f" (did you mean {close[0]!r}?)" if close else ""
         parts.append(f"unexpected: {key!r}{hint}")
     return "; " + "; ".join(parts) if parts else ""
@@ -257,6 +265,21 @@ def _vertex_detail(p: dict) -> str | None:
                        str(on).lower()
                        if isinstance(on, bool)
                        else "true/false", field))
+        elif extra & {"px", "py"} and missing & {"x", "y"}:
+            hint = ("; coordinates are x/y in funits, not "
+                    "px/py -- convert to the point's x/y "
+                    "in funits (pixel coordinates are not "
+                    "funits)")
+        elif extra & {"x1", "y1", "x2", "y2"}:
+            # Numbered cubic-segment coordinates beside (or
+            # instead of) x/y: each point is its own
+            # vertex, and TrueType contours are quadratic.
+            hint = ("; a vertex holds only its own x/y -- "
+                    "x1/y1/x2/y2 are not fields; each "
+                    "point is its own vertex (a control "
+                    "point with \"onCurve\": false), and "
+                    "cubic segments must be converted to "
+                    "quadratic in the exporter")
         elif extra & {"dx", "dy"} and missing & {"x", "y"}:
             # dx/dy deltas in place of the absolute
             # coordinates (compiler146): renaming them
@@ -287,13 +310,20 @@ def _vertex_detail(p: dict) -> str | None:
                         f"{str(not p['offCurve']).lower()} "
                         "instead of 'offCurve' (the boolean "
                         "flips)")
-            elif isinstance(p.get("type"), str) \
-                    or isinstance(p.get("kind"), str):
+            elif any(isinstance(p.get(f), str) for f in
+                     ("type", "kind", "segmentType",
+                      "pointType", "segment",
+                      "curveType")):
                 # 'kind' is the same exporter point-kind
                 # field under another name (compiler144);
-                # it drew the bare field diff.
-                field = "type" if isinstance(
-                    p.get("type"), str) else "kind"
+                # segmentType/pointType/segment are the
+                # same field again and drew the bare field
+                # diff (compiler147).
+                field = next(
+                    f for f in ("type", "kind",
+                                "segmentType", "pointType",
+                                "segment", "curveType")
+                    if isinstance(p.get(f), str))
                 kind = p[field].strip().lower()
                 on = {"line": True, "curve": True,
                       "qcurve": True, "move": True,
@@ -306,6 +336,16 @@ def _vertex_detail(p: dict) -> str | None:
                             f"\"onCurve\": "
                             f"{str(on).lower()} -- write "
                             f"that instead of {field!r}")
+                elif kind in ("cubic", "quadratic",
+                              "anchor", "control"):
+                    # A curve-type/anchor/control word does
+                    # not by itself say whether this point
+                    # is on the curve; guessing would
+                    # change the outline (compiler147).
+                    hint = (f"; {kind!r} does not say "
+                            "whether the point is on the "
+                            "curve -- give \"onCurve\": "
+                            "true or false explicitly")
             elif isinstance(p.get("smooth"), bool):
                 # 'smooth' does not say whether the point
                 # is on or off the curve (compiler144);
@@ -346,13 +386,30 @@ def _vertex_detail(p: dict) -> str | None:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write {int(match.group(1))} "
                         "without the unit or quotes")
-            if re.fullmatch(r"[+-]?\d+\s*em", text):
-                # An em is not a funit count, so name
-                # the unit instead of suggesting the
-                # number (compiler146).
+            unit = re.fullmatch(
+                r"[+-]?\d+\s*(em|rem|ex|ch|mm|cm|in|pc"
+                r"|vh|vw)", text)
+            if unit:
+                # A relative/physical/viewport unit is not
+                # a funit count, so name the unit instead
+                # of suggesting the number (compiler146
+                # em; compiler147 the other CSS units).
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; coordinates are whole "
-                        "funits, not em")
+                        f"funits, not {unit.group(1)}")
+            if re.fullmatch(r"[+-]?\d+[eE][+-]?\d+", text):
+                # Scientific notation (compiler147).
+                number = float(text)
+                if number.is_integer() and \
+                        abs(number) < 1e15:
+                    return (f"{axis} must be an integer, "
+                            f"got str {value!r}; write "
+                            f"{int(number)} without an "
+                            "exponent or quotes")
+                return (f"{axis} must be an integer, got str "
+                        f"{value!r}; coordinates are whole "
+                        "funits and are not rounded "
+                        "silently")
             match = re.fullmatch(r"([+-]?)0[xX]([0-9A-Fa-f]+)",
                                  text)
             if match:
@@ -453,6 +510,18 @@ def _vertex_detail(p: dict) -> str | None:
         if isinstance(on_curve, int):
             return (f"onCurve must be a boolean, got int "
                     f"{on_curve}; write true or false")
+        if isinstance(on_curve, str) and \
+                on_curve.strip().lower() in (
+                    "cubic", "quadratic", "anchor",
+                    "control"):
+            # A curve-type/anchor/control word as the
+            # onCurve value (compiler147) drew the bare
+            # type text; it does not pick true/false.
+            return ("onCurve must be a boolean, got str "
+                    f"{on_curve!r}; "
+                    f"{on_curve.strip().lower()!r} does not "
+                    "say whether the point is on the "
+                    "curve -- write true or false")
         if isinstance(on_curve, str) and \
                 on_curve.strip().lower() in (
                     "on-curve", "oncurve", "line", "curve",
@@ -855,9 +924,13 @@ def load_outline_json(path) -> dict:
             and raw_glyphs:
         first = raw_glyphs[0]
         if isinstance(first, _Obj) and any(
-                k == "name" and isinstance(v, str)
+                k in ("name", "glyphName")
+                and isinstance(v, str)
                 for k, v in first):
-            name0 = next(v for k, v in first if k == "name")
+            # glyphName is the same exporter name field
+            # (compiler147); it drew the generic hint.
+            name0 = next(v for k, v in first
+                         if k in ("name", "glyphName"))
             glyphs_hint = (
                 "; glyphs is an object keyed by glyph name, "
                 "not an array of items -- move each item's "
@@ -910,7 +983,6 @@ def load_outline_json(path) -> dict:
                         "components in outline JSON -- an "
                         "item holds only contours"
                         if extra == {"components"}
-                        and "contours" not in item
                         else "; metrics are not part of outline "
                         "JSON -- set them in the source "
                         "(metrics()) and remove the field"
@@ -921,16 +993,16 @@ def load_outline_json(path) -> dict:
                         "item's key in \"glyphs\", not a "
                         "field inside the item -- remove "
                         "it; an item holds only contours"
-                        if extra == {"name"}
-                        and "contours" in item
-                        else "; unicode/anchors/kerning "
-                        "are not part of outline JSON -- "
-                        "remove the field; an item holds "
-                        "only contours"
                         if extra and extra <= {
-                            "unicode", "anchors",
-                            "kerning"}
-                        and "contours" in item
+                            "name", "glyphName"}
+                        else "; unicode/anchors/kerning "
+                        "are not part of outline JSON, "
+                        "and neither is codepoint -- "
+                        "remove the field; an "
+                        "item holds only contours"
+                        if extra and extra <= {
+                            "unicode", "codepoint",
+                            "anchors", "kerning"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -1027,16 +1099,36 @@ def load_outline_json(path) -> dict:
                 elif isinstance(contour, _Obj) and \
                         len(contour) == 1 and contour[0][0] in (
                             "points", "vertices",
-                            "segments", "path") and \
+                            "segments", "path", "nodes") and \
                         isinstance(contour[0][1], list):
                     # {"points": [vertex, ...]} wrapper
                     # (compiler145; segments/path are the
-                    # same exporter wrapper, compiler146):
-                    # the contour is the list itself.
+                    # same exporter wrapper, compiler146,
+                    # nodes compiler147): the contour is
+                    # the list itself.
                     hint = ('; a contour is the list of '
                             'vertices itself -- drop the '
                             f'{contour[0][0]!r} wrapper: '
                             '"contours": [[vertex, ...]]')
+                elif isinstance(contour, _Obj) and \
+                        {k for k, _v in contour} <= {
+                            "points", "vertices",
+                            "segments", "path", "nodes",
+                            "closed"} and any(
+                            k != "closed"
+                            and isinstance(v, list)
+                            for k, v in contour):
+                    # {"points": [...], "closed": true}
+                    # (compiler147): the wrapper and its
+                    # closed flag are not fields here;
+                    # contours close back to the first
+                    # point.
+                    hint = ('; a contour is the list of '
+                            'vertices itself -- drop the '
+                            'wrapper and its closed flag '
+                            '(contours close back to the '
+                            'first point): "contours": '
+                            '[[vertex, ...]]')
                 elif isinstance(contour, _Obj):
                     hint = ('; a contour is a list of vertex '
                             'objects, not an object')
@@ -1167,17 +1259,42 @@ def load_outline_json(path) -> dict:
                         and p[2].strip().lower() in (
                             "true", "false", "yes", "no",
                             "on", "off", "y", "n", "t", "f",
-                            "1", "0"):
+                            "1", "0", "enabled", "disabled",
+                            "on-curve", "oncurve", "line",
+                            "curve", "off-curve",
+                            "offcurve"):
                     # [x, y, "true"] array vertex
-                    # (compiler145).
+                    # (compiler145; enabled/disabled and
+                    # the kind words are the object form's
+                    # spellings, compiler147).
                     word = p[2].strip().lower()
                     hint = ('; write {"x": %d, "y": %d, '
                             '"onCurve": %s} instead of an '
                             "array" % (p[0], p[1],
                                        "true" if word in (
                                            "true", "yes", "on",
-                                           "y", "t", "1")
+                                           "y", "t", "1",
+                                           "enabled",
+                                           "on-curve",
+                                           "oncurve",
+                                           "line", "curve")
                                        else "false"))
+                elif isinstance(p, list) \
+                        and not isinstance(p, _Obj) \
+                        and len(p) == 4 \
+                        and _is_int(p[0]) and _is_int(p[1]):
+                    # [x, y, z, onCurve] / [x, y, onCurve,
+                    # extra] (compiler147): outlines are
+                    # 2D and a vertex holds exactly x, y,
+                    # onCurve; the generic array text did
+                    # not say which element has no home.
+                    hint = ('; a vertex holds exactly x, y, '
+                            'and onCurve -- outlines are '
+                            '2D, so a fourth element (z or '
+                            'other extra) has no field; '
+                            'write {"x": %d, "y": %d, '
+                            '"onCurve": true/false}'
+                            % (p[0], p[1]))
                 elif isinstance(p, list) \
                         and not isinstance(p, _Obj) \
                         and len(p) == 3 \

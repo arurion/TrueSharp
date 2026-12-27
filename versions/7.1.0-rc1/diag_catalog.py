@@ -1513,6 +1513,35 @@ def contextual_hint(code: str, line_text: str = "",
                        "各輪郭に両軸）")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Chess-piece / weather-symbol part selectors
+        # (compiler147 real-use: Modify Noto Sans Symbols2
+        # chess pieces, Modify FreeSans sun/star).  All fell
+        # through to the raw_pt generic hint; a chess piece
+        # (crown and base included) and a sun/cloud/star are
+        # plain contours, often several per glyph.
+        m = re.search(r"\b(King|Queen|Rook|Bishop|Knight"
+                      r"|Pawn|Crown|Base|Sun|Ray|Star|Cloud"
+                      r"|Umbrella|Snowman)\b", text)
+        if m and code == "TH004":
+            name = m.group(1)
+            if name in ("King", "Queen", "Rook", "Bishop",
+                        "Knight", "Pawn", "Crown", "Base"):
+                alt = ("チェスの駒は冠・台座も含めて輪郭の"
+                       "集まりです（駒ごとに複数輪郭）。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）。台座の太さなら "
+                       "VerticalPair.Leftmost.Width."
+                       "ConstrainTo(Tokens.<名前>)")
+            else:
+                alt = ("太陽・雲・傘・雪だるま・星は独立した"
+                       "輪郭です（光線や雪の玉も輪郭の一部、"
+                       "複数輪郭のことがあります）。"
+                       "Contour[i].Extremes.Left / .Bottom 等"
+                       "（iは0始まりの輪郭番号、複数輪郭では"
+                       "各輪郭に両軸）")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1589,7 +1618,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|shift|empty|front|back|peek"
                           r"|isEmpty|is_empty|parent|rank|root"
                           r"|leader|representative|src|dst|from|to"
-                          r"|distance|char_at|charAt|substring)"
+                          r"|distance|char_at|charAt|substring"
+                          r"|real|imag|magnitude|escape"
+                          r"|iterations)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1647,6 +1678,21 @@ def contextual_hint(code: str, line_text: str = "",
                             f"置き、要素を直接読んでください"
                             f"（例: {name}[100 + i]、部分列は"
                             "開始位置と長さの添字計算）。")
+                # Complex-number fields from a Mandelbrot
+                # scan (compiler147): data.real/imag/
+                # magnitude/escape were all bare TH059.
+                # There is no complex/float type; a point is
+                # a pair of fixed-point ints.
+                if meth in ("real", "imag", "magnitude",
+                            "escape", "iterations"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（複素数型は無く、要素は"
+                            "スカラだけです）。複素数は固定小数点"
+                            "の int の組で持ちます（例: 実部 "
+                            f"{name}[2 * p]、虚部 "
+                            f"{name}[2 * p + 1]、大きさの判定は "
+                            "x * x + y * y、発散回数は反復回数の"
+                            "変数そのもの）。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2186,6 +2232,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "区画へ数値コードで代入してください"
                     "（文字列リテラルは glyph(\"...\") 等の"
                     "名前指定だけに使えます）。")
+        # Complex declarations from a Mandelbrot scan
+        # (compiler147): complex z = 0; / Complex z; were
+        # bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(complex|Complex)\s+"
+                      r"[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "複素数型自体が無く、実部と虚部は固定"
+                    "小数点の int の組で持ちます（例: "
+                    "var x: int = 0; var y: int = 0; として "
+                    "nx = (x * x - y * y) / 1000 + cx; "
+                    "y = (2 * x * y) / 1000 + cy; x = nx;）。"
+                    "点の列は tape の区画へ組で置いて"
+                    "ください。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3036,6 +3096,16 @@ def contextual_hint(code: str, line_text: str = "",
                     "して書いてください（文字列は文字コード"
                     "列の区画、遷移は削除・挿入・置換の"
                     "3候補を if で比べます）。")
+        # Fractal-iteration builtins assumed while writing
+        # a Mandelbrot scan (compiler147): all bare TH057.
+        if word in ("mandelbrot", "escape_time",
+                    "escapeTime", "iterate"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "反復は while ループで書いてください"
+                    "（複素数は固定小数点の int の組、例: "
+                    "nx = (x * x - y * y) / 1000 + cx; "
+                    "y = (2 * x * y) / 1000 + cy; x = nx; "
+                    "発散判定は x * x + y * y > 4000000）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3102,6 +3172,10 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{w}` 型はありません。計算は int"
                     "（固定小数点として使う）、変位は px、"
                     "フォント単位は funits で書いてください。")
+        if w in ("complex", "Complex"):
+            return (f"`{w}` 型はありません。複素数は実部と"
+                    "虚部を固定小数点の int の組で持ちます"
+                    "（例: var x: int = 0; var y: int = 0;）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -3224,7 +3298,9 @@ def contextual_hint(code: str, line_text: str = "",
         # var x: float = 1.5 is reported at the literal, and
         # "add .px" misleads: there is no float type at all
         # (compiler134 real-use).
-        m = re.search(r":\s*(float|double|real)\b", text)
+        m = re.search(r":\s*(float|double|real)\b", text) \
+            or re.search(r"\b(float|double|real)\s+"
+                         r"[A-Za-z_]\w*\s*=", text)
         if m:
             return (f"`{m.group(1)}` 型はありません。計算は "
                     "int（固定小数点として使う）、変位は px、"
@@ -3623,7 +3699,35 @@ def contextual_hint(code: str, line_text: str = "",
                      "exists": ("∃", "existential"),
                      "existential-quantifier":
                          ("∃", "existential"),
-                     "there-exists": ("∃", "existential")}
+                     "there-exists": ("∃", "existential"),
+                     # Chess-piece / weather-symbol guesses
+                     # (compiler147).  uni2659 etc. resolve
+                     # as post names in Noto Sans Symbols2,
+                     # sun_black_rays/uni2606 in FreeSans.
+                     "white-chess-king": ("♔", "uni2654"),
+                     "white-chess-queen": ("♕", "uni2655"),
+                     "white-chess-rook": ("♖", "uni2656"),
+                     "white-rook": ("♖", "uni2656"),
+                     "white-chess-bishop": ("♗", "uni2657"),
+                     "white-chess-knight": ("♘", "uni2658"),
+                     "white-knight": ("♘", "uni2658"),
+                     "chess-knight": ("♘", "uni2658"),
+                     "white-chess-pawn": ("♙", "uni2659"),
+                     "chess-pawn": ("♙", "uni2659"),
+                     "black-chess-king": ("♚", "uni265A"),
+                     "black-chess-queen": ("♛", "uni265B"),
+                     "black-chess-rook": ("♜", "uni265C"),
+                     "black-chess-bishop": ("♝", "uni265D"),
+                     "black-chess-knight": ("♞", "uni265E"),
+                     "black-chess-pawn": ("♟", "uni265F"),
+                     "black-sun-with-rays":
+                         ("☀", "sun_black_rays"),
+                     "sun": ("☀", "sun_black_rays"),
+                     "cloud": ("☁", "uni2601"),
+                     "umbrella": ("☂", "uni2602"),
+                     "snowman": ("☃", "uni2603"),
+                     "black-star": ("★", "uni2605"),
+                     "white-star": ("☆", "uni2606")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

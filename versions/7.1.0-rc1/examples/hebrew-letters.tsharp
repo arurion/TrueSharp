@@ -1,0 +1,203 @@
+// Hebrew letters: א / ב / ה / ל / מ / ם / ן (literal
+// glyph names) plus space.
+//   python3 truesharp.py examples/hebrew-letters.tsharp \
+//     --outline-json examples/outline-hebrew.json \
+//     -o hebrew-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Hebrew forms.  א is a diagonal cross (y = 0..1400), ב a
+// top bar, right stem and bottom bar, ה a top bar and right
+// stem with a separate left leg, ל a tall hooked stem
+// reaching y = 1750, מ a closed box with a counter, ם
+// (final mem) a narrower closed box with a counter, and ן
+// (final nun) a top bar whose stem descends to y = -650.
+// Advances are ב 1150 (lsb/rsb 200/250, deliberately
+// asymmetric) and 1100 for the other six, space 512.
+// מ and ם are different glyphs, not one glyph reshaped:
+// the regular and final forms bind their own codepoints
+// (U+05DE and U+05DD), as do the other final pairs
+// כ/ך, נ/ן, פ/ף and צ/ץ (all measured).  Nothing in the
+// output chooses between them -- there is no GSUB table
+// (measured) -- so which form appears is decided by the
+// codepoints in the text, not by this font.
+// The names are the trap.  The transliteration names
+// alef / bet / gimel / dalet / he / vav / zayin / het /
+// tet / yod / kaf / lamed / mem / nun / samekh / ayin /
+// pe / tsadi / qof / resh / shin / tav, the final-form
+// names kaf-final / mem-final / nun-final / pe-final /
+// tsadi-final and kaffinal / memfinal / nunfinal /
+// pefinal / tsadifinal / finalkaf / finalmem, and
+// uni05D0 / uni05D1 / u05D0 / uni05DA / uni05DD all
+// compile warning-free as dead glyphs with an empty cmap
+// (measured).  Only the literal characters bind:
+// א ב ה ל מ ם ן bind U+05D0 / U+05D1 / U+05D4 / U+05DC /
+// U+05DE / U+05DD / U+05DF and read back with post names
+// uni05D0 / uni05D1 / uni05D4 / uni05DC / uni05DE /
+// uni05DD / uni05DF (measured) -- so uni05D0 is what the
+// literal א becomes, not a name you can declare to get
+// there; declaring glyph("uni05D0") next to the literal
+// א stops with TH050 (duplicate declaration), because
+// both want the post name uni05D0 (measured), while the
+// dead name alef coexists next to א warning-free
+// (measured).  Suffixed literal names א.alt / ב.small
+// also bind nothing, read back as _05D0.alt /
+// _05D1.small, and א.alt coexists next to א (measured).
+// Two near-miss spellings bind somewhere else instead:
+// aleph binds U+2135 (the alef symbol ℵ, not the letter
+// א U+05D0) and tau binds U+03C4 (Greek small tau, not
+// ת U+05EA), while aleph's neighbours beth / gimmel /
+// daleth / heh / waw / zain / cheth / teth / yodh / kaph /
+// lamedh / samech / ain / phe / tzadi / kof / sin and
+// alef-hb / alefhebrew / hebrew-alef bind nothing
+// (measured).  Declaring the same literal twice stops
+// with TH050 (measured).
+// The rest of the block binds the same literal way: all
+// 27 letters including the five final forms, the niqqud
+// points U+05B0..U+05BD (14 of them), punctuation
+// (־ ׃ ׀ ׆ ׳ ״) and the Alphabetic Presentation Forms
+// U+FB20..U+FB4F sample (44 glyphs) all bind with
+// uni05xx / uniFBxx post names (measured).  The
+// presentation forms are separate codepoints from the
+// plain letters; nothing here folds one into the other.
+// OS/2 ulUnicodeRange reads back 0x00000001 / 0 / 0 / 0
+// and ulCodePageRange 0 / 0.  Isolated: Hebrew א alone
+// gives 0 / 0 for both, space alone gives range bit 0x1
+// with codepage 0, and Latin A alone gives 0x1 with
+// codepage 0x20000001 (all measured), so the single
+// range bit here comes from space, not from the Hebrew
+// letters, and no Hebrew codepage bit is set.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except ב, which drops
+// 1150 -> 1100 because its rsb 250 is not the mirror of
+// its lsb 200 (measured).  ב at advance 4096 still
+// builds with warning TH202, at advance 650 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on א / ב / ה / ל / מ / ם and can
+// replace Contour[0].Extremes.Bottom on all six, but is
+// TH004 on ן, whose stem passes through y = 0 without an
+// edge there on its way to -650 (measured).  CapHeight
+// is accepted only on ל, whose top y = 1750 is the font
+// head.yMax, and can replace Contour[0].Extremes.Top
+// there; the 1400-topped rest are TH004, and OS/2
+// sCapHeight stays 0 either way (measured).  XHeight is
+// TH004 on all seven, and Descender is TH004 on all
+// seven too, including ן at y = -650 = head.yMin
+// (measured).  HorizontalBar.Middle is accepted on none
+// of the seven: TH004 on א / ב / ל and TH068 on
+// ה / מ / ם / ן (measured).  VerticalPair.Leftmost is
+// accepted on ב / ה / ל / מ / ם / ן but TH004 on the
+// diagonal א; as a replacement for
+// Contour[0].Extremes.Left it works on ב / ל / מ / ם / ן
+// but leaves ה under-constrained (TH002), because ה's
+// separate left leg still needs its own anchor
+// (measured).  This example anchors every contour with
+// Extremes Left / Bottom / Top so all seven are treated
+// identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni05D0', 'uni05D1', 'uni05D4', 'uni05DC',
+// 'uni05DE', 'uni05DD', 'uni05DF', 'space'], cmap
+// Format 4 and 12 both bind U+0020, U+05D0, U+05D1,
+// U+05D4, U+05DC, U+05DD, U+05DE and U+05DF (8 entries),
+// bboxes א (100, 0, 1000, 1400), ב (200, 0, 900, 1400),
+// ה (150, 0, 950, 1400), ל (300, 0, 800, 1750),
+// מ (150, 0, 950, 1400), ם (200, 0, 900, 1400),
+// ן (350, -650, 750, 1400), instruction lengths 14 / 14 /
+// 26 / 14 / 26 / 26 / 14 bytes in glyph order, hmtx
+// (1100, 100) / (1150, 200) / (1100, 150) / (1100, 300) /
+// (1100, 150) / (1100, 200) / (1100, 350) / space
+// (512, 0), head bbox (100, -650, 1000, 1750) -- yMin
+// from the ן stem, yMax from the ל top, xMax from א --
+// hhea ascent/descent 1750/-650 and advanceWidthMax
+// 1150 (ב, above .notdef at 1024), OS/2
+// sTypoAscender/Descender 1750/-650,
+// usWinAscent/usWinDescent 1750/650, sxHeight and
+// sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1536 bytes).
+// Shaping in a real text engine (right-to-left layout,
+// final-form selection, niqqud placement, fallback) and
+// rendering in a rasterizer were not verified.
+metrics("א") {
+  advance = 1100.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("ב") {
+  advance = 1150.funits;
+  lsb = 200.funits;
+  rsb = 250.funits;
+}
+metrics("ה") {
+  advance = 1100.funits;
+  lsb = 150.funits;
+  rsb = 150.funits;
+}
+metrics("ל") {
+  advance = 1100.funits;
+  lsb = 300.funits;
+  rsb = 300.funits;
+}
+metrics("מ") {
+  advance = 1100.funits;
+  lsb = 150.funits;
+  rsb = 150.funits;
+}
+metrics("ם") {
+  advance = 1100.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ן") {
+  advance = 1100.funits;
+  lsb = 350.funits;
+  rsb = 350.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+
+glyph("א") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ב") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ה") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ל") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("מ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ם") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ן") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

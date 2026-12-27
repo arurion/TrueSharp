@@ -924,6 +924,80 @@ U+2191、`arrowdown` U+2193。輪郭は
   組版・フォールバック・同形字の扱いと、ラスタライザでの
   描画は未検証です。
 
+### ヘブライ文字（`א`／`ם`／`ן`）で詰まる
+
+実例は [`../examples/hebrew-letters.tsharp`](../examples/hebrew-letters.tsharp)
+（字面の `א`／`ב`／`ה`／`ל`／`מ`／`ם`／`ן`。輪郭は
+[`../examples/outline-hebrew.json`](../examples/outline-hebrew.json)）で、
+次を実測しています。
+
+- **語末形は別グリフです。** `מ` U+05DE と `ם` U+05DD は
+  それぞれ自分のコードポイントへ入り、他の対 `כ`／`ך`、
+  `נ`／`ן`、`פ`／`ף`、`צ`／`ץ` も同様です。出力に GSUB
+  テーブルはないため、語末でどちらが出るかはフォントで
+  なくテキスト中のコードポイントで決まります。
+- **入る転写名がありません。** `alef`／`bet`／`gimel`／
+  `dalet`／`he`／`vav`／`zayin`／`het`／`tet`／`yod`／
+  `kaf`／`lamed`／`mem`／`nun`／`samekh`／`ayin`／`pe`／
+  `tsadi`／`qof`／`resh`／`shin`／`tav`、`kaf-final`／
+  `mem-final`／`nun-final`／`pe-final`／`tsadi-final` と
+  `kaffinal`／`memfinal`／`nunfinal`／`pefinal`／
+  `tsadifinal`／`finalkaf`／`finalmem`、`uni05D0`／
+  `uni05D1`／`u05D0`／`uni05DA`／`uni05DD` は警告なしで
+  生成されても cmap に入りません。バインドされるのは
+  字面だけで、`א` U+05D0、`ב` U+05D1、`ה` U+05D4、
+  `ל` U+05DC、`מ` U+05DE、`ם` U+05DD、`ן` U+05DF です
+  （cmap は Format 4／12 とも）。post 名は `uni05D0` 等に
+  なりますが、`glyph("uni05D0")` と字面 `א` の両宣言は
+  post 名衝突で `TH050` です。死に名前 `alef` は字面 `א`
+  の隣で共存し、接尾辞付き字面 `א.alt`／`ב.small` は
+  入らず post 名 `_05D0.alt`／`_05D1.small` で、`א.alt`
+  は `א` と共存します。
+- **近い綴り2つは別の場所へ入ります。** `aleph` はアレフ
+  記号 ℵ（U+2135）、`tau` はギリシャ小文字 τ（U+03C4）で、
+  文字 `א`（U+05D0）や `ת`（U+05EA）ではありません。
+  `beth`／`gimmel`／`daleth`／`heh`／`waw`／`zain`／
+  `cheth`／`teth`／`yodh`／`kaph`／`lamedh`／`samech`／
+  `ain`／`phe`／`tzadi`／`kof`／`sin` と `alef-hb`／
+  `alefhebrew`／`hebrew-alef` は入りません。同じ字面の
+  二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。語末形5つを含む全27文字、
+  ニクード U+05B0〜U+05BD の14件、約物（`־`／`׃`／`׀`／
+  `׆`／`׳`／`״`）、表示形 U+FB20〜U+FB4F の標本44件は
+  全て `uni05xx`／`uniFBxx` の post 名で入ります。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、ヘブライ `א` 単独でどちらも
+  0、`space` 単独で範囲ビット 0x1 とコードページ0、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001 です。
+  範囲ビットは `space` 由来で、ヘブライのコードページ
+  ビットは立ちません。
+- **`metrics` 省略は非対称な `ב` だけずれます。** 全省略
+  でも生成され、対称な送り幅は再現されますが、`ב`
+  （lsb／rsb 200／250）は1150から1100へ落ちます。送り幅
+  4096は `TH202`、650は `TH201`＋`TH202` でどちらも
+  生成されます。
+- **`Baseline` は `ן` で止まります。** `Baseline` は `א`／
+  `ב`／`ה`／`ל`／`מ`／`ם` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可）、縦棒が y = 0 に
+  辺を持たず −650 まで通過する `ן` では `TH004` です。
+  `CapHeight` は上端1750が `head.yMax` になる `ל` だけ
+  受け付け（`Contour[0].Extremes.Top` の代替可）、上端
+  1400の他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と `Descender` は
+  7種全て `TH004` です（`Descender` は −650 の `ן` でも）。
+  `HorizontalBar.Middle` は7種とも不可で、`א`／`ב`／`ל`
+  は `TH004`、`ה`／`מ`／`ם`／`ן` は `TH068` です。
+  `VerticalPair.Leftmost` は `ב`／`ה`／`ל`／`מ`／`ם`／
+  `ן` で受け付けられ、`א` は `TH004` です。ただし `ה`
+  では `Contour[0].Extremes.Left` の代替にすると分離した
+  左脚が未拘束（`TH002`）になるため、扱いを揃えるなら
+  全輪郭を `Extremes` の Left／Bottom／Top で拘束して
+  ください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの右横書きの組版・語末形の
+  選択・ニクードの配置・フォールバックと、ラスタライザ
+  での描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを
