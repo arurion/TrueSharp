@@ -25,6 +25,7 @@ include examples/outline-H.json examples/standalone-H.tsharp
 include examples/truesharp.toml.example
 include examples/turing-sieve.trs examples/hint-ppem.tsharp
 include examples/modify-capitals.tsharp
+include examples/font-metrics.tsharp examples/explicit-points.tsharp
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

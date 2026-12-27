@@ -32,6 +32,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/turing-sieve.trs`](../examples/turing-sieve.trs) | 必須用途1 | エラトステネスの篩＋計算結果によるグリフ変位 |
 | [`../examples/hint-ppem.tsharp`](../examples/hint-ppem.tsharp) | 必須用途2 | `tokens`／`Width.ConstrainTo`／`when (ppem)` 帯 |
 | [`../examples/modify-capitals.tsharp`](../examples/modify-capitals.tsharp) | 必須用途3 | Modify で大文字4グリフへヒンティング追加 |
+| [`../examples/font-metrics.tsharp`](../examples/font-metrics.tsharp) | Standalone ソース | `metrics`／`kerning`（GPOS）／`[Render]`（gasp） |
+| [`../examples/explicit-points.tsharp`](../examples/explicit-points.tsharp) | Standalone ソース | `Contour[i].Extremes`／`unsafe(RawPoints)` の明示指定 |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -170,6 +172,65 @@ DejaVu Sans Mono では `TH067`（候補が一意でない）で止まります�
 その書体向けにはセレクタを絞る必要があります。また抽出は
 実グリフで重く、4グリフでも数秒かかります。フォント全体への
 一括適用は実用にならない水準です（[`../LIMITATIONS.md`](../LIMITATIONS.md)）。
+
+## font-metrics.tsharp
+
+```sh
+python3 truesharp.py examples/font-metrics.tsharp \
+  --outline-json examples/outline-H.json -o H-metrics.ttf
+```
+
+ヒンティングだけではフォントとして使えません。送り幅・
+カーニング・描画フラグを明示する例です。`metrics("H")` は
+`advance = 1400`／`lsb = 100`／`rsb = 100`（輪郭は
+x = 100〜1300 なので 100 + 1200 + 100 = 1400 と整合）、
+空白グリフ `space` にも `advance = 512` を明示します。
+省略した場合は仕様 5.2.2 の補完規則で決まります。
+`kerning` のペアは旧来の `kern` テーブルではなく GPOS の
+`kern` フィーチャ（`PairPosFormat1`）として出力されます。
+`[Render(...)]` は `gasp` フラグの指定で、この例の出力は
+全 ppem 帯域で `0x0003`（GridFit + Grayscale）です。
+
+読み戻して確認した値: `hmtx` は `H = (1400, 100)`、
+`space = (512, 0)`、GPOS のペアは `H`→`H` で
+`XAdvance = -40`、`gasp = {65535: 3}`、全体チェックサムは
+`0xB1B0AFBA` です。
+
+注意が2つあります。`[Render(...)]` で書かなかったフラグは
+すべて `false` になります（属性自体を省略した場合の既定
+「4フラグすべて true（`0x000F`）」とは違います）。
+`PreserveClearTypeV40` は gasp ビットではなく `prep` 先頭の
+`INSTCTRL` 出力を抑止する別スイッチです（仕様 4.1.1）。
+また `metrics`／`kerning` のグリフ名が宣言に無いと
+それぞれ `TH042`／`TH033`、宣言 `rsb` が輪郭から計算される
+値と食い違うと警告 `TH202`（出力は生成され終了コード 0）、
+送り幅が字形に食い込むと警告 `TH201` です。
+
+## explicit-points.tsharp
+
+```sh
+python3 truesharp.py examples/explicit-points.tsharp \
+  --outline-json examples/outline-H.json -o H-explicit.ttf
+```
+
+意味的セレクタが字形に合わず `TH004`（候補なし）や
+`TH067`（候補が一意でない）で止まったときの明示指定です。
+`Contour[0].Extremes.Left` 等は輪郭0の極値にある単一の
+on-curve 頂点を指します（同点では最小の頂点番号）。
+ステム対ではないため幅の意味論は持ちません。
+`unsafe(RawPoints)` の `raw_pt(n)` は物理頂点番号の直接
+指定で、この例では頂点9（横棒左上）の変位と、頂点2
+（横棒左下）の `InterpolateBetween` による上下極値間の
+補間を示します。補間の基準点は対象軸で先に拘束されて
+いなければ `TH055` です。
+
+**`raw_pt` の番号は範囲検査されません。** 頂点数以上の
+番号でもコンパイルは通り、描画時の挙動は未定義です
+（仕様 7.2 節4項。実測でも `raw_pt(99)` は警告なしで
+成功しました）。番号は輪郭入力の頂点順に依存するので、
+輪郭を差し替えたら必ず数え直してください。まず意味的
+セレクタで書き、合わない要素だけを明示指定へ落とすのが
+安全な順序です。
 
 ## truesharp.toml.example
 

@@ -308,9 +308,11 @@ def main() -> int:
              f'cast<funits>(Tokens.C); }} glyph("A") '
              f'{{ {ALIGN} }} glyph("B") {{ {ALIGN} }}',
              'a6c3436ab8d8e230'),
+            # compiler131 E: compose は Composite レコード化
+            # (5.5.6)。旧ハッシュはプレースホルダ単純グリフ。
             ('compose',
              TOK + f'glyph("B") {{ {ALIGN} }} glyph("A") '
-             '{ compose("B" @(0,0)); }', '29ca1623ec59c1df'),
+             '{ compose("B" @(0,0)); }', '272edefbfa6932dc'),
             ('when',
              TOK + f'glyph("A") {{ {ALIGN} when (ppem) '
              '{ in 9..56 => '

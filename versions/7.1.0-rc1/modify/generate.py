@@ -537,9 +537,12 @@ def _check_outline_maxp_overflow(font) -> None:
                     n_contours = struct.unpack_from(">h", raw, 0)[0]
                     if n_contours > 0:
                         if 10 + 2 * n_contours <= len(raw):
-                            end_pts = struct.unpack_from(
-                                f">{n_contours}H", raw, 10)
-                            info = ("simple", end_pts[-1] + 1,
+                            # compiler131: 点数は endPts 末尾
+                            # +1 だけで定まる (全読は不要)。
+                            last = struct.unpack_from(
+                                ">H", raw,
+                                10 + 2 * (n_contours - 1))[0]
+                            info = ("simple", last + 1,
                                     n_contours, None)
                     elif n_contours == 0:
                         info = ("empty", 0, 0, None)
@@ -652,23 +655,28 @@ def _check_outline_maxp_overflow(font) -> None:
             frame[5] = max(frame[5], sub[2])
         return flat[root]
 
-    fields = ("maxPoints", "maxContours", "maxCompositePoints",
-              "maxCompositeContours", "maxComponentElements",
-              "maxComponentDepth")
+    # compiler131 系統C (性能、結果不変): 超過判定を展開し、
+    # base の保持命中は呼出なしで読む。欄の優先順は従来どおり。
     for name in order:
-        kind, points, contours, comps = base(name)
+        info = base_cache.get(name)
+        if info is None:
+            info = base(name)
+        kind, points, contours, comps = info
         if kind == "simple":
-            values = (points, contours, 0, 0, 0, 0)
+            values = (("maxPoints", points),
+                      ("maxContours", contours))
         elif kind == "composite":
             result = flatten(name)
-            values = (0, 0,
-                      result[0] if result else 0,
-                      result[1] if result else 0,
-                      len(comps),
-                      result[2] if result else 0)
+            values = (("maxCompositePoints",
+                       result[0] if result else 0),
+                      ("maxCompositeContours",
+                       result[1] if result else 0),
+                      ("maxComponentElements", len(comps)),
+                      ("maxComponentDepth",
+                       result[2] if result else 0))
         else:
             continue
-        for field_name, value in zip(fields, values):
+        for field_name, value in values:
             if value > 65535:
                 raise GenerateError(
                     "TH063",

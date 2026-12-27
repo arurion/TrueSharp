@@ -200,9 +200,50 @@ def _close(word: str, candidates: list[str]) -> str | None:
     return hits[0] if hits and hits[0] != word else None
 
 
+def _word_at(text: str, column: int | None) -> str | None:
+    """Identifier starting at the 1-based diagnostic column."""
+    if not column or column < 1 or column > len(text):
+        return None
+    m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", text[column - 1:])
+    return m.group(0) if m else None
+
+
+def _declared_names(source: str) -> dict[str, list[str]]:
+    """Names the source itself declares, by kind (compiler131).
+
+    A typo'd variable/function/token (TH010/TH057/TH005) used to
+    get only the generic "check the spelling" hint even when the
+    intended declaration was a few lines away in the same source.
+    Candidates come from the user's own declarations only, with
+    comments and string literals stripped so a name mentioned in
+    prose is never suggested as if it were declared.
+    """
+    src = re.sub(r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\"", " ",
+                 source or "", flags=re.DOTALL)
+    tokens: list[str] = []
+    for block in re.findall(r"\btokens\s*\{(.*?)\}", src, re.DOTALL):
+        tokens += re.findall(r"\b(?:val|const)\s+([A-Za-z_]\w*)", block)
+    fns: list[str] = []
+    params: list[str] = []
+    for name, plist in re.findall(
+            r"\bfn\s+([A-Za-z_]\w*)\s*\(([^)]*)\)", src):
+        fns.append(name)
+        params += [p.split(":")[0].strip() for p in plist.split(",")
+                   if re.fullmatch(r"\s*[A-Za-z_]\w*\s*(?::.*)?", p)]
+    variables = re.findall(r"\b(?:var|val)\s+([A-Za-z_]\w*)", src)
+    variables += re.findall(r"\btape\s*<[^>]*>\s+([A-Za-z_]\w*)", src)
+    variables += params
+    # Token vals are also matched as variables above; that is
+    # harmless for TH010 (they are visible names), and TH005 uses
+    # the tokens-only list.
+    return {"tokens": tokens, "fns": fns, "variables": variables}
+
+
 def contextual_hint(code: str, line_text: str = "",
                     detail: str = "",
-                    column: int | None = None) -> str | None:
+                    column: int | None = None,
+                    source: str = "",
+                    line: int | None = None) -> str | None:
     text = line_text or ""
     chain = re.findall(r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+",
                         text)
@@ -234,6 +275,36 @@ def contextual_hint(code: str, line_text: str = "",
         if m and m.group(1) in _RESERVED_WORDS:
             return (f"`{m.group(1)}` は言語の予約語で、関数・変数・"
                     "tape の名前には使えません。別名にしてください。")
+        # glyph('H'): single quotes are not string syntax here.
+        at = text[column - 1:] if column else ""
+        if at.startswith("'"):
+            return ("文字列は単一引用符ではなく二重引用符で"
+                    "書きます（例: glyph(\"H\")）。")
+        # if (x = 1): assignment where a comparison was meant.
+        m = re.search(r"\b(?:if|while)\s*\(([^)]*)\)", text)
+        if m and re.search(r"(?<![=!<>+\-*/%&|^])=(?!=)", m.group(1)):
+            return ("条件式の中の単独の `=` は代入で、比較では"
+                    "ありません。等値比較は `==` です。")
+        # A missing semicolon is reported at the next statement,
+        # which reads as if that (correct) line were wrong.  Only
+        # suggest it when the previous non-empty line ends like a
+        # complete statement without its semicolon and the error
+        # sits at this line's first token (compiler131 real-use).
+        if source and line and line > 1 and column:
+            lines = source.splitlines()
+            if line <= len(lines) and \
+                    column == len(text) - len(text.lstrip()) + 1:
+                prev = next((ln.strip() for ln in
+                             reversed(lines[:line - 1]) if ln.strip()),
+                            "")
+                if prev.endswith(")") and not prev.endswith(
+                        ("{", ";")) and \
+                        not re.match(r"(?:if|while|for|fn|glyph|prep|"
+                                     r"fpgm|tokens|compute|when)\b",
+                                     prev):
+                    return ("直前行の末尾にセミコロン `;` が"
+                            "欠けている可能性があります"
+                            "（不足は次の文の先頭で報告されます）。")
     if code == "TH011":
         # Shadowing is banned across every visible scope, including
         # a parameter vs a prep global of the same name -- the
@@ -254,13 +325,45 @@ def contextual_hint(code: str, line_text: str = "",
                 "関数名・仮引数・保護識別子を含む外側スコープと"
                 "同名の宣言はできないため、どちらかを改名して"
                 "ください。")
+    if code in ("TH005", "TH010", "TH057") and source:
+        # Did-you-mean against the source's own declarations.
+        # TH010/TH057 point at the offending name; TH005 points
+        # at the enclosing statement, so its name comes from the
+        # Tokens.<name> chain on the line (compiler131 real-use:
+        # cuont/doubleit/Tokens.stme all had the intended
+        # declaration in the same source and got no candidate).
+        declared = _declared_names(source)
+        if code == "TH005":
+            candidates = declared["tokens"]
+            names = re.findall(r"\bTokens\.([A-Za-z_]\w*)", text)
+            offending = next((n for n in names
+                              if n not in candidates), None)
+            kind = "トークン"
+        elif code == "TH057":
+            candidates = declared["fns"]
+            offending = _word_at(text, column)
+            kind = "関数"
+        else:
+            candidates = declared["variables"]
+            offending = _word_at(text, column)
+            kind = "変数"
+        if offending and offending not in _RESERVED_WORDS:
+            fix = _close(offending, candidates)
+            if fix:
+                return (f"`{offending}` という{kind}は宣言されて"
+                        f"いません。もしかして `{fix}` ですか。")
     if code == "TH051":
-        for w in words:
+        # Only the word at the diagnostic column: scanning the
+        # whole line suggested `px` for the variable name `x` in
+        # `var x: integr` instead of `int` for `integr`.
+        w = _word_at(text, column)
+        if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
                 return f"`{w}` は既知の型ではありません。もしかして `{fix}` ですか。"
     if code == "TH012":
-        for w in words:
+        w = _word_at(text, column)
+        if w and w not in _UNSAFE_FLAGS:
             fix = _close(w, _UNSAFE_FLAGS)
             if fix:
                 return (f"unsafe フラグ `{w}` は未知です。"
@@ -269,12 +372,23 @@ def contextual_hint(code: str, line_text: str = "",
         return ("複合グリフ自体ではなく、コンポーネント側の単純"
                 "グリフを対象に宣言してください。")
     if code == "TH002":
+        # Per-contour, not per-glyph: zero/o/eight already had
+        # VerticalPair (X) + Baseline (Y) and still failed,
+        # because the inner counter contour had no anchor of its
+        # own and the curved outer contour's overshoot sits
+        # outside the Baseline band (compiler131 real-use on
+        # Liberation Serif).  The old hint only said "add the
+        # missing axis", which the user had already done.
         return ("未拘束の軸が残っています。X軸・Y軸の両方に"
-                "アンカーが要ります（Baseline/CapHeight/"
-                "HorizontalBar はY軸、VerticalPair はX軸の拘束）。"
-                "不足する軸のセレクタへ AlignToGrid/ConstrainTo を"
-                "追加するか、意図的なら unsafe(IgnoreDof) で"
-                "明示してください。")
+                "アンカーが要り、複数輪郭のグリフでは輪郭ごとに"
+                "両軸が必要です（Baseline/CapHeight/HorizontalBar "
+                "はY軸、VerticalPair はX軸の拘束）。0・o・8 の"
+                "ような曲線字形や内側のカウンター輪郭では、"
+                "Contour[i].Extremes.Left と "
+                "Contour[i].Extremes.Bottom を各輪郭へ付ける形が"
+                "確実です。意図的に未拘束でよい場合は "
+                "unsafe(IgnoreDof) glyph(\"...\") { ... } の形で"
+                "グリフ宣言の前に付けて明示してください。")
     if code == "TH073" and detail:
         if "孤立" in detail or "参照" in detail:
             return ("replace で孤立する参照が残っています。"
@@ -287,6 +401,19 @@ def contextual_hint(code: str, line_text: str = "",
         if "対象リスト" in detail:
             return ("[[modify.glyphs]] へ宣言グリフを追加するか、"
                     "対象リスト自体を外してください。")
+    if code == "TH070" and "CFF" in detail:
+        return ("CFF 輪郭（多くの .otf）は変換せず拒否します。"
+                "glyf 輪郭を持つ単体 TrueType フォント（.ttf）を"
+                "入力してください。拡張子が .ttf でも中身が CFF "
+                "のことがあります。")
+    if code == "TH070" and "TTC" in detail:
+        return ("フォントコレクションはそのままでは使えません。"
+                "対象フェイスを単体 TrueType フォント（.ttf）へ"
+                "取り出してから入力してください。")
+    if code == "TH070" and "WOFF" in detail:
+        return ("Web フォント容器はそのままでは使えません。"
+                "元の単体 TrueType フォント（.ttf）を"
+                "入力してください。")
     if code == "TH070" and "DSIG" in detail:
         return ("署名付きフォントはそのまま改造できません。"
                 "DSIG を除去した未署名コピーを入力し、必要なら"
@@ -317,9 +444,14 @@ def contextual_hint(code: str, line_text: str = "",
         m = re.search(r'glyph\(\s*"([^"]*)"\s*\)', at) or \
             re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
         if m:
-            return (f"宣言グリフ `{m.group(1)}` が入力フォント"
+            name = m.group(1)
+            extra = ("名前の前後に空白が入っています。"
+                     "空白は取り除かれず別名として扱われます。"
+                     if name != name.strip() else "")
+            return (f"宣言グリフ `{name}` が入力フォント"
                     "（Modify）または輪郭入力（Standalone）に"
-                    "ありません。post 名か cmap の文字で実在する"
+                    "ありません。" + extra +
+                    "post 名か cmap の文字で実在する"
                     "グリフを指定してください。")
         if detail:
             return ("[[modify.glyphs]] の unicode/name/gid 指定が"

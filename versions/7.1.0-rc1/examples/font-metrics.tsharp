@@ -1,0 +1,38 @@
+// Standalone font completion: metrics, kerning, and [Render].
+// Hinting alone does not make a usable font; advance widths, a
+// kerning pair, and the gasp flags are declared here explicitly.
+// Written for the real outline in outline-H.json (H spans
+// x = 100..1300, so advance 1400 = lsb 100 + width 1200 + rsb 100):
+//   python3 truesharp.py examples/font-metrics.tsharp \
+//     --outline-json examples/outline-H.json -o H-metrics.ttf
+// Verified by reading the output back: hmtx H = (1400, 100),
+// space = (512, 0); the kerning pair is a GPOS kern feature
+// (PairPosFormat1, XAdvance -40), not a legacy kern table; and
+// gasp is 0x0003 (GridFit + Grayscale) at every ppem.
+// NOTE: in [Render(...)] every flag you do not write is false.
+// Omitting the attribute entirely is different: all four gasp
+// flags default to true (0x000F). PreserveClearTypeV40 is a
+// separate prep/INSTCTRL switch, not a gasp bit (spec 4.1.1).
+[Render(GridFit = true, Grayscale = true,
+        SymmetricGridFit = false, ClearType = false)]
+
+metrics("H") {
+  advance = 1400.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+// A blank glyph still needs an advance; without metrics() the
+// completion rules of spec 5.2.2 pick a default for you.
+metrics("space") {
+  advance = 512.funits;
+}
+
+kerning {
+  pair("H", "H") => -40.funits;
+}
+
+glyph("H") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+}
+glyph("space") {}

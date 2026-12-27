@@ -125,7 +125,8 @@ def _print_reference_listing(references, target_gids) -> None:
 
 def _explain(catalog, code: str, line_text: str = "",
              detail: str = "", references=None,
-             target_gids=None, column=None) -> list[str]:
+             target_gids=None, column=None, source: str = "",
+             line=None) -> list[str]:
     """Message-body + hint lines (omitted when the code is unknown)."""
     info = catalog.describe(code)
     lines = []
@@ -138,7 +139,8 @@ def _explain(catalog, code: str, line_text: str = "",
                      + _references_hint(references, target_gids))
         return lines
     ctx = diag_catalog.contextual_hint(code, line_text, detail,
-                                       column=column)
+                                       column=column, source=source,
+                                       line=line)
     if ctx:
         lines.append(f"  具体策: {ctx}")
     return lines
@@ -147,7 +149,7 @@ def _explain(catalog, code: str, line_text: str = "",
 def _diag_entry(catalog, code: str, severity: str, phase=None,
                 line=None, column=None, detail=None,
                 line_text: str = "", references=None,
-                target_gids=None) -> dict:
+                target_gids=None, source: str = "") -> dict:
     info = catalog.describe(code)
     entry = {"code": code, "name": info["name"], "severity": severity}
     if phase is not None:
@@ -170,7 +172,8 @@ def _diag_entry(catalog, code: str, severity: str, phase=None,
             references, target_gids)
         return entry
     ctx = diag_catalog.contextual_hint(code, line_text, detail or "",
-                                       column=column)
+                                       column=column, source=source,
+                                       line=line)
     if ctx:
         entry["context_hint"] = ctx
     return entry
@@ -188,6 +191,29 @@ def _line_col(src: str, byte_pos: int) -> tuple[int, int, str]:
     return line, col, text
 
 
+def _caret_line(text: str, col: int) -> str:
+    """Caret under column ``col`` of the indented source line.
+
+    Column counts characters, but the terminal counts cells:
+    a tab-indented line or a Japanese comment before the error
+    used to shift the caret left of the token it points at
+    (compiler131 real-use).  ASCII lines render byte-for-byte
+    as before; the JSON line/column fields are unchanged.
+    """
+    import unicodedata
+    width = 2  # the two-space indent of the source line
+    for ch in text[:max(col - 1, 0)]:
+        if ch == "\t":
+            width += 8 - (width % 8)
+        elif unicodedata.combining(ch):
+            pass
+        elif unicodedata.east_asian_width(ch) in ("W", "F"):
+            width += 2
+        else:
+            width += 1
+    return " " * width + "^"
+
+
 def _format_diag(src_name: str, src: str, d, catalog) -> str:
     sev = "warning" if getattr(d, "is_warning", False) else "error"
     label = f"{d.code} {catalog.describe(d.code)['name']}".strip()
@@ -195,8 +221,9 @@ def _format_diag(src_name: str, src: str, d, catalog) -> str:
     out = [f"{src_name}:{line}:{col}: {sev}: {label} [{d.phase}]"]
     if text.strip():
         out.append(f"  {text.rstrip()}")
-        out.append("  " + " " * (col - 1) + "^")
-    out.extend(_explain(catalog, d.code, text, column=col))
+        out.append(_caret_line(text, col))
+    out.extend(_explain(catalog, d.code, text, column=col,
+                        source=src, line=line))
     return "\n".join(out)
 
 
@@ -821,7 +848,7 @@ def main(argv: list[str] | None = None) -> int:
                     catalog, d.code,
                     "warning" if d.is_warning else "error",
                     phase=d.phase, line=line, column=col,
-                    line_text=_txt))
+                    line_text=_txt, source=src))
                 if args.format == "text":
                     print(_format_diag(src_name, src, d, catalog),
                           file=sys.stderr)
@@ -925,7 +952,8 @@ def main(argv: list[str] | None = None) -> int:
             summary["diagnostics"].append(_diag_entry(
                 catalog, code, "error", line=diag_line,
                 column=diag_col, detail=msg, line_text=diag_text,
-                references=references, target_gids=target_gids))
+                references=references, target_gids=target_gids,
+                source=src))
             if references:
                 summary["references"] = references
                 summary["reference_count"] = len(references)
@@ -947,21 +975,23 @@ def main(argv: list[str] | None = None) -> int:
                             f"error: {label}"]
                     if diag_text.strip():
                         head.append(f"  {diag_text.rstrip()}")
-                        head.append("  " + " " * (diag_col - 1) + "^")
+                        head.append(_caret_line(diag_text, diag_col))
                     print("\n".join(
                         head + _explain(catalog, code,
                                         line_text=diag_text,
                                         detail=msg,
                                         references=references,
                                         target_gids=target_gids,
-                                        column=diag_col)),
+                                        column=diag_col,
+                                        source=src, line=diag_line)),
                         file=sys.stderr)
                 else:
                     print("\n".join(
                         [f"{src_name}: error: {label}: {msg}"]
                         + _explain(catalog, code, detail=msg,
                                    references=references,
-                                   target_gids=target_gids)),
+                                   target_gids=target_gids,
+                                   source=src)),
                         file=sys.stderr)
             return emit(1)
         # A huge config gid reaches Modify's range check, but

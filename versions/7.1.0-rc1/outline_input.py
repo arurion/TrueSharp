@@ -39,9 +39,19 @@ reported before later source diagnostics of an earlier phase
 (e.g. a type error), except that a lexical/syntax error in the
 source still wins.  This is a CLI convenience layer, not a
 GA/freeze/completion declaration.
+
+Diagnostics name the exact field/contour/point at fault and the
+likely intended spelling or value where one is recognizable
+(float coordinates from an exporter, onCurve as 1, a font passed
+to --outline-json or JSON passed to --outline-font, ...); the
+summary info additionally lists ignored extra JSON items and
+declared glyphs with no outline item, when either is non-empty.
+A single leading UTF-8 BOM in the JSON is tolerated, as in
+TrueSharp sources.
 """
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import sys
@@ -71,18 +81,50 @@ def _is_int(v) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _typename(value) -> str:
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, _Obj):
+        return "object"
+    if isinstance(value, list):
+        return "list"
+    return type(value).__name__
+
+
+def _field_detail(got: set, required: set) -> str:
+    """'; missing: X; unexpected: Y (did you mean Z?)' suffix.
+
+    "Must have exactly the fields ...; got [...]" alone makes
+    the user diff two lists by eye; naming the missing and the
+    unexpected side (with a spelling suggestion for the usual
+    units_per_em / on_curve / contour near misses) is the fix.
+    """
+    parts = []
+    missing = sorted(required - got)
+    if missing:
+        parts.append(f"missing: {', '.join(missing)}")
+    for key in sorted(got - required):
+        close = difflib.get_close_matches(
+            key, sorted(required), n=1)
+        hint = f" (did you mean {close[0]!r}?)" if close else ""
+        parts.append(f"unexpected: {key!r}{hint}")
+    return "; " + "; ".join(parts) if parts else ""
+
+
 def _check_counts(name: str, contours) -> None:
-    if len(contours) > 65535 or \
-            sum(len(c) for c in contours) > 65535:
+    points = sum(len(c) for c in contours)
+    if len(contours) > 65535 or points > 65535:
         raise OutlineError(
             "TH063", f"glyph {name!r}: contour/point count exceeds "
-                     "uint16 maxp field")
-    for c in contours:
-        for x, y, _on in c:
+                     f"uint16 maxp field (got {len(contours)} "
+                     f"contours, {points} points; max 65535 each)")
+    for ci, c in enumerate(contours):
+        for pi, (x, y, _on) in enumerate(c):
             if not (-32768 <= x <= 32767 and -32768 <= y <= 32767):
                 raise OutlineError(
                     "TH063", f"glyph {name!r}: coordinate ({x}, {y}) "
-                             "outside int16 (spec 1.1.2(1))")
+                             "outside int16 (spec 1.1.2(1)) "
+                             f"at contour {ci} point {pi}")
 
 
 # --- declared glyphs (for composite / borrowing decisions) ----------
@@ -115,9 +157,12 @@ class _Obj(list):
     visible instead of silently last-wins."""
 
 
-def _obj_dict(obj, what: str, dup_code: str = "TH070") -> dict:
+def _obj_dict(obj, what: str, dup_code: str = "TH070",
+              hint: str = "") -> dict:
     if not isinstance(obj, _Obj):
-        raise OutlineError("TH070", f"{what} must be a JSON object")
+        raise OutlineError(
+            "TH070", f"{what} must be a JSON object, got "
+                     f"{_typename(obj)}{hint}")
     out = {}
     for k, v in obj:
         if k in out:
@@ -127,13 +172,78 @@ def _obj_dict(obj, what: str, dup_code: str = "TH070") -> dict:
     return out
 
 
+def _vertex_detail(p: dict) -> str | None:
+    """Why vertex dict p violates {x:int, y:int, onCurve:bool}.
+
+    Exporters commonly emit float coordinates, 1/0 or "true"
+    for onCurve, and extra per-point fields; each gets its own
+    named fix instead of one generic schema sentence that does
+    not say which field, in a file that may hold thousands of
+    vertices.  None means the vertex is well-formed.
+    """
+    if set(p) != {"x", "y", "onCurve"}:
+        return ("fields are " + f"{sorted(p)}"
+                + _field_detail(set(p), {"x", "y", "onCurve"}))
+    for axis in ("x", "y"):
+        value = p[axis]
+        if _is_int(value):
+            continue
+        if isinstance(value, float):
+            if value.is_integer():
+                return (f"{axis} must be an integer, got float "
+                        f"{value!r}; write {int(value)} without "
+                        "a decimal point")
+            return (f"{axis} must be an integer (funits), got "
+                    f"float {value!r}; round or rescale in the "
+                    "exporter, coordinates are not rounded "
+                    "silently")
+        if isinstance(value, str) and \
+                value.strip().lstrip("+-").isdigit():
+            return (f"{axis} must be an integer, got str "
+                    f"{value!r}; write {int(value)} without quotes")
+        return (f"{axis} must be an integer, got "
+                f"{_typename(value)} {value!r}")
+    on_curve = p["onCurve"]
+    if not isinstance(on_curve, bool):
+        if isinstance(on_curve, int) and on_curve in (0, 1):
+            return (f"onCurve must be a boolean, got int "
+                    f"{on_curve}; write "
+                    f"{'true' if on_curve else 'false'}")
+        if isinstance(on_curve, str) and \
+                on_curve.strip().lower() in ("true", "false"):
+            return (f"onCurve must be a boolean, got str "
+                    f"{on_curve!r}; write "
+                    f"{on_curve.strip().lower()} without quotes")
+        return (f"onCurve must be a boolean, got "
+                f"{_typename(on_curve)} {on_curve!r}")
+    return None
+
+
+_SFNT_MAGICS = (b"\x00\x01\x00\x00", b"true", b"typ1", b"OTTO",
+                b"ttcf", b"wOFF", b"wOF2")
+
+
 def load_outline_json(path) -> dict:
     """-> {glyph name: [[(x, y, onCurve), ...], ...]}"""
+    data = Path(path).read_bytes()
+    if data[:4] in _SFNT_MAGICS:
+        # The two outline inputs swapped is a common slip; a
+        # bare "not valid UTF-8" decode error does not say so.
+        raise OutlineError(
+            "TH070", "outline JSON file looks like a font binary "
+                     f"(sfnt version {data[:4]!r}); --outline-json "
+                     "takes canonical JSON (spec 1.1.2), a "
+                     "TrueType font goes to --outline-font")
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]  # one BOM, as in TrueSharp sources
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = data.decode("utf-8")
     except UnicodeDecodeError as e:
         raise OutlineError("TH070",
                            f"outline JSON is not valid UTF-8: {e}")
+    if not text.strip():
+        raise OutlineError("TH070",
+                           "outline JSON is malformed: file is empty")
     try:
         raw = json.loads(text, object_pairs_hook=_Obj)
     except json.JSONDecodeError as e:
@@ -153,44 +263,84 @@ def load_outline_json(path) -> dict:
         raise OutlineError(
             "TH070", "outline JSON must have exactly the fields "
                      "unitsPerEm and glyphs (spec 1.1.2); got "
-                     f"{sorted(top)}")
+                     f"{sorted(top)}"
+                     + _field_detail(set(top),
+                                     {"unitsPerEm", "glyphs"}))
     upem = top["unitsPerEm"]
-    if not _is_int(upem) or upem != 2048:
+    if not _is_int(upem):
+        hint = ""
+        if isinstance(upem, str) and upem.strip() == "2048":
+            hint = "; write 2048 without quotes"
+        elif isinstance(upem, float) and upem == 2048:
+            hint = "; write 2048 without a decimal point"
+        raise OutlineError(
+            "TH070", "unitsPerEm must be the integer 2048, got "
+                     f"{_typename(upem)} {upem!r}{hint}: Standalone "
+                     "Profile fixes UPEM at 2048 and coordinates "
+                     "must not be silently rescaled (spec 1.1.2(1))")
+    if upem != 2048:
         raise OutlineError(
             "TH070", f"unitsPerEm {upem!r} != 2048: Standalone "
                      "Profile fixes UPEM at 2048 and coordinates "
                      "must not be silently rescaled (spec 1.1.2(1))")
-    glyphs = _obj_dict(top["glyphs"], "glyphs", dup_code="TH072")
+    glyphs = _obj_dict(
+        top["glyphs"], "glyphs", dup_code="TH072",
+        hint="; glyphs is an object keyed by glyph name, e.g. "
+             '{"H": {"contours": [...]}}'
+             if isinstance(top["glyphs"], list)
+             and not isinstance(top["glyphs"], _Obj) else "")
     out = {}
     for name, item in glyphs.items():
-        item = _obj_dict(item, f"glyph {name!r} item")
+        item = _obj_dict(
+            item, f"glyph {name!r} item",
+            hint='; an item is {"contours": [...]}'
+                 if isinstance(item, list)
+                 and not isinstance(item, _Obj) else "")
         if set(item) != {"contours"}:
             raise OutlineError(
                 "TH070", f"glyph {name!r}: item must have exactly "
-                         f"the field contours; got {sorted(item)}")
+                         f"the field contours; got {sorted(item)}"
+                         + _field_detail(set(item), {"contours"}))
         raw_contours = item["contours"]
         if not isinstance(raw_contours, list) or \
                 isinstance(raw_contours, _Obj):
             raise OutlineError(
-                "TH070", f"glyph {name!r}: contours must be a list")
+                "TH070", f"glyph {name!r}: contours must be a list "
+                         "of contours, got "
+                         f"{_typename(raw_contours)}; a blank glyph "
+                         'is "contours":[] (spec 1.1.2(2))')
         contours = []
-        for contour in raw_contours:
+        for ci, contour in enumerate(raw_contours):
             if not isinstance(contour, list) or \
-                    isinstance(contour, _Obj) or not contour:
+                    isinstance(contour, _Obj):
+                raise OutlineError(
+                    "TH070", f"glyph {name!r}: contour {ci} must "
+                             "be a list of vertices, got "
+                             f"{_typename(contour)}")
+            if not contour:
                 raise OutlineError(
                     "TH070", f"glyph {name!r}: empty contour is a "
                              "schema violation; a blank glyph is "
-                             '"contours":[] (spec 1.1.2(2))')
+                             '"contours":[] (spec 1.1.2(2)) '
+                             f"(contour {ci})")
             pts = []
-            for p in contour:
-                p = _obj_dict(p, f"glyph {name!r} vertex")
-                if set(p) != {"x", "y", "onCurve"} or \
-                        not _is_int(p["x"]) or not _is_int(p["y"]) or \
-                        not isinstance(p["onCurve"], bool):
+            for pi, p in enumerate(contour):
+                where = (f"glyph {name!r} contour {ci} "
+                         f"point {pi}")
+                p = _obj_dict(
+                    p, f"{where} vertex",
+                    hint='; a vertex is {"x": int, "y": int, '
+                         '"onCurve": bool}, not an array'
+                         if isinstance(p, list)
+                         and not isinstance(p, _Obj) else "")
+                detail = _vertex_detail(p)
+                if detail is not None:
                     raise OutlineError(
                         "TH070", f"glyph {name!r}: vertex must be "
                                  "{x:int, y:int, onCurve:bool} "
-                                 "(onCurve must not be omitted)")
+                                 "(onCurve must not be omitted) "
+                                 f"at contour {ci} point {pi}: "
+                                 f"{detail}")
                 pts.append((p["x"], p["y"], int(p["onCurve"])))
             contours.append(pts)
         _check_counts(name, contours)
@@ -227,7 +377,10 @@ def _resolve_in_font(name: str, order: set, cmap: dict):
     if len(hits) > 1:
         raise OutlineError(
             "TH072", f"glyph {name!r} resolves ambiguously in the "
-                     f"outline font: {sorted(hits)}")
+                     f"outline font: {sorted(hits)} (its post name "
+                     "and its cmap character point at different "
+                     "glyphs); make the two agree in the outline "
+                     "font, or give this glyph via --outline-json")
     return hits.pop() if hits else None
 
 
@@ -236,6 +389,16 @@ def load_outline_font(path, declared) -> dict:
     TrueType font.  declared=None (unparsable source) validates the
     font profile only and borrows nothing."""
     head = Path(path).read_bytes()[:4]
+    if not head:
+        raise OutlineError("TH070", "outline font is empty; a "
+                                    "single UPEM-2048 TrueType "
+                                    "font is required")
+    if head.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"["):
+        # Swapped outline inputs, as in load_outline_json.
+        raise OutlineError(
+            "TH070", "outline font file looks like JSON text; "
+                     "--outline-font takes a TrueType font, "
+                     "canonical JSON goes to --outline-json")
     if head == b"OTTO":
         raise OutlineError("TH070", "outline font is CFF-flavoured "
                                     "(OTTO); TrueType glyf outlines "
@@ -320,6 +483,7 @@ def prepare_outline(src: str, json_path=None, font_path=None):
     declared = declared_glyphs(src)
     kind = "json" if json_path else "font"
     path = json_path or font_path
+    ignored: list = []
     try:
         if json_path:
             contours = load_outline_json(json_path)
@@ -330,10 +494,19 @@ def prepare_outline(src: str, json_path=None, font_path=None):
                         raise OutlineError(
                             "TH072", f"composite glyph {name!r} "
                                      "given a non-empty outline "
-                                     "item (spec 1.1.2(4))")
+                                     "item (spec 1.1.2(4)); remove "
+                                     "the item (or make it "
+                                     '"contours": []), or drop the '
+                                     "compose from the declaration")
                 # Extra items are ignored (1.1.2(4)); in
                 # particular an undeclared .notdef item must not
                 # perturb the auto-synthesized .notdef metrics.
+                # They are still named in the summary info: a
+                # mistyped glyph name in the JSON is otherwise
+                # invisible until the declared glyph it meant
+                # fails as TH071, with no sign of the near miss.
+                ignored = sorted(n for n in contours
+                                 if n not in declared_names)
                 contours = {n: c for n, c in contours.items()
                             if n in declared_names}
         else:
@@ -343,5 +516,17 @@ def prepare_outline(src: str, json_path=None, font_path=None):
             return {}, {"kind": kind, "path": str(path),
                         "glyphs": 0, "deferred": True}
         raise
-    return contours, {"kind": kind, "path": str(path),
-                      "glyphs": len(contours)}
+    info = {"kind": kind, "path": str(path),
+            "glyphs": len(contours)}
+    if ignored:
+        info["ignored_glyphs"] = ignored
+    if declared is not None:
+        # Declared simple glyphs with no outline item: the
+        # compiler reports TH071 for them, and the JSON summary
+        # (which carries this info even on that error) can name
+        # them all at once instead of one compile per glyph.
+        missing = sorted({n for n, composite in declared
+                          if not composite and n not in contours})
+        if missing:
+            info["missing_glyphs"] = missing
+    return contours, info

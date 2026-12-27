@@ -7852,6 +7852,127 @@ class Compiler:
                                             gpos + m.start()
                                             + arm.start(), gi)
 
+    def _compose_components(self, body):
+        """[(component_name, x, y)] for a glyph body's compose
+        statement (spec 5.5.6), None when the body has no compose,
+        or False when it has one whose offsets cannot be evaluated
+        here (the offset diagnostics themselves are owned by
+        design_stage's _constexpr_check loop; this only reads the
+        values back silently).  Component names keep the raw
+        string-literal identity used everywhere else in this
+        compiler.  A missing @(x, y) is (0, 0) (5.5.6(1)).
+        Components are collected across every compose statement
+        in the body, matching the existing compose-graph and
+        maxp flattening helpers."""
+        comps = []
+        for i, t in enumerate(body):
+            if t.text != 'compose' or i + 1 >= len(body) \
+                    or body[i + 1].text != '(':
+                continue
+            depth, j, inner = 0, i + 1, []
+            while j < len(body):
+                x = body[j]
+                depth += (x.text == '(') - (x.text == ')')
+                if depth == 0:
+                    break
+                inner.append(x); j += 1
+            inner = inner[1:]  # drop '('
+            for part in self._split_top(inner, ','):
+                if not part or part[0].kind != 'string':
+                    return False
+                name = part[0].text.strip('"')
+                rest = part[1:]
+                if not rest:
+                    comps.append((name, 0, 0))
+                    continue
+                if len(rest) < 4 or rest[0].text != '@' \
+                        or rest[1].text != '(' \
+                        or rest[-1].text != ')':
+                    return False
+                axes = self._split_top(rest[2:-1], ',')
+                if len(axes) != 2:
+                    return False
+                vals = []
+                for expr in axes:
+                    v, ty, c, err = self._const_eval(
+                        expr, design=True)
+                    if err or not c or not (
+                            ty == 'funits' or (ty == 'int' and v == 0
+                            and refparser.is_zero_polymorphic(
+                                ''.join(x.text for x in expr)))) \
+                            or not -32768 <= v <= 32767:
+                        return False
+                    vals.append(v)
+                comps.append((name, vals[0], vals[1]))
+        return comps or None
+
+    def _expanded_bbox(self, name, _seen=None):
+        """Expanded (xMin, yMin, xMax, yMax) of a declared glyph
+        (spec 5.2.2 / 5.5.6: compose components expanded and
+        offset), () when the glyph is blank (no points at all,
+        including an all-blank composite), or None when the
+        outline cannot be proven here (missing outline item,
+        undeclared component, cycle, unevaluable offset); the
+        caller then keeps its existing fallback and the owning
+        diagnostic (TH071/TH028/TH026/TH041/...) stands.
+        Standalone only: under Modify a component may exist only
+        in the input font, where contours map a composite to []
+        and the expanded box is not provable from here."""
+        cache = getattr(self, '_bbox_cache', None)
+        if cache is None:
+            cache = self._bbox_cache = {}
+        if _seen is None and name in cache:
+            return cache[name]
+        declared = {}
+        for gi, (gname, body, _text, _pos) in enumerate(self.glyphs):
+            declared.setdefault(gname, (gi, body))
+        seen = set() if _seen is None else _seen
+        if name in seen:
+            return None
+        if name == '.notdef' and name not in declared:
+            return (100, 0, 924, 1400)
+        if name not in declared:
+            if isinstance(self.contours, dict) \
+                    and name in self.contours:
+                pts = [q for c in self.contours[name] for q in c]
+                if not pts:
+                    return ()
+                return (min(q[0] for q in pts),
+                        min(q[1] for q in pts),
+                        max(q[0] for q in pts),
+                        max(q[1] for q in pts))
+            return None
+        gi, body = declared[name]
+        comps = self._compose_components(body)
+        if comps is None:
+            if self._outline_missing(gi, name):
+                return None
+            pts = [q for c in self._contours_for(gi, name)
+                   for q in c]
+            result = () if not pts else (
+                min(q[0] for q in pts), min(q[1] for q in pts),
+                max(q[0] for q in pts), max(q[1] for q in pts))
+        elif not comps:
+            return None
+        else:
+            seen.add(name)
+            boxes = []
+            for comp, dx, dy in comps:
+                sub = self._expanded_bbox(comp, seen)
+                if sub is None:
+                    seen.discard(name)
+                    return None
+                if sub:
+                    boxes.append((sub[0] + dx, sub[1] + dy,
+                                  sub[2] + dx, sub[3] + dy))
+            seen.discard(name)
+            result = () if not boxes else (
+                min(b[0] for b in boxes), min(b[1] for b in boxes),
+                max(b[2] for b in boxes), max(b[3] for b in boxes))
+        if _seen is None:
+            cache[name] = result
+        return result
+
     def design_stage(self, result):
         """tokens -> CVT, metrics complement, kerning values."""
         seen = set()
@@ -7927,6 +8048,33 @@ class Compiler:
             xs = [q[0] for c in contours for q in c]
             xmin, xmax = (min(xs), max(xs)) if xs else (0, 0)
             width = xmax - xmin if xs else 0
+            # Composite glyph (spec 5.2.2): width/lsb come from
+            # the expanded, offset-synthesized bbox, not from the
+            # direct contours (the placeholder RECT without
+            # outline input, or the empty item with it, which
+            # formerly gave advance 1000 / blank-default 2048).
+            # Standalone only; under Modify the expanded box of a
+            # component that exists only in the input font is not
+            # provable here and the existing fallback stands.
+            expanded = None
+            if gi is not None and not self.known_glyph_names \
+                    and self._compose_components(
+                        self.glyphs[gi][1]):
+                expanded = self._expanded_bbox(gname)
+            if expanded is not None:
+                if expanded:
+                    xmin, xmax = expanded[0], expanded[2]
+                    xs = [xmin, xmax]
+                    width = xmax - xmin
+                    if any(not -32768 <= v <= 32767
+                           for v in expanded):
+                        # Synthesized composite bbox outside
+                        # int16 (5.5.6(1) / 5.2.6): TH063, even
+                        # when each offset alone is in range.
+                        self.diag('TH063', self.glyphs[gi][3],
+                                  glyph=gi)
+                else:
+                    xs, xmin, xmax, width = [], 0, 0, 0
             lsb = vals.get('lsb', xmin if xs else 0)
             if 'advance' in vals:
                 adv = vals['advance']
@@ -7936,7 +8084,7 @@ class Compiler:
                 adv = min(65535, max(0, lsb + width + min(abs(lsb), 32767)))
             else:
                 # Blank glyph default by mapped codepoint (5.2.2).
-                cp = _unicode_of_glyph(gname)
+                cp = _unicode_of_glyph(_decode_glyph_name(gname))
                 adv = 0 if cp in (0x200B, 0x200C, 0x200D, 0x2060,
                                   0xFEFF) else \
                     512 if cp in (0x20, 0xA0) else 2048
@@ -7944,7 +8092,7 @@ class Compiler:
             if not 0 <= adv <= 65535 or not -32768 <= lsb <= 32767 or \
                     (xs and not -32768 <= rsb <= 32767):
                 self.diag('TH063', 0)
-            width_known = gi is None or \
+            width_known = expanded is not None or gi is None or \
                 not self._outline_missing(gi, gname)
             if explicit and width_known and 'rsb' in vals \
                     and vals['rsb'] != adv - lsb - width:
@@ -17332,7 +17480,13 @@ class Compiler:
         for gi, (name, body, text, _pos) in enumerate(self.glyphs):
             text = strip_comments_preserve(text)
             contours = self._contours_for(gi, name)
-            if not contours:
+            if not contours and not any(
+                    t.text == 'compose' for t in body):
+                # Blank simple glyph: no instructions (5.3).
+                # A composite has no direct contours either, but
+                # its pure compute/asm is legal and must be kept
+                # as WE_HAVE_INSTRUCTIONS bytecode (5.5.6);
+                # geometric/when/stab content is TH032 already.
                 result.bytecode[name] = b''
                 result.phase_trace[name] = []
                 continue
@@ -17820,12 +17974,38 @@ class Compiler:
                 self.diag('TH111', 0)
             return
         glyphs, advances, lsbs = [], [], []
-        for gi, (name, _body, _text, _pos) in enumerate(self.glyphs):
+        # Standalone synthesis is the output only without a
+        # Modify input font (known_glyph_names); under Modify
+        # this font_bytes is incidental and a component may exist
+        # only in the input font, so the historical placeholder
+        # form is kept there and the Modify route's own structure
+        # preservation decides the output.
+        standalone = not self.known_glyph_names
+        for gi, (name, body, _text, _pos) in enumerate(self.glyphs):
             contours = self._contours_for(gi, name)
             flat = [[tuple(q[:3]) if len(q) > 2 else tuple(q[:2])
                      for q in c] for c in contours]
-            cp = ord(name) if len(name) == 1 else None
-            glyphs.append((name, cp, flat))
+            if standalone:
+                # cmap binding (5.2.5(3)): single character
+                # (U+FFFF sentinel excluded) or AGL name, on the
+                # decoded glyph name; .notdef is never mapped.
+                # Formerly only a literal single character was
+                # passed, so space/acute/Aacute/... and
+                # escape-written names never reached cmap, and a
+                # literal U+FFFF leaked into Format 12.
+                decoded = _decode_glyph_name(name)
+                cp = None if decoded == '.notdef' else \
+                    _unicode_of_glyph(decoded)
+                # compose -> Composite Glyph record (5.5.6),
+                # not the placeholder/empty direct contours.
+                comps = self._compose_components(body)
+                if comps:
+                    glyphs.append((name, cp, [], comps))
+                else:
+                    glyphs.append((name, cp, flat))
+            else:
+                cp = ord(name) if len(name) == 1 else None
+                glyphs.append((name, cp, flat))
             # Completed metrics from design_stage (spec 5.2.2
             # whole-omission completion included); no synthesis-
             # side default advance.

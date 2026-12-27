@@ -254,13 +254,18 @@ def main() -> int:
         {'A': [[(100, 0, 1)] for _ in range(65536)]}, ['TH063'])
 
     # --- Standalone: 境界内・空・正常形は不変 ---
+    # 複合2件のハッシュは compiler131 系統E で追随した: 従来は
+    # compose が単純グリフとして合成され maxp 複合欄も0だった
+    # (仕様5.5.6違反)。現在は3成分の Composite レコードで
+    # maxCompositePoints=65535 / 空成分は0、compute 命令も
+    # WE_HAVE_INSTRUCTIONS で保持される。
     standalone(
         'Standalone 展開後65535点 (21845x3) は受理・バイト不変',
         'unsafe(IgnoreDof) glyph("A") { } glyph("B") { '
         'compose("A" @(0,0)); compose("A" @(0,0)); '
         'compose("A" @(0,0)); compute { var x: int = 1; } }',
         {'A': big(21845), 'B': []}, None,
-        prefix='5332f9b7a5a6fba1')
+        prefix='5389530b136f6920')
     r = standalone(
         'Standalone 単純65535点は受理',
         'unsafe(IgnoreDof) glyph("A") { }',
@@ -275,7 +280,7 @@ def main() -> int:
         'glyph("B") { compose("C" @(0,0)); compose("C" @(0,0)); '
         'compose("C" @(0,0)); compute { var x: int = 1; } }',
         {'A': RECT, 'C': [], 'B': []}, None,
-        prefix='f0b26e9076889caf')
+        prefix='f7b7c4dfbd17d3bd')
     standalone(
         'Standalone 空グリフのみは受理',
         'glyph("C") { }', {'C': []}, None)

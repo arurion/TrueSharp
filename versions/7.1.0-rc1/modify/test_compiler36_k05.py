@@ -286,10 +286,16 @@ def main() -> int:
             ('stab間均衡',
              f'unsafe(AllowCorruptor) {glyph(STAB)}',
              'c8f7a8bdb7f6ddf3'),
+            # compose間均衡のピンは compiler131 系統E で
+            # 追随した: 旧ピンは compose グリフが単純な
+            # プレースホルダ矩形として出力される仕様違反形
+            # (5.5.6) を固定していた。新出力は複合レコード
+            # (成分 B@(0,0)、命令列保持) であることを統合
+            # 担当が読み戻して確認済み。期待の緩和ではない。
             ('compose間均衡',
              f'glyph("A") {{ {S2} {COMP} {SHP2} }} '
              f'glyph("B") {{ {ALIGN} }}',
-             '885cde74e7043ed2'),
+             '1875dabb7d6dc44f'),
             # 以下4件は分類不変で compiler35 時点ハッシュ
             # と一致する (when が第一ブロック前と全 asm
             # 後で同一ハッシュなのは Phase 順序の裏付け)。

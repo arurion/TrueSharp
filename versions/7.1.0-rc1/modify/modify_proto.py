@@ -26,6 +26,8 @@ import types
 from array import array
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import repeat as _repeat_absent
+from operator import is_ as _is_identical
 from pathlib import Path
 
 from fontTools import agl as _agl
@@ -6898,8 +6900,11 @@ def _check_cmap_dict(fmt: int, cmap: dict, order_set: set,
     止める (compiler80)。"""
     max_key = _CMAP_MAX_KEY[fmt]
     min_key = max_key_seen = None
+    track_range = fmt == 6   # compiler131: 範囲は形式6だけが使う
     for code, name in cmap.items():
-        if isinstance(code, bool) or not isinstance(code, int) \
+        if type(code) is not int and (
+                isinstance(code, bool)
+                or not isinstance(code, int)) \
                 or not (0 <= code <= max_key):
             raise ModifyError(
                 TH070,
@@ -6912,9 +6917,11 @@ def _check_cmap_dict(fmt: int, cmap: dict, order_set: set,
                 f"{label} の参照先グリフ名 {name!r} "
                 f"(コード {code:#x}) が glyphOrder になく"
                 "構造として読めない")
-        min_key = code if min_key is None else min(min_key, code)
-        max_key_seen = code if max_key_seen is None \
-            else max(max_key_seen, code)
+        if track_range:
+            min_key = code if min_key is None \
+                else min(min_key, code)
+            max_key_seen = code if max_key_seen is None \
+                else max(max_key_seen, code)
     if fmt == 6 and min_key is not None \
             and max_key_seen - min_key + 1 > 0xFFFF:
         raise ModifyError(
@@ -8739,9 +8746,62 @@ def _check_glyph_compile(font: TTFont) -> None:
     # 同一オブジェクトのまま呼出途中で書き換える形は、判定材料
     # 自体を偽る既存の残FAILの範囲である。診断の優先順・文面は
     # 不変である (影判定を先に行う順序も保つ)。
+    # compiler131 系統C (性能、結果不変): compiler130 の呼出内保持を
+    # さらに寄せる。(a) メソッド列をグリフごとのタプル生成でなく
+    # 呼出内定数にする。(b) type が Glyph のグリフでは、クラス側
+    # 実体の列を map の同一性比較で一括検証し (差し替え・削除・
+    # 追加・出自変更は従来どおりグリフごとに検出して再計算する)、
+    # インスタンス影は辞書キー集合との積集合で探し、影がある形
+    # だけ従来のメソッド順 (影判定とクラス側判定の交互) へ戻す。(c) 属性取得判定は MRO が
+    # 呼出開始時と同一オブジェクトの間だけ __getattr__ の在否を
+    # 直接見る形にし、MRO が変われば従来の走査へ戻す。
+    # (d) 生データ形では副判定3件がいずれも冒頭で戻るため、
+    # 呼出自体を省く (判定内容は同一)。
     glyph_vars = vars(Glyph)
-    glyph_method_snap: dict = {}
-    glyph_snap_origin = (Glyph.__module__, Glyph.__qualname__)
+    glyph_vars_get = glyph_vars.get
+    glyph_methods = ("compile", "compileCoordinates",
+                     "compileComponents",
+                     "expand", "decompileComponents",
+                     "decompileVarComponents",
+                     "decompileCoordinates",
+                     "decompileCoordinatesRaw",
+                     "isComposite", "isVarComposite",
+                     "recalcBounds",
+                     "tryRecalcBoundsComposite",
+                     "getCoordinates", "_getCoordinates",
+                     "compileVarComponents",
+                     "compileDeltasGreedy",
+                     "compileDeltasForSpeed",
+                     "getMaxpValues",
+                     "getCompositeMaxpValues")
+    glyph_method_set = frozenset(glyph_methods)
+    glyph_absent = object()
+    object_vars = vars(object)
+    object_getattribute = object.__getattribute__
+    glyph_mro_snap = Glyph.__mro__
+
+    def glyph_class_snap():
+        """(実体列, 最初の出自不正index|None, module, qualname)。"""
+        entities = []
+        first_bad = None
+        module = Glyph.__module__
+        qualname = Glyph.__qualname__
+        for index, method in enumerate(glyph_methods):
+            if method not in glyph_vars:
+                entities.append(glyph_absent)
+                continue
+            expected = glyph_vars[method]
+            entities.append(expected)
+            if first_bad is None and not (
+                    getattr(expected, "__module__", None) == module
+                    and getattr(expected, "__qualname__", None)
+                    == qualname + "." + method):
+                first_bad = index
+        return tuple(entities), first_bad, module, qualname
+
+    glyph_entities = None
+    glyph_first_bad = None
+    glyph_snap_module = glyph_snap_qualname = None
     for name, glyph in items:
         if not isinstance(glyph, Glyph):
             # compile 構築形は保存内容が走査内容と乖離し
@@ -8750,15 +8810,35 @@ def _check_glyph_compile(font: TTFont) -> None:
                 TH070,
                 f"グリフ {name!r} の実体がグリフでなく"
                 "構造として読めない")
+        exact_glyph = type(glyph) is Glyph
         # 属性取得の上書きは、判定で読んだ輪郭と保存時に
         # compile が読む内容・compile 自体の解決を乖離させ
         # 得る (compiler112 のテーブルと同境界)。
-        if type(glyph).__getattribute__ \
-                is not object.__getattribute__ or any(
+        if exact_glyph and Glyph.__mro__ is glyph_mro_snap:
+            attr_bad = Glyph.__getattribute__ \
+                is not object_getattribute or (
+                    "__getattr__" in glyph_vars
+                    and not Glyph.__module__.startswith(
+                        "fontTools.")) or (
+                    "__getattr__" in object_vars
+                    and not object.__module__.startswith(
+                        "fontTools."))
+            # MRO が (Glyph, object) 以外の形では上記は不足する
+            # ため、その形だけ従来走査で補う。
+            if not attr_bad and len(glyph_mro_snap) > 2:
+                attr_bad = any(
                     "__getattr__" in vars(cls)
                     and not cls.__module__.startswith(
                         "fontTools.")
-                    for cls in type(glyph).__mro__):
+                    for cls in glyph_mro_snap[1:-1])
+        else:
+            attr_bad = type(glyph).__getattribute__ \
+                is not object_getattribute or any(
+                    "__getattr__" in vars(cls)
+                    and not cls.__module__.startswith(
+                        "fontTools.")
+                    for cls in type(glyph).__mro__)
+        if attr_bad:
             raise ModifyError(
                 TH070,
                 f"グリフ {name!r} の属性取得が上書きされて"
@@ -8777,92 +8857,85 @@ def _check_glyph_compile(font: TTFont) -> None:
         # 判定する (内部影は compile 系だけであり、
         # _is_internal_glyph_compile は補助メソッドの影を
         # 認めない)。判定ではいずれも呼ばない。
-        exact_glyph = type(glyph) is Glyph
-        if exact_glyph and (Glyph.__module__,
-                            Glyph.__qualname__) != glyph_snap_origin:
-            glyph_method_snap.clear()
-            glyph_snap_origin = (Glyph.__module__,
-                                 Glyph.__qualname__)
-        for method in ("compile", "compileCoordinates",
-                       "compileComponents",
-                       "expand", "decompileComponents",
-                       "decompileVarComponents",
-                       "decompileCoordinates",
-                       "decompileCoordinatesRaw",
-                       "isComposite", "isVarComposite",
-                       "recalcBounds",
-                       "tryRecalcBoundsComposite",
-                       "getCoordinates", "_getCoordinates",
-                       "compileVarComponents",
-                       "compileDeltasGreedy",
-                       "compileDeltasForSpeed",
-                       "getMaxpValues",
-                       "getCompositeMaxpValues"):
-            if dict.__contains__(fields, method) \
-                    and not _is_internal_glyph_compile(
-                        glyph, fields, method,
-                        dict.__getitem__(fields, method)):
-                raise ModifyError(
-                    TH070,
-                    f"グリフ {name!r} の {method} が上書き"
-                    "されており保存内容が定まらない")
-            if exact_glyph:
-                # compiler130: 上記保持の再利用 (実体の同一性で
-                # 検証し、差し替え・削除・追加は再計算する)。
-                # 保持は (実体, 出自判定, vars(Glyph) に在るか) で、
-                # 在らない形 (この fontTools に無いメソッド) は
-                # 従来の continue と同義、None の代入は在る形として
-                # 出自判定で止まる (従来どおり)。
-                snap = glyph_method_snap.get(method)
-                if snap is None or (snap[2] and glyph_vars.get(method)
-                                    is not snap[0]) \
-                        or (not snap[2] and method in glyph_vars):
-                    if method not in glyph_vars:
-                        snap = (None, True, False)
-                    else:
-                        expected = glyph_vars[method]
-                        snap = (expected,
-                                getattr(expected, "__module__",
-                                        None) == Glyph.__module__
-                                and getattr(expected, "__qualname__",
-                                            None)
-                                == Glyph.__qualname__ + "." + method,
-                                True)
-                    glyph_method_snap[method] = snap
-                if not snap[1]:
+        if exact_glyph:
+            shadowed = fields.keys() & glyph_method_set
+            if shadowed:
+                # 影判定は対象オブジェクトの属性取得を伴い得る
+                # ため、影がある形だけ従来のメソッド順 (影判定と
+                # クラス側判定の交互) をそのまま行う。
+                for index, method in enumerate(glyph_methods):
+                    if method in shadowed and not                             _is_internal_glyph_compile(
+                                glyph, fields, method,
+                                dict.__getitem__(fields, method)):
+                        raise ModifyError(
+                            TH070,
+                            f"グリフ {name!r} の {method} が上書き"
+                            "されており保存内容が定まらない")
+                    if glyph_entities is None                             or Glyph.__module__                             is not glyph_snap_module                             or Glyph.__qualname__                             is not glyph_snap_qualname                             or not all(map(
+                                _is_identical,
+                                map(glyph_vars_get, glyph_methods,
+                                    _repeat_absent(glyph_absent)),
+                                glyph_entities)):
+                        (glyph_entities, glyph_first_bad,
+                         glyph_snap_module,
+                         glyph_snap_qualname) = glyph_class_snap()
+                    if glyph_first_bad == index:
+                        raise ModifyError(
+                            TH070,
+                            f"グリフ {name!r} の {method} が上書き"
+                            "されており保存内容が定まらない")
+            else:
+                if glyph_entities is None                         or Glyph.__module__                         is not glyph_snap_module                         or Glyph.__qualname__                         is not glyph_snap_qualname                         or not all(map(
+                            _is_identical,
+                            map(glyph_vars_get, glyph_methods,
+                                _repeat_absent(glyph_absent)),
+                            glyph_entities)):
+                    (glyph_entities, glyph_first_bad,
+                     glyph_snap_module,
+                     glyph_snap_qualname) = glyph_class_snap()
+                if glyph_first_bad is not None:
+                    method = glyph_methods[glyph_first_bad]
                     raise ModifyError(
                         TH070,
                         f"グリフ {name!r} の {method} が上書き"
                         "されており保存内容が定まらない")
-                continue
-            if method not in vars(Glyph):
-                # fontTools 4.69.1 removed decompileVarComponents /
-                # compileVarComponents / isVarComposite (and older
-                # fontTools lacks _getCoordinates /
-                # compileDeltasForSpeed).  A method this fontTools
-                # does not have is never called on the compile /
-                # save path; the instance-shadow check above still
-                # applies.  compiler128 clean-env measured.
-                continue
-            expected = vars(Glyph)[method]
-            owner = next(
-                cls for cls in type(glyph).__mro__
-                if method in vars(cls))
-            if vars(owner)[method] is not expected \
-                    or getattr(expected, "__module__", None) \
-                    != Glyph.__module__ \
-                    or getattr(expected, "__qualname__", None) \
-                    != Glyph.__qualname__ + "." + method:
-                raise ModifyError(
-                    TH070,
-                    f"グリフ {name!r} の {method} が上書き"
-                    "されており保存内容が定まらない")
-        # compiler121: 複合グリフのコンポーネント compile・
-        # 欄記述子・構築形も同じ境界で判定する (判定本体は
-        # _check_glyph_component_compile。compiler124 系統D
-        # で components 列、compiler125 系統D で transform 列
-        # サブクラスの上書きも含む)。判定では
-        # 対象の compile・記述子・列メソッドを呼ばない。
+        else:
+            for method in glyph_methods:
+                if dict.__contains__(fields, method) \
+                        and not _is_internal_glyph_compile(
+                            glyph, fields, method,
+                            dict.__getitem__(fields, method)):
+                    raise ModifyError(
+                        TH070,
+                        f"グリフ {name!r} の {method} が上書き"
+                        "されており保存内容が定まらない")
+                if method not in vars(Glyph):
+                    # fontTools 4.69.1 removed
+                    # decompileVarComponents /
+                    # compileVarComponents / isVarComposite (and
+                    # older fontTools lacks _getCoordinates /
+                    # compileDeltasForSpeed).  A method this
+                    # fontTools does not have is never called on
+                    # the compile / save path; the
+                    # instance-shadow check above still applies.
+                    # compiler128 clean-env measured.
+                    continue
+                expected = vars(Glyph)[method]
+                owner = next(
+                    cls for cls in type(glyph).__mro__
+                    if method in vars(cls))
+                if vars(owner)[method] is not expected \
+                        or getattr(expected, "__module__", None) \
+                        != Glyph.__module__ \
+                        or getattr(expected, "__qualname__",
+                                   None) \
+                        != Glyph.__qualname__ + "." + method:
+                    raise ModifyError(
+                        TH070,
+                        f"グリフ {name!r} の {method} が上書き"
+                        "されており保存内容が定まらない")
+        if dict.get(fields, "data") is not None:
+            continue      # 生データ形は副判定3件とも冒頭で戻る
         _check_glyph_component_compile(
             name, glyph, fields, order_set)
         # compiler122: 単純グリフの座標列 (GlyphCoordinates)
@@ -8881,10 +8954,17 @@ def _check_glyph_compile(font: TTFont) -> None:
 
 
 # compiler87: 生単純・輪郭数0グリフの消費長検証は内容だけで
-# 決まるため、検証済み生データの集合をキャッシュし入口ごとの
-# 再走査を避ける (loca 区間判定のキャッシュと同趣旨。複合の
-# 参照先はグリフ順に依存するためキャッシュしない)。
-_GLYPH_RAW_OK_CACHE: set[bytes] = set()
+# 決まるため、検証済み生データをキャッシュし入口ごとの再走査を
+# 避ける (loca 区間判定のキャッシュと同趣旨)。
+# compiler131 系統C (性能、結果不変): 値は単純・輪郭数0では点数、
+# 複合では (参照 gid 列, (gid, アンカー|None) 列) とし、複合の
+# 内容だけで決まる検証 (切断・scale 排他・末尾等) も保持する。
+# グリフ順に依存する参照名解決と gid 範囲判定だけは命中時にも
+# 行い、範囲外の文面・順序は従来どおりである。単純形は命中時に
+# endPts の再読も省く (同一内容で検証済みのため)。
+_GLYPH_RAW_OK_CACHE: dict[bytes, object] = {}
+_GLYPH_RAW_HYBRID_OK = frozenset(
+    ("data", "numberOfContours", "xMin", "yMin", "xMax", "yMax"))
 
 
 def _check_glyph_structure(font: TTFont) -> None:
@@ -9076,6 +9156,22 @@ def _check_glyph_structure(font: TTFont) -> None:
                 fail(gid, name,
                      f"ヘッダ長未満の非ゼロデータ {len(raw)}B")
             return None, 0
+        cache_key = raw if type(raw) is bytes else bytes(raw)
+        cached = _GLYPH_RAW_OK_CACHE.get(cache_key)
+        if cached is not None:
+            if type(cached) is int:
+                return None, cached
+            comp_gids, spec_gids, has_anchor = cached
+            if max(comp_gids) >= len(order):
+                for comp_gid in comp_gids:
+                    if comp_gid >= len(order):
+                        fail(gid, name,
+                             f"コンポーネント gid={comp_gid} が"
+                             f"グリフ数 {len(order)} の範囲外")
+            if has_anchor:
+                anchor_glyphs[name] = tuple(
+                    (order[g], anchor) for g, anchor in spec_gids)
+            return tuple(map(order.__getitem__, comp_gids)), None
         n_contours = struct.unpack_from(">h", raw, 0)[0]
         if n_contours <= -2:
             fail(gid, name,
@@ -9083,7 +9179,9 @@ def _check_glyph_structure(font: TTFont) -> None:
                  "(var複合・未定義) で対象外")
         if n_contours == -1:
             comps = []
+            comp_gids = []
             specs = []
+            spec_gids = []
             pos = 10
             have_instructions = False
             while True:
@@ -9097,6 +9195,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                          f"コンポーネント gid={comp_gid} が"
                          f"グリフ数 {len(order)} の範囲外")
                 comps.append(order[comp_gid])
+                comp_gids.append(comp_gid)
                 scale_bits = flags & (0x0008 | 0x0040 | 0x0080)
                 if scale_bits & (scale_bits - 1):
                     fail(gid, name,
@@ -9118,11 +9217,13 @@ def _check_glyph_structure(font: TTFont) -> None:
                     fail(gid, name, "コンポーネント列が切断")
                 if flags & 0x0002:
                     specs.append((order[comp_gid], None))
+                    spec_gids.append((comp_gid, None))
                 else:
-                    specs.append((order[comp_gid],
-                                  struct.unpack_from(
-                                      ">HH" if arg_len == 4
-                                      else ">BB", raw, pos)))
+                    anchor = struct.unpack_from(
+                        ">HH" if arg_len == 4 else ">BB",
+                        raw, pos)
+                    specs.append((order[comp_gid], anchor))
+                    spec_gids.append((comp_gid, anchor))
                 pos += arg_len
                 if flags & 0x0008:
                     pos += 2
@@ -9147,10 +9248,15 @@ def _check_glyph_structure(font: TTFont) -> None:
                      "グリフデータの後に非ゼロバイトが残る")
             if any(anchor is not None for _n, anchor in specs):
                 anchor_glyphs[name] = tuple(specs)
+            if len(_GLYPH_RAW_OK_CACHE) >= 16384:
+                _GLYPH_RAW_OK_CACHE.clear()
+            _GLYPH_RAW_OK_CACHE[cache_key] = (
+                tuple(comp_gids), tuple(spec_gids),
+                any(anchor is not None
+                    for _g, anchor in spec_gids))
             return tuple(comps), None
-        # 単純・輪郭数0は内容だけで決まるため成功をキャッシュ。
-        # 点数はキャッシュ命中時もアンカー判定に要るため、
-        # endPts だけは先に読む。
+        # 単純・輪郭数0は内容だけで決まるため成功と点数を
+        # キャッシュする (命中時は冒頭で戻る)。
         if n_contours > 0:
             pos = 10 + 2 * n_contours
             if pos + 2 > len(raw):
@@ -9166,9 +9272,6 @@ def _check_glyph_structure(font: TTFont) -> None:
             n_points = ends[-1] + 1
         else:
             n_points = 0
-        key = bytes(raw)
-        if key in _GLYPH_RAW_OK_CACHE:
-            return None, n_points
         if n_contours > 0:
             pos += 2 + struct.unpack_from(">H", raw, pos)[0]
             if pos > len(raw):
@@ -9203,7 +9306,7 @@ def _check_glyph_structure(font: TTFont) -> None:
                  "グリフデータの後に非ゼロバイトが残る")
         if len(_GLYPH_RAW_OK_CACHE) >= 16384:
             _GLYPH_RAW_OK_CACHE.clear()
-        _GLYPH_RAW_OK_CACHE.add(key)
+        _GLYPH_RAW_OK_CACHE[cache_key] = n_points
         return None, n_points
 
     def check_program(gid, name, glyph):
@@ -9250,16 +9353,19 @@ def _check_glyph_structure(font: TTFont) -> None:
             # numberOfContours=0 へ data を置く構築形等)。
             # 座標・コンポーネント・program 等の併存や不一致は
             # どちらが正か定まらず一方が黙って落ちるため止める。
-            hybrid = [key for key in glyph_dict
-                      if key not in ("data", "numberOfContours",
-                                     "xMin", "yMin", "xMax", "yMax")
-                      and not key.startswith("_ts_")]
+            # compiler131: 許容キーだけの通常形は集合差で済ませ、
+            # 余分がある形だけ従来の列挙 (先頭の文面) を行う。
+            hybrid = []
+            if glyph_dict.keys() - _GLYPH_RAW_HYBRID_OK:
+                hybrid = [key for key in glyph_dict
+                          if key not in _GLYPH_RAW_HYBRID_OK
+                          and not key.startswith("_ts_")]
             if hybrid:
                 fail(gid, name,
                      f"生データと展開済み属性 {hybrid[0]!r} が"
                      "併存しどちらが正か定まらない")
             if len(raw) >= 10:
-                header = struct.unpack_from(">hhhhh", raw, 0)
+                header = _STRUCT_GLYPH_HEADER.unpack_from(raw, 0)
             elif not any(raw):
                 header = (0, 0, 0, 0, 0)
             else:
@@ -11784,26 +11890,41 @@ def _outline_maxp_actual(font: TTFont,
 
     req = [0, 0, 0, 0, 0, 0]
     overflow = None
+    # compiler131 系統C (性能、結果不変): 6欄の更新・超過判定を
+    # 展開し、base の保持命中は呼出なしで読む。超過欄の優先順と
+    # stop_at_overflow 時の途中までの req は従来どおりである。
     for name in order:
-        kind, points, contours, comps = base(name)
+        info = base_cache.get(name)
+        if info is None:
+            info = base(name)
+        kind, points, contours, comps = info
         if kind == "simple":
-            values = (points, contours, 0, 0, 0, 0)
+            if points > req[0]:
+                req[0] = min(65536, points)
+            if overflow is None and points > 65535:
+                overflow = (name, _OUTLINE_MAXP_FIELDS[0])
+                if stop_at_overflow:
+                    return tuple(req), overflow
+            if contours > req[1]:
+                req[1] = min(65536, contours)
+            if overflow is None and contours > 65535:
+                overflow = (name, _OUTLINE_MAXP_FIELDS[1])
+                if stop_at_overflow:
+                    return tuple(req), overflow
         elif kind == "composite":
             result = flatten(name)
-            values = (0, 0,
-                      result[0] if result else 0,
+            values = (result[0] if result else 0,
                       result[1] if result else 0,
                       len(comps),
                       result[2] if result else 0)
-        else:
-            continue
-        for i, value in enumerate(values):
-            if value > req[i]:
-                req[i] = min(65536, value)
-            if overflow is None and value > 65535:
-                overflow = (name, _OUTLINE_MAXP_FIELDS[i])
-                if stop_at_overflow:
-                    return tuple(req), overflow
+            for offset, value in enumerate(values):
+                i = offset + 2
+                if value > req[i]:
+                    req[i] = min(65536, value)
+                if overflow is None and value > 65535:
+                    overflow = (name, _OUTLINE_MAXP_FIELDS[i])
+                    if stop_at_overflow:
+                        return tuple(req), overflow
     return tuple(req), overflow
 
 
@@ -13801,6 +13922,16 @@ def existing_max_fdef(font: TTFont) -> int:
     return max(ids, default=-1)
 
 
+# compiler131 系統C (性能、結果不変): 生命令列の位置は生データの
+# 内容だけで決まるため、内容を鍵に保持する (入口ごとに同じ保持
+# グリフを繰り返し辿っていた)。鍵にできない形 (bytes でない生
+# データ) は従来どおり直接読む。上限 16,384 件で全消去する。
+_RAW_GLYPH_INSTR_CACHE: dict[bytes, bytes | None] = {}
+_STRUCT_H = struct.Struct(">h")
+_STRUCT_U16 = struct.Struct(">H")
+_STRUCT_GLYPH_HEADER = struct.Struct(">hhhhh")
+
+
 def _raw_glyph_instructions(glyph):
     """未展開グリフの生データから既存命令列だけを読む。
 
@@ -13830,12 +13961,28 @@ def _raw_glyph_instructions(glyph):
         return b""
     if len(raw) < 10:
         return None
-    n_contours = struct.unpack(">h", raw[:2])[0]
+    if type(raw) is bytes:
+        cached = _RAW_GLYPH_INSTR_CACHE.get(raw, _RAW_MISSING)
+        if cached is not _RAW_MISSING:
+            return cached
+        result = _raw_glyph_instructions_uncached(raw)
+        if len(_RAW_GLYPH_INSTR_CACHE) >= 16384:
+            _RAW_GLYPH_INSTR_CACHE.clear()
+        _RAW_GLYPH_INSTR_CACHE[raw] = result
+        return result
+    return _raw_glyph_instructions_uncached(raw)
+
+
+_RAW_MISSING = object()
+
+
+def _raw_glyph_instructions_uncached(raw):
+    n_contours = _STRUCT_H.unpack_from(raw, 0)[0]
     if n_contours > 0:
         pos = 10 + 2 * n_contours
         if pos + 2 > len(raw):
             return None
-        instr_len = struct.unpack(">h", raw[pos:pos + 2])[0]
+        instr_len = _STRUCT_H.unpack_from(raw, pos)[0]
         if instr_len < 0:
             return None
         return raw[pos + 2:pos + 2 + instr_len]
@@ -13851,7 +13998,7 @@ def _raw_glyph_instructions(glyph):
     while more:
         if pos + 4 > len(raw):
             return None
-        flags = struct.unpack(">H", raw[pos:pos + 2])[0]
+        flags = _STRUCT_U16.unpack_from(raw, pos)[0]
         pos += 4
         pos += 4 if flags & 0x0001 else 2   # ARG_1_AND_2_ARE_WORDS
         if flags & 0x0008:                  # WE_HAVE_A_SCALE
@@ -13868,7 +14015,7 @@ def _raw_glyph_instructions(glyph):
         return b""
     if pos + 2 > len(raw):
         return None
-    instr_len = struct.unpack(">h", raw[pos:pos + 2])[0]
+    instr_len = _STRUCT_H.unpack_from(raw, pos)[0]
     if instr_len < 0:
         return None
     return raw[pos + 2:pos + 2 + instr_len]
@@ -13901,6 +14048,20 @@ _Y_FMT_TABLE = bytes(0x42 if i & 0x04 else 0x68 if not i & 0x20 else 0
                      for i in range(256))
 
 
+_END_PTS_STRUCTS: dict[int, struct.Struct] = {}
+
+
+def _end_pts_struct(count: int) -> struct.Struct:
+    # endPts 用 Struct の保持 (compiler131、結果不変)。
+    cached = _END_PTS_STRUCTS.get(count)
+    if cached is None:
+        if len(_END_PTS_STRUCTS) >= 1024:
+            _END_PTS_STRUCTS.clear()
+        cached = struct.Struct(f">{count}H")
+        _END_PTS_STRUCTS[count] = cached
+    return cached
+
+
 def _fast_expand_simple_glyph(glyph) -> bool:
     """命令なし単純グリフを fontTools expand と同一状態へ展開する。
 
@@ -13912,18 +14073,19 @@ def _fast_expand_simple_glyph(glyph) -> bool:
     raw = glyph.__dict__.get("data")
     if not raw or len(raw) < 12:
         return False
-    n_contours, x_min, y_min, x_max, y_max = struct.unpack_from(
-        ">hhhhh", raw, 0)
+    n_contours, x_min, y_min, x_max, y_max = \
+        _STRUCT_GLYPH_HEADER.unpack_from(raw, 0)
     if n_contours <= 0:
         return False
     pos = 10 + 2 * n_contours
     if pos + 2 > len(raw):
         return False
-    end_pts = list(struct.unpack_from(f">{n_contours}H", raw, 10))
+    end_pts = list(_end_pts_struct(n_contours).unpack_from(
+        raw, 10))
     # 命令ありは program の再符号化 (getBytecode) の同一性を
     # 別途証明しないため従来経路へ。符号付きで負になる長さ
     # (32,768以上) も fontTools の解釈に委ねる。
-    if struct.unpack_from(">h", raw, pos)[0] != 0:
+    if _STRUCT_H.unpack_from(raw, pos)[0] != 0:
         return False
     pos += 2
     n_coords = end_pts[-1] + 1
@@ -13942,8 +14104,9 @@ def _fast_expand_simple_glyph(glyph) -> bool:
         return False
     if len(flags) != n_coords:
         return False  # フラグ過剰 (従来経路の assert 診断へ)
-    x_fmt = b">" + bytes(flags).translate(_X_FMT_TABLE).replace(b"\0", b"")
-    y_fmt = b">" + bytes(flags).translate(_Y_FMT_TABLE).replace(b"\0", b"")
+    flags_bytes = bytes(flags)
+    x_fmt = b">" + flags_bytes.translate(_X_FMT_TABLE).replace(b"\0", b"")
+    y_fmt = b">" + flags_bytes.translate(_Y_FMT_TABLE).replace(b"\0", b"")
     x_len = struct.calcsize(x_fmt)
     y_len = struct.calcsize(y_fmt)
     if pos + x_len + y_len > len(raw):
@@ -13954,7 +14117,8 @@ def _fast_expand_simple_glyph(glyph) -> bool:
     coords = array("d", bytes(16 * n_coords))
     x_index = y_index = 0
     abs_x = abs_y = 0
-    for i, flag in enumerate(flags):
+    coord_index = 0
+    for flag in flags:
         if flag & 0x02:        # flagXShort
             v = x_vals[x_index]
             x_index += 1
@@ -13969,8 +14133,9 @@ def _fast_expand_simple_glyph(glyph) -> bool:
         elif not flag & 0x20:  # not flagYsame
             abs_y += y_vals[y_index]
             y_index += 1
-        coords[2 * i] = abs_x
-        coords[2 * i + 1] = abs_y
+        coords[coord_index] = abs_x
+        coords[coord_index + 1] = abs_y
+        coord_index += 2
     # ここまで成功してから初めて glyph を変更する。
     glyph.numberOfContours = n_contours
     glyph.xMin = x_min
@@ -13984,7 +14149,7 @@ def _fast_expand_simple_glyph(glyph) -> bool:
     coordinates = GlyphCoordinates()
     coordinates._a = coords
     glyph.coordinates = coordinates
-    glyph.flags = bytearray(bytes(flags).translate(_FLAG_KEEP_TABLE))
+    glyph.flags = bytearray(flags_bytes.translate(_FLAG_KEEP_TABLE))
     del glyph.data
     glyph._ts_fast_expanded = True
     return True
@@ -14072,7 +14237,7 @@ def _fast_compile_coordinates(glyph, *, optimizeSize=True,
             else:
                 compressed_xs_append(-dx)
         else:
-            compressed_xs += struct.pack(">h", dx)
+            compressed_xs += _STRUCT_H.pack(dx)
         if dy == 0:
             flag |= 0x20
         elif -255 <= dy <= 255:
@@ -14083,7 +14248,7 @@ def _fast_compile_coordinates(glyph, *, optimizeSize=True,
             else:
                 compressed_ys_append(-dy)
         else:
-            compressed_ys += struct.pack(">h", dy)
+            compressed_ys += _STRUCT_H.pack(dy)
         if flag == last_flag and repeat != 255:
             repeat += 1
             if repeat == 1:
@@ -14095,7 +14260,7 @@ def _fast_compile_coordinates(glyph, *, optimizeSize=True,
             repeat = 0
             compressed_flags_append(flag)
         last_flag = flag
-    return (struct.pack(f">{len(end_pts)}H", *end_pts)
+    return (_end_pts_struct(len(end_pts)).pack(*end_pts)
             + b"\0\0"  # instructionLength = 0
             + bytes(compressed_flags)
             + bytes(compressed_xs)

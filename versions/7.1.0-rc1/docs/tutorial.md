@@ -167,6 +167,101 @@ python3 truesharp.py examples/hint-ppem.tsharp \
   その場合は `Contour[i].Extremes.*` 等の明示指定へ
   切り替えてください。
 
+### 2.4 フォントとして仕上げる: `font-metrics.tsharp`
+
+実輪郭とヒンティングがあっても、送り幅・カーニング・描画
+フラグが既定任せではフォントとして仕上がりません。
+[`examples/font-metrics.tsharp`](../examples/font-metrics.tsharp)
+がその3点を明示する例です。
+
+```text
+[Render(GridFit = true, Grayscale = true,
+        SymmetricGridFit = false, ClearType = false)]
+metrics("H") {
+  advance = 1400.funits;
+  lsb = 100.funits;
+  rsb = 100.funits;
+}
+metrics("space") { advance = 512.funits; }
+kerning { pair("H", "H") => -40.funits; }
+glyph("H") {
+  VerticalPair.Leftmost.AlignToGrid();
+  Baseline.AlignToGrid();
+}
+glyph("space") {}
+```
+
+```sh
+python3 truesharp.py examples/font-metrics.tsharp \
+  --outline-json examples/outline-H.json -o H-metrics.ttf
+```
+
+- `metrics` の値はコンパイル時定数の `funits` 式です。
+  `advance`／`lsb`／`rsb` は一部だけ書いてもよく、残りは
+  輪郭から整合的に補完されます（仕様 5.2.2）。全部省略した
+  場合の既定値も同節の規則で決まるため、意図した字幅が
+  あるなら明示してください。空白グリフも同様です。
+- 宣言 `rsb` が輪郭からの計算値と食い違うと警告 `TH202`、
+  送り幅が字形に食い込むと警告 `TH201` が出ます。どちらも
+  出力は生成され終了コードは 0 なので、警告を見落とさない
+  ようにしてください。宣言に無いグリフ名は `TH042` です。
+- `kerning` は GPOS の `kern` フィーチャ
+  （`PairPosFormat1`）として出力されます。旧来の `kern`
+  テーブルは作られません。宣言に無いグリフ名は `TH033`、
+  同一ペアの重複は `TH050` です。シェイパー側の適用範囲は
+  仕様 7.2 節11項の制限（`DFLT` スクリプトのみ等）を
+  確認してください。
+- `[Render(...)]` は `gasp` フラグです。**書かなかった
+  フラグはすべて `false`** になり、属性自体を省略した場合の
+  既定（4フラグすべて true、`0x000F`）とは違います。
+  この例の出力 `gasp` は全帯域 `0x0003` です。
+  `PreserveClearTypeV40` は gasp ビットではなく、`prep`
+  先頭の `INSTCTRL` を抑止する別スイッチです（仕様 4.1.1。
+  副作用の注意も同節にあります）。
+
+### 2.5 セレクタが合わないとき: `explicit-points.tsharp`
+
+意味的セレクタは、候補が無ければ `TH004`、一意に決まら
+なければ `TH067` で止まります。タイブレークで黙って選ぶ
+ことはありません。その要素だけ明示指定へ落とす例が
+[`examples/explicit-points.tsharp`](../examples/explicit-points.tsharp)
+です。
+
+```text
+unsafe(RawPoints) glyph("H") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  raw_pt(9).ShiftX(0.25.px);
+  raw_pt(2).InterpolateBetween(
+    Contour[0].Extremes.Bottom, Contour[0].Extremes.Top);
+}
+glyph("space") {}
+```
+
+```sh
+python3 truesharp.py examples/explicit-points.tsharp \
+  --outline-json examples/outline-H.json -o H-explicit.ttf
+```
+
+- `Contour[i].Extremes.(Top|Bottom|Left|Right)` は輪郭 `i`
+  の極値にある単一の on-curve 頂点です（同点では最小の
+  頂点番号）。ステム対ではないので、幅拘束の代替には
+  なりません。輪郭番号が範囲外なら `TH108` です。
+- `raw_pt(n)` は物理頂点番号の直接指定で、
+  `unsafe(RawPoints)` が必要です（無いと `TH007`）。
+  **番号の範囲は検査されません。** 頂点数以上でも
+  コンパイルは通り、描画時の挙動は未定義です
+  （仕様 7.2 節4項）。番号は輪郭入力の頂点順に依存する
+  ため、輪郭を差し替えたら数え直してください。
+- `InterpolateBetween(a, b)` は対象頂点を、対象軸で既に
+  拘束された2基準点の間へ補間配置します。基準点が未拘束
+  なら `TH055`、循環すれば `TH064` です。
+- 順序としては、まず意味的セレクタで書き、合わない要素
+  だけを明示指定へ落としてください。全面を `raw_pt` で
+  書くと、輪郭の頂点順が変わるたびに壊れます。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、
@@ -444,6 +539,30 @@ python3 truesharp.py --no-config --format json bad.tsharp -o bad.ttf
 I/O・設定／3 内部エラーです。3 が出たら `--verbose` で
 トレースバックを表示できます。それは想定外の経路なので、
 再現ソースと一緒に記録してください。
+
+### スクリプトから使う（標準入力と JSON）
+
+ソースは標準入力からも読めます（`-o` が必須。
+`--check`／`--list-references` では不要）。
+`--format json` は成功・診断・使用法エラーのいずれでも
+標準出力へ1オブジェクトを出すので、スクリプトでは
+終了コードと合わせて `ok`／`diagnostics` の `severity` を
+見てください（警告のみでは終了コード 0 のままです）。
+
+```sh
+cat examples/hello.tsharp | \
+  python3 truesharp.py --no-config --format json - -o hello.ttf
+# {"version": "...", "ok": true, "diagnostics": [],
+#  "config": null, "profile": "standalone",
+#  "source": "<stdin>", "output": "hello.ttf",
+#  "glyphs": ["A"], "bytes": 968}
+```
+
+バイト数は入力と版で変わります。JSON スキーマ自体の
+安定性はベータ期間中は保証しません（項目一覧は
+[`cli-reference.md`](cli-reference.md)）。意図しない
+`truesharp.toml` を拾っていないかは `config` フィールドで
+確認でき、切り分けには `--no-config` を使います。
 
 ## 7. 次に読むもの
 

@@ -1,0 +1,30 @@
+// Explicit fallback when a semantic selector does not fit:
+// Contour[i].Extremes.* names one extreme vertex of one contour,
+// and unsafe(RawPoints) raw_pt(n) names a physical vertex by
+// index. Use these when extraction stops with TH004 (no
+// candidate) or TH067 (candidate not unique) instead of guessing.
+// Written for outline-H.json (one contour, 12 vertices; vertex 2
+// is the crossbar's lower-left corner at (400, 600), vertex 9 is
+// its upper-left corner at (400, 800)):
+//   python3 truesharp.py examples/explicit-points.tsharp \
+//     --outline-json examples/outline-H.json -o H-explicit.ttf
+// Extremes picks a single on-curve vertex (ties: the smallest
+// vertex index); it is not a stem pair and carries no width
+// semantics. raw_pt indices are NOT range-checked: an index
+// outside the glyph compiles and is undefined behaviour at
+// render time (spec 7.2 item 4), so count vertices yourself.
+// Vertex numbering follows the outline input order, so re-check
+// the indices whenever the outline changes.
+unsafe(RawPoints) glyph("H") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Right.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  // Nudge one named vertex, and interpolate another between the
+  // constrained bottom and top extremes (both must already be
+  // constrained on the interpolation axis, else TH055).
+  raw_pt(9).ShiftX(0.25.px);
+  raw_pt(2).InterpolateBetween(
+    Contour[0].Extremes.Bottom, Contour[0].Extremes.Top);
+}
+glyph("space") {}

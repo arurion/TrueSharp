@@ -192,6 +192,10 @@ def main() -> int:
            {'A': RECT + RECT, 'B': RECT}, ['TH025'])
 
     # --- 正常入力バイト不変 (是正前実測ハッシュ) ---
+    # 複合2件のハッシュは compiler131 系統E で追随した: 従来は
+    # compose がプレースホルダ単純グリフとして合成されていた
+    # (仕様5.5.6違反) ため、そのバイト列を固定していた。現在は
+    # Composite Glyph レコードとして出力される。
     for name, src, prefix in [
             ('Alignのみ', f'glyph("A") {{ {ALIGN} }}',
              '9d2643200f39f2b7'),
@@ -200,8 +204,8 @@ def main() -> int:
              f'{ALIGN} }}', '006642ad98c468cd'),
             ('既定輪郭 複合 点7',
              comp(asm('PUSHB[0] 7; SHP[1];')),
-             'e835e2a90d75936a'),
-            ('複合のみ', comp(''), 'bfbf37f07876dbda'),
+             '33ded890b929f944'),
+            ('複合のみ', comp(''), '834a9062fa35226b'),
     ]:
         r = fullpath.compile_source(src)
         got = hashlib.sha256(r.font_bytes or b'').hexdigest()
