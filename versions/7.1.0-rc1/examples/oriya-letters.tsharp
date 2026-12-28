@@ -1,0 +1,268 @@
+// Oriya letters: ଅ / ଆ / କ / ର / ି / ୍ / ଡ଼ (literal a / aa / ka /
+// ra / vowel sign i / virama / rra glyph names) plus space.
+//   python3 truesharp.py examples/oriya-letters.tsharp \
+//     --outline-json examples/outline-oriya.json \
+//     -o oriya-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn Oriya
+// forms. ଅ is a countered body on two legs reaching y = 1720, ଆ a
+// narrow counter with a right stem to the baseline (its left part
+// stops at y = 280) and top y = 1560, କ a hanging body whose bottom
+// is y = 360, ର a top bar, right stem and bottom bar, ି teeth on a
+// base bar (y = 0..660) with a separate top bar (y = 1260..1560), ୍
+// three stems with the middle stem descending to y = -380 while the
+// side stems end at y = 0, and ଡ଼ a top bar with a diagonal to the
+// baseline. Advances are 1200 for all seven (ଡ଼ is deliberately
+// asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the other six
+// lsb/rsb 200/200 over 800), space 512. The vowel sign ି and virama
+// ୍ get the same 1200 advance as the letters here: no zero or
+// reduced advance is attached from the codepoint (measured below),
+// so a real font must write the advance it wants in metrics()
+// explicitly.
+// Conjuncts, subjoined (phala) forms, pre-base vowel-sign
+// reordering, two-part vowel signs, candrabindu/anusvara/visarga
+// placement and nukta sequences are not made here. The seven glyphs
+// bind only their own codepoints (U+0B05 / U+0B06 / U+0B15 / U+0B30
+// / U+0B3F / U+0B4D / U+0B5C); the output has no GSUB, GPOS or GDEF
+// table (measured), so declaring କ and ୍ does not make the conjunct
+// କ୍କ, the subjoined forms କ୍ର / କ୍ଯ or ର୍କ, the pre-base vowel
+// signs in କି / କେ are not reordered or placed, the two-part vowel
+// signs in କୋ / କୌ are not split or placed,
+// candrabindu/anusvara/visarga in କଁ / କଂ / କଃ are not placed, and
+// nukta sequences such as ଡ଼ / ଢ଼ / ଯ଼ are not composed into one
+// glyph -- shaping belongs to the text engine, which was not
+// verified. The other forms bind separately instead: ଅ, ଆ, ଇ (i,
+// U+0B07), ଏ (e, U+0B0F), ଓ (o, U+0B13), କ, ଖ (kha, U+0B16), ଗ (ga,
+// U+0B17), ଡ (dda, U+0B21), ଢ (ddha, U+0B22), ତ (ta, U+0B24), ପ
+// (pa, U+0B2A), ମ (ma, U+0B2E), ଯ (ya, U+0B2F), ର, ଲ (la, U+0B32),
+// ଳ (lla, U+0B33), ସ (sa, U+0B38), ହ (ha, U+0B39), ଼ (nukta,
+// U+0B3C), ଽ (avagraha, U+0B3D), ା (vowel sign aa, U+0B3E), ି, ୀ
+// (vowel sign ii, U+0B40), ୁ (vowel sign u, U+0B41), େ (vowel sign
+// e, U+0B47), ୈ (vowel sign ai, U+0B48), ୋ (vowel sign o, U+0B4B),
+// ୌ (vowel sign au, U+0B4C), ୍, ୕ (overline, U+0B55), ୖ (ai length
+// mark, U+0B56), ୗ (au length mark, U+0B57), ଡ଼, ଢ଼ (rha, U+0B5D), ୟ
+// (yya, U+0B5F), ୦ (digit zero, U+0B66), ୧ (digit one, U+0B67), ୯
+// (digit nine, U+0B6F), ୰ (isshar, U+0B70), ୱ (wa, U+0B71), ୲
+// (fraction one quarter, U+0B72), ୳ (fraction one half, U+0B73), ୴
+// (fraction three quarters, U+0B74), ଁ (candrabindu, U+0B01), ଂ
+// (anusvara, U+0B02) and ଃ (visarga, U+0B03) declared together bind
+// their own codepoints respectively (measured). Writing a sequence
+// as a glyph name binds nothing either: କ୍କ / କ୍ର / କ୍ଯ / ର୍କ / କି
+// / କେ / କୋ / କୌ / ଡ଼ / ଢ଼ / କ୍ + ZWJ (U+0B15 U+0B4D U+200D) / କ୍ +
+// ZWNJ + କ / କ + combining acute (U+0B15 U+0301) / କୁ / ଅଆ / କଁ /
+// କଂ / କଃ / ଯ଼ read back as dead post names _0B15_0B4D_0B15 /
+// _0B15_0B4D_0B30 / _0B15_0B4D_0B2F / _0B30_0B4D_0B15 / _0B15_0B3F
+// / _0B15_0B47 / _0B15_0B4B / _0B15_0B4C / _0B21_0B3C / _0B22_0B3C
+// / _0B15_0B4D_200D / _0B15_0B4D_200C_0B15 / _0B15_0301 /
+// _0B15_0B41 / _0B05_0B06 / _0B15_0B01 / _0B15_0B02 / _0B15_0B03 /
+// _0B2F_0B3C (measured). The parts bind separately instead: କ୍କ
+// next to କ and ୍, କ୍ର next to କ, ୍ and ର, and କି next to କ and ି
+// coexist dead while the parts bind their own codepoints
+// (measured). The two-part sign is separate too: କୋ next to କ, େ, ା
+// and ୋ coexists with only U+0B15 + U+0B47 + U+0B3E + U+0B4B in the
+// cmap (measured). The nukta sequences are separate too: ଡ଼ next to
+// ଡ, ଼ and ଡ଼, and ଢ଼ next to ଢ, ଼ and ଢ଼, coexist with only U+0B21 +
+// U+0B3C + U+0B5C and U+0B22 + U+0B3C + U+0B5D in the cmap
+// (measured). The candrabindu sequence is separate too: କଁ next to
+// କ and ଁ coexists with only U+0B15 + U+0B01 in the cmap
+// (measured).
+// The names are the trap, in two directions. The letter and script
+// names oriyaa / oriyaka / oriyara / oriyai / oriyavirama /
+// oriyanukta / ka-oriya / oriya-ka / kaoriya / oriya / oriyalettera
+// / letterka / oriyasignvirama / signvirama / virama / halant /
+// nukta / candrabindu / anusvara / visarga / avagraha / isshar /
+// odia / odiaka / phala / repha, the bare transliterations aa / ii
+// / uu / vocalicr / vocalicl / ee / ai / oo / au / ka / kha / ga /
+// gha / nga / ca / cha / ja / jha / nya / tta / ttha / dda / ddha /
+// nna / ta / tha / da / dha / na / pa / pha / ba / bha / ma / ya /
+// ra / la / lla / va / sha / ssa / sa / ha / rra / rha / yya / wa,
+// the vowel-sign names vowelsignaa / vowelsigni / vowelsignii /
+// vowelsignu / vowelsignuu / vowelsignee / vowelsignai /
+// vowelsignoo / vowelsignau / matra / aakar / ailengthmark /
+// aulengthmark / overline, and the digit, currency and uni names
+// oriyadigitzero / digitzero / oriyazero / rupee / rupees /
+// oriyarupee / paisa / cents / dollars / apostrophe / uni0B05 /
+// u0b05 / uni0B15 / uni0B3F / uni0B4D / uni0B5C / uni0B66 /
+// fractiononequarter / onesixteenth / threesixteenths all compile
+// warning-free as dead glyphs with an empty cmap (measured). The
+// transliteration exceptions are the single letters e / o, which
+// bind elsewhere instead of dying: e binds U+0065 and o U+006F.
+// Likewise a / i / u bind U+0061 / U+0069 / U+0075 (measured), and
+// A / E / I / O / U bind U+0041 / U+0045 / U+0049 / U+004F / U+0055
+// (measured) -- none of them to an Oriya letter; a next to ଅ, A
+// next to ଅ and i next to ି coexist with U+0061 + U+0B05, U+0041 +
+// U+0B05 and U+0069 + U+0B3F in the cmap (measured). The digit
+// names zero..nine likewise bind U+0030..U+0039, and period / comma
+// / hyphen / asterisk / bar / slash / bracketleft / bracketright /
+// parenleft / parenright / backslash / ellipsis / colon / question
+// / exclam / quotedbl / quotesingle / semicolon bind U+002E /
+// U+002C / U+002D / U+002A / U+007C / U+002F / U+005B / U+005D /
+// U+0028 / U+0029 / U+005C / U+2026 / U+003A / U+003F / U+0021 /
+// U+0022 / U+0027 / U+003B (measured); period next to କ and zero
+// next to ୦ coexist with U+002E + U+0B15 and U+0030 + U+0B66 in the
+// cmap (measured). Currency names bind elsewhere instead of dying:
+// dollar binds U+0024, cent U+00A2, sterling U+00A3, Euro U+20AC
+// and yen U+00A5 (measured), dollar and cent both coexisting next
+// to the literal କ with U+0024 + U+0B15 and U+00A2 + U+0B15 in the
+// cmap (measured). Fraction names split: onequarter binds U+00BC,
+// onehalf U+00BD, threequarters U+00BE and oneeighth U+215B
+// (measured), onequarter next to ୲, onehalf next to ୳ and oneeighth
+// next to ୶ (fraction one eighth, U+0B76) coexisting with U+00BC +
+// U+0B72, U+00BD + U+0B73 and U+215B + U+0B76 in the cmap
+// (measured), while onesixteenth / threesixteenths are dead
+// (above). Only the literal letters bind the Oriya codepoints,
+// reading back with post names uni0B05 / uni0B06 / uni0B15 /
+// uni0B30 / uni0B3F / uni0B4D / uni0B5C (measured) -- so uni0B05 is
+// what the literal ଅ becomes, not a name you can declare to get
+// there; declaring glyph("uni0B05") next to the literal ଅ stops
+// with TH050 (duplicate declaration), because both want the post
+// name uni0B05 (measured), while the dead names oriyaka / ka
+// coexist next to କ warning-free (measured). Suffixed literals
+// ଅ.alt / ଅ.half / କ.half / କ.alt / କ.init / ି.alt / ୍.alt / ଡ଼.alt
+// also bind nothing, reading back as _0B05.alt / _0B05.half /
+// _0B15.half / _0B15.alt / _0B15.init / _0B3F.alt / _0B4D.alt /
+// _0B5C.alt (measured), and କ.half coexists next to କ (measured).
+// Declaring the same literal twice is TH050 (measured).
+// The rest of the block binds literally too: all 128 codepoints of
+// the Oriya block U+0B00..U+0B7F bind with uniXXXX post names
+// (measured in two runs, U+0B00..U+0B3F and U+0B40..U+0B7F; the
+// unassigned gaps bind as literals too). No advance is attached
+// automatically from the codepoint: ଅ, କ, ି, ୍, ଡ଼, ୦ and ୰ declared
+// without metrics() over an 800-wide outline with lsb 150 all get
+// advance 1100 (measured) -- the vowel sign and virama get no zero
+// advance either, so a different advance for them has to be written
+// in metrics() explicitly. U+200B (ZWSP) binds when declared as the
+// literal character, as do U+200C / U+200D, while zwsp / zwnj / zwj
+// bind nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and ulCodePageRange is
+// 0/0. Split measurements: ଅ alone gives 0 for both (କ, ି, ୍, ଡ଼, ୦
+// and ୰ alone likewise 0/0), space alone gives range bit 0x1 and
+// codepage 0, and Latin A / a alone give 0x1 and codepage
+// 0x20000001 (measured). The range bit comes from space; no Oriya
+// codepage bit is set.
+// Omitting metrics() shifts only the asymmetric ଡ଼: with all metrics
+// omitted the font still builds warning-free and the other advances
+// are reproduced, but ଡ଼ drops from 1200 to 1160 because its rsb 240
+// is not the mirror of its lsb 200 (measured). Advance 4096 for ଡ଼
+// builds with warning TH202, and 700 with TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script. Baseline is accepted
+// on ଅ / ଆ / ର / ି / ୍ / ଡ଼ (and can replace their
+// Contour[0].Extremes.Bottom; ଆ qualifies although its left part
+// stops at y = 280 because the right stem reaches y = 0, and ୍
+// although its middle stem descends to -380 because the side stems
+// end at y = 0), but is TH004 on the hanging କ (bottom 360)
+// (measured). CapHeight is accepted only on ଅ, whose top 1720 is
+// head.yMax (and can replace its Contour[0].Extremes.Top); the
+// others at top 1560 are TH004, and OS/2 sCapHeight stays 0 either
+// way (measured). XHeight is TH004 on all seven, and Descender is
+// TH004 on all seven too, including ୍ at y = -380 = head.yMin
+// (measured). HorizontalBar.Middle is accepted on ୍ / ଡ଼ (and can
+// replace their Contour[0].Extremes.Bottom); ଅ / ଆ / କ are TH068
+// and ର / ି are TH004 (measured). VerticalPair.Leftmost is accepted
+// on all seven and can replace Contour[0].Extremes.Left on all
+// seven (measured). This example anchors every contour with
+// Extremes Left / Bottom / Top so all seven are treated
+// identically.
+// Verified by reading the output back: glyph order ['.notdef',
+// 'uni0B05', 'uni0B06', 'uni0B15', 'uni0B30', 'uni0B3F', 'uni0B4D',
+// 'uni0B5C', 'space'], cmap Format 4 and 12 both bind U+0020 and
+// the seven Oriya codepoints (8 entries), bboxes ଅ (200, 0, 1000,
+// 1720), ଆ (200, 0, 1000, 1560), କ (200, 360, 1000, 1560), ର (200,
+// 0, 1000, 1560), ି (200, 0, 1000, 1560), ୍ (200, -380, 1000,
+// 1560), ଡ଼ (200, 0, 960, 1560), instruction lengths 26 / 26 / 14 /
+// 14 / 26 / 14 / 14 bytes in glyph order, hmtx (1200, 200) for all
+// seven glyphs and space (512, 0), head bbox (100, -380, 1000,
+// 1720) -- xMin from .notdef, yMin from ୍, xMax from the 1000-wide
+// glyphs, yMax from ଅ -- hhea ascent/descent 1720/-380 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender 1720/-380,
+// usWinAscent/usWinDescent 1720/380, sxHeight and sCapHeight both
+// 0. The output has no GSUB, GPOS, GDEF, COLR or CPAL table.
+// Overall checksum 0xB1B0AFBA (1588 bytes).
+// Conjunct and subjoined (phala) formation, pre-base vowel-sign
+// reordering, two-part vowel-sign splitting and placement,
+// candrabindu/anusvara/visarga placement, nukta-sequence handling,
+// virama + ZWJ / ZWNJ handling, combining-acute placement and
+// fallback in a real text engine, and rendering in a rasterizer,
+// were not verified.
+metrics("ଅ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ଆ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("କ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ର") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ି") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("୍") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ଡ଼") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ଅ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ଆ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("କ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ର") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ି") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("୍") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ଡ଼") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

@@ -104,6 +104,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-gujarati.json`](../examples/outline-gujarati.json) | 輪郭 JSON | `gujarati-letters.tsharp` の実演輪郭（グジャラート7種／`space`） |
 | [`../examples/gurmukhi-letters.tsharp`](../examples/gurmukhi-letters.tsharp) | Standalone ソース | グルムキー文字の字面バインド（結合字・pairin 形・前置母音記号（sihari）・addak の重子音・tippi／bindi・nukta 列は行われず、`gurmukhika`／`ka`／`rupee` は入らず `a`／`e`／`o`／`dollar` は他所へ入る） |
 | [`../examples/outline-gurmukhi.json`](../examples/outline-gurmukhi.json) | 輪郭 JSON | `gurmukhi-letters.tsharp` の実演輪郭（グルムキー7種／`space`） |
+| [`../examples/oriya-letters.tsharp`](../examples/oriya-letters.tsharp) | Standalone ソース | オリヤー文字の字面バインド（結合字・下接形（phala）・前置母音記号・二部構成母音記号・candrabindu／anusvara／visarga・nukta 列は行われず、`oriyaka`／`ka`／`rupee` は入らず `a`／`e`／`o`／`onequarter`／`dollar` は他所へ入る） |
+| [`../examples/outline-oriya.json`](../examples/outline-oriya.json) | 輪郭 JSON | `oriya-letters.tsharp` の実演輪郭（オリヤー7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -4802,6 +4804,165 @@ anceWidthMax` 1200、`OS/2` の `sTypoAscender`／`sTypoDescender` 1740／−4
 、tippi／bindi の配置、nukta 列の扱い、virama + ZWJ／ZWNJ の扱い、結合ア
 クセントの配置、フォールバックと、ラスタライザでの見え方は未検証です。
 
+
+## oriya-letters.tsharp と outline-oriya.json
+
+```sh
+python3 truesharp.py examples/oriya-letters.tsharp \
+  --outline-json examples/outline-oriya.json \
+  -o oriya-letters.ttf
+```
+
+オリヤー文字 `ଅ`／`ଆ`／`କ`／`ର`／`ି`／`୍`／`ଡ଼`（a／aa／ka／ra／母音記号 i／v
+irama／rra、字面名）の例です。輪郭は実演用多角形で、オリヤー文字の字形ではあ
+りません。`ଅ` はカウンター付きの胴が2本の脚で立ち上端1720、`ଆ` は細いカウン
+ターとベースラインまで届く右縦棒（左部は y = 280 止まり）で上端1560、`କ` は
+下端360で吊り下がり、`ର` は上バー・右縦棒・下バー、`ି` は基部バーの上の歯（y
+ = 0〜660）と分離した上バー（y = 1260〜1560）、`୍` は3本の縦棒で中央だけ y =
+ −380 まで下り両側は y = 0 で終わり、`ଡ଼` は上バーとベースラインへの斜め画で
+す。送り幅は7種とも1200（`ଡ଼` は幅760に対し lsb／rsb 200／240 と意図的に非対
+称、他は幅800に対し200／200）、`space` 512 です。母音記号 `ି`・virama `୍` に
+も他と同じ1200を明示しています。
+
+- **結合字・下接形（phala）・前置母音記号の並べ替え・二部構成母音記号・candr
+  abindu／anusvara／visarga の配置・nukta 列は行われません。** 7グリフは U+0
+  B05／U+0B06／U+0B15／U+0B30／U+0B3F／U+0B4D／U+0B5C へ入るだけで、出力に G
+  SUB／GPOS／GDEF はないため、`କ` と `୍` を宣言しても結合字 `କ୍କ` は作られず
+  、`କ୍ର`／`କ୍ଯ` の下接 ra／ya も、`ର୍କ` の形も作られず、`କି`／`କେ` の前置母
+  音記号の並べ替え・配置も、`କୋ`／`କୌ` の二部構成母音記号の分割・配置も、`କଁ
+  `／`କଂ`／`କଃ` の配置も、`ଡ଼`／`ଢ଼`／`ଯ଼` のような nukta 列が1グリフへ合成
+  されることもありません（実測）。シェーピングはテキストエンジン側の仕事で、
+  未検証です。他の形は別々に入ります。`ଅ`／`ଆ`／`ଇ`（i、U+0B07）／`ଏ`（e、U+
+  0B0F）／`ଓ`（o、U+0B13）／`କ`／`ଖ`（kha、U+0B16）／`ଗ`（ga、U+0B17）／`ଡ`
+  （dda、U+0B21）／`ଢ`（ddha、U+0B22）／`ତ`（ta、U+0B24）／`ପ`（pa、U+0B2A）
+  ／`ମ`（ma、U+0B2E）／`ଯ`（ya、U+0B2F）／`ର`／`ଲ`（la、U+0B32）／`ଳ`（lla、
+  U+0B33）／`ସ`（sa、U+0B38）／`ହ`（ha、U+0B39）／`଼`（nukta、U+0B3C）／`ଽ`
+  （avagraha、U+0B3D）／`ା`（母音記号 aa、U+0B3E）／`ି`／`ୀ`（母音記号 ii、U
+  +0B40）／`ୁ`（母音記号 u、U+0B41）／`େ`（母音記号 e、U+0B47）／`ୈ`（母音記
+  号 ai、U+0B48）／`ୋ`（母音記号 o、U+0B4B）／`ୌ`（母音記号 au、U+0B4C）／`୍
+  `／`୕`（overline、U+0B55）／`ୖ`（ai length mark、U+0B56）／`ୗ`（au length 
+  mark、U+0B57）／`ଡ଼`／`ଢ଼`（rha、U+0B5D）／`ୟ`（yya、U+0B5F）／`୦`（数字0、U
+  +0B66）／`୧`（数字1、U+0B67）／`୯`（数字9、U+0B6F）／`୰`（isshar、U+0B70）
+  ／`ୱ`（wa、U+0B71）／`୲`（分数1/4、U+0B72）／`୳`（分数1/2、U+0B73）／`୴`（
+  分数3/4、U+0B74）／`ଁ`（candrabindu、U+0B01）／`ଂ`（anusvara、U+0B02）／`ଃ
+  `（visarga、U+0B03）を並べて宣言するとそれぞれのコードポイントへ入ります（
+  実測）。文字列をそのままグリフ名に書いても入らず、`କ୍କ`／`କ୍ର`／`କ୍ଯ`／`ର୍
+  କ`／`କି`／`କେ`／`କୋ`／`କୌ`／`ଡ଼`／`ଢ଼`／`କ୍`+ZWJ（U+0B15 U+0B4D U+200D）／
+  `କ୍`+ZWNJ+`କ`／`କ`+結合アクセント（U+0B15 U+0301）／`କୁ`／`ଅଆ`／`କଁ`／`କଂ`
+  ／`କଃ`／`ଯ଼` は post 名 `_0B15_0B4D_0B15`／`_0B15_0B4D_0B30`／`_0B15_0B4D_
+  0B2F`／`_0B30_0B4D_0B15`／`_0B15_0B3F`／`_0B15_0B47`／`_0B15_0B4B`／`_0B15
+  _0B4C`／`_0B21_0B3C`／`_0B22_0B3C`／`_0B15_0B4D_200D`／`_0B15_0B4D_200C_0B
+  15`／`_0B15_0301`／`_0B15_0B41`／`_0B05_0B06`／`_0B15_0B01`／`_0B15_0B02`
+  ／`_0B15_0B03`／`_0B2F_0B3C` の死にグリフです（実測）。部品は別々に入りま
+  す。`କ୍କ` を `କ` と `୍`、`କ୍ର` を `କ`・`୍`・`ର`、`କି` を `କ` と `ି` の隣に
+  宣言すると文字列名は死んだまま共存し、部品がそれぞれのコードポイントへ入り
+  ます（実測）。二部構成も別々で、`କୋ` を `କ`・`େ`・`ା`・`ୋ` の隣に宣言する
+  と共存し、cmap には U+0B15 と U+0B47 と U+0B3E と U+0B4B だけが並びます（
+  実測）。nukta 列も別々です。`ଡ଼` を `ଡ`・`଼`・`ଡ଼`、`ଢ଼` を `ଢ`・`଼`・`ଢ଼` 
+  の隣に宣言すると共存し、cmap には U+0B21 と U+0B3C と U+0B5C、U+0B22 と U+
+  0B3C と U+0B5D だけが並びます（実測）。candrabindu 列も別々で、`କଁ` を `କ`
+  ・`ଁ` の隣に宣言すると共存し、cmap には U+0B15 と U+0B01 だけが並びます（
+  実測）。
+
+- **名前の罠は両方向です。** 文字・書体名 `oriyaa`／`oriyaka`／`oriyara`／`o
+  riyai`／`oriyavirama`／`oriyanukta`／`ka-oriya`／`oriya-ka`／`kaoriya`／`o
+  riya`／`oriyalettera`／`letterka`／`oriyasignvirama`／`signvirama`／`viram
+  a`／`halant`／`nukta`／`candrabindu`／`anusvara`／`visarga`／`avagraha`／`
+  isshar`／`odia`／`odiaka`／`phala`／`repha`、裸の転写 `aa`／`ii`／`uu`／`v
+  ocalicr`／`vocalicl`／`ee`／`ai`／`oo`／`au`／`ka`／`kha`／`ga`／`gha`／`n
+  ga`／`ca`／`cha`／`ja`／`jha`／`nya`／`tta`／`ttha`／`dda`／`ddha`／`nna`
+  ／`ta`／`tha`／`da`／`dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／`ya`／`r
+  a`／`la`／`lla`／`va`／`sha`／`ssa`／`sa`／`ha`／`rra`／`rha`／`yya`／`wa`
+  、母音記号名 `vowelsignaa`／`vowelsigni`／`vowelsignii`／`vowelsignu`／`vo
+  welsignuu`／`vowelsignee`／`vowelsignai`／`vowelsignoo`／`vowelsignau`／`m
+  atra`／`aakar`／`ailengthmark`／`aulengthmark`／`overline`、数字・通貨・un
+  i 名 `oriyadigitzero`／`digitzero`／`oriyazero`／`rupee`／`rupees`／`oriya
+  rupee`／`paisa`／`cents`／`dollars`／`apostrophe`／`uni0B05`／`u0b05`／`un
+  i0B15`／`uni0B3F`／`uni0B4D`／`uni0B5C`／`uni0B66`／`fractiononequarter`／
+  `onesixteenth`／`threesixteenths` は全て cmap に入らない死にグリフです（実
+  測）。転写の例外は単独の `e`／`o`で、死なずに `e` は U+0065、`o` は U+006F
+   へ入ります。同様に `a`／`i`／`u` は U+0061／U+0069／U+0075 へ入り（実測）
+  、大文字の `A`／`E`／`I`／`O`／`U` も ASCII の U+0041／U+0045／U+0049／U+0
+  04F／U+0055 へ入ります（実測）。行き先はオリヤー文字ではありません。`a` を
+  字面 `ଅ`、`A` を `ଅ`、`i` を `ି` の隣に宣言すると共存し、cmap には U+0061 
+  と U+0B05、U+0041 と U+0B05、U+0069 と U+0B3F が並びます（実測）。数字名 `
+  zero`〜`nine` も U+0030〜U+0039 へ入ります。`period`／`comma`／`hyphen`／`
+  asterisk`／`bar`／`slash`／`bracketleft`／`bracketright`／`parenleft`／`pa
+  renright`／`backslash`／`ellipsis`／`colon`／`question`／`exclam`／`quoted
+  bl`／`quotesingle`／`semicolon` は U+002E／U+002C／U+002D／U+002A／U+007C
+  ／U+002F／U+005B／U+005D／U+0028／U+0029／U+005C／U+2026／U+003A／U+003F／
+  U+0021／U+0022／U+0027／U+003B へ入ります（実測）。`period` と字面 `କ`、`z
+  ero` と字面 `୦` は共存して cmap に U+002E と U+0B15、U+0030 と U+0B66 が並
+  びます（実測）。通貨名も死なず他所へ入ります。`dollar` は U+0024、`cent` 
+  は U+00A2、`sterling` は U+00A3、`Euro` は U+20AC、`yen` は U+00A5 へ入り
+  ます（実測）。`dollar`／`cent` はどちらも字面 `କ` と共存して cmap に U+002
+  4 と U+0B15、U+00A2 と U+0B15 が並びます（実測）。分数名も分かれます。`one
+  quarter` は U+00BC、`onehalf` は U+00BD、`threequarters` は U+00BE、`oneei
+  ghth` は U+215B へ入り（実測）、`onequarter` と字面 `୲`、`onehalf` と `୳`
+  、`oneeighth` と `୶`（分数1/8、U+0B76）は共存して cmap に U+00BC と U+0B72
+  、U+00BD と U+0B73、U+215B と U+0B76 が並びます（実測）。`onesixteenth`／`
+  threesixteenths` の方は死に名前です（上記実測）。オリヤー文字のコードポイ
+  ントへ入るのは字面だけで、post 名は `uni0B05`／`uni0B06`／`uni0B15`／`uni0
+  B30`／`uni0B3F`／`uni0B4D`／`uni0B5C` になります（読み戻し実測）。つまり `
+  uni0B05` は字面 `ଅ` の行き先であって宣言して届く名前ではなく、`glyph("uni0
+  B05")` と字面 `ଅ` の両宣言は post 名の衝突で `TH050` です（実測）。死に名
+  前 `oriyaka`／`ka` は字面 `କ` の隣に警告なしで共存します（実測）。接尾辞付
+  き字面 `ଅ.alt`／`ଅ.half`／`କ.half`／`କ.alt`／`କ.init`／`ି.alt`／`୍.alt`／`
+  ଡ଼.alt` も入らず post 名は `_0B05.alt`／`_0B05.half`／`_0B15.half`／`_0B15.
+  alt`／`_0B15.init`／`_0B3F.alt`／`_0B4D.alt`／`_0B5C.alt` です（実測）。`କ
+  .half` は字面 `କ` と共存します（実測）。同じ字面の二重宣言は `TH050` です
+  （実測）。
+
+- **ブロックの残りも字面で入ります。** オリヤー文字ブロック U+0B00〜U+0B7F 
+  の128件全て（未割り当ての隙間も含む）は `uniXXXX` の post 名で入ります（U+
+  0B00〜U+0B3F、U+0B40〜U+0B7F の2回に分けて実測）。送り幅はコードポイントか
+  ら自動では付きません。`ଅ`／`କ`／`ି`／`୍`／`ଡ଼`／`୦`／`୰` を `metrics` なし
+  で幅800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実測）。母音記号・v
+  irama だからといって送り幅0が自動で付くことはなく、変えるなら `metrics` に
+  明示する必要があります。この例では `ି`／`୍` にも他と同じ1200を明示していま
+  す。U+200B（ZWSP）／U+200C／U+200D は字面で入りますが `zwsp`／`zwnj`／`zwj
+  ` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0／0 
+  について、分離実測では `ଅ` 単独でどちらも0（`କ`・`ି`・`୍`・`ଡ଼`・`୦`・`୰` 
+  単独でも0／0）、`space` 単独で範囲ビット 0x1、ラテン `A`／`a` 単独で 0x1 
+  とコードページ 0x20000001 です（実測）。範囲ビットは `space` 由来です。オ
+  リヤー文字のコードページビットは立ちません。
+
+- **`metrics` 省略は非対称な `ଡ଼` だけずれます。** 全て省略しても警告なしで生
+  成され、他の送り幅は再現されますが、非対称な `ଡ଼`（lsb／rsb 200／240）だけ
+  送り幅が1200から1160へ落ちます（実測）。`ଡ଼` の送り幅4096は `TH202`、700は 
+  `TH201`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ଅ`／`ଆ`／`ର`／
+  `ି`／`୍`／`ଡ଼` で受け付けられ（6種とも `Contour[0].Extremes.Bottom` の代替
+  可。左部が y = 280 止まりの `ଆ` でも右縦棒が y = 0 に届くため可、中央が −3
+  80 まで下りる `୍` でも両側の縦棒が y = 0 で終わるため可）、下端360で吊り下
+  がる `କ` では `TH004` です（実測）。`CapHeight` は上端1720が `head.yMax` 
+  になる `ଅ` だけ受け付け（`Contour[0].Extremes.Top` の代替可）、上端1560の
+  他は `TH004` で、`sCapHeight` は0のままです。`XHeight`／`Descender` は7種
+  全て `TH004` です（`Descender` は −380 の `୍` でも）。`HorizontalBar.Middl
+  e` は `୍`／`ଡ଼` で可（`Contour[0].Extremes.Bottom` の代替可）で、`ଅ`／`ଆ`／
+  `କ` は `TH068`、`ର`／`ି` は `TH004`、`VerticalPair.Leftmost` は7種全てで可
+  で `Contour[0].Extremes.Left` の代替にもなります（実測）。例では全輪郭を `
+  Extremes` の Left／Bottom／Top で拘束して扱いを揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef', 'uni0B05', 'uni0B06', 'uni0B15
+', 'uni0B30', 'uni0B3F', 'uni0B4D', 'uni0B5C', 'space']`、cmap は Format 4／
+12 とも U+0020 とオリヤー7件の8件、外接矩形は `ଅ`(200, 0, 1000, 1720)、`ଆ` (
+200, 0, 1000, 1560)、`କ` (200, 360, 1000, 1560)、`ର` (200, 0, 1000, 1560)、`
+ି` (200, 0, 1000, 1560)、`୍` (200, −380, 1000, 1560)、`ଡ଼` (200, 0, 960, 1560
+)、命令長はグリフ順に26／26／14／14／26／14／14バイト、`hmtx` は7グリフとも 
+(1200, 200)、`space` (512, 0) です。`head` 矩形は (100, −380, 1000, 1720)（x
+Min は `.notdef`、yMin は `୍`、xMax は幅1000のグリフ、yMax は `ଅ`由来）、`hh
+ea` の ascent／descent 1720／−380、`advanceWidthMax` 1200、`OS/2` の `sTypoA
+scender`／`sTypoDescender` 1720／−380、`usWinAscent`／`usWinDescent` 1720／3
+80で、`sxHeight` と `sCapHeight`はどちらも0です。出力に GSUB／GPOS／GDEF／CO
+LR／CPAL テーブルはありません。全体チェックサムは `0xB1B0AFBA`（1588バイト）
+です。実シェーパでの結合字・下接形（phala）形成、前置母音記号の並べ替え、二
+部構成母音記号の分割・配置、candrabindu／anusvara／visarga の配置、nukta 列
+の扱い、virama + ZWJ／ZWNJ の扱い、結合アクセントの配置、フォールバックと、
+ラスタライザでの見え方は未検証です。
 
 ## truesharp.toml.example
 

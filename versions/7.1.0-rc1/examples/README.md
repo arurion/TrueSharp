@@ -96,4 +96,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-gujarati.json` | `gujarati-letters.tsharp` 用の輪郭 JSON（グジャラート7種／`space`） |
 | `gurmukhi-letters.tsharp` | グルムキー文字: 結合字・pairin 形・前置母音記号（sihari）・addak の重子音・tippi／bindi・nukta 列は GSUB なしでは行われず、`gurmukhika`／`ka`／`rupee` は入らず `a`／`e`／`o`／`dollar` は他所へ入る名前の罠 |
 | `outline-gurmukhi.json` | `gurmukhi-letters.tsharp` 用の輪郭 JSON（グルムキー7種／`space`） |
+| `oriya-letters.tsharp` | オリヤー文字: 結合字・下接形（phala）・前置母音記号・二部構成母音記号・candrabindu／anusvara／visarga・nukta 列は GSUB なしでは行われず、`oriyaka`／`ka`／`rupee` は入らず `a`／`e`／`o`／`onequarter`／`dollar` は他所へ入る名前の罠 |
+| `outline-oriya.json` | `oriya-letters.tsharp` 用の輪郭 JSON（オリヤー7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

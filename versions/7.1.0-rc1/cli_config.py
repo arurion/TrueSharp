@@ -2316,6 +2316,131 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler167: the debut/maiden/premiere-
+        # font, restore/rejuvenate/modernize-
+        # existing, and presumed/supposed/assumed-
+        # mode compounds, the essay/memoir/
+        # chronicle-report and braced/curly/
+        # quoted-json format words, append-and-
+        # retain/retain-then-append/safeguard-
+        # and-append and supplant/oust/evict-
+        # instructions mode words (gasp included
+        # where it applies), preclude/thwart/
+        # forestall-host-time and oust/dislodge/
+        # uproot-host-time stab words, and
+        # behold/witness/regard/contemplate-font
+        # profile, parcel/bundle/crate-json
+        # format, weld/splice/graft/stitch mode,
+        # and monitor/tally/ledger-host-time
+        # stab words drew the bare listing, as
+        # on the CLI.  preserve/retain mode
+        # words and stab ignore/tolerate stay
+        # unnamed.
+        elif where == "profile" and norm in (
+                "debut-font", "maiden-font",
+                "premiere-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "restore-existing", "rejuvenate-existing",
+                "modernize-existing"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "presumed-mode", "supposed-mode",
+                "assumed-mode"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "behold-font", "witness-font",
+                "regard-font", "contemplate-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "essay-report", "memoir-report",
+                "chronicle-report"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "braced-json", "curly-json",
+                "quoted-json"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "parcel-json", "bundle-json",
+                "crate-json"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("append-and-retain",
+                      "retain-then-append",
+                      "safeguard-and-append") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("append-and-retain",
+                         "retain-then-append",
+                         "safeguard-and-append"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("supplant-instructions",
+                      "oust-instructions",
+                      "evict-instructions") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("supplant-instructions",
+                         "oust-instructions",
+                         "evict-instructions"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("weld-instructions",
+                      "splice-instructions",
+                      "graft-instructions",
+                      "stitch-instructions") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("weld-instructions",
+                         "splice-instructions",
+                         "graft-instructions",
+                         "stitch-instructions"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("preclude-host-time",
+                         "thwart-host-time",
+                         "forestall-host-time"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("oust-host-time",
+                         "dislodge-host-time",
+                         "uproot-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("monitor-host-time",
+                         "tally-host-time",
+                         "ledger-host-time"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -2492,7 +2617,10 @@ def _int_hint(value) -> str:
             r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler"
             # compiler166: further coin, mass,
             # and length units likewise.
-            r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua)",
+            r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
+            # compiler167: further currency
+            # units likewise.
+            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -2604,7 +2732,10 @@ def _int_hint(value) -> str:
             r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler"
             # compiler166: further coin, mass,
             # and length units likewise.
-            r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua)", text,
+            r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
+            # compiler167: further currency
+            # units likewise.
+            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -7250,6 +7381,170 @@ def _absent_setting_hints():
         "de_de": "there is no de-de setting -- there is no locale "
                           "selection; glyphs are declared in the source",
         "fr_fr": "there is no fr-fr setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        # compiler167: the country-code
+        # settings above at both levels drew
+        # the bare allowed list, although the
+        # CLI side now names them.
+        "jp": "there is no jp setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "kr": "there is no kr setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "cn": "there is no cn setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "tw": "there is no tw setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "hk": "there is no hk setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "sg": "there is no sg setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "my": "there is no my setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ua": "there is no ua setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "th": "there is no th setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "vn": "there is no vn setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ph": "there is no ph setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "mm": "there is no mm setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "kh": "there is no kh setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "la": "there is no la setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "mn": "there is no mn setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "np": "there is no np setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "bt": "there is no bt setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "bd": "there is no bd setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "pk": "there is no pk setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "lk": "there is no lk setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "af": "there is no af setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ir": "there is no ir setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "iq": "there is no iq setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "tr": "there is no tr setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "eg": "there is no eg setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ng": "there is no ng setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ke": "there is no ke setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "et": "there is no et setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "gh": "there is no gh setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ma": "there is no ma setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "dz": "there is no dz setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "tn": "there is no tn setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "sd": "there is no sd setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ao": "there is no ao setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "zm": "there is no zm setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "zw": "there is no zw setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "mz": "there is no mz setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "cm": "there is no cm setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ug": "there is no ug setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "tz": "there is no tz setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "sn": "there is no sn setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ml": "there is no ml setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "bf": "there is no bf setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ne": "there is no ne setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "td": "there is no td setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "so": "there is no so setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "er": "there is no er setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "dj": "there is no dj setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "mr": "there is no mr setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ga": "there is no ga setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "cg": "there is no cg setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "bw": "there is no bw setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "na": "there is no na setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ls": "there is no ls setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "sz": "there is no sz setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "il": "there is no il setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "sa": "there is no sa setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ae": "there is no ae setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "qa": "there is no qa setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "kw": "there is no kw setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "om": "there is no om setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "bh": "there is no bh setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "jo": "there is no jo setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "lb": "there is no lb setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "sy": "there is no sy setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ye": "there is no ye setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ps": "there is no ps setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "uz": "there is no uz setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "kz": "there is no kz setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "kg": "there is no kg setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "tj": "there is no tj setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "tm": "there is no tm setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "az": "there is no az setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ge": "there is no ge setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "am": "there is no am setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "by": "there is no by setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "md": "there is no md setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "rs": "there is no rs setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "hr": "there is no hr setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        "ba": "there is no ba setting -- there is no country/region "
                           "selection; glyphs are declared in the source",
     }
     return _ABSENT_SETTING_HINTS
