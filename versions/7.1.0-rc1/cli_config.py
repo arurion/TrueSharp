@@ -696,6 +696,40 @@ def _str(path, where, value, choices=None) -> str:
                     "host-time mode -- 'forbid' rejects "
                     "the coexistence, 'relocate' allows "
                     "it by moving the host time aside")
+        # compiler151: current/original font, outline,
+        # guess/infer/smart, both/either/any, silent, and
+        # stab preserve drew the bare listing, as on the
+        # CLI.  keep/preserve mode words stay unnamed.
+        elif where == "profile" and norm in (
+                "current", "original"):
+            hint = ("; hinting an existing font is "
+                    "'modify' (with [modify] input), "
+                    "synthesizing one is 'standalone'")
+        elif where == "profile" and norm == "outline":
+            hint = ("; outline is an input, not a "
+                    "profile -- 'outline_json'/"
+                    "'outline_font' borrow outlines in "
+                    "Standalone, profile = \"modify\" "
+                    "hints an existing font")
+        elif where == "profile" and norm in (
+                "guess", "infer", "smart"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "both", "either", "any"):
+            hint = ("; give one profile -- 'auto' picks "
+                    "by whether [modify] input is given, "
+                    "'standalone' synthesizes a new font, "
+                    "'modify' hints an existing one")
+        elif where == "format" and norm == "silent":
+            hint = ("; silent is not a format -- 'quiet' "
+                    "suppresses only the success summary "
+                    "and format takes 'text' or 'json'")
+        elif where == "modify.stab_host_time" and \
+                norm == "preserve":
+            hint = ("; 'preserve' does not pick a stab "
+                    "host-time mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' allows "
+                    "it by moving the host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -1255,17 +1289,18 @@ def declared_format(path: Path, _tomllib=tomllib) -> str | None:
     return value if value in ("text", "json") else None
 
 
-def _absent_setting_hint(canonical: str) -> str | None:
-    """Hint for a setting other tools have, at either level.
+_ABSENT_SETTING_HINTS = None
 
-    force/overwrite/watch/jobs/optimize/subset/config_file/
-    upem/family/name/in_place/references drew the bare
-    allowed-list text at both top level and in [modify],
-    although the CLI side names the absence for the flag
-    spellings (compiler146).  Shared so the two tables
-    cannot drift; acceptance is unchanged.
+
+def _absent_setting_hints():
+    """The hint table, built once (compiler151).
+
+    It used to be rebuilt as a dict literal on
+    every error; the contents are unchanged.
     """
-    return {
+    global _ABSENT_SETTING_HINTS
+    if _ABSENT_SETTING_HINTS is None:
+        _ABSENT_SETTING_HINTS = {
         "force": "there is no force setting -- the "
                  "output file is always replaced",
         "overwrite": "there is no overwrite setting -- "
@@ -2227,7 +2262,224 @@ def _absent_setting_hint(canonical: str) -> str | None:
         "update_checksums": "there is no update-checksums setting",
         "fix": "there is no fix setting",
         "repair": "there is no repair setting",
-    }.get(canonical)
+        # compiler151: the absent settings above at
+        # both levels (proof was mis-suggested as
+        # 'profile' at top level, completion/init/
+        # add_glyph/glyph_file/points/only_glyphs/
+        # retain_glyphs/prune_glyphs in [modify]; the
+        # rest drew the bare allowed list, although the
+        # CLI side now names them).
+        "random_seed": "there is no random-seed setting",
+        "date": "there is no date setting",
+        "time": "there is no time setting",
+        "version_string": "there is no version-string setting",
+        "font_family": "there is no font-family setting",
+        "ps_name": "there is no ps-name setting",
+        "style_name": "there is no style-name setting",
+        "underline": "there is no underline setting",
+        "strikeout": "there is no strikeout setting",
+        "superscript": "there is no superscript setting",
+        "subscript": "there is no subscript setting",
+        "smallcaps": "there is no smallcaps setting",
+        "kern_table": "there is no kern-table setting",
+        "glyph_instr_mode": "the glyph-instruction component "
+                 "mode goes under [modify.components] as "
+                 "glyph_instr",
+        "fpgm_mode": "the fpgm component mode goes under "
+                 "[modify.components] as fpgm",
+        "prep_mode": "the prep component mode goes under "
+                 "[modify.components] as prep",
+        "cvt_mode": "the cvt component mode goes under "
+                 "[modify.components] as cvt",
+        "subset_font": "there is no subset-font setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "prune_glyphs": "there is no prune-glyphs setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "retain_glyphs": "there is no retain-glyphs setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "only_glyphs": "there is no only-glyphs setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "namespace": "there is no namespace setting",
+        "embed": "there is no embed setting",
+        "installable": "there is no installable setting",
+        "editable": "there is no editable setting",
+        "print": "there is no print setting -- 'check' "
+                 "validates without writing output",
+        "web": "there is no web setting -- the output is "
+                 "always TrueType bytes",
+        "brotli": "there is no brotli setting -- the output "
+                 "is always TrueType bytes",
+        "zopfli": "there is no zopfli setting -- the output "
+                 "is always TrueType bytes",
+        "optimization": "there is no optimization setting",
+        "strip_names": "there is no strip-names setting",
+        "drop_names": "there is no drop-names setting",
+        "keep_names": "there is no keep-names setting",
+        "hinting_engine": "there is no hinting-engine setting "
+                 "-- instructions come from the source",
+        "auto_hint": "there is no auto-hint setting -- "
+                 "instructions come from the source",
+        "ttfautohint": "there is no ttfautohint setting -- "
+                 "instructions come from the source",
+        "freetype": "there is no freetype setting",
+        "interpreter": "there is no interpreter setting",
+        "antialias": "there is no antialias setting",
+        "rasterize": "there is no rasterize setting",
+        "preview_image": "there is no preview-image setting",
+        "specimen": "there is no specimen setting",
+        "proof": "there is no proof setting -- 'check' "
+                 "validates without writing output",
+        "dump_tables": "there is no dump-tables setting",
+        "font_info": "there is no font-info setting",
+        "list_tables": "there is no list-tables setting",
+        "show_glyphs": "there is no show-glyphs setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "show_tables": "there is no show-tables setting",
+        "glyph_info": "there is no glyph-info setting",
+        "table_info": "there is no table-info setting",
+        "checksum_only": "there is no checksum-only setting "
+                 "-- the checksum key is "
+                 "modify.allow_checksum_mismatch",
+        "verify_checksum": "there is no verify-checksum "
+                 "setting -- the checksum key is "
+                 "modify.allow_checksum_mismatch",
+        "font_validator": "the validate-only setting is 'check'",
+        "ots": "there is no ots setting -- the validate-only "
+                 "setting is 'check'",
+        "sanitize": "there is no sanitize setting",
+        "roundtrip": "there is no roundtrip setting",
+        "decompile": "there is no decompile setting",
+        "disassemble": "there is no disassemble setting",
+        "assemble": "there is no assemble setting -- the "
+                 "source file is the CLI positional argument",
+        "source_map": "there is no source-map setting",
+        "debug_info": "there is no debug-info setting -- "
+                 "'verbose' shows a traceback on internal error",
+        "symbols": "there is no symbols setting",
+        "strip_debug": "there is no strip-debug setting",
+        "profile_name": "there is no profile-name setting -- "
+                 "the profile key is 'profile'",
+        "preset": "there is no preset setting",
+        "template": "there is no template setting",
+        "scaffold": "there is no scaffold setting",
+        "init": "there is no init setting",
+        "new": "synthesizing a new font is profile = "
+                 "\"standalone\"",
+        "add_glyph": "there is no add-glyph setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "add_glyphs": "there is no add-glyphs setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "insert_glyph": "there is no insert-glyph setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "delete_glyph": "there is no delete-glyph setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "replace_glyph": "there is no replace-glyph setting "
+                 "-- target glyphs are [[modify.glyphs]] "
+                 "entries",
+        "edit_glyph": "there is no edit-glyph setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "glyph_file": "there is no glyph-file setting -- "
+                 "outlines come from 'outline_json'/"
+                 "'outline_font'",
+        "contours": "there is no contours setting -- "
+                 "outlines come from 'outline_json'/"
+                 "'outline_font'",
+        "points": "there is no points setting -- outlines "
+                 "come from 'outline_json'/'outline_font'",
+        "coordinates": "there is no coordinates setting -- "
+                 "outlines come from 'outline_json'/"
+                 "'outline_font'",
+        "em": "there is no em setting -- the Standalone "
+                 "unitsPerEm is fixed at 2048",
+        "grid": "there is no grid setting",
+        "snap": "there is no snap setting",
+        "round": "there is no round setting -- coordinates "
+                 "are whole funits and are not rounded "
+                 "silently",
+        "rounding": "there is no rounding setting -- "
+                 "coordinates are whole funits and are not "
+                 "rounded silently",
+        "tolerance": "there is no tolerance setting",
+        "threshold": "there is no threshold setting -- the "
+                 "selector band is modify.selector_band",
+        "iterations": "there is no iterations setting",
+        "passes": "there is no passes setting",
+        "level": "there is no level setting",
+        "workers": "there is no workers setting -- runs are "
+                 "single-process",
+        "cache_dir": "there is no cache-dir setting",
+        "incremental": "there is no incremental setting -- "
+                 "rerun to recompile",
+        "rebuild": "there is no rebuild setting -- rerun to "
+                 "recompile",
+        "clean": "there is no clean setting",
+        "dependencies": "there is no dependencies setting",
+        "response_file": "there is no response-file setting",
+        "options_file": "the config file itself is chosen "
+                 "with --config PATH, not a key inside it",
+        "env": "there is no env setting",
+        "home": "there is no home setting",
+        "completion": "there is no completion setting",
+        "print_config": "there is no print-config setting",
+        "show_config": "there is no show-config setting",
+        "dump_config": "there is no dump-config setting",
+        "defaults": "there is no defaults setting",
+        "list_options": "there is no list-options setting",
+        "capabilities": "there is no capabilities setting",
+        "selftest": "there is no selftest setting -- 'check' "
+                 "validates without writing output",
+        "health": "there is no health setting -- 'check' "
+                 "validates without writing output",
+        "status": "there is no status setting",
+        "changelog": "there is no changelog setting",
+        "update": "there is no update setting",
+        "publish": "there is no publish setting",
+        "package": "there is no package setting",
+        "sign": "there is no sign setting",
+        "foundry": "there is no foundry setting",
+        "designer_name": "there is no designer-name setting",
+        "manufacturer_name": "there is no manufacturer-name "
+                 "setting",
+        "preview_text": "there is no preview-text setting",
+        "test_string": "there is no test-string setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "pangram": "there is no pangram setting",
+        "character_map": "there is no character-map setting "
+                 "-- target glyphs are [[modify.glyphs]] "
+                 "entries",
+        "ranges": "there is no ranges setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "code_points": "there is no code-points setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "glyph_range": "there is no glyph-range setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "subset_text": "there is no subset-text setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "input_text": "there is no input-text setting -- "
+                 "target glyphs are [[modify.glyphs]] entries",
+        "corpus": "there is no corpus setting -- target "
+                 "glyphs are [[modify.glyphs]] entries",
+        "transform": "there is no transform setting -- "
+                 "coordinates are never rescaled silently",
+        "matrix": "there is no matrix setting -- coordinates "
+                 "are never rescaled silently",
+        "layers": "there is no layers setting",
+        "masters": "there is no masters setting",
+        "memory": "there is no memory setting",
+    }
+    return _ABSENT_SETTING_HINTS
+
+def _absent_setting_hint(canonical: str) -> str | None:
+    """Hint for a setting other tools have, at either level.
+
+    force/overwrite/watch/jobs/optimize/subset/config_file/
+    upem/family/name/in_place/references drew the bare
+    allowed-list text at both top level and in [modify],
+    although the CLI side names the absence for the flag
+    spellings (compiler146).  Shared so the two tables
+    cannot drift; acceptance is unchanged.
+    """
+    return _absent_setting_hints().get(canonical)
 
 
 def load(path: Path, _tomllib=tomllib) -> dict:

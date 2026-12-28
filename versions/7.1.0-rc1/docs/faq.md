@@ -1301,6 +1301,119 @@ U+2191、`arrowdown` U+2193。輪郭は
   語境界・フォールバックと、ラスタライザでの描画は
   未検証です。
 
+### ハングル音節（`가`／`가`／`ㄱㅏ`）で詰まる
+
+実例は [`../examples/hangul-syllables.tsharp`](../examples/hangul-syllables.tsharp)
+（字面の `가`／`나`／`다`／`라`／`마`／`바`／`사`。輪郭は
+[`../examples/outline-hangul.json`](../examples/outline-hangul.json)）で、
+次を実測しています。
+
+- **字母合成・分解は行われません。** 7音節は `가`
+  U+AC00、`나` U+B098、`다` U+B2E4、`라` U+B77C、`마`
+  U+B9C8、`바` U+BC14、`사` U+C0AC へ入るだけで、出力に
+  GSUB／GPOS／GDEF テーブルはないため初声＋中声
+  （＋終声）の合成・音節の分解・互換字母の置換・
+  声調記号の配置はこのフォントでは行われません。
+  文字列をグリフ名に書いても入らず、分解形 `가`
+  （U+1100 U+1161）／`한`（U+1112 U+1161 U+11AB）、
+  互換字母の綴り `ㄱㅏ`（U+3131 U+314F）、音節＋終声の
+  `각`（U+AC00 U+11A8）、2音節の `한글`／`가나` は
+  post 名 `_1100_1161`／`_1112_1161_11AB`／
+  `_3131_314F`／`_AC00_11A8`／`_D55C_AE00`／
+  `_AC00_B098` の死にグリフです。部品は別々に
+  入ります。`가` を `ᄀ` と `ᅡ` と `가`、`한` を `ᄒ` と
+  `ᅡ` と `ᆫ` と `한`、`ㄱㅏ` を `ㄱ` と `ㅏ` と `가` の隣に
+  宣言すると文字列名は死んだまま共存し、部品が
+  それぞれのコードポイントへ入ります。合成済み音節と
+  分解形は別宣言で、どちらも他方へ正規化されません。
+  送り幅1200は全角（＝UPEM 2048）ではありませんが
+  強制されず、`사` を送り幅2048・rsb 1098 にすると
+  警告なし、送り幅だけ2048で rsb 250 を残すと
+  `TH202` です。
+- **入る転写名がありません。** ローマ字表記 `ga`／`na`／
+  `da`／`ra`／`ma`／`ba`／`sa`、`hangulga`／
+  `ga-hangul`／`hangul-ga`／`syllablega`／
+  `hangulsyllablega`／`gahangul`／
+  `ga-hangul-syllable`／`hangul-syllable-ga`、`hangul`／
+  `syllable`／`hangeul`／`hanguljamo`／`jamo`／
+  `choseong`／`jungseong`／`jongseong`／`batchim`、
+  字母名 `kiyeok`／`nieun`／`tikeut`／`rieul`／
+  `mieum`／`pieup`／`sios`／`giyeok`／`giyeog`、
+  `choseongkiyeok`／`jungseonga`／`jongseongkiyeok`／
+  `hangulkiyeok`／`hangulletterkiyeok`／
+  `letterkiyeok`／`kiyeokhangul`／`kiyeok-a`／
+  `a-hangul`／`hangula`、フィラー・声調記号名
+  `filler`／`choseongfiller`／`jungseongfiller`／
+  `hangulfiller`／`hangulsingledottonemark`／
+  `singledottonemark`／`doubledottonemark`／
+  `tonemark`、ウォン記号名 `won`／`Won`／`wonsign`／
+  `won-sign`／`wonhangul`／`hangulwon`／`koreanwon`／
+  `won-kr`／`krw`／`KRW`、`uniAC00`／`uAC00`／
+  `uniB098`／`uB098`／`uni1100`／`uni3131` は警告なしで
+  生成されても cmap に入りません。`won` も入らない
+  のでウォン記号は字面 `₩`（U+20A9）でしか届きません
+  （全角 `￦` U+FFE6 も字面で入ります）。バインド
+  されるのは字面だけです（cmap は Format 4／12 とも）。
+  post 名は `uniAC00` 等になりますが、
+  `glyph("uniAC00")` と字面 `가` の両宣言は post 名
+  衝突で `TH050` です。死に名前 `ga` は字面 `가` の
+  隣で共存し、接尾辞付き字面 `가.alt`／`가.mark`／
+  `사.alt` は入らず post 名 `_AC00.alt`／
+  `_AC00.mark`／`_C0AC.alt` で、`가.alt` は `가` と
+  共存します。同じ字面の二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。音節
+  U+AC00〜U+D7A3 の全11172件（空輪郭で一括宣言）、
+  字母 U+1100〜U+11FF の256件（フィラー U+115F／
+  U+1160 含む）、互換字母 U+3131〜U+318E の94件、
+  字母拡張A U+A960〜U+A97C の29件、字母拡張B
+  U+D7B0〜U+D7C6 と U+D7CB〜U+D7FB の72件、半角字母
+  U+FFA0〜U+FFBE・U+FFC2〜U+FFC7・U+FFCA〜U+FFCF・
+  U+FFD2〜U+FFD7・U+FFDA〜U+FFDC の52件（半角
+  フィラー U+FFA0 含む）、声調記号 U+302E／U+302F は
+  全て `uniXXXX` の post 名で入ります（未割り当ては
+  含めていません）。字母に送り幅は自動では付き
+  ません。`ᄀ`／`ᅡ`／`ᆨ`／`ㄱ`／`ㅏ` を `metrics`
+  なしで幅800・lsb 150 の輪郭で宣言すると全て
+  送り幅1100になりますので、送り幅0も全角も
+  `metrics` に明示してください。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、`가` 単独でどちらも0
+  （`힣`・`ㄱ`・`ᄀ`・`ᅡ`・`ᆨ`・`₩`・`￦`・半角字母・
+  拡張A／B字母単独でも0／0）、`space` 単独で範囲
+  ビット 0x1 とコードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です。範囲ビットは `space`
+  由来で、韓国語のコードページビットは立ちません。
+- **`metrics` 省略は非対称な `사` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されますが、
+  `사`（lsb／rsb 200／250）は1200から1150へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `다` で止まります。** `Baseline` は
+  `가`／`나`／`라`／`마`／`바`／`사` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 300 止まりの `나` でも右縦棒が y = 0 に
+  届くため可、中央が −500 まで下りる `바` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `다` では `TH004` です。`CapHeight` は上端1750が
+  `head.yMax` になる `가` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1600の
+  他は `TH004` です。それでも `OS/2` の `sCapHeight` は
+  0のままです。`XHeight` と `Descender` は7種全て
+  `TH004` です（`Descender` は −500 の `바` でも）。
+  `HorizontalBar.Middle` は `나`／`바`／`사` で受け付け
+  られ（`Contour[0].Extremes.Bottom` の代替可）、
+  `가`／`다` は `TH068`、`라`／`마` は `TH004` です
+  （歯が基部バーの上にあり上バーが分離している `마`
+  でも）。`VerticalPair.Leftmost` は7種全てで受け付け
+  られ、`Contour[0].Extremes.Left` の代替にもなります。
+  扱いを揃えるなら全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束してください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの字母合成・分解・
+  NFC／NFD 正規化・互換字母の扱い・フィラー挿入・
+  声調記号の配置・フォールバックと、ラスタライザでの
+  描画（縦書き含む）は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

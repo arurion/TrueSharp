@@ -1394,6 +1394,105 @@ python3 truesharp.py examples/thai-letters.tsharp \
   フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.25 ハングル音節: 字母合成は行われない `hangul-syllables.tsharp`
+
+ハングルは字母合成と名前選びが罠です。
+[`examples/hangul-syllables.tsharp`](../examples/hangul-syllables.tsharp)
+は字面の `가`／`나`／`다`／`라`／`마`／`바`／`사` を輪郭
+（[`examples/outline-hangul.json`](../examples/outline-hangul.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`가` は y = 1750 まで届き、`다` の下端は350、`바` の
+中央の縦棒は y = −500 まで下ります。1200 は全角
+送り幅（＝UPEM 2048）ではありませんが強制されず、
+`사` を送り幅2048・rsb 1098 にすると警告なし、送り幅
+だけ2048で rsb 250 を残すと `TH202` です（実測）。
+
+```sh
+python3 truesharp.py examples/hangul-syllables.tsharp \
+  --outline-json examples/outline-hangul.json \
+  -o hangul-syllables.ttf
+```
+
+- 字母合成・分解は行われません。7音節は U+AC00／
+  U+B098／U+B2E4／U+B77C／U+B9C8／U+BC14／U+C0AC へ
+  入るだけで、出力に GSUB／GPOS／GDEF はないため
+  初声＋中声（＋終声）の合成・音節の分解・互換字母の
+  置換・声調記号の配置はこのフォントでは行われません
+  （実測）。文字列をグリフ名に書いても入らず、分解形
+  `가`／`한`、互換字母の `ㄱㅏ`、音節＋終声の
+  `각`、2音節の `한글` は `_1100_1161`／
+  `_1112_1161_11AB`／`_3131_314F`／`_AC00_11A8`／
+  `_D55C_AE00` 等の死にグリフです（実測）。部品は
+  別々に入り、`가` は `ᄀ`（U+1100）と `ᅡ`（U+1161）と
+  `가`、`한` は `ᄒ` と `ᅡ` と `ᆫ` と `한`、`ㄱㅏ` は
+  `ㄱ` と `ㅏ` と `가` の隣で死んだまま共存します
+  （実測）。合成済み音節と分解形は別宣言で、どちらも
+  他方へ正規化されません。
+- 入る転写名はありません（実測）。`ga`／`na` 等の
+  ローマ字表記、`hangulga`／`ga-hangul` 等、`kiyeok`／
+  `choseongkiyeok` 等の字母名、`filler`／
+  `tonemark` 等、`won` 等のウォン記号名、`uniAC00`／
+  `uAC00` は全て cmap に入らない死にグリフです。
+  `won` も入らないのでウォン記号は字面 `₩`（U+20A9）
+  でしか届きません。字面の7音節は上記のコード
+  ポイントへ入り（cmap は Format 4／12 とも8件、
+  読み戻し実測）、post 名は `uniAC00` 等になります。
+  `glyph("uniAC00")` と字面 `가` の両宣言は post 名
+  衝突で `TH050`、死に名前 `ga` は `가` と共存します
+  （実測）。接尾辞付き字面 `가.alt`／`가.mark`／
+  `사.alt` も入らず `_AC00.alt` 等になります（実測）。
+- ブロックの残りも字面で入ります。音節
+  U+AC00〜U+D7A3 の全11172件（空輪郭で一括宣言）、
+  字母 U+1100〜U+11FF の256件（フィラー含む）、
+  互換字母 U+3131〜U+318E の94件、字母拡張A
+  U+A960〜U+A97C の29件、字母拡張B U+D7B0〜U+D7C6 と
+  U+D7CB〜U+D7FB の72件、半角字母52件（半角フィラー
+  U+FFA0 含む）、声調記号 U+302E／U+302F は
+  `uniXXXX` の post 名で入ります（実測。未割り当ては
+  含めていません）。字母に送り幅は自動では付かず、
+  `ᄀ`／`ᅡ`／`ᆨ`／`ㄱ`／`ㅏ` を `metrics` なしで
+  幅800・lsb 150 の輪郭で宣言すると全て送り幅1100
+  です（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `가`
+  単独でどちらも0、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001
+  です（実測）。範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、非対称な
+  `사`（lsb／rsb 200／250）だけ送り幅が1200から
+  1150へ落ちます（実測）。`사` の送り幅4096は
+  `TH202`、700は `TH201`＋`TH202` で生成はされます
+  （実測）。
+- アンカーは形で選びます。`Baseline` は `가`／`나`／
+  `라`／`마`／`바`／`사` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が300止まりの `나` でも、中央が −500 まで下りる
+  `바` でも可）、下端350の `다` では `TH004` です
+  （実測）。`CapHeight` は上端1750が `head.yMax` の
+  `가` だけ可で、`Contour[0].Extremes.Top` の代替可
+  です。上端1600の他は `TH004` で、`sCapHeight` は
+  0のままです。`XHeight`／`Descender` は7種全て
+  `TH004` です（`Descender` は −500 の `바` でも）。
+  `HorizontalBar.Middle` は `나`／`바`／`사` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `가`／`다` は `TH068`、`라`／`마` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uniAC00', 'uniB098', 'uniB2E4', 'uniB77C', 'uniB9C8', 'uniBC14', 'uniC0AC', 'space']`、
+  `hmtx` は7音節とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −500, 1000, 1750)、
+  `hhea` ascent／descent 1750／−500、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの字母合成・分解・NFC／NFD 正規化・
+  互換字母の扱い・フィラー挿入・声調記号の配置・
+  フォールバックと、ラスタライザでの見え方（縦書き
+  含む）は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

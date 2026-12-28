@@ -101,6 +101,7 @@ EXAMPLES = [
     "arabic-letters.tsharp", "outline-arabic.json",
     "devanagari-letters.tsharp", "outline-devanagari.json",
     "thai-letters.tsharp", "outline-thai.json",
+    "hangul-syllables.tsharp", "outline-hangul.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

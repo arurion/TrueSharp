@@ -345,6 +345,44 @@ def _vertex_detail(p: dict) -> str | None:
             hint = ("; outlines are 2D -- a vertex holds "
                     "only x, y, and onCurve, so "
                     f"{field} has no field; remove it")
+        elif extra & {"color", "opacity", "fill",
+                      "stroke", "visible", "locked",
+                      "selected", "name", "id", "index",
+                      "order", "weight", "group", "tag",
+                      "category", "script", "language",
+                      "note", "comment", "fontFamily",
+                      "styleName", "underline", "embed",
+                      "transform", "matrix", "grid",
+                      "snap", "rounding", "tolerance",
+                      "level", "hintingEngine",
+                      "interpreter", "antialias",
+                      "rasterize", "proof", "preset",
+                      "template", "layers", "masters"}:
+            # Presentation/editor/metadata/transform
+            # fields beside the canonical three drew only
+            # the generic remove-the-extra text
+            # (compiler151), as at the item level.
+            field = next(
+                f for f in ("color", "opacity", "fill",
+                            "stroke", "visible", "locked",
+                            "selected", "name", "id",
+                            "index", "order", "weight",
+                            "group", "tag", "category",
+                            "script", "language", "note",
+                            "comment", "fontFamily",
+                            "styleName", "underline",
+                            "embed", "transform",
+                            "matrix", "grid", "snap",
+                            "rounding", "tolerance",
+                            "level", "hintingEngine",
+                            "interpreter", "antialias",
+                            "rasterize", "proof",
+                            "preset", "template",
+                            "layers", "masters")
+                if f in extra)
+            hint = (f"; {field!r} is not part of "
+                    "outline JSON -- a vertex holds "
+                    "only x, y, and onCurve; remove it")
         elif extra & {"pressure", "tilt", "angle",
                       "radius"}:
             # Pen/geometry fields with no home in a
@@ -516,7 +554,34 @@ def _vertex_detail(p: dict) -> str | None:
                               "implicit", "explicit",
                               "phantom", "interpolated",
                               "touch", "hinted",
-                              "unhinted"):
+                              "unhinted",
+                              # compiler151: further
+                              # kind words drew the
+                              # bare field diff.
+                              "glyph", "outline",
+                              "shape", "geometry",
+                              "drawing", "stroke",
+                              "fill", "color", "colour",
+                              "layer", "master",
+                              "component", "composite",
+                              "reference", "handle",
+                              "guide", "metric",
+                              "advance", "bearing",
+                              "kerning", "ligature",
+                              "feature", "script",
+                              "language", "unicode",
+                              "codepoint", "name", "id",
+                              "index", "order",
+                              "weight", "width",
+                              "height", "bbox",
+                              "bounds", "origin",
+                              "hint", "instruction",
+                              "bytecode", "grid",
+                              "snap", "transform",
+                              "matrix", "scale",
+                              "rotate", "flip",
+                              "mirror", "reverse",
+                              "winding", "open"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -803,20 +868,35 @@ def _fast_contour(contour):
     vertex, a non-object vertex -- returns None exactly as
     the canonical filter's short result did.
     """
-    try:
-        fast = [(x, y, 1 if on else 0) for p in contour
-                if type(p) is _Obj
-                for (kx, x), (ky, y), (ko, on) in (p,)
-                if kx == "x" and ky == "y"
-                and ko == "onCurve"
-                and type(x) is int and type(y) is int
-                and type(on) is bool
-                and -32768 <= x <= 32767
-                and -32768 <= y <= 32767]
-    except (TypeError, ValueError):
-        fast = None
-    if fast is not None and len(fast) == len(contour):
-        return fast
+    # A first vertex whose first field is not x cannot
+    # be canonical order, so the canonical scan would
+    # filter out every vertex before the permuted-order
+    # scan below re-walked the contour (compiler151);
+    # skip it then.  The x-first permuted orders still
+    # take the canonical scan first, exactly as before,
+    # and a malformed first vertex (not a 3-field _Obj,
+    # or a non-pair entry) likewise keeps the old path.
+    skip_canonical = bool(contour) \
+        and type(contour[0]) is _Obj \
+        and len(contour[0]) == 3 \
+        and isinstance(contour[0][0], tuple) \
+        and len(contour[0][0]) == 2 \
+        and contour[0][0][0] != "x"
+    if not skip_canonical:
+        try:
+            fast = [(x, y, 1 if on else 0) for p in contour
+                    if type(p) is _Obj
+                    for (kx, x), (ky, y), (ko, on) in (p,)
+                    if kx == "x" and ky == "y"
+                    and ko == "onCurve"
+                    and type(x) is int and type(y) is int
+                    and type(on) is bool
+                    and -32768 <= x <= 32767
+                    and -32768 <= y <= 32767]
+        except (TypeError, ValueError):
+            fast = None
+        if fast is not None and len(fast) == len(contour):
+            return fast
     if not contour or type(contour[0]) is not _Obj \
             or len(contour[0]) != 3:
         return None
@@ -1246,7 +1326,16 @@ def load_outline_json(path) -> dict:
                      "sourceFile", "sourceFont",
                      "inputFont", "outlineFont",
                      "names", "glyphIds", "glyphMap",
-                     "charMap"}
+                     "charMap",
+                     # compiler151.
+                     "fontFamily", "styleName",
+                     "underline", "strikeout",
+                     "superscript", "subscript",
+                     "embed", "specimen", "foundry",
+                     "designerName",
+                     "manufacturerName",
+                     "previewText", "pangram",
+                     "corpus", "preset", "template"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; kerning/anchors/layers/tables "
                  "are not part of outline JSON -- "
@@ -1258,7 +1347,14 @@ def load_outline_json(path) -> dict:
                      "post", "head", "OS2",
                      # compiler150.
                      "kerningPairs", "ligatures",
-                     "tables"}
+                     "tables",
+                     # compiler151.
+                     "kernTable", "listTables",
+                     "showTables", "layers",
+                     "masters", "onlyGlyphs",
+                     "retainGlyphs", "pruneGlyphs",
+                     "stripNames", "brotli",
+                     "zopfli"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; metrics are not part of "
                  "outline JSON -- set them in the "
@@ -1287,14 +1383,22 @@ def load_outline_json(path) -> dict:
                  if top_extra and top_extra <= {
                      "emSize", "ppem", "dpi",
                      "resolution", "scale", "transform",
-                     "matrix"}
+                     "matrix",
+                     # compiler151.
+                     "grid", "snap", "rounding",
+                     "tolerance", "threshold",
+                     "level"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; hints/instructions come from "
                  "the source, not outline JSON -- "
                  "remove the field(s); only "
                  "unitsPerEm and glyphs belong here"
                  if top_extra and top_extra <= {
-                     "hinting", "instructions", "hints"}
+                     "hinting", "instructions", "hints",
+                     # compiler151.
+                     "hintingEngine", "interpreter",
+                     "antialias", "rasterize",
+                     "proof"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -1500,13 +1604,20 @@ def load_outline_json(path) -> dict:
                         "holds only contours"
                         if extra and extra <= {
                             "color", "fill", "stroke",
-                            "opacity"}
+                            "opacity",
+                            # compiler151.
+                            "fontFamily", "styleName",
+                            "underline", "embed",
+                            "specimen", "foundry",
+                            "previewText", "pangram"}
                         else "; editor state is not part "
                         "of outline JSON -- remove "
                         "the field; an item holds "
                         "only contours"
                         if extra and extra <= {
-                            "visible", "locked"}
+                            "visible", "locked",
+                            # compiler151.
+                            "selected"}
                         else "; glyph metadata is not "
                         "part of outline JSON -- "
                         "remove the field; an item "
@@ -1516,7 +1627,10 @@ def load_outline_json(path) -> dict:
                             "index", "order", "group",
                             "groups", "tags",
                             "category", "script",
-                            "language"}
+                            "language",
+                            # compiler151.
+                            "weight", "preset",
+                            "template", "corpus"}
                         else "; direction/origin/phantom "
                         "fields are not part of "
                         "outline JSON -- remove the "
@@ -1532,7 +1646,11 @@ def load_outline_json(path) -> dict:
                         "an item holds only contours"
                         if extra and extra <= {
                             "hint", "hints",
-                            "instructions", "hinting"}
+                            "instructions", "hinting",
+                            # compiler151.
+                            "hintingEngine",
+                            "interpreter", "antialias",
+                            "rasterize", "proof"}
                         # compiler150: composite/
                         # transform/winding fields drew
                         # only the generic text.
@@ -1556,7 +1674,11 @@ def load_outline_json(path) -> dict:
                             "evenOdd", "closed", "open",
                             "startPoint", "endPoint",
                             "originX", "originY",
-                            "phantomPoints"}
+                            "phantomPoints",
+                            # compiler151.
+                            "grid", "snap", "rounding",
+                            "tolerance", "threshold",
+                            "level"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -1883,7 +2005,28 @@ def load_outline_json(path) -> dict:
                             "implicit", "explicit",
                             "phantom", "interpolated",
                             "touch", "hinted",
-                            "unhinted"):
+                            "unhinted",
+                            # compiler151, as above.
+                            "glyph", "outline", "shape",
+                            "geometry", "drawing",
+                            "stroke", "fill", "color",
+                            "colour", "layer", "master",
+                            "component", "composite",
+                            "reference", "handle",
+                            "guide", "metric", "advance",
+                            "bearing", "kerning",
+                            "ligature", "feature",
+                            "script", "language",
+                            "unicode", "codepoint",
+                            "name", "id", "index",
+                            "order", "weight", "width",
+                            "height", "bbox", "bounds",
+                            "origin", "hint",
+                            "instruction", "bytecode",
+                            "grid", "snap", "transform",
+                            "matrix", "scale", "rotate",
+                            "flip", "mirror", "reverse",
+                            "winding", "open"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

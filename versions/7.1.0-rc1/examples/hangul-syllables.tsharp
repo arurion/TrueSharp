@@ -1,0 +1,241 @@
+// Hangul syllables: 가 / 나 / 다 / 라 / 마 / 바 / 사
+// (literal glyph names) plus space.
+//   python3 truesharp.py examples/hangul-syllables.tsharp \
+//     --outline-json examples/outline-hangul.json \
+//     -o hangul-syllables.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Hangul forms and not composed from jamo parts.  가 is a
+// countered body on two legs reaching y = 1750, 나 a narrow
+// counter with a right stem to the baseline (its left part
+// stops at y = 300) and top y = 1600, 다 a hanging body
+// whose bottom is y = 350, 라 a top bar, right stem and
+// bottom bar, 마 teeth on a base bar (y = 0..720) with a
+// separate top bar (y = 1380..1600), 바 three stems with
+// the middle stem descending to y = -500 while the side
+// stems end at y = 0, and 사 a top bar with a diagonal to
+// the baseline.  Advances are 1200 for all seven (사 is
+// deliberately asymmetric: lsb/rsb 200/250 over a 750-wide
+// bbox, the other six lsb/rsb 200/200 over 800), space 512.
+// 1200 is not the fullwidth advance (= unitsPerEm 2048)
+// Hangul is usually set with, and nothing enforces that
+// convention: 사 at advance 2048 with rsb 1098 builds
+// warning-free, while advance 2048 with the declared rsb
+// left at 250 builds with warning TH202 (measured).
+// Jamo composition is not made here.  The seven syllables
+// bind only their own codepoints (U+AC00, U+B098, U+B2E4,
+// U+B77C, U+B9C8, U+BC14, U+C0AC); the output has no GSUB,
+// GPOS or GDEF table (measured), so nothing in this font
+// composes choseong + jungseong (+ jongseong) jamo into a
+// syllable, decomposes a syllable, substitutes a
+// compatibility jamo, or positions a tone mark -- that
+// shaping/normalisation belongs to the text engine, which
+// was not verified.  Writing the sequence as a glyph name
+// binds nothing either: the decomposed spellings 가
+// (U+1100 U+1161) and 한 (U+1112 U+1161 U+11AB), the
+// compatibility spelling ㄱㅏ (U+3131 U+314F), 각
+// (syllable + jongseong, U+AC00 U+11A8) and the two-
+// syllable names 한글 / 가나 read back as dead post names
+// _1100_1161, _1112_1161_11AB, _3131_314F, _AC00_11A8,
+// _D55C_AE00 and _AC00_B098 (measured).  The parts bind
+// separately instead: 가 declared next to ᄀ, ᅡ and 가,
+// 한 next to ᄒ, ᅡ, ᆫ and 한, and ㄱㅏ next to ㄱ, ㅏ
+// and 가 all coexist dead while the parts bind their own
+// codepoints (measured).  A precomposed syllable and its
+// decomposition are different declarations here; neither
+// is normalised into the other (measured by the
+// coexistence above).
+// The names are the trap.  The romanisations ga / na / da /
+// ra / ma / ba / sa, hangulga / ga-hangul / hangul-ga /
+// syllablega / hangulsyllablega / gahangul /
+// ga-hangul-syllable / hangul-syllable-ga, hangul /
+// syllable / hangeul / hanguljamo / jamo / choseong /
+// jungseong / jongseong / batchim, the jamo names kiyeok /
+// nieun / tikeut / rieul / mieum / pieup / sios / giyeok /
+// giyeog, choseongkiyeok / jungseonga / jongseongkiyeok /
+// hangulkiyeok / hangulletterkiyeok / letterkiyeok /
+// kiyeokhangul / kiyeok-a / a-hangul / hangula, filler and
+// tone-mark names filler / choseongfiller /
+// jungseongfiller / hangulfiller /
+// hangulsingledottonemark / singledottonemark /
+// doubledottonemark / tonemark, won-sign names won / Won /
+// wonsign / won-sign / wonhangul / hangulwon / koreanwon /
+// won-kr / krw / KRW, and uniAC00 / uAC00 / uniB098 /
+// uB098 / uni1100 / uni3131 all compile warning-free as
+// dead glyphs with an empty cmap (measured) -- won
+// included, so the won sign is reachable only as the
+// literal ₩ (U+20A9; the fullwidth ￦ U+FFE6 binds
+// literally too).  Only the literal characters bind,
+// reading back with post names uniAC00 / uniB098 / uniB2E4
+// / uniB77C / uniB9C8 / uniBC14 / uniC0AC (measured) -- so
+// uniAC00 is what the literal 가 becomes, not a name you
+// can declare to get there; declaring glyph("uniAC00")
+// next to the literal 가 stops with TH050 (duplicate
+// declaration), because both want the post name uniAC00
+// (measured), while the dead name ga coexists next to 가
+// warning-free (measured).  Suffixed literal names 가.alt /
+// 가.mark / 사.alt also bind nothing, read back as
+// _AC00.alt / _AC00.mark / _C0AC.alt, and 가.alt coexists
+// next to 가 (measured).  Declaring the same literal
+// twice stops with TH050 (measured).
+// The rest of the script binds the same literal way: all
+// 11172 syllables U+AC00..U+D7A3 declared at once with
+// empty contours bind with uniXXXX post names (measured),
+// as do the jamo U+1100..U+11FF (256, fillers U+115F /
+// U+1160 included), the compatibility jamo U+3131..U+318E
+// (94), Jamo Extended-A U+A960..U+A97C (29), Jamo
+// Extended-B U+D7B0..U+D7C6 and U+D7CB..U+D7FB (72), the
+// halfwidth letters U+FFA0..U+FFBE, U+FFC2..U+FFC7,
+// U+FFCA..U+FFCF, U+FFD2..U+FFD7 and U+FFDA..U+FFDC (52,
+// halfwidth filler U+FFA0 included) and the tone marks
+// U+302E / U+302F (all measured; unassigned codepoints
+// are not included).  A jamo gets no automatic advance
+// from its codepoint: ᄀ / ᅡ / ᆨ / ㄱ / ㅏ declared
+// without metrics() over an 800-wide outline at lsb 150
+// all read back with advance 1100 (measured), so any
+// zero or fullwidth advance has to be written in
+// metrics() explicitly.
+// OS/2 ulUnicodeRange reads back 0x00000001 / 0 / 0 / 0
+// and ulCodePageRange 0 / 0.  Isolated: 가 alone gives
+// 0 / 0 for both (힣, ㄱ, ᄀ, ᅡ, ᆨ, ₩, ￦, a halfwidth
+// letter and Extended-A/B jamo alone give 0 / 0 too),
+// space alone gives range bit 0x1 with codepage 0, and
+// Latin A alone gives 0x1 with codepage 0x20000001 (all
+// measured), so the single range bit here comes from
+// space, not from the Hangul syllables, and no Korean
+// codepage bit is set.
+// Omitting every metrics() block compiles warning-free
+// and reproduces every advance except 사, which drops
+// 1200 -> 1150 because its rsb 250 is not the mirror of
+// its lsb 200 (measured).  사 at advance 4096 still
+// builds with warning TH202, at advance 700 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on 가 / 나 / 라 / 마 / 바 / 사 and
+// can replace Contour[0].Extremes.Bottom on all six -- 나
+// included, whose right stem reaches y = 0 although its
+// left part stops at 300, and 바 included, whose side
+// stems end at y = 0 although its middle stem descends
+// to -500 -- but is TH004 on 다, whose hanging bottom is
+// y = 350 (measured).  CapHeight is accepted only on 가,
+// whose top y = 1750 is the font head.yMax, and can
+// replace Contour[0].Extremes.Top there; the rest (all
+// with tops at 1600) are TH004, and OS/2 sCapHeight
+// stays 0 either way (measured).  XHeight is TH004 on
+// all seven, and Descender is TH004 on all seven too,
+// including 바 at y = -500 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on 나 / 바 / 사 (and
+// can replace their Contour[0].Extremes.Bottom); 가 / 다
+// are TH068 and 라 / 마 are TH004 (measured), 마 included
+// although its teeth sit on a base bar under a separate
+// top bar.  VerticalPair.Leftmost is accepted on all
+// seven and can replace Contour[0].Extremes.Left on all
+// seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are
+// treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uniAC00', 'uniB098', 'uniB2E4', 'uniB77C',
+// 'uniB9C8', 'uniBC14', 'uniC0AC', 'space'], cmap
+// Format 4 and 12 both bind U+0020, U+AC00, U+B098,
+// U+B2E4, U+B77C, U+B9C8, U+BC14 and U+C0AC (8 entries),
+// bboxes 가 (200, 0, 1000, 1750), 나 (200, 0, 1000, 1600),
+// 다 (200, 350, 1000, 1600), 라 (200, 0, 1000, 1600),
+// 마 (200, 0, 1000, 1600), 바 (200, -500, 1000, 1600),
+// 사 (200, 0, 950, 1600), instruction lengths 26 / 26 /
+// 14 / 14 / 26 / 14 / 14 bytes in glyph order, hmtx
+// (1200, 200) for all seven syllables and space (512, 0),
+// head bbox (100, -500, 1000, 1750) -- xMin from .notdef,
+// yMin from 바, xMax from the 1000-wide syllables, yMax
+// from 가 -- hhea ascent/descent 1750/-500 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1750/-500, usWinAscent/usWinDescent 1750/500, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1608 bytes).
+// Shaping in a real text engine (jamo composition and
+// decomposition, NFC/NFD normalisation, compatibility
+// jamo handling, filler insertion, tone-mark placement,
+// fallback) and rendering in a rasterizer (including
+// vertical writing) were not verified.
+metrics("가") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("나") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("다") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("라") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("마") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("바") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("사") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 250.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("가") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("나") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("다") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("라") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("마") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("바") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("사") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

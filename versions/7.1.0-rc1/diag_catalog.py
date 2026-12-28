@@ -295,8 +295,13 @@ def _glyph_at_position(source: str, line: int | None,
     return name
 
 
+# compiler151: run-based forms (same tokens/match ends as the
+# old lazy/char forms; exhaustive + random equivalence in
+# test_compiler151_handoff_b.py).  Star-dense blocks are
+# somewhat slower; measurements in reports/compiler151.md.
 _TOKEN_RE = re.compile(
-    r"//[^\n]*|/\*.*?\*/|\"(?:[^\"\\]|\\.)*\"", re.DOTALL)
+    r"//[^\n]*|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
+    r"|\"[^\"\\]*(?:\\.[^\"\\]*)*\"", re.DOTALL)
 # Partitions a prefix into code runs and whole comment/string
 # tokens exactly as the blanking scan in
 # _inside_named_block_blanked does: a code run stops at the
@@ -320,9 +325,9 @@ _TOKEN_RE = re.compile(
 # character by character.  Star-dense block comments are
 # somewhat slower than the old form; that trade-off and the
 # measurements are recorded in reports/compiler150-b.md.
-# The other token regexes (_TOKEN_RE, _PARTITION_RE,
-# _BRACE_SCAN_RE) keep the old forms: rewriting them would
-# widen the equivalence surface beyond this change.
+# compiler151 applied the same run-based forms to _TOKEN_RE,
+# _PARTITION_RE and _BRACE_SCAN_RE after exhaustive
+# equivalence checks (test_compiler151_handoff_b.py).
 _CONSUME_RE = re.compile(
     r"(?:[^/\"]+|//[^\n]*\n|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
     r"|\"[^\"\\]*(?:\\.[^\"\\]*)*\"|/(?![/*]))*", re.DOTALL)
@@ -330,8 +335,12 @@ _WS_RUN_RE = re.compile(r"\s+")
 _BOUNDARY_RE = re.compile(r"\b")
 _WHEN_HEAD_RE = re.compile(r"\bwhen\s*\(")
 _BRACE_SCAN_RE = re.compile(
-    r"//[^\n]*|/\*.*?(?:\*/|$)|\"(?:[^\"\\]|\\.)*(?:\"|$)|[{}]",
-    re.DOTALL)
+    r"//[^\n]*"
+    r"|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
+    r"|/\*[^*]*(?:\*+[^/*][^*]*)*\**"
+    r"(?:(?=\n\Z)|(?<=[^\n])\Z)"
+    r"|\"[^\"\\]*(?:\\.[^\"\\]*)*(?:\"|\Z)"
+    r"|[{}]", re.DOTALL)
 _HEAD_WORD_RE = re.compile(r"^\\b([A-Za-z_][A-Za-z0-9_]*)\\s\*\\\($")
 
 
@@ -623,8 +632,9 @@ _STRING_SCAN_RE = re.compile(
 # token loop of _block_segments, which cost several ms per
 # TH001 display on a large block-commented source).
 _PARTITION_RE = re.compile(
-    r"(?:[^/\"]+|//[^\n]*\n|/\*.*?\*/"
-    r"|\"(?:[^\"\\\n]|\\[^\n])*\\?(?:\"|\n)"
+    r"(?:[^/\"]+|//[^\n]*\n"
+    r"|/\*[^*]*\*+(?:[^/*][^*]*\*+)*/"
+    r"|\"[^\"\\\n]*(?:\\[^\n][^\"\\\n]*)*\\?(?:\"|\n)"
     r"|/(?![/*]))*", re.DOTALL)
 # splitlines() also breaks on these; the partition scan and
 # the line offsets below assume "\n" is the only boundary, so
@@ -1784,6 +1794,46 @@ def contextual_hint(code: str, line_text: str = "",
                        "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Ogham / Coptic letter selectors (compiler151
+        # real-use: Modify Noto Sans Ogham beith/luis/fearn/
+        # sail, Modify Noto Sans Coptic small alfa/vida).
+        # All fell through to the raw_pt generic hint; an
+        # ogham letter is strokes on a stem line and a
+        # Coptic letter is plain contours.  Generic part
+        # names (Notch/Feather, Gamma) are gated on a glyph
+        # of that script on the same line, like Staff above.
+        m = re.search(r"\b(Beith|Luis|Fearn|Sail|Nion"
+                      r"|Ogham|Notch|Feather)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) not in ("Notch", "Feather")
+                or any("\u1680" <= c <= "\u169f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("オガム文字は主幹も刻み（ストローク）も"
+                   "輪郭の集まりです（文字ごとに刻みの数が"
+                   "変わります）。Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。主幹の"
+                   "太さなら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Alfa|Vida|Dalda|Shai|Coptic"
+                      r"|Gamma)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) != "Gamma"
+                or any("\u2c80" <= c <= "\u2cff"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("コプト文字は文字名では選べず、字形は"
+                   "輪郭の集まりです（文字ごとに複数輪郭の"
+                   "ことがあります）。Contour[i].Extremes."
+                   "Left / .Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。ステムの"
+                   "太さなら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1869,7 +1919,10 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|input|activation"
                           r"|left|right|children|child|leaf"
                           r"|code|codes|depth|frequency|freq"
-                          r"|symbol)"
+                          r"|symbol"
+                          r"|crc|checksum|polynomial|digest"
+                          r"|register|remainder|table|byte"
+                          r"|octet|poly|init|seed)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -1999,6 +2052,30 @@ def contextual_hint(code: str, line_text: str = "",
                             "親を辿って数えた変数、符号は"
                             "その経路の左右を 0/1 で tape の"
                             "区画へ置いてください。")
+                # CRC register fields from a checksum scan
+                # (compiler151): data.crc/.checksum/.poly/
+                # .table etc. were all bare TH059.  There is
+                # no CRC/record type; the remainder register
+                # is an int variable, the polynomial and
+                # initial value are int constants, a lookup
+                # table is a tape region, and a byte is an
+                # int code element.
+                if meth in ("crc", "checksum", "polynomial",
+                            "digest", "register",
+                            "remainder", "table", "byte",
+                            "octet", "poly", "init",
+                            "seed"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（CRC・レジスタ型は"
+                            "無く、要素はスカラだけです）。"
+                            "剰余レジスタは int 変数そのもの"
+                            "（例: var crc: int = 65535;）、"
+                            "生成多項式・初期値は int 定数"
+                            "（例: 4129 / 65535）、入力"
+                            "バイトは要素の int コード"
+                            f"（{name}[i]）、参照表は別の "
+                            "tape の区画へ while ループで"
+                            "生成してください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2597,6 +2674,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "parent; として weight[node] が頻度、"
                     "parent[node] が親。最小2つの選択は"
                     "走査ループで書きます）。")
+        # CRC / checksum declarations from a CRC-16 scan
+        # (compiler151): crc16 c; / checksum c; /
+        # polynomial p; / register r; / digest d; /
+        # octet b; were bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(crc16|crc32|crc"
+                      r"|checksum|polynomial|digest"
+                      r"|register|octet)"
+                      r"(?:\s*<|\s+[A-Za-z_]\w*)", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "CRC・チェックサム型自体が無く、剰余"
+                    "レジスタは int 変数、生成多項式と"
+                    "初期値は int 定数、入力バイト列は "
+                    "tape の要素で持ちます（例: "
+                    "tape<int, 9> data; var crc: int = "
+                    "65535; として crc = crc ^ "
+                    "(data[i] << 8); の後、8回 "
+                    "crc = ((crc << 1) ^ 4129) & 65535; "
+                    "等と回します）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3523,6 +3619,46 @@ def contextual_hint(code: str, line_text: str = "",
                     "符号長は葉から根まで親を辿って数えた"
                     "段数です（走査ループで数えて"
                     "ください）。")
+        # CRC / bitwise builtins assumed while writing a
+        # CRC-16 loop (compiler151): all bare TH057.
+        # Bitwise work is operators, and the checksum is
+        # an explicit byte/bit double loop over a tape.
+        if word in ("crc16", "crc32", "crc", "checksum",
+                    "digest", "hash"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "CRC は while ループで書いてください"
+                    "（剰余レジスタは int 変数、入力"
+                    "バイトは tape の要素。例: "
+                    "crc = crc ^ (data[i] << 8); の後、"
+                    "最上位ビットを見て 8回 "
+                    "crc = ((crc << 1) ^ 4129) & 65535; "
+                    "等と回します）。")
+        if word in ("xor", "shift_left", "shift_right",
+                    "shl", "shr"):
+            op = {"xor": "^", "shift_left": "<<",
+                  "shl": "<<", "shift_right": ">>",
+                  "shr": ">>"}[word]
+            return (f"組み込み関数 `{word}` はありません。"
+                    f"ビット演算は演算子 `{op}` で書いて"
+                    "ください（例: crc ^ (data[i] << 8) / "
+                    "(crc << 1) & 65535。右シフトは算術"
+                    "シフトなので、符号なしのつもりなら "
+                    "& 65535 等でマスクしてください）。")
+        if word in ("rotate_left", "rotate_right",
+                    "rotl", "rotr"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "ローテートはシフトとマスクの組合せで"
+                    "書いてください（16ビット左回転なら "
+                    "((x << n) | (x >> (16 - n))) & 65535。"
+                    "右シフトは算術シフトなので、先に "
+                    "x & 65535 としておきます）。")
+        if word in ("polynomial", "crc_table",
+                    "make_table"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "生成多項式は int 定数そのもの"
+                    "（例: 4129）、参照表は tape の区画へ "
+                    "while ループで生成して要素を引いて"
+                    "ください。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3616,6 +3752,14 @@ def contextual_hint(code: str, line_text: str = "",
                     "tape の要素で持ちます（例: "
                     "tape<int, 11> weight; として "
                     "weight[node] が頻度）。")
+        if w in ("crc16", "crc32", "crc", "checksum",
+                 "polynomial", "digest", "register",
+                 "octet"):
+            return (f"`{w}` 型はありません。剰余レジスタは "
+                    "int 変数、生成多項式と初期値は int "
+                    "定数、入力バイトは tape の要素の int "
+                    "コードで持ちます（例: var crc: int = "
+                    "65535;）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -4252,7 +4396,27 @@ def contextual_hint(code: str, line_text: str = "",
                      "azu": ("Ⰰ", "uni2C00"),
                      "buky": ("Ⰱ", "uni2C01"),
                      "vede": ("Ⰲ", "uni2C02"),
-                     "glagolitic-azu": ("Ⰰ", "uni2C00")}
+                     "glagolitic-azu": ("Ⰰ", "uni2C00"),
+                     # Ogham / Coptic letter guesses
+                     # (compiler151).  uni1681 etc. resolve
+                     # as post names in Noto Sans Ogham,
+                     # uni2C80/uni2C81 etc. in Noto Sans
+                     # Coptic.
+                     "beith": ("ᚁ", "uni1681"),
+                     "luis": ("ᚂ", "uni1682"),
+                     "fearn": ("ᚃ", "uni1683"),
+                     "sail": ("ᚄ", "uni1684"),
+                     "nion": ("ᚅ", "uni1685"),
+                     "ogham-beith": ("ᚁ", "uni1681"),
+                     "alfa": ("Ⲁ", "uni2C80"),
+                     "small-alfa": ("ⲁ", "uni2C81"),
+                     "coptic-alfa": ("Ⲁ", "uni2C80"),
+                     "coptic-small-alfa": ("ⲁ", "uni2C81"),
+                     "vida": ("Ⲃ", "uni2C82"),
+                     "small-vida": ("ⲃ", "uni2C83"),
+                     "coptic-vida": ("Ⲃ", "uni2C82"),
+                     "dalda": ("Ⲇ", "uni2C86"),
+                     "small-dalda": ("ⲇ", "uni2C87")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

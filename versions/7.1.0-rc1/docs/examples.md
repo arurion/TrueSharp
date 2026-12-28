@@ -72,6 +72,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-devanagari.json`](../examples/outline-devanagari.json) | 輪郭 JSON | `devanagari-letters.tsharp` の実演輪郭（デーヴァナーガリー7種／`space`） |
 | [`../examples/thai-letters.tsharp`](../examples/thai-letters.tsharp) | Standalone ソース | タイ文字の字面バインド（上下記号・声調記号の配置は GPOS なしでは行われず、結合記号に送り幅0は自動で付かない） |
 | [`../examples/outline-thai.json`](../examples/outline-thai.json) | 輪郭 JSON | `thai-letters.tsharp` の実演輪郭（タイ7種／`space`） |
+| [`../examples/hangul-syllables.tsharp`](../examples/hangul-syllables.tsharp) | Standalone ソース | ハングル音節の字面バインド（字母合成・分解は行われず、全角送り幅も強制されない） |
+| [`../examples/outline-hangul.json`](../examples/outline-hangul.json) | 輪郭 JSON | `hangul-syllables.tsharp` の実演輪郭（ハングル7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -1948,6 +1950,164 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 前置母音の配置・サラ・アムの分解・タントゥカートの
 無音化・子音結合の形成・ZWSP での語境界・
 フォールバックと、ラスタライザでの描画は未検証です。
+
+## hangul-syllables.tsharp と outline-hangul.json
+
+```sh
+python3 truesharp.py examples/hangul-syllables.tsharp \
+  --outline-json examples/outline-hangul.json \
+  -o hangul-syllables.ttf
+```
+
+ハングル音節 `가`／`나`／`다`／`라`／`마`／`바`／`사`
+（字面名）の例です。輪郭は字母（ジャモ）部品から合成した
+ものではなく実演用多角形です。`가` はカウンター付きの
+胴が2本の脚で立ち上端1750、`나` は細いカウンターと
+ベースラインまで届く右縦棒（左部は y = 300 止まり）で
+上端1600、`다` は下端350で吊り下がり、`라` は上バー・
+右縦棒・下バー、`마` は基部バーの上の歯（y = 0〜720）と
+分離した上バー（y = 1380〜1600）、`바` は3本の縦棒で
+中央だけ y = −500 まで下り両側は y = 0 で終わり、`사` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`사` は幅750に対し lsb／rsb 200／250 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+1200 はハングルで通常使う全角送り幅（＝UPEM 2048）では
+ありませんが、その慣習は強制されません。`사` を送り幅
+2048・rsb 1098 にすると警告なしで生成され、送り幅だけ
+2048 にして rsb 250 を残すと `TH202` で生成されます
+（実測）。
+
+- **字母合成・分解は行われません。** 7音節はそれぞれ
+  U+AC00／U+B098／U+B2E4／U+B77C／U+B9C8／U+BC14／
+  U+C0AC へバインドされるだけで、出力に GSUB／GPOS／
+  GDEF テーブルはないため（実測）、初声＋中声（＋終声）
+  字母の音節への合成・音節の分解・互換字母の置換・
+  声調記号の配置はこのフォントでは行われません。
+  文字列をそのままグリフ名に書いても入らず、分解形
+  `가`（U+1100 U+1161）／`한`
+  （U+1112 U+1161 U+11AB）、互換字母の綴り `ㄱㅏ`
+  （U+3131 U+314F）、音節＋終声の `각`
+  （U+AC00 U+11A8）、2音節の `한글`／`가나` は post 名
+  `_1100_1161`／`_1112_1161_11AB`／`_3131_314F`／
+  `_AC00_11A8`／`_D55C_AE00`／`_AC00_B098` の死に
+  グリフです（実測）。部品は別々に入ります。`가` を
+  `ᄀ` と `ᅡ` と `가`、`한` を `ᄒ` と `ᅡ` と `ᆫ` と
+  `한`、`ㄱㅏ` を `ㄱ` と `ㅏ` と `가` の隣に宣言すると
+  文字列名は死んだまま共存し、部品がそれぞれの
+  コードポイントへ入ります（実測）。合成済み音節と
+  その分解形は別宣言であり、どちらも他方へ正規化
+  されません（上記共存で実測）。
+- **入る転写名がありません。** ローマ字表記 `ga`／`na`／
+  `da`／`ra`／`ma`／`ba`／`sa`、`hangulga`／
+  `ga-hangul`／`hangul-ga`／`syllablega`／
+  `hangulsyllablega`／`gahangul`／
+  `ga-hangul-syllable`／`hangul-syllable-ga`、`hangul`／
+  `syllable`／`hangeul`／`hanguljamo`／`jamo`／
+  `choseong`／`jungseong`／`jongseong`／`batchim`、
+  字母名 `kiyeok`／`nieun`／`tikeut`／`rieul`／
+  `mieum`／`pieup`／`sios`／`giyeok`／`giyeog`、
+  `choseongkiyeok`／`jungseonga`／`jongseongkiyeok`／
+  `hangulkiyeok`／`hangulletterkiyeok`／
+  `letterkiyeok`／`kiyeokhangul`／`kiyeok-a`／
+  `a-hangul`／`hangula`、フィラー・声調記号名
+  `filler`／`choseongfiller`／`jungseongfiller`／
+  `hangulfiller`／`hangulsingledottonemark`／
+  `singledottonemark`／`doubledottonemark`／
+  `tonemark`、ウォン記号名 `won`／`Won`／`wonsign`／
+  `won-sign`／`wonhangul`／`hangulwon`／`koreanwon`／
+  `won-kr`／`krw`／`KRW`、`uniAC00`／`uAC00`／
+  `uniB098`／`uB098`／`uni1100`／`uni3131` は全て cmap
+  に入らない死にグリフです（実測）。`won` も入らない
+  ので、ウォン記号は字面 `₩`（U+20A9）でしか届き
+  ません（全角 `￦` U+FFE6 も字面で入ります）。入る
+  のは字面だけで、post 名は `uniAC00`／`uniB098`／
+  `uniB2E4`／`uniB77C`／`uniB9C8`／`uniBC14`／
+  `uniC0AC` になります（読み戻し実測）。つまり
+  `uniAC00` は字面 `가` の行き先であって宣言して届く
+  名前ではなく、`glyph("uniAC00")` と字面 `가` の
+  両宣言は post 名の衝突で `TH050` です（実測）。
+  死に名前 `ga` は字面 `가` の隣に警告なしで共存
+  します（実測）。接尾辞付き字面 `가.alt`／`가.mark`／
+  `사.alt` も入らず post 名は `_AC00.alt`／
+  `_AC00.mark`／`_C0AC.alt` で、`가.alt` は `가` と
+  共存します（実測）。同じ字面の二重宣言は `TH050`
+  です（実測）。
+- ブロックの残りも字面で入ります。音節
+  U+AC00〜U+D7A3 の全11172件を空輪郭で一括宣言しても
+  全て `uniXXXX` の post 名で入り、字母
+  U+1100〜U+11FF の256件（フィラー U+115F／U+1160
+  含む）、互換字母 U+3131〜U+318E の94件、字母拡張A
+  U+A960〜U+A97C の29件、字母拡張B U+D7B0〜U+D7C6 と
+  U+D7CB〜U+D7FB の72件、半角字母 U+FFA0〜U+FFBE・
+  U+FFC2〜U+FFC7・U+FFCA〜U+FFCF・U+FFD2〜U+FFD7・
+  U+FFDA〜U+FFDC の52件（半角フィラー U+FFA0 含む）、
+  声調記号 U+302E／U+302F も全て入ります（実測。
+  未割り当てのコードポイントは含めていません）。
+  字母に送り幅はコードポイントから自動では付き
+  ません。`ᄀ`／`ᅡ`／`ᆨ`／`ㄱ`／`ㅏ` を `metrics`
+  なしで幅800・lsb 150 の輪郭で宣言すると全て
+  送り幅1100です（実測）ので、送り幅0も全角も
+  `metrics` に明示してください。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `가`
+  単独でどちらも0（`힣`・`ㄱ`・`ᄀ`・`ᅡ`・`ᆨ`・`₩`・
+  `￦`・半角字母・拡張A／B字母単独でも0／0）、
+  `space` 単独で範囲ビット 0x1 とコードページ0、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001
+  です（実測）。範囲ビットは `space` 由来で、韓国語の
+  コードページビットは立ちません。
+- **`metrics` 省略は非対称な `사` だけずれます。** 全て
+  省略しても警告なしで生成され、他の送り幅は再現され
+  ますが、`사` は rsb 250 が lsb 200 の鏡像でないため
+  1200から1150へ落ちます（実測）。`사` の送り幅4096は
+  `TH202`、700は `TH201`＋`TH202` でどちらも生成され
+  ます（実測）。
+- アンカーは文字体系でなく形に合わせます。`Baseline`
+  は `가`／`나`／`라`／`마`／`바`／`사` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 300 止まりの `나` でも右縦棒が y = 0 に
+  届くため可、中央が −500 まで下りる `바` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `다` では `TH004` です（実測）。`CapHeight` は上端
+  1750が `head.yMax` になる `가` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端が1600の
+  他は `TH004`、それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −500（`head.yMin`）の `바` を含む
+  7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `나`／`바`／`사` で受け付け
+  られ（`Contour[0].Extremes.Bottom` の代替可）、
+  `가`／`다` は `TH068`、`라`／`마` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離している
+  `마` でも `TH004` です。`VerticalPair.Leftmost` は
+  7種全てで受け付けられ、7種全てで
+  `Contour[0].Extremes.Left` の代替になります（実測）。
+  例では扱いを揃えるため全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uniAC00', 'uniB098', 'uniB2E4', 'uniB77C', 'uniB9C8', 'uniBC14', 'uniC0AC', 'space']`、
+cmap は Format 4／12 とも U+0020／U+AC00／U+B098／
+U+B2E4／U+B77C／U+B9C8／U+BC14／U+C0AC の8件、外接
+矩形は `가` (200, 0, 1000, 1750)、`나` (200, 0, 1000,
+1600)、`다` (200, 350, 1000, 1600)、`라` (200, 0, 1000,
+1600)、`마` (200, 0, 1000, 1600)、`바` (200, −500,
+1000, 1600)、`사` (200, 0, 950, 1600)、命令長は
+グリフ順に26／26／14／14／26／14／14バイト、`hmtx`
+は7音節とも (1200, 200)、`space` (512, 0) です。
+`head` 矩形は (100, −500, 1000, 1750)（xMin は
+`.notdef`、yMin は `바`、xMax は幅1000の音節、yMax は
+`가` 由来）、`hhea` の ascent／descent 1750／−500、
+`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1750／−500、
+`usWinAscent`／`usWinDescent` 1750／500で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1608バイト）です。
+実シェーパでの字母合成・分解・NFC／NFD 正規化・
+互換字母の扱い・フィラー挿入・声調記号の配置・
+フォールバックと、ラスタライザでの描画（縦書き
+含む）は未検証です。
 
 ## truesharp.toml.example
 
