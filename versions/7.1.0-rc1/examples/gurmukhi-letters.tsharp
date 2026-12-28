@@ -1,0 +1,278 @@
+// Gurmukhi letters: ਅ / ਆ / ਕ / ਰ / ਿ / ੍ / ੱ (literal a /
+// aa / ka / ra / vowel sign i / virama / addak glyph names)
+// plus space.
+//   python3 truesharp.py examples/gurmukhi-letters.tsharp \
+//     --outline-json examples/outline-gurmukhi.json \
+//     -o gurmukhi-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Gurmukhi forms.  ਅ is a countered body on two legs reaching
+// y = 1740, ਆ a narrow counter with a right stem to the
+// baseline (its left part stops at y = 280) and top y = 1580,
+// ਕ a hanging body whose bottom is y = 380, ਰ a top bar, right
+// stem and bottom bar, ਿ teeth on a base bar (y = 0..680) with
+// a separate top bar (y = 1280..1580), ੍ three stems with the
+// middle stem descending to y = -400 while the side stems end
+// at y = 0, and ੱ a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (ੱ is deliberately
+// asymmetric: lsb/rsb 200/230 over a 770-wide bbox, the other
+// six lsb/rsb 200/200 over 800), space 512.  The vowel sign ਿ,
+// virama ੍ and addak ੱ get the same 1200 advance as the
+// letters here: no zero or reduced advance is attached from
+// the codepoint (measured below), so a real font must write
+// the advance it wants in metrics() explicitly.
+// Conjuncts, pairin (subjoined) forms, pre-base vowel-sign
+// (sihari) reordering, addak gemination, tippi/bindi
+// placement and nukta sequences are not made here.  The seven
+// glyphs bind only their own codepoints (U+0A05 / U+0A06 /
+// U+0A15 / U+0A30 / U+0A3F / U+0A4D / U+0A71); the output has
+// no GSUB, GPOS or GDEF table (measured), so declaring ਕ and
+// ੍ does not make the conjunct ਕ੍ਕ or the pairin forms ਕ੍ਰ /
+// ਕ੍ਹ, the pre-base vowel sign in ਕਿ is not reordered or
+// placed, the addak in ਪੱਕਾ does not geminate, tippi/bindi
+// in ਕੰ / ਕਂ are not placed, and nukta sequences such as ਖ਼ /
+// ਲ਼ / ਗ਼ are not composed into one glyph -- shaping belongs
+// to the text engine, which was not verified.  The other
+// forms bind separately instead: ਅ, ਆ, ਇ (i, U+0A07), ਏ (ee,
+// U+0A0F), ਓ (oo, U+0A13), ਕ, ਖ (kha, U+0A16), ਗ (ga,
+// U+0A17), ਡ (dda, U+0A21), ਢ (ddha, U+0A22), ਤ (ta,
+// U+0A24), ਪ (pa, U+0A2A), ਮ (ma, U+0A2E), ਯ (ya, U+0A2F),
+// ਰ, ਲ (la, U+0A32), ਲ਼ (lla, U+0A33), ਸ (sa, U+0A38), ਹ (ha,
+// U+0A39), ਼ (nukta, U+0A3C), ਾ (vowel sign aa, U+0A3E), ਿ,
+// ੀ (vowel sign ii, U+0A40), ੁ (vowel sign u, U+0A41), ੇ
+// (vowel sign ee, U+0A47), ੈ (vowel sign ai, U+0A48), ੋ
+// (vowel sign oo, U+0A4B), ੌ (vowel sign au, U+0A4C), ੍, ੑ
+// (udaat, U+0A51), ਖ਼ (khha, U+0A59), ਜ਼ (za, U+0A5B), ੜ
+// (rra, U+0A5C), ਫ਼ (fa, U+0A5E), ੦ (digit zero, U+0A66), ੧
+// (digit one, U+0A67), ੯ (digit nine, U+0A6F), ੰ (tippi,
+// U+0A70), ੱ, ੲ (iri, U+0A72), ੳ (ura, U+0A73), ੴ (ek
+// onkar, U+0A74), ੵ (yakash, U+0A75), ੶ (abbreviation sign,
+// U+0A76), ਁ (adak bindi, U+0A01), ਂ (bindi, U+0A02) and ਃ
+// (visarga, U+0A03) declared together bind their own
+// codepoints respectively (measured).  Writing a sequence as
+// a glyph name binds nothing either: ਕ੍ਕ / ਕ੍ਰ / ਕ੍ਹ / ਕਿ /
+// ਕਾ / ਪੱਕਾ / ਖ਼ / ਲ਼ / ਕ੍ + ZWJ (U+0A15 U+0A4D U+200D) /
+// ਕ੍ + ZWNJ + ਕ / ਕ + combining acute (U+0A15 U+0301) / ਤ੍ +
+// ZWJ / ਕੁ / ਅਆ / ਕੰ / ਕਂ / ਗ਼ read back as dead post names
+// _0A15_0A4D_0A15 / _0A15_0A4D_0A30 / _0A15_0A4D_0A39 /
+// _0A15_0A3F / _0A15_0A3E / _0A2A_0A71_0A15_0A3E /
+// _0A16_0A3C / _0A32_0A3C / _0A15_0A4D_200D /
+// _0A15_0A4D_200C_0A15 / _0A15_0301 / _0A24_0A4D_200D /
+// _0A15_0A41 / _0A05_0A06 / _0A15_0A70 / _0A15_0A02 /
+// _0A17_0A3C (measured).  The parts bind separately instead:
+// ਕ੍ਕ next to ਕ and ੍, and ਕਿ next to ਕ and ਿ, coexist dead
+// while the parts bind their own codepoints (measured).  The
+// nukta sequences are separate too: ਖ਼ next to ਖ, ਼ and ਖ਼,
+// and ਲ਼ next to ਲ, ਼ and ਲ਼, coexist with only U+0A16 +
+// U+0A3C + U+0A59 and U+0A32 + U+0A3C + U+0A33 in the cmap
+// (measured).  The addak sequence is separate too: ਪੱਕਾ next
+// to ਪ, ੱ and ਕ coexists with only U+0A2A + U+0A71 + U+0A15
+// in the cmap (measured).
+// The names are the trap, in two directions.  The letter and
+// script names gurmukhia / gurmukhika / gurmukhira /
+// gurmukhii / gurmukhivirama / gurmukhinukta / ka-gurmukhi /
+// gurmukhi-ka / kagurmukhi / gurmukhi / gurmukhiletterka /
+// letterka / gurmukhisignvirama / signvirama / virama /
+// halant / nukta / tippi / addak / bindi / adakbindi /
+// visarga / udaat / yakash / ekonkar / ikoankar / iri / ura /
+// sihari / pairin / abbreviation / punjabi / punjabika, the
+// bare transliterations aa / ii / uu / ee / ai / oo / au /
+// ka / kha / ga / gha / nga / ca / cha / ja / jha / nya /
+// tta / ttha / dda / ddha / nna / ta / tha / da / dha / na /
+// pa / pha / ba / bha / ma / ya / ra / la / lla / va / sha /
+// sa / ha / khha / ghha / za / rra / fa, the vowel-sign names
+// vowelsignaa / vowelsigni / vowelsignii / vowelsignu /
+// vowelsignuu / vowelsignee / vowelsignai / vowelsignoo /
+// vowelsignau / matra / aakar, and the digit, currency and
+// uni names gurmukhidigitzero / digitzero / gurmukhizero /
+// rupee / rupees / gurmukhirupee / paisa / cents / dollars /
+// apostrophe / uni0A05 / u0a05 / uni0A15 / uni0A3F / uni0A4D
+// / uni0A71 / uni0A66 / uni0A74 all compile warning-free as
+// dead glyphs with an empty cmap (measured).
+// The transliteration exceptions are the single letters e /
+// o, which bind elsewhere instead of dying: e binds U+0065
+// and o U+006F.  Likewise a / i / u bind U+0061 / U+0069 /
+// U+0075 (measured), and A / E / I / O / U bind U+0041 /
+// U+0045 / U+0049 / U+004F / U+0055 (measured) -- none of
+// them to a Gurmukhi letter; a next to ਅ, A next to ਅ and i
+// next to ਿ coexist with U+0061 + U+0A05, U+0041 + U+0A05 and
+// U+0069 + U+0A3F in the cmap (measured).  The digit names
+// zero..nine likewise bind U+0030..U+0039, and period /
+// comma / hyphen / asterisk / bar / slash / bracketleft /
+// bracketright / parenleft / parenright / backslash /
+// ellipsis / colon / question / exclam / quotedbl /
+// quotesingle / semicolon bind U+002E / U+002C / U+002D /
+// U+002A / U+007C / U+002F / U+005B / U+005D / U+0028 /
+// U+0029 / U+005C / U+2026 / U+003A / U+003F / U+0021 /
+// U+0022 / U+0027 / U+003B (measured); period next to ਕ and
+// zero next to ੦ coexist with U+002E + U+0A15 and U+0030 +
+// U+0A66 in the cmap (measured).  Currency names bind
+// elsewhere instead of dying: dollar binds U+0024, cent
+// U+00A2, sterling U+00A3, Euro U+20AC and yen U+00A5
+// (measured), dollar and cent both coexisting next to the
+// literal ਕ with U+0024 + U+0A15 and U+00A2 + U+0A15 in the
+// cmap (measured).  Only the literal letters bind the
+// Gurmukhi codepoints, reading back with post names uni0A05
+// / uni0A06 / uni0A15 / uni0A30 / uni0A3F / uni0A4D / uni0A71
+// (measured) -- so uni0A05 is what the literal ਅ becomes, not
+// a name you can declare to get there; declaring
+// glyph("uni0A05") next to the literal ਅ stops with TH050
+// (duplicate declaration), because both want the post name
+// uni0A05 (measured), while the dead names gurmukhika / ka
+// coexist next to ਕ warning-free (measured).  Suffixed
+// literals ਅ.alt / ਅ.half / ਕ.half / ਕ.alt / ਕ.init / ਿ.alt /
+// ੍.alt / ੱ.alt also bind nothing, reading back as
+// _0A05.alt / _0A05.half / _0A15.half / _0A15.alt /
+// _0A15.init / _0A3F.alt / _0A4D.alt / _0A71.alt (measured),
+// and ਕ.half coexists next to ਕ (measured).  Declaring the
+// same literal twice is TH050 (measured).
+// The rest of the block binds literally too: all 128
+// codepoints of the Gurmukhi block U+0A00..U+0A7F bind with
+// uniXXXX post names (measured in two runs, U+0A00..U+0A3F
+// and U+0A40..U+0A7F; the unassigned gaps bind as literals
+// too).  No advance is attached automatically from the
+// codepoint: ਅ, ਕ, ਿ, ੍, ੱ, ੦ and ੴ declared without
+// metrics() over an 800-wide outline with lsb 150 all get
+// advance 1100 (measured) -- the vowel sign, virama and
+// addak get no zero advance either, so a different advance
+// for them has to be written in metrics() explicitly.
+// U+200B (ZWSP) binds when declared as the literal
+// character, as do U+200C / U+200D, while zwsp / zwnj / zwj
+// bind nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and
+// ulCodePageRange is 0/0.  Split measurements: ਅ alone gives
+// 0 for both (ਕ, ਿ, ੍, ੱ, ੦ and ੴ alone likewise 0/0),
+// space alone gives range bit 0x1 and codepage 0, and Latin
+// A / a alone give 0x1 and codepage 0x20000001 (measured).
+// The range bit comes from space; no Gurmukhi codepage bit
+// is set.
+// Omitting metrics() shifts only the asymmetric ੱ: with all
+// metrics omitted the font still builds warning-free and the
+// other advances are reproduced, but ੱ drops from 1200 to
+// 1170 because its rsb 230 is not the mirror of its lsb 200
+// (measured).  Advance 4096 for ੱ builds with warning TH202,
+// and 700 with TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.  Baseline is
+// accepted on ਅ / ਆ / ਰ / ਿ / ੍ / ੱ (and can replace their
+// Contour[0].Extremes.Bottom; ਆ qualifies although its left
+// part stops at y = 280 because the right stem reaches y =
+// 0, and ੍ although its middle stem descends to -400 because
+// the side stems end at y = 0), but is TH004 on the hanging
+// ਕ (bottom 380) (measured).  CapHeight is accepted only on
+// ਅ, whose top 1740 is head.yMax (and can replace its
+// Contour[0].Extremes.Top); the others at top 1580 are TH004,
+// and OS/2 sCapHeight stays 0 either way (measured).  XHeight
+// is TH004 on all seven, and Descender is TH004 on all seven
+// too, including ੍ at y = -400 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ੍ / ੱ (and can replace
+// their Contour[0].Extremes.Bottom); ਅ / ਆ / ਕ are TH068 and
+// ਰ / ਿ are TH004 (measured).  VerticalPair.Leftmost is
+// accepted on all seven and can replace
+// Contour[0].Extremes.Left on all seven (measured).  This
+// example anchors every contour with Extremes Left / Bottom
+// / Top so all seven are treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni0A05', 'uni0A06', 'uni0A15', 'uni0A30',
+// 'uni0A3F', 'uni0A4D', 'uni0A71', 'space'], cmap Format 4
+// and 12 both bind U+0020 and the seven Gurmukhi codepoints
+// (8 entries), bboxes ਅ (200, 0, 1000, 1740), ਆ (200, 0,
+// 1000, 1580), ਕ (200, 380, 1000, 1580), ਰ (200, 0, 1000,
+// 1580), ਿ (200, 0, 1000, 1580), ੍ (200, -400, 1000, 1580),
+// ੱ (200, 0, 970, 1580), instruction lengths 26 / 26 / 14 /
+// 14 / 26 / 14 / 14 bytes in glyph order, hmtx (1200, 200)
+// for all seven glyphs and space (512, 0), head bbox (100,
+// -400, 1000, 1740) -- xMin from .notdef, yMin from ੍, xMax
+// from the 1000-wide glyphs, yMax from ਅ -- hhea
+// ascent/descent 1740/-400 and advanceWidthMax 1200, OS/2
+// sTypoAscender/Descender 1740/-400, usWinAscent/
+// usWinDescent 1740/400, sxHeight and sCapHeight both 0.
+// The output has no GSUB, GPOS, GDEF, COLR or CPAL table.
+// Overall checksum 0xB1B0AFBA (1588 bytes).
+// Conjunct and pairin formation, pre-base vowel-sign
+// (sihari) reordering, addak gemination, tippi/bindi
+// placement, nukta-sequence handling, virama + ZWJ / ZWNJ
+// handling, combining-acute placement and fallback in a real
+// text engine, and rendering in a rasterizer, were not
+// verified.
+metrics("ਅ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ਆ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ਕ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ਰ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ਿ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("੍") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ੱ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 230.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ਅ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ਆ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ਕ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ਰ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ਿ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("੍") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ੱ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

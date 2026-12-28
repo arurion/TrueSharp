@@ -1114,39 +1114,55 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
         # digit flag are the same either way,
         # non-ASCII digits included.
         digit = any(ch.isdigit() for ch in counts)
+        # The items tuple, the counter, and the
+        # distinct-character count ride flat in
+        # the facts tuple (compiler166) instead
+        # of nested as (items, counter), so the
+        # pair scan unpacks them directly and
+        # never re-measures len(items) per pair;
+        # the counts themselves are the same.
+        items = tuple(counts.items())
         return (norm,
                 re.sub(r"\d", "", name) if digit else name,
-                digit,
-                (tuple(counts.items()), counts), len(name))
+                digit, items, counts, len(items),
+                len(name))
 
     def score(extra: str, declared: str,
               extra_facts, declared_facts):
         """(score, match kind) or None when not pairable."""
         (extra_norm, extra_stripped, extra_digit,
-         extra_counts, extra_len) = extra_facts
+         extra_items, extra_counts, extra_distinct,
+         extra_len) = extra_facts
         (declared_norm, declared_stripped, declared_digit,
-         declared_counts, declared_len) = declared_facts
+         declared_items, declared_counts,
+         declared_distinct, declared_len) = declared_facts
         if extra_norm and extra_norm == declared_norm:
             return 2.0, "case-or-separator-only"
-        if min(extra_len, declared_len) < 3:
+        # The shorter length and the total are
+        # read once (compiler166) instead of a
+        # min() call and a sum per bound; both
+        # bounds below are the same comparisons.
+        shorter = extra_len if extra_len < declared_len \
+            else declared_len
+        if shorter < 3:
             return None
         if extra_stripped == declared_stripped and \
                 (extra_digit or declared_digit):
             return None
-        if 2 * min(extra_len, declared_len) < \
-                0.8 * (extra_len + declared_len):
+        total = extra_len + declared_len
+        if 2 * shorter < 0.8 * total:
             return None
-        if len(extra_counts[0]) <= len(declared_counts[0]):
-            small_items = extra_counts[0]
-            big_get = declared_counts[1].get
+        if extra_distinct <= declared_distinct:
+            small_items = extra_items
+            big_get = declared_counts.get
         else:
-            small_items = declared_counts[0]
-            big_get = extra_counts[1].get
+            small_items = declared_items
+            big_get = extra_counts.get
         matches = 0
         for ch, count in small_items:
             other = big_get(ch, 0)
             matches += count if count < other else other
-        if 2.0 * matches / (extra_len + declared_len) < 0.8:
+        if 2.0 * matches / total < 0.8:
             return None
         ratio = difflib.SequenceMatcher(
             None, extra, declared).ratio()
@@ -1188,8 +1204,14 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
     else:
         ignored_facts = {name: facts(name, ignored_norm[name])
                          for name in ignored}
-        missing_facts = {name: facts(name, missing_norm[name])
-                         for name in missing}
+        # Missing facts ride in a list aligned
+        # with the missing indices the candidate
+        # scan already walks (compiler166), so
+        # the inner loop indexes it instead of
+        # looking the declared name up in a dict
+        # per pair; the facts are the same.
+        missing_facts = [facts(name, missing_norm[name])
+                         for name in missing]
         # Length bucketing (compiler147): a similar-spelling
         # pair needs ratio >= 0.8, which needs the lengths
         # within [2/3, 3/2] of each other (score()'s length
@@ -1226,11 +1248,12 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
             if norm_hits:
                 cand = tuple(sorted(set(cand) | set(norm_hits)))
             row = {}
+            extra_facts = ignored_facts[extra]
             for idx in cand:
                 declared = missing[idx]
                 paired = score(extra, declared,
-                               ignored_facts[extra],
-                               missing_facts[declared])
+                               extra_facts,
+                               missing_facts[idx])
                 if paired is not None:
                     row[declared] = paired
             if row:
@@ -2635,7 +2658,10 @@ def _selector_band(text: str):
                 r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa"
                 # compiler165: further length, volume,
                 # mass, area, and coin units likewise.
-                r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler)",
+                r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler"
+                # compiler166: further coin, mass,
+                # and length units likewise.
+                r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2741,7 +2767,10 @@ def _selector_band(text: str):
                 r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa"
                 # compiler165: further length, volume,
                 # mass, area, and coin units likewise.
-                r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler)", stripped,
+                r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler"
+                # compiler166: further coin, mass,
+                # and length units likewise.
+                r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -7817,6 +7846,168 @@ def _unknown_flag_hints():
                           "-- glyphs are declared in the source",
         "--tgl": "there is no tgl option; there is no language selection "
                           "-- glyphs are declared in the source",
+        # compiler166: locale-code words drew
+        # the bare unrecognized text.
+        "--en-us": "there is no en-us option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--en-gb": "there is no en-gb option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ja-jp": "there is no ja-jp option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ko-kr": "there is no ko-kr option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--zh-cn": "there is no zh-cn option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--zh-tw": "there is no zh-tw option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ar-eg": "there is no ar-eg option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ar-sa": "there is no ar-sa option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ur-pk": "there is no ur-pk option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--fa-ir": "there is no fa-ir option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--hi-in": "there is no hi-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--bn-in": "there is no bn-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ta-in": "there is no ta-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--te-in": "there is no te-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--kn-in": "there is no kn-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ml-in": "there is no ml-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--gu-in": "there is no gu-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--pa-in": "there is no pa-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--mr-in": "there is no mr-in option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--my-mm": "there is no my-mm option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--km-kh": "there is no km-kh option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--th-th": "there is no th-th option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--vi-vn": "there is no vi-vn option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--id-id": "there is no id-id option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ms-my": "there is no ms-my option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--es-es": "there is no es-es option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--es-mx": "there is no es-mx option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--it-it": "there is no it-it option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--pt-pt": "there is no pt-pt option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--pt-br": "there is no pt-br option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--nl-nl": "there is no nl-nl option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ru-ru": "there is no ru-ru option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--uk-ua": "there is no uk-ua option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--bg-bg": "there is no bg-bg option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--sr-rs": "there is no sr-rs option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--hr-hr": "there is no hr-hr option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--sl-si": "there is no sl-si option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--cs-cz": "there is no cs-cz option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--sk-sk": "there is no sk-sk option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--hu-hu": "there is no hu-hu option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--tr-tr": "there is no tr-tr option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--am-et": "there is no am-et option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--so-so": "there is no so-so option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ha-ng": "there is no ha-ng option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--yo-ng": "there is no yo-ng option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ig-ng": "there is no ig-ng option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--sw-ke": "there is no sw-ke option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--zu-za": "there is no zu-za option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--xh-za": "there is no xh-za option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--af-za": "there is no af-za option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--eu-es": "there is no eu-es option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ca-es": "there is no ca-es option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--gl-es": "there is no gl-es option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--cy-gb": "there is no cy-gb option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ga-ie": "there is no ga-ie option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--is-is": "there is no is-is option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--et-ee": "there is no et-ee option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--lv-lv": "there is no lv-lv option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--lt-lt": "there is no lt-lt option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--fi-fi": "there is no fi-fi option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--sv-se": "there is no sv-se option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--da-dk": "there is no da-dk option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--nb-no": "there is no nb-no option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--nn-no": "there is no nn-no option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--fo-fo": "there is no fo-fo option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--mt-mt": "there is no mt-mt option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--sq-al": "there is no sq-al option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--kk-kz": "there is no kk-kz option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ky-kg": "there is no ky-kg option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--tg-tj": "there is no tg-tj option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--uz-uz": "there is no uz-uz option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--tk-tm": "there is no tk-tm option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--az-az": "there is no az-az option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--tt-ru": "there is no tt-ru option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--fil-ph": "there is no fil-ph option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--el-gr": "there is no el-gr option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--pl-pl": "there is no pl-pl option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--ro-ro": "there is no ro-ro option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--de-de": "there is no de-de option; there is no locale selection "
+                          "-- glyphs are declared in the source",
+        "--fr-fr": "there is no fr-fr option; there is no locale selection "
+                          "-- glyphs are declared in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -8492,6 +8683,46 @@ def _enum_value_hints():
         ("--stab-host-time", "rehome-host-time"): "relocate",
         ("--stab-host-time", "resettle-host-time"): "relocate",
         ("--stab-host-time", "transplant-host-time"): "relocate",
+        # compiler166: initial/newborn/seed-
+        # font is Standalone, overhaul/retool/
+        # renovate-existing is Modify, inferred/
+        # deduced/detected-mode is auto, the
+        # paragraph/document/story-report and
+        # nested/field/schema-json words name
+        # the format, append-and-preserve/
+        # preserve-then-append/guard-and-append
+        # is keep-append, swap-out/exchange/
+        # eject-instructions is replace, and
+        # deny/decline/shun-host-time / convey/
+        # deliver/dispatch-host-time name the
+        # stab mode; all drew the bare listing.
+        ("--profile", "initial-font"): "standalone",
+        ("--profile", "newborn-font"): "standalone",
+        ("--profile", "seed-font"): "standalone",
+        ("--profile", "overhaul-existing"): "modify",
+        ("--profile", "retool-existing"): "modify",
+        ("--profile", "renovate-existing"): "modify",
+        ("--profile", "inferred-mode"): "auto",
+        ("--profile", "deduced-mode"): "auto",
+        ("--profile", "detected-mode"): "auto",
+        ("--format", "paragraph-report"): "text",
+        ("--format", "document-report"): "text",
+        ("--format", "story-report"): "text",
+        ("--format", "nested-json"): "json",
+        ("--format", "field-json"): "json",
+        ("--format", "schema-json"): "json",
+        ("--mode", "append-and-preserve"): "keep-append",
+        ("--mode", "preserve-then-append"): "keep-append",
+        ("--mode", "guard-and-append"): "keep-append",
+        ("--mode", "swap-out-instructions"): "replace",
+        ("--mode", "exchange-instructions"): "replace",
+        ("--mode", "eject-instructions"): "replace",
+        ("--stab-host-time", "deny-host-time"): "forbid",
+        ("--stab-host-time", "decline-host-time"): "forbid",
+        ("--stab-host-time", "shun-host-time"): "forbid",
+        ("--stab-host-time", "convey-host-time"): "relocate",
+        ("--stab-host-time", "deliver-host-time"): "relocate",
+        ("--stab-host-time", "dispatch-host-time"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -9832,6 +10063,74 @@ class _Parser(argparse.ArgumentParser):
                          "document-host-time"):
                     # No catalog/register/document-only
                     # coexistence mode (compiler165,
+                    # bare listing before;
+                    # ignore/tolerate stay unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("look-font", "watch-font",
+                         "observe-font", "preview-font"):
+                    # Looking/watching/previewing is
+                    # not a profile (compiler166, bare
+                    # listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("sequence-json",
+                         "frame-json",
+                         "segment-json"):
+                    # No sequence/frame/segment
+                    # framing (compiler166, bare
+                    # listing before); --format json
+                    # is one indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("link-instructions",
+                         "connect-instructions",
+                         "attach-instructions",
+                         "bind-instructions"):
+                    # Linking/connecting does not
+                    # say whether existing
+                    # instructions are kept or
+                    # replaced (compiler166, bare
+                    # listing before; preserve/retain
+                    # stay unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("track-host-time",
+                         "observe-host-time",
+                         "watch-host-time"):
+                    # No track/observe/watch-only
+                    # coexistence mode (compiler166,
                     # bare listing before;
                     # ignore/tolerate stay unnamed).
                     message += (" (there is no "

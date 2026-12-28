@@ -1528,6 +1528,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "グリフ全体の変換はなく、変位は軸ごとに "
                     "ShiftX(...) / ShiftY(...) で書いて"
                     "ください。")
+        # compiler166 handoff: Lerp / Normalize / Justify /
+        # Bind / Position / Place and Flip / Skew / Grow /
+        # Shrink / Blend / Mix / Tween / Ease / Smooth /
+        # Blur were bare TH014.
+        m = re.search(r"\.(Lerp|Normalize|Justify|Bind"
+                      r"|Position|Place)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "位置は Baseline / CapHeight / "
+                    "Contour[i].Extremes.* の拘束で決まります"
+                    "（計算は prep / fpgm の式で書いて"
+                    "ください）。")
+        m = re.search(r"\.(Flip|Skew|Grow|Shrink|Blend|Mix"
+                      r"|Tween|Ease|Smooth|Blur)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "グリフ全体の変換はなく、変位は軸ごとに "
+                    "ShiftX(...) / ShiftY(...) で書いて"
+                    "ください。")
         # Snap/Align/Round method guesses (compiler135): the
         # did-you-mean used to blame the valid Extremes.Left
         # and suggest Leftmost, because Left was missing from
@@ -2765,6 +2784,54 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Tagalog / Tai Le letter selectors
+        # (compiler166 real-use: hinting Noto Sans
+        # Tagalog a/ba/u/ka, Modify Noto Sans Tai Le
+        # ka/xa).  All fell through to the generic
+        # hint.  Generic names are shared with other
+        # scripts or plain English, so they are gated
+        # on a glyph of that script on the same line,
+        # like the blocks above (earlier script blocks
+        # still win on their own glyph lines).
+        m = re.search(r"\b(Tagalog|Virama|VowelSign"
+                      r"|Nga|Ka|Ga|Ta|Da|Na|Pa|Ba|Ma"
+                      r"|Ya|Ra|La|Wa|Sa|Ha|A|I|U)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Tagalog"
+                or any("\u1700" <= c <= "\u1714"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Tagalog文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(TaiLe|Tsha|Tsa|Tha|Pha|Kha"
+                      r"|Qa|Tone|Aue|Tai|Le|Nga|Ka|Xa|Sa"
+                      r"|Ya|Ta|La|Pa|Ma|Fa|Va|Ha|Na|Ee|Eh"
+                      r"|Oo|Ue|Ai|A|I|U|O|E)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "TaiLe"
+                or any("\u1950" <= c <= "\u1974"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Tai Le文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2909,7 +2976,11 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|utf8|lead|trailing"
                           r"|parity_bits|data_bits"
                           r"|parity|syndrome|codeword"
-                          r"|hamming|ecc|corrected)"
+                          r"|hamming|ecc|corrected"
+                          r"|topological_order|topo_order"
+                          r"|indegree|dependencies"
+                          r"|prerequisites|vertices|visited"
+                          r"|order|queue|dag)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -3427,6 +3498,34 @@ def contextual_hint(code: str, line_text: str = "",
                             "シンドロームは int 変数そのもの"
                             "で持ち、while ループで書いて"
                             "ください。")
+                # Topological-sort fields from a Kahn
+                # scan (compiler166): data.indegree/
+                # .topo_order/.topological_order/.order/
+                # .dag/.vertices/.dependencies/
+                # .prerequisites/.visited/.queue were
+                # bare TH059.  Edges, indegrees, order
+                # and queue are tape elements; the
+                # processed count is an int variable.
+                if meth in ("indegree", "topo_order",
+                            "topological_order", "order",
+                            "dag", "vertices",
+                            "dependencies",
+                            "prerequisites", "visited",
+                            "queue"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（有向グラフ・依存"
+                            "関係・レコード型は無く、要素は"
+                            "スカラだけです）。辺・入次数・"
+                            "順序・キュー・訪問済みは要素"
+                            "そのもの（例: tape<int, 18> "
+                            "edges; tape<int, 7> indeg; "
+                            "として辺は (始点, 終点) の"
+                            "2つ組を平坦化し "
+                            f"edges[e * 2] / {name}[v]、"
+                            "入次数0の頂点からキューで"
+                            "処理します）、処理済み数は "
+                            "int 変数そのもので持ち、while "
+                            "ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -4036,6 +4135,27 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{word}` ブロックはありません。"
                     "生成条件は [Render(...)] 属性と "
                     "CLI／設定ファイルで指定します。")
+        # compiler166 handoff: more top-level block guesses
+        # (prepTable / fpgmTable / metricsTable /
+        # kerningTable / tokensTable / stab / programs /
+        # bytecode / assembly / code / program / routines,
+        # values / dimensions) were bare TH001.
+        if word in ("prepTable", "fpgmTable", "metricsTable",
+                    "kerningTable", "tokensTable", "stab",
+                    "programs", "bytecode", "assembly",
+                    "code", "program", "routines") and \
+                re.match(word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "テーブル・プログラムを直接宣言する形は"
+                    "なく、prep / fpgm / tokens / "
+                    "metrics(\"名前\") / kerning とトップ"
+                    "レベルに書いてください。")
+        if word in ("values", "dimensions") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。寸法は "
+                    "tokens { val 名前 = 80.funits; }、"
+                    "送り幅は metrics(\"名前\") で書いて"
+                    "ください。")
         if word in ("callback", "delegate", "event",
                     "property", "getter", "setter",
                     "accessor", "mutator", "factory") and \
@@ -4056,6 +4176,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "初期化子の形はなく、関数は fpgm 内に "
                     "fn 名前(...) -> 型 { ... } と定義して"
                     "ください。")
+        # compiler166 handoff: fpgm keyword guesses handler /
+        # listener / observer / subscriber / publisher /
+        # emitter / receiver / sender / worker / task /
+        # thread / coroutine / iterator / comparator were
+        # bare TH001.
+        if word in ("handler", "listener", "observer",
+                    "subscriber", "publisher", "emitter",
+                    "receiver", "sender", "worker", "task",
+                    "thread", "coroutine", "iterator",
+                    "comparator") and re.match(
+                word + r"\s+[A-Za-z_]\w*\s*\(", at) and \
+                _inside_named_block(source, line, column,
+                                    r"\bfpgm\b"):
+            return (f"`{word}` はありません。イベント・"
+                    "スレッド・生成子の形はなく、関数は "
+                    "fpgm 内に fn 名前(...) -> 型 { ... } と"
+                    "定義してください。")
         _prep165 = re.search(
             r"\b(my|using|namespace|import|include|require"
             r"|move|copy|clone|borrow|shared|unique)$", tail)
@@ -4071,6 +4208,23 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{_prep165.group(1)}` はありません。"
                     "名前空間・取り込みの宣言はなく、変数は "
                     "`var x: int = ...;` / "
+                    "`val x: int = ...;` と書いてください。")
+        # compiler166 handoff: prep keyword guesses params /
+        # arguments / parameters / args / kwargs / options /
+        # settings / data / result / output / input / temp /
+        # temporary / cache were bare TH001; the diagnostic
+        # lands on the name after the keyword, so the
+        # name-colon shape inside prep keeps plain variables
+        # of the same name on their own hints.
+        _prep166 = re.search(
+            r"\b(params|arguments|parameters|args|kwargs"
+            r"|options|settings|data|result|output|input"
+            r"|temp|temporary|cache)$", tail)
+        if _prep166 and re.match(r"[A-Za-z_]\w*\s*:", at) \
+                and _inside_named_block(
+                    source, line, column, r"\bprep\b"):
+            return (f"`{_prep166.group(1)}` はありません。"
+                    "変数は `var x: int = ...;` / "
                     "`val x: int = ...;` と書いてください。")
         # compiler163 handoff: the remaining kerning-internal
         # names (pairs/kernPair/leftGlyph/rightGlyph/first/
@@ -4108,7 +4262,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "pairPos", "kerningPair", "right",
                     "glyphA", "glyphB", "value", "amount",
                     "offset", "spacing", "override", "Kern",
-                    "from", "to", "source") and re.match(
+                    "from", "to", "source",
+                    # compiler166 handoff: pairKerning /
+                    # delta / xAdvance / xPlacement /
+                    # yPlacement / pos / positioning /
+                    # distance / gap / tracking / advance /
+                    # bearing / pairAmount / pairOffset /
+                    # pairSpacing / kernOffset were still
+                    # misguided to the lambda advice.
+                    "pairKerning", "delta", "xAdvance",
+                    "xPlacement", "yPlacement", "pos",
+                    "positioning", "distance", "gap",
+                    "tracking", "advance", "bearing",
+                    "pairAmount", "pairOffset",
+                    "pairSpacing", "kernOffset") and re.match(
                 word + r"\s*\(", at) and "=>" in text and \
                 _inside_named_block(source, line, column,
                                     r"\bkerning\b"):
@@ -4573,6 +4740,20 @@ def contextual_hint(code: str, line_text: str = "",
                 <= _fpgm_var165.end() and \
                 _inside_named_block(source, line, column,
                                     r"\bfpgm\b"):
+            return ("`//` は行コメントで、床除算・複合代入では"
+                    "ありません（行の残りがコメント化して"
+                    "います）。除算は `/`、複合代入は "
+                    "`x /= 2;` と書いてください。")
+        # compiler166 handoff: // in a top-level bare
+        # expression and a tokens-bare expression got no //
+        # hint.  The bare-numeric shape at the line start (or
+        # right after tokens {) with the column at or before
+        # the // keeps ordinary syntax errors with a trailing
+        # comment on their own hints.
+        _slash166 = re.match(
+            r"\s*(?:tokens\s*\{\s*)?-?\d[^;{}]*//", text)
+        if _slash166 and column and \
+                column <= _slash166.end() - 1:
             return ("`//` は行コメントで、床除算・複合代入では"
                     "ありません（行の残りがコメント化して"
                     "います）。除算は `/`、複合代入は "
@@ -5078,6 +5259,32 @@ def contextual_hint(code: str, line_text: str = "",
                     "data[3]) % 2 等、シンドロームが"
                     "指す位置を 1 - 値で反転します。"
                     "再帰はありません）。")
+        # Topological-sort declarations from a Kahn
+        # scan (compiler166): topological x; /
+        # toposort x; / topo_sort x; / dag x; /
+        # indegree x; / vertices x; / kahn x; /
+        # dependency x; / dependencies x; /
+        # prerequisite x; / prerequisites x; were
+        # bare generic TH001 (vertex/adjacency/graph/
+        # node/edge already explain themselves in the
+        # graph contexts).
+        m = re.search(r"(?:^|[{;]\s*)(topological"
+                      r"|dependencies|prerequisites"
+                      r"|dependency|prerequisite|topo_sort"
+                      r"|toposort|indegree|vertices|kahn"
+                      r"|dag)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "有向グラフ・依存関係型自体が無く、"
+                    "辺・入次数・順序・キューは tape の"
+                    "要素の int、頂点・処理済み数は int "
+                    "変数で持ちます（例: tape<int, 18> "
+                    "edges; tape<int, 7> indeg; として辺は "
+                    "(始点, 終点) の2つ組を平坦化し、"
+                    "入次数0の頂点からキューで処理して"
+                    "終点の入次数を減らします。"
+                    "再帰はありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -5476,6 +5683,26 @@ def contextual_hint(code: str, line_text: str = "",
                     "kernY", "glyphWidth", "glyphHeight",
                     "bboxX") and _inside_named_block(
                 source, line, column, r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありません。"
+                    "項目は advance / lsb / rsb だけです"
+                    "（輪郭の辺は glyph 内の "
+                    "Contour[i].Extremes.* で拘束し、配置"
+                    "オフセットは compose の @(...)、字間は "
+                    "kerning の pair で調整します）。")
+        # compiler166 handoff: topBearing / bottomBearing /
+        # xMax / yMax / centerX / centerY / hOrigin /
+        # bearings / leftAdvance / rightAdvance /
+        # topAdvance / bottomAdvance / advanceVector /
+        # kerningValue / kernAmount / sidebearings inside
+        # metrics were bare TH001.
+        if word in ("topBearing", "bottomBearing", "xMax",
+                    "yMax", "centerX", "centerY", "hOrigin",
+                    "bearings", "leftAdvance", "rightAdvance",
+                    "topAdvance", "bottomAdvance",
+                    "advanceVector", "kerningValue",
+                    "kernAmount", "sidebearings") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
             return (f"metricsに `{word}` の項目はありません。"
                     "項目は advance / lsb / rsb だけです"
                     "（輪郭の辺は glyph 内の "
@@ -6011,7 +6238,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "petiteCap", "shoulderLine", "armLine",
                     "barLine", "underlineHeight",
                     "strikeoutHeight", "centerHeight",
-                    "smallCapLine", "petiteCapLine"):
+                    "smallCapLine", "petiteCapLine",
+                    # compiler166 handoff: cap_height_line /
+                    # shoulder / waist / crossBar /
+                    # middleLine / touchLine / capLineTop /
+                    # figureLine / liningFigure /
+                    # oldStyleLine / superiorLine /
+                    # inferiorLine / numeratorLine /
+                    # denominatorLine / ideographicBaseline /
+                    # mathematicalBaseline were bare TH010.
+                    "cap_height_line", "shoulder", "waist",
+                    "crossBar", "middleLine", "touchLine",
+                    "capLineTop", "figureLine",
+                    "liningFigure", "oldStyleLine",
+                    "superiorLine", "inferiorLine",
+                    "numeratorLine", "denominatorLine",
+                    "ideographicBaseline",
+                    "mathematicalBaseline"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
@@ -6042,7 +6285,22 @@ def contextual_hint(code: str, line_text: str = "",
         if word in ("stemTop", "stemBottom", "blueTop",
                     "blueBottom", "snapZone", "gridLine",
                     "zoneTop", "zoneBottom", "blueLine",
-                    "snapLine"):
+                    "snapLine",
+                    # compiler166 handoff: blueZoneTop /
+                    # stemZone / snapTop / snapBottom /
+                    # gridZone / zoneLine / snapValue /
+                    # hintZone / stemTopLine /
+                    # stemBottomLine / blueTopLine /
+                    # blueBottomLine / snapZoneTop /
+                    # snapZoneBottom / gridZoneTop /
+                    # blueZoneHeight were bare TH010.
+                    "blueZoneTop", "stemZone", "snapTop",
+                    "snapBottom", "gridZone", "zoneLine",
+                    "snapValue", "hintZone", "stemTopLine",
+                    "stemBottomLine", "blueTopLine",
+                    "blueBottomLine", "snapZoneTop",
+                    "snapZoneBottom", "gridZoneTop",
+                    "blueZoneHeight"):
             return (f"`{word}` セレクタはありません。"
                     "ブルー値／ステムスナップの宣言はなく、"
                     "名前のある水平線は Baseline と CapHeight "
@@ -6346,6 +6604,31 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{word}` という変数は宣言されていませ"
                     "ん。グリフの名前・識別子・描画・表示状態"
                     "の項目はなく、グリフは glyph(\"名前\") の"
+                    "名前と輪郭拘束だけで宣言します（成分は "
+                    "compose(...)、寸法は metrics(\"名前\") で"
+                    "書いてください）。")
+        # compiler166 handoff: sortOrder / className /
+        # sortIndex / glyphClass / glyphCategory /
+        # glyphGroup / glyphTag / glyphNote / glyphColor /
+        # glyphLayer / displayName / unicodeName /
+        # productionName / friendlyName / altName / alias
+        # assigned inside a glyph were bare TH010.  The
+        # assignment shape keeps bare references on their
+        # own hints.
+        if word in ("sortOrder", "className", "sortIndex",
+                    "glyphClass", "glyphCategory",
+                    "glyphGroup", "glyphTag", "glyphNote",
+                    "glyphColor", "glyphLayer", "displayName",
+                    "unicodeName", "productionName",
+                    "friendlyName", "altName", "alias") and \
+                column and re.match(
+                    r"\s*=(?!=)",
+                    text[column - 1 + len(word):]) and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。グリフの順序・分類・名前・表示の"
+                    "項目はなく、グリフは glyph(\"名前\") の"
                     "名前と輪郭拘束だけで宣言します（成分は "
                     "compose(...)、寸法は metrics(\"名前\") で"
                     "書いてください）。")
@@ -7048,6 +7331,28 @@ def contextual_hint(code: str, line_text: str = "",
                     "s1 + s2 * 2 + s3 * 4 が誤り位置を"
                     "指し、その要素を 1 - 値で反転"
                     "します）。")
+        # Topological-sort builtins assumed while
+        # writing a Kahn loop (compiler166):
+        # topological_sort/toposort/topo_sort/
+        # kahn_sort/sort_topological/indegree_of/
+        # is_dag/has_cycle/find_cycle/
+        # dependency_order/topo_order were bare TH057.
+        if word in ("topological_sort", "toposort",
+                    "topo_sort", "kahn_sort",
+                    "sort_topological", "indegree_of",
+                    "is_dag", "has_cycle", "find_cycle",
+                    "dependency_order", "topo_order"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "トポロジカルソートは while ループで"
+                    "書いてください（辺・入次数・順序・"
+                    "キューは tape の要素の int "
+                    "edges[e * 2] / indeg[v] / order[i]、"
+                    "頂点・処理済み数は int 変数。"
+                    "入次数0の頂点をキューへ入れ、"
+                    "取り出した頂点の終点の入次数を"
+                    "減らして0になったら追加します。"
+                    "処理済み数が頂点数に届かなければ"
+                    "閉路があります）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -7112,7 +7417,11 @@ def contextual_hint(code: str, line_text: str = "",
                  # size_t / ptrdiff_t / intptr_t / uintptr_t
                  # were bare TH051.
                  "isize", "u128", "i128", "size_t",
-                 "ptrdiff_t", "intptr_t", "uintptr_t"):
+                 "ptrdiff_t", "intptr_t", "uintptr_t",
+                 # compiler166 handoff: signed / signedInt /
+                 # unsignedInt / ubyte were bare TH051.
+                 "signed", "signedInt", "unsignedInt",
+                 "ubyte"):
             return (f"`{w}` 型はありません。整数は符号付き"
                     "32ビットの int だけです。")
         if w in ("dsu", "disjoint_set", "union_find",
@@ -7124,7 +7433,13 @@ def contextual_hint(code: str, line_text: str = "",
         # f64 / f16 / half were bare TH051.
         # compiler164 handoff: never / unknown / num /
         # angle / pt / rem / Px / INT were bare TH051.
-        if w in ("any", "object", "never", "unknown"):
+        # compiler166 handoff: rect / offset / table /
+        # record / tuple / map / set / dict / hash /
+        # reference were bare TH051.
+        if w in ("any", "object", "never", "unknown",
+                 "rect", "offset", "table", "record",
+                 "tuple", "map", "set", "dict", "hash",
+                 "reference"):
             return (f"`{w}` 型はありません。値は int / bool / "
                     "px / funits のいずれかで宣言してください。")
         if w in ("PX", "Px"):
@@ -7429,6 +7744,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "シンドロームは int 変数で"
                     "持ちます（例: tape<int, 7> code; "
                     "として code[i]）。")
+        # Topological-sort types (compiler166):
+        # var x: topological / toposort / topo_sort /
+        # dag / indegree / vertices / dependency /
+        # dependencies / prerequisite /
+        # prerequisites / kahn were bare TH051
+        # (vertex/adjacency already explain
+        # themselves in the graph context above).
+        if w in ("topological", "toposort", "topo_sort",
+                 "dag", "indegree", "vertices",
+                 "dependency", "dependencies",
+                 "prerequisite", "prerequisites",
+                 "kahn"):
+            return (f"`{w}` 型はありません。"
+                    "辺・入次数・順序・キューは tape の"
+                    "要素の int、頂点・処理済み数は int "
+                    "変数で持ちます（例: tape<int, 7> "
+                    "indeg; として indeg[v]）。")
         # compiler162 handoff: F2DOT14 / Fixed / Tag / dword /
         # percent / f32 were bare TH051.
         if w in ("F2DOT14", "Fixed"):
@@ -9956,7 +10288,119 @@ def contextual_hint(code: str, line_text: str = "",
                      "osmanya-digit-eight":
                          ("\U000104a8", "u104A8"),
                      "osmanya-digit-nine":
-                         ("\U000104a9", "u104A9")}
+                         ("\U000104a9", "u104A9"),
+                     "tagalog-a":
+                         ("\u1700", "uni1700"),
+                     "tagalog-i":
+                         ("\u1701", "uni1701"),
+                     "tagalog-u":
+                         ("\u1702", "uni1702"),
+                     "tagalog-ka":
+                         ("\u1703", "uni1703"),
+                     "tagalog-ga":
+                         ("\u1704", "uni1704"),
+                     "tagalog-nga":
+                         ("\u1705", "uni1705"),
+                     "tagalog-ta":
+                         ("\u1706", "uni1706"),
+                     "tagalog-da":
+                         ("\u1707", "uni1707"),
+                     "tagalog-na":
+                         ("\u1708", "uni1708"),
+                     "tagalog-pa":
+                         ("\u1709", "uni1709"),
+                     "tagalog-ba":
+                         ("\u170a", "uni170A"),
+                     "tagalog-ma":
+                         ("\u170b", "uni170B"),
+                     "tagalog-ya":
+                         ("\u170c", "uni170C"),
+                     "tagalog-ra":
+                         ("\u170d", "uni170D"),
+                     "tagalog-la":
+                         ("\u170e", "uni170E"),
+                     "tagalog-wa":
+                         ("\u170f", "uni170F"),
+                     "tagalog-sa":
+                         ("\u1710", "uni1710"),
+                     "tagalog-ha":
+                         ("\u1711", "uni1711"),
+                     "tagalog-vowel-sign-i":
+                         ("\u1712", "uni1712"),
+                     "tagalog-vowel-sign-u":
+                         ("\u1713", "uni1713"),
+                     "tagalog-sign-virama":
+                         ("\u1714", "uni1714"),
+                     "tai-le-ka":
+                         ("\u1950", "uni1950"),
+                     "tai-le-xa":
+                         ("\u1951", "uni1951"),
+                     "tai-le-nga":
+                         ("\u1952", "uni1952"),
+                     "tai-le-tsa":
+                         ("\u1953", "uni1953"),
+                     "tai-le-sa":
+                         ("\u1954", "uni1954"),
+                     "tai-le-ya":
+                         ("\u1955", "uni1955"),
+                     "tai-le-ta":
+                         ("\u1956", "uni1956"),
+                     "tai-le-tha":
+                         ("\u1957", "uni1957"),
+                     "tai-le-la":
+                         ("\u1958", "uni1958"),
+                     "tai-le-pa":
+                         ("\u1959", "uni1959"),
+                     "tai-le-pha":
+                         ("\u195a", "uni195A"),
+                     "tai-le-ma":
+                         ("\u195b", "uni195B"),
+                     "tai-le-fa":
+                         ("\u195c", "uni195C"),
+                     "tai-le-va":
+                         ("\u195d", "uni195D"),
+                     "tai-le-ha":
+                         ("\u195e", "uni195E"),
+                     "tai-le-qa":
+                         ("\u195f", "uni195F"),
+                     "tai-le-kha":
+                         ("\u1960", "uni1960"),
+                     "tai-le-tsha":
+                         ("\u1961", "uni1961"),
+                     "tai-le-na":
+                         ("\u1962", "uni1962"),
+                     "tai-le-a":
+                         ("\u1963", "uni1963"),
+                     "tai-le-i":
+                         ("\u1964", "uni1964"),
+                     "tai-le-ee":
+                         ("\u1965", "uni1965"),
+                     "tai-le-eh":
+                         ("\u1966", "uni1966"),
+                     "tai-le-u":
+                         ("\u1967", "uni1967"),
+                     "tai-le-oo":
+                         ("\u1968", "uni1968"),
+                     "tai-le-o":
+                         ("\u1969", "uni1969"),
+                     "tai-le-ue":
+                         ("\u196a", "uni196A"),
+                     "tai-le-e":
+                         ("\u196b", "uni196B"),
+                     "tai-le-aue":
+                         ("\u196c", "uni196C"),
+                     "tai-le-ai":
+                         ("\u196d", "uni196D"),
+                     "tai-le-tone-2":
+                         ("\u1970", "uni1970"),
+                     "tai-le-tone-3":
+                         ("\u1971", "uni1971"),
+                     "tai-le-tone-4":
+                         ("\u1972", "uni1972"),
+                     "tai-le-tone-5":
+                         ("\u1973", "uni1973"),
+                     "tai-le-tone-6":
+                         ("\u1974", "uni1974")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
@@ -10033,6 +10477,51 @@ def contextual_hint(code: str, line_text: str = "",
             return ("引数の型が合いません。int の引数には整数を"
                     "渡してください（真偽値で持つなら仮引数を "
                     "bool で宣言してください）。")
+        # compiler166 handoff: f(false) for a px parameter,
+        # f(true) for a funits parameter, f(1) for a bool
+        # parameter, and plain assignments x = true (int x)
+        # / x = 1 (bool x) were bare TH104.  The declared
+        # parameter / variable type in the source is what
+        # ties each shape to this hint.
+        for _call166 in re.finditer(
+                r"\b([A-Za-z_]\w*)\s*\(\s*"
+                r"(true|false|-?\d+)\s*\)", text):
+            if not source:
+                break
+            _fn166 = re.search(
+                r"\bfn\s+" + re.escape(_call166.group(1))
+                + r"\s*\([^)]*:\s*(px|funits|bool)\b",
+                source)
+            if _fn166 and ((_fn166.group(1) in ("px", "funits")
+                            and _call166.group(2)
+                            in ("true", "false"))
+                           or (_fn166.group(1) == "bool"
+                               and _call166.group(2)
+                               not in ("true", "false"))):
+                return ("引数の型が合いません。px の引数には "
+                        "0.5.px、funits の引数には "
+                        "80.funits、bool の引数には "
+                        "true / false を渡してください。")
+        for _assign166 in re.finditer(
+                r"(?<![\w.])([A-Za-z_]\w*)\s*=\s*"
+                r"(true|false|-?\d+)\s*;", text):
+            if not source:
+                break
+            _decl166 = re.search(
+                r"\b(?:var|val)\s+"
+                + re.escape(_assign166.group(1))
+                + r"\s*:\s*(int|bool)\b", source)
+            if _decl166 and (
+                    (_decl166.group(1) == "int"
+                     and _assign166.group(2)
+                     in ("true", "false"))
+                    or (_decl166.group(1) == "bool"
+                        and _assign166.group(2)
+                        not in ("true", "false"))):
+                return ("代入の型が合いません。int には整数、"
+                        "bool には true / false を代入して"
+                        "ください（数値で持つなら int で宣言"
+                        "してください）。")
         if re.search(r"\badvance\s*=\s*(?:true|false)\s*;",
                      text):
             return ("metrics の advance は funits 型です。"

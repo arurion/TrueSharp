@@ -2192,6 +2192,130 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler166: the initial/newborn/seed-
+        # font, overhaul/retool/renovate-existing,
+        # and inferred/deduced/detected-mode
+        # compounds, the paragraph/document/story-
+        # report and nested/field/schema-json
+        # format words, append-and-preserve/
+        # preserve-then-append/guard-and-append
+        # and swap-out/exchange/eject-instructions
+        # mode words (gasp included where it
+        # applies), deny/decline/shun-host-time
+        # and convey/deliver/dispatch-host-time
+        # stab words, and look/watch/observe/
+        # preview-font profile, sequence/frame/
+        # segment-json format, link/connect/
+        # attach/bind mode, and track/observe/
+        # watch-host-time stab words drew the
+        # bare listing, as on the CLI.
+        # preserve/retain mode words and stab
+        # ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "initial-font", "newborn-font",
+                "seed-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "overhaul-existing", "retool-existing",
+                "renovate-existing"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "inferred-mode", "deduced-mode",
+                "detected-mode"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "look-font", "watch-font",
+                "observe-font", "preview-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "paragraph-report", "document-report",
+                "story-report"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "nested-json", "field-json",
+                "schema-json"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "sequence-json", "frame-json",
+                "segment-json"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("append-and-preserve",
+                      "preserve-then-append",
+                      "guard-and-append") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("append-and-preserve",
+                         "preserve-then-append",
+                         "guard-and-append"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("swap-out-instructions",
+                      "exchange-instructions",
+                      "eject-instructions") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("swap-out-instructions",
+                         "exchange-instructions",
+                         "eject-instructions"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("link-instructions",
+                      "connect-instructions",
+                      "attach-instructions",
+                      "bind-instructions") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("link-instructions",
+                         "connect-instructions",
+                         "attach-instructions",
+                         "bind-instructions"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("deny-host-time",
+                         "decline-host-time",
+                         "shun-host-time"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("convey-host-time",
+                         "deliver-host-time",
+                         "dispatch-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("track-host-time",
+                         "observe-host-time",
+                         "watch-host-time"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -2365,7 +2489,10 @@ def _int_hint(value) -> str:
             r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa"
             # compiler165: further length, volume,
             # mass, area, and coin units likewise.
-            r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler)",
+            r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler"
+            # compiler166: further coin, mass,
+            # and length units likewise.
+            r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -2474,7 +2601,10 @@ def _int_hint(value) -> str:
             r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa"
             # compiler165: further length, volume,
             # mass, area, and coin units likewise.
-            r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler)", text,
+            r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler"
+            # compiler166: further coin, mass,
+            # and length units likewise.
+            r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -6956,6 +7086,170 @@ def _absent_setting_hints():
         "oss": "there is no oss setting -- there is no language "
                           "selection; glyphs are declared in the source",
         "tgl": "there is no tgl setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        # compiler166: the locale-code
+        # settings above at both levels drew
+        # the bare allowed list, although the
+        # CLI side now names them.
+        "en_us": "there is no en-us setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "en_gb": "there is no en-gb setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ja_jp": "there is no ja-jp setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ko_kr": "there is no ko-kr setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "zh_cn": "there is no zh-cn setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "zh_tw": "there is no zh-tw setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ar_eg": "there is no ar-eg setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ar_sa": "there is no ar-sa setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ur_pk": "there is no ur-pk setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "fa_ir": "there is no fa-ir setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "hi_in": "there is no hi-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "bn_in": "there is no bn-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ta_in": "there is no ta-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "te_in": "there is no te-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "kn_in": "there is no kn-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ml_in": "there is no ml-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "gu_in": "there is no gu-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "pa_in": "there is no pa-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "mr_in": "there is no mr-in setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "my_mm": "there is no my-mm setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "km_kh": "there is no km-kh setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "th_th": "there is no th-th setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "vi_vn": "there is no vi-vn setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "id_id": "there is no id-id setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ms_my": "there is no ms-my setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "es_es": "there is no es-es setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "es_mx": "there is no es-mx setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "it_it": "there is no it-it setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "pt_pt": "there is no pt-pt setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "pt_br": "there is no pt-br setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "nl_nl": "there is no nl-nl setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ru_ru": "there is no ru-ru setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "uk_ua": "there is no uk-ua setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "bg_bg": "there is no bg-bg setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "sr_rs": "there is no sr-rs setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "hr_hr": "there is no hr-hr setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "sl_si": "there is no sl-si setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "cs_cz": "there is no cs-cz setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "sk_sk": "there is no sk-sk setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "hu_hu": "there is no hu-hu setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "tr_tr": "there is no tr-tr setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "am_et": "there is no am-et setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "so_so": "there is no so-so setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ha_ng": "there is no ha-ng setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "yo_ng": "there is no yo-ng setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ig_ng": "there is no ig-ng setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "sw_ke": "there is no sw-ke setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "zu_za": "there is no zu-za setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "xh_za": "there is no xh-za setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "af_za": "there is no af-za setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "eu_es": "there is no eu-es setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ca_es": "there is no ca-es setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "gl_es": "there is no gl-es setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "cy_gb": "there is no cy-gb setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ga_ie": "there is no ga-ie setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "is_is": "there is no is-is setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "et_ee": "there is no et-ee setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "lv_lv": "there is no lv-lv setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "lt_lt": "there is no lt-lt setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "fi_fi": "there is no fi-fi setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "sv_se": "there is no sv-se setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "da_dk": "there is no da-dk setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "nb_no": "there is no nb-no setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "nn_no": "there is no nn-no setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "fo_fo": "there is no fo-fo setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "mt_mt": "there is no mt-mt setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "sq_al": "there is no sq-al setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "kk_kz": "there is no kk-kz setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ky_kg": "there is no ky-kg setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "tg_tj": "there is no tg-tj setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "uz_uz": "there is no uz-uz setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "tk_tm": "there is no tk-tm setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "az_az": "there is no az-az setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "tt_ru": "there is no tt-ru setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "fil_ph": "there is no fil-ph setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "el_gr": "there is no el-gr setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "pl_pl": "there is no pl-pl setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "ro_ro": "there is no ro-ro setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "de_de": "there is no de-de setting -- there is no locale "
+                          "selection; glyphs are declared in the source",
+        "fr_fr": "there is no fr-fr setting -- there is no locale "
                           "selection; glyphs are declared in the source",
     }
     return _ABSENT_SETTING_HINTS
