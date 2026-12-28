@@ -82,6 +82,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-ethiopic.json`](../examples/outline-ethiopic.json) | 輪郭 JSON | `ethiopic-syllables.tsharp` の実演輪郭（エチオピア7種／`space`） |
 | [`../examples/runic-letters.tsharp`](../examples/runic-letters.tsharp) | Standalone ソース | ルーン文字の字面バインド（結合ルーン合成は行われず、`fehu` は入らず `thorn`／`eth` はラテン側へ入る） |
 | [`../examples/outline-runic.json`](../examples/outline-runic.json) | 輪郭 JSON | `runic-letters.tsharp` の実演輪郭（ルーン7種／`space`） |
+| [`../examples/mongolian-letters.tsharp`](../examples/mongolian-letters.tsharp) | Standalone ソース | モンゴル文字の字面バインド（文脈形・FVS・母音分離子は行われず縦書きメトリクスもなく、`mongoliana` は入らず `a`／`oe`／`zero` は他所へ入る） |
+| [`../examples/outline-mongolian.json`](../examples/outline-mongolian.json) | 輪郭 JSON | `mongolian-letters.tsharp` の実演輪郭（モンゴル7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -2739,6 +2741,186 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 実シェーパでの結合ルーン合成・約物の扱い・異体字
 選択・フォールバックと、ラスタライザでの描画
 （縦書き含む）は未検証です。
+
+## mongolian-letters.tsharp と outline-mongolian.json
+
+```sh
+python3 truesharp.py examples/mongolian-letters.tsharp \
+  --outline-json examples/outline-mongolian.json \
+  -o mongolian-letters.ttf
+```
+
+モンゴル文字 `ᠠ`／`ᠡ`／`ᠢ`／`ᠣ`／`ᠤ`／`ᠥ`／`ᠦ`
+（a／e／i／o／u／oe／ue、字面名）の例です。輪郭は
+実演用多角形で、モンゴル文字の字形ではありません。
+`ᠠ` はカウンター付きの胴が2本の脚で立ち上端1650、
+`ᠡ` は細いカウンターとベースラインまで届く右縦棒
+（左部は y = 280 止まり）で上端1500、`ᠢ` は下端380で
+吊り下がり、`ᠣ` は上バー・右縦棒・下バー、`ᠤ` は
+基部バーの上の歯（y = 0〜700）と分離した上バー
+（y = 1280〜1500）、`ᠥ` は3本の縦棒で中央だけ
+y = −420 まで下り両側は y = 0 で終わり、`ᠦ` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`ᠦ` は幅720に対し lsb／rsb 200／280 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **文脈形の選択は行われません。** 7文字はそれぞれ
+  U+1820／U+1821／U+1822／U+1823／U+1824／U+1825／
+  U+1826 へバインドされるだけで、出力に GSUB／GPOS／
+  GDEF テーブルはなく、`vhea`／`vmtx`／`VORG` も
+  ないため（実測）、語頭・語中・語末・独立形の選択、
+  自由異体字セレクタ FVS1〜FVS4（U+180B〜U+180D と
+  U+180F）の適用、母音分離子（U+180E）後の母音の
+  分離、ニルグ（U+180A）による幹の延長、縦書き用
+  メトリクスの供給はこのフォントでは行われません。
+  シェーピングと縦書き配置はテキストエンジン側の
+  仕事で、未検証です。他の形は別々に入ります。`ᠠ`／
+  `ᠧ`（U+1827）／`ᠨ`（U+1828）／FVS1 `᠋`／FVS2 `᠌`
+  （U+180C）／FVS3 `᠍`（U+180D）／FVS4 `᠏`（U+180F）／
+  母音分離子 `᠎`／ニルグ `᠊`／トド短ハイフン `᠆`
+  （U+1806）／ビルガ `᠀`（U+1800）／省略記号 `᠁`
+  （U+1801）／数字ゼロ `᠐`（U+1810）を並べて宣言
+  すると U+1820／U+1827／U+1828／U+180B／U+180C／
+  U+180D／U+180F／U+180E／U+180A／U+1806／U+1800／
+  U+1801／U+1810 へそれぞれ入ります（実測）。文字列を
+  そのままグリフ名に書いても入らず、FVS1 付き `ᠠ`、
+  FVS2 付き `ᠠ`、母音分離子を挟んだ `ᠠ`＋`᠎`＋`ᠡ`、
+  ニルグを挟んだ `ᠠ`＋`᠊`＋`ᠨ`、ZWJ 付きの
+  `ᠠ`＋U+200D＋`ᠡ`、`ᠨᠠ`、`ᠠᠡ` は post 名
+  `_1820_180B`／`_1820_180C`／`_1820_180E_1821`／
+  `_1820_180A_1828`／`_1820_200D_1821`／`_1828_1820`／
+  `_1820_1821` の死にグリフです（実測）。部品は別々に
+  入ります。FVS1 文字列を `ᠠ` と `᠋`、母音分離子
+  文字列を `ᠠ` と `᠎` と `ᠡ`、ニルグ文字列を `ᠠ` と
+  `᠊` と `ᠨ`、ZWJ 文字列を `ᠠ` と `ᠡ` の隣に宣言
+  すると文字列名は死んだまま共存し、部品がそれぞれの
+  コードポイントへ入ります（実測）。
+- **名前の罠は両方向です。** 文字・書体名
+  `mongoliana`／`mongoliane`／`mongoliani`／
+  `mongoliano`／`mongolianu`／`mongolianoe`／
+  `mongolianue`／`mongolianlettera`／`lettera`／
+  `a-mongolian`／`mongolian-a`／`mongolian`／`mongol`／
+  `MongolianA`／`MONGOLIANA`／`todo`／`sibe`／
+  `manchu`／`aligali`／`cha`／`chawithtwodots`／
+  `anusvara`／`baluda`／`lha`／`a.mongolian`／
+  `a.init`／`a.medi`／`a.fina`／`a.isol`／`a.vert`、
+  制御・約物名 `fvs1`／`fvs`／
+  `freevariationselectorone`／`vowelseparator`／
+  `mongolianvowelseparator`／`nirugu`／
+  `mongoliannirugu`／`birga`／`mongolianbirga`／
+  `fullstop`／`fourdots`／`softhyphen`／
+  `mongoliancomma`／`mongolianfullstop`／
+  `mongoliancolon`／`mongolianellipsis`／
+  `mongolianfourdots`／`manchucomma`／
+  `manchufullstop`／`sibesyllableboundarymarker`／
+  `todosofthyphen`／`mongoliandigitzero`／
+  `mongolianzero`、転写の二重文字 `ue`／`ee`／`na`／
+  `ang`／`ba`／`pa`／`qa`／`ga`／`ma`／`la`、
+  `uni1820`／`u1820`／`uni1821`／`uni180B`／
+  `uni180E`／`uni180A`／`uni00F3` は全て cmap に
+  入らない死にグリフです（実測）。一方転写の単独文字
+  `a`／`e`／`i`／`o`／`u` は入りますが、行き先は
+  モンゴル文字ではなく ASCII のコードポイントで、
+  `oe` はラテン文字 œ（U+0153）へ入ります（実測）。
+  `oe` を字面 `ᠥ` の隣に宣言すると共存し、cmap には
+  U+0153 と U+1825 が並び、`a` と字面 `ᠠ` では
+  U+0061 と U+1820 が並びます（実測）。数字名
+  `zero`〜`nine` も U+0030〜U+0039 へ入り、モンゴル
+  数字 U+1810〜U+1819 ではありません。`ellipsis`／
+  `comma`／`colon`／`hyphen`／`period` は U+2026／
+  U+002C／U+003A／U+002D／U+002E へ入り、`᠁`
+  （U+1801）／`᠂`（U+1802）／`᠃`（U+1803）／`᠆` では
+  ありません（実測）。`ellipsis` と字面 `᠁`、`comma`
+  と字面 `᠂` は共存し、cmap に U+2026 と U+1801、
+  U+002C と U+1802 が並びます（実測）。モンゴル文字の
+  コードポイントへ入るのは字面だけで、post 名は
+  `uni1820`／`uni1821`／`uni1822`／`uni1823`／
+  `uni1824`／`uni1825`／`uni1826` になります
+  （読み戻し実測）。つまり `uni1820` は字面 `ᠠ` の
+  行き先であって宣言して届く名前ではなく、
+  `glyph("uni1820")` と字面 `ᠠ` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `mongoliana`
+  は字面 `ᠠ` の隣に警告なしで共存します（実測）。
+  接尾辞付き字面 `ᠠ.alt`／`ᠠ.init`／`ᠠ.medi`／
+  `ᠠ.fina`／`ᠠ.isol`／`ᠠ.vert`／`ᠠ.vrt2` も入らず
+  post 名は `_1820.alt`／`_1820.init`／`_1820.medi`／
+  `_1820.fina`／`_1820.isol`／`_1820.vert`／
+  `_1820.vrt2` です（実測）。同じ字面の二重宣言は
+  `TH050` です（実測）。
+- ブロックの残りも字面で入ります。モンゴル文字
+  ブロックの割り当て済み158件（約物・制御・数字
+  U+1800〜U+1819、文字 U+1820〜U+1878、アリ・ガリ
+  文字 U+1880〜U+18AA）は `uniXXXX` の post 名で
+  入ります（実測）。割り当て有無は検査されません。
+  未割り当ての隙間 U+181A／U+1879／U+18AB も字面で
+  入るため（実測）、バインドされたことは割り当て
+  済みの証拠にはなりません。送り幅はコードポイント
+  から自動では付きません。`ᠠ`／FVS1 `᠋`／母音分離子
+  `᠎`／ニルグ `᠊`／数字ゼロ `᠐` を `metrics` なしで
+  幅800・lsb 150 の輪郭で宣言すると全て送り幅1100
+  です（実測）。制御文字にもカテゴリ由来の送り幅0は
+  付きません。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `ᠠ`
+  単独でどちらも0（FVS1 `᠋`・母音分離子 `᠎`・ニルグ
+  `᠊` 単独でも0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 とコードページ
+  0x20000001、`oe` 単独で0／0 です（実測）。範囲
+  ビットは `space` 由来で、モンゴル文字のコードページ
+  ビットは立ちません。
+- **`metrics` 省略は非対称な `ᠦ` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`ᠦ` は rsb 280 が lsb 200 の鏡像で
+  ないため1200から1120へ落ちます（実測）。`ᠦ` の
+  送り幅4096は `TH202`、700は `TH201`＋`TH202` で
+  どちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `ᠠ`／`ᠡ`／`ᠣ`／`ᠤ`／`ᠥ`／`ᠦ` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 280 止まりの `ᠡ` でも右縦棒が y = 0 に届く
+  ため可、中央が −420 まで下りる `ᠥ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端380で吊り下がる
+  `ᠢ` では `TH004` です（実測）。`CapHeight` は上端
+  1650が `head.yMax` になる `ᠠ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端が1500の
+  他は `TH004`、それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −420（`head.yMin`）の `ᠥ` を
+  含む7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `ᠡ`／`ᠥ`／`ᠦ` で受け
+  付けられ（`Contour[0].Extremes.Bottom` の代替可）、
+  `ᠠ`／`ᠢ` は `TH068`、`ᠣ`／`ᠤ` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離して
+  いる `ᠤ` でも `TH004` です。`VerticalPair.Leftmost`
+  は7種全てで受け付けられ、7種全てで
+  `Contour[0].Extremes.Left` の代替になります
+  （実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni1820', 'uni1821', 'uni1822', 'uni1823', 'uni1824', 'uni1825', 'uni1826', 'space']`、
+cmap は Format 4／12 とも U+0020 とモンゴル7件の8件、
+外接矩形は `ᠠ` (200, 0, 1000, 1650)、
+`ᠡ` (200, 0, 1000, 1500)、`ᠢ` (200, 380, 1000,
+1500)、`ᠣ` (200, 0, 1000, 1500)、`ᠤ` (200, 0,
+1000, 1500)、`ᠥ` (200, −420, 1000, 1500)、`ᠦ`
+(200, 0, 920, 1500)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −420, 1000, 1650)（xMin は
+`.notdef`、yMin は `ᠥ`、xMax は幅1000の文字、yMax
+は `ᠠ` 由来）、`hhea` の ascent／descent
+1650／−420、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1650／−420、
+`usWinAscent`／`usWinDescent` 1650／420で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL／`vhea`／`vmtx`／
+`VORG` テーブルはありません。全体チェックサムは
+`0xB1B0AFBA`（1492バイト）です。実シェーパでの文脈形
+選択・自由異体字セレクタ・母音分離子・ニルグ接続・
+縦書き配置・フォールバックと、ラスタライザでの描画は
+未検証です。
 
 ## truesharp.toml.example
 

@@ -444,7 +444,27 @@ def _vertex_detail(p: dict) -> str | None:
                       "mathematicalOperators", "arrows", "dingbats",
                       "emoticons", "pictographs", "SOFT", "WONK",
                       "CASL", "CRSV", "MONO", "soft", "wonk", "casl",
-                      "crsv", "mono"}:
+                      "crsv", "mono",
+                      # compiler156.
+                      "adlm", "aghb", "ahom", "armi", "avst", "bali",
+                      "bamu", "bass", "batk", "bhks", "brah", "brai",
+                      "bugi", "buhd", "cakm", "cans", "cari", "cham",
+                      "chrs", "copt", "cpmn", "cprt", "diak", "dogr",
+                      "dsrt", "dupl", "egyp", "elba", "elym", "glag",
+                      "gong", "gonm", "goth", "gran", "hano", "hatr",
+                      "c2pc", "falt", "hkna", "lfbd", "ltra", "ltrm",
+                      "mset", "opbd", "ornm", "pcap", "rkrf", "rtbd",
+                      "ruby", "swsh", "tnam", "vkna", "lineClamp",
+                      "textWrap", "textWrapMode", "textWrapStyle",
+                      "textSizeAdjust", "textAutospace", "textBox",
+                      "textBoxTrim", "textBoxEdge", "textEmphasis",
+                      "rubyAlign", "textSpacing", "textUnderlineOffset",
+                      "letterlikeSymbols", "numberForms",
+                      "miscellaneousSymbols", "miscellaneousTechnical",
+                      "controlPictures", "enclosedAlphanumerics",
+                      "boxDrawing", "blockElements", "geometricShapes",
+                      "braillePatterns", "FILL", "ROND", "BNCE", "INFM",
+                      "SPAC", "rond", "bnce", "infm", "spac"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -563,7 +583,27 @@ def _vertex_detail(p: dict) -> str | None:
                             "mathematicalOperators", "arrows",
                             "dingbats", "emoticons", "pictographs",
                             "SOFT", "WONK", "CASL", "CRSV", "MONO",
-                            "soft", "wonk", "casl", "crsv", "mono")
+                            "soft", "wonk", "casl", "crsv", "mono",
+                            "adlm", "aghb", "ahom", "armi", "avst", "bali",
+                            "bamu", "bass", "batk", "bhks", "brah", "brai",
+                            "bugi", "buhd", "cakm", "cans", "cari", "cham",
+                            "chrs", "copt", "cpmn", "cprt", "diak", "dogr",
+                            "dsrt", "dupl", "egyp", "elba", "elym", "glag",
+                            "gong", "gonm", "goth", "gran", "hano", "hatr",
+                            "c2pc", "falt", "hkna", "lfbd", "ltra", "ltrm",
+                            "mset", "opbd", "ornm", "pcap", "rkrf", "rtbd",
+                            "ruby", "swsh", "tnam", "vkna", "lineClamp",
+                            "textWrap", "textWrapMode", "textWrapStyle",
+                            "textSizeAdjust", "textAutospace", "textBox",
+                            "textBoxTrim", "textBoxEdge", "textEmphasis",
+                            "rubyAlign", "textSpacing",
+                            "textUnderlineOffset", "letterlikeSymbols",
+                            "numberForms", "miscellaneousSymbols",
+                            "miscellaneousTechnical", "controlPictures",
+                            "enclosedAlphanumerics", "boxDrawing",
+                            "blockElements", "geometricShapes",
+                            "braillePatterns", "FILL", "ROND", "BNCE",
+                            "INFM", "SPAC", "rond", "bnce", "infm", "spac")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -791,7 +831,12 @@ def _vertex_detail(p: dict) -> str | None:
                               "arrows", "dingbats",
                               "emoticons", "overflow",
                               "textindent",
-                              "whitespace"):
+                              "whitespace",
+                              # compiler156.
+                              "adlm", "gong", "falt", "rkrf", "ruby",
+                              "rond", "bnce", "boxdrawing",
+                              "braillepatterns", "lineclamp", "textwrap",
+                              "textspacing"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -878,7 +923,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # ratio/length/volume/temperature/
                 # electrical units drew the bare
                 # message.
-                r"|zb|yb|zib|yib|tbit|pbit|ppb|ppt|nm|um|angstrom|micron|gal|pint|quart|celsius|kelvin|volt|amp|watt|joule|newton|pascal|hertz|cps|wpm|rev)",
+                r"|zb|yb|zib|yib|tbit|pbit|ppb|ppt|nm|um|angstrom|micron|gal|pint|quart|celsius|kelvin|volt|amp|watt|joule|newton|pascal|hertz|cps|wpm|rev"
+                # compiler156: spelled-out and
+                # further data/ratio/length/area/
+                # volume/temperature/electrical/
+                # mass/time/angle units likewise.
+                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -980,7 +1030,12 @@ def _vertex_detail(p: dict) -> str | None:
                     r"|tib|svmin|svmax|deg|rad|s|ms"
                     # compiler155: a decimal with one
                     # of the units above likewise.
-                    r"|zb|yb|zib|yib|tbit|pbit|ppb|ppt|nm|um|angstrom|micron|gal|pint|quart|celsius|kelvin|volt|amp|watt|joule|newton|pascal|hertz|cps|wpm|rev)",
+                    r"|zb|yb|zib|yib|tbit|pbit|ppb|ppt|nm|um|angstrom|micron|gal|pint|quart|celsius|kelvin|volt|amp|watt|joule|newton|pascal|hertz|cps|wpm|rev"
+                    # compiler156: spelled-out and
+                    # further data/ratio/length/area/
+                    # volume/temperature/electrical/
+                    # mass/time/angle units likewise.
+                    r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1120,7 +1175,11 @@ def _vertex_detail(p: dict) -> str | None:
                     "soft", "wonk", "arrows",
                     "dingbats", "emoticons",
                     "overflow", "textindent",
-                    "whitespace"):
+                    "whitespace",
+                    # compiler156.
+                    "adlm", "gong", "falt", "rkrf", "ruby", "rond", "bnce",
+                    "boxdrawing", "braillepatterns", "lineclamp",
+                    "textwrap", "textspacing"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -1850,7 +1909,27 @@ def load_outline_json(path) -> dict:
                      "currencySymbols", "mathematicalOperators",
                      "arrows", "dingbats", "emoticons",
                      "pictographs", "SOFT", "WONK", "CASL", "CRSV",
-                     "MONO", "soft", "wonk", "casl", "crsv", "mono"}
+                     "MONO", "soft", "wonk", "casl", "crsv", "mono",
+                     # compiler156.
+                     "adlm", "aghb", "ahom", "armi", "avst", "bali",
+                     "bamu", "bass", "batk", "bhks", "brah", "brai",
+                     "bugi", "buhd", "cakm", "cans", "cari", "cham",
+                     "chrs", "copt", "cpmn", "cprt", "diak", "dogr",
+                     "dsrt", "dupl", "egyp", "elba", "elym", "glag",
+                     "gong", "gonm", "goth", "gran", "hano", "hatr",
+                     "c2pc", "falt", "hkna", "lfbd", "ltra", "ltrm",
+                     "mset", "opbd", "ornm", "pcap", "rkrf", "rtbd",
+                     "ruby", "swsh", "tnam", "vkna", "lineClamp",
+                     "textWrap", "textWrapMode", "textWrapStyle",
+                     "textSizeAdjust", "textAutospace", "textBox",
+                     "textBoxTrim", "textBoxEdge", "textEmphasis",
+                     "rubyAlign", "textSpacing", "textUnderlineOffset",
+                     "letterlikeSymbols", "numberForms",
+                     "miscellaneousSymbols", "miscellaneousTechnical",
+                     "controlPictures", "enclosedAlphanumerics",
+                     "boxDrawing", "blockElements", "geometricShapes",
+                     "braillePatterns", "FILL", "ROND", "BNCE", "INFM",
+                     "SPAC", "fill", "rond", "bnce", "infm", "spac"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2249,7 +2328,29 @@ def load_outline_json(path) -> dict:
                             "mathematicalOperators", "arrows",
                             "dingbats", "emoticons", "pictographs",
                             "SOFT", "WONK", "CASL", "CRSV", "MONO",
-                            "soft", "wonk", "casl", "crsv", "mono"}
+                            "soft", "wonk", "casl", "crsv", "mono",
+                            # compiler156.
+                            "adlm", "aghb", "ahom", "armi", "avst", "bali",
+                            "bamu", "bass", "batk", "bhks", "brah", "brai",
+                            "bugi", "buhd", "cakm", "cans", "cari", "cham",
+                            "chrs", "copt", "cpmn", "cprt", "diak", "dogr",
+                            "dsrt", "dupl", "egyp", "elba", "elym", "glag",
+                            "gong", "gonm", "goth", "gran", "hano", "hatr",
+                            "c2pc", "falt", "hkna", "lfbd", "ltra", "ltrm",
+                            "mset", "opbd", "ornm", "pcap", "rkrf", "rtbd",
+                            "ruby", "swsh", "tnam", "vkna", "lineClamp",
+                            "textWrap", "textWrapMode", "textWrapStyle",
+                            "textSizeAdjust", "textAutospace", "textBox",
+                            "textBoxTrim", "textBoxEdge", "textEmphasis",
+                            "rubyAlign", "textSpacing",
+                            "textUnderlineOffset", "letterlikeSymbols",
+                            "numberForms", "miscellaneousSymbols",
+                            "miscellaneousTechnical", "controlPictures",
+                            "enclosedAlphanumerics", "boxDrawing",
+                            "blockElements", "geometricShapes",
+                            "braillePatterns", "FILL", "ROND", "BNCE",
+                            "INFM", "SPAC", "fill", "rond", "bnce", "infm",
+                            "spac"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -2621,7 +2722,11 @@ def load_outline_json(path) -> dict:
                             "arrows", "dingbats",
                             "emoticons", "overflow",
                             "textindent",
-                            "whitespace"):
+                            "whitespace",
+                            # compiler156.
+                            "adlm", "gong", "falt", "rkrf", "ruby", "rond",
+                            "bnce", "boxdrawing", "braillepatterns",
+                            "lineclamp", "textwrap", "textspacing"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

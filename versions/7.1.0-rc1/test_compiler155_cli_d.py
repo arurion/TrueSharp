@@ -226,7 +226,7 @@ def main():
         check("flag hints all present",
               all(f in hints for f in NEW_FLAGS)
               and len(NEW_FLAGS) == 80
-              and len(hints) == 965)
+              and len(hints) == 1045)
         enum_hints = truesharp._enum_value_hints()
         check("enum hints present",
               enum_hints.get(("--profile", "hinting-font"))
@@ -302,7 +302,7 @@ def main():
                     check(f"config {where} {key}", False,
                           msg)
         check("config absent hints both levels",
-              len(cli_config._absent_setting_hints()) == 854)
+              len(cli_config._absent_setting_hints()) == 934)
         # The SOFT axis tag in its own case.
         check("config SOFT case",
               "no soft setting" in cfg_error("SOFT = true\n"))

@@ -2069,6 +2069,59 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Ugaritic / Imperial Aramaic letter selectors
+        # (compiler156 real-use: hinting Noto Sans
+        # Ugaritic alpa/beta/gamla/ho, Modify Noto Sans
+        # Imperial Aramaic aleph/beth).  All fell through
+        # to the raw_pt generic hint.  Generic names
+        # (Beta/Delta/Zeta/Tet, He/Pe/Mem/Nun/Shin, ...)
+        # are gated on a glyph of that script on the same
+        # line, like Lydian/Old Italic above; Shin/Mem/Nun
+        # are letter names in both scripts, so the glyph
+        # range decides.
+        m = re.search(r"\b(Ugaritic|Alpa|Beta|Gamla|Kha"
+                      r"|Delta|Ho|Wo|Zeta|Hota|Tet|Yod|Kaf"
+                      r"|Shin|Lamda|Mem|Dhal|Nun|Zu|Samka"
+                      r"|Ain|Pu|Sade|Qopa|Rasha|Ras|Thanna"
+                      r"|Ghain|To|I|U|Ssu|WordDivider)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Ugaritic"
+                or any("\U00010380" <= c <= "\U0001039f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("ウガリット文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(ImperialAramaic|Aramaic|Aleph"
+                      r"|Beth|Gimel|Daleth|He|Waw|Zayin"
+                      r"|Heth|Teth|Yodh|Kaph|Lamedh|Mem|Nun"
+                      r"|Samekh|Ayin|Pe|Sadhe|Qoph|Resh|Shin"
+                      r"|Taw|SectionSign|NumberSign"
+                      r"|NumberOne|NumberTen)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) in ("ImperialAramaic",
+                               "Aramaic")
+                or any("\U00010840" <= c <= "\U0001085f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("帝国アラム文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2183,7 +2236,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|state|random|deck|card|draw"
                           r"|shuffle|next|rng"
                           r"|pivot|stack|sorted|swap|top"
-                          r"|heap|sift|extract)"
+                          r"|heap|sift|extract"
+                          r"|merge|aux|buffer|run|mid"
+                          r"|left_half|right_half|merged)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2420,6 +2475,28 @@ def contextual_hint(code: str, line_text: str = "",
                             "比較して一時変数で交換する "
                             "while ループ、最大値の取り出しは"
                             f" {name}[0] と末尾の交換です。")
+                # Mergesort fields from a bottom-up merge
+                # scan (compiler156): a.merge/.aux/.buffer/
+                # .run/.mid/.left_half/.right_half/.merged
+                # were all bare TH059.  The auxiliary array
+                # is a second tape; run width and the
+                # lo/mid/hi boundaries are int variables.
+                if meth in ("merge", "aux", "buffer",
+                            "run", "mid", "left_half",
+                            "right_half", "merged"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（マージ・補助配列・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。補助配列は別の tape"
+                            f"（例: tape<int, 10> tmp; として "
+                            f"tmp[k] へ書き戻しは {name}[k] = "
+                            "tmp[k];）、区間の幅と lo / mid / "
+                            "hi の境界は int 変数そのもの、"
+                            "左右の半分は添字の範囲"
+                            f"（{name}[lo] .. {name}[mid - 1] "
+                            f"と {name}[mid] .. {name}[hi - 1]）"
+                            "で持ち、併合は小さい方を選ぶ "
+                            "while ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -3143,6 +3220,28 @@ def contextual_hint(code: str, line_text: str = "",
                     "構築は後ろの親から、取り出しは根と"
                     "末尾を交換して、どちらも sift-down の "
                     "while ループで沈めます。再帰は"
+                    "ありません）。")
+        # Mergesort declarations from a bottom-up merge
+        # scan (compiler156): mergesort m; / merge m; /
+        # auxiliary a; / buffer b; / run r; /
+        # stable_sort s; / msort m; were bare generic
+        # TH001 (sort s; already explains tape from the
+        # quicksort scan).
+        m = re.search(r"(?:^|[{;]\s*)(mergesort|merge_sort"
+                      r"|msort|stable_sort|merge|auxiliary"
+                      r"|buffer|run)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "マージ・ソート・補助配列型自体が無く、"
+                    "対象列と補助配列は tape の要素、"
+                    "区間の幅と lo / mid / hi の境界は "
+                    "int 変数で持ちます（例: "
+                    "tape<int, 10> a; tape<int, 10> tmp; "
+                    "var width: int = 1; として "
+                    "while (width < 10) で幅を倍にし、"
+                    "左右の半分を小さい方から tmp へ"
+                    "併合して書き戻します。再帰は"
                     "ありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
@@ -4245,6 +4344,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "a[0] と末尾の交換の後 sift-down、"
                     "追加は末尾へ置いて親 a[(i - 1) / 2] "
                     "と比べながら浮かせます）。")
+        # Mergesort builtins assumed while writing a
+        # bottom-up merge loop (compiler156):
+        # mergesort/merge_sort/msort/stable_sort/split/
+        # divide were bare TH057 (merge already explains
+        # itself as Huffman tree construction).
+        if word in ("mergesort", "merge_sort", "msort",
+                    "stable_sort"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "併合・並べ替えは while ループで"
+                    "書いてください（対象列と補助配列は "
+                    "tape の要素、区間の幅は int 変数。"
+                    "幅を倍にしながら左右の半分を"
+                    "小さい方から補助 tape へ併合して"
+                    "書き戻します。再帰はありません）。")
+        if word in ("split", "divide"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "分割は添字計算で書いてください"
+                    "（mid = lo + width; のように境界を "
+                    "int 変数で持ち、左右の半分は "
+                    "a[lo] .. a[mid - 1] と "
+                    "a[mid] .. a[hi - 1] の範囲です。"
+                    "部分列の複写は補助 tape への "
+                    "while ループで書きます）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -4382,6 +4504,16 @@ def contextual_hint(code: str, line_text: str = "",
                     "現在の節点と範囲の末尾は int 変数で"
                     "持ちます（例: tape<int, 10> a; "
                     "var root: int = 0;）。再帰は"
+                    "ありません。")
+        if w in ("mergesort", "merge_sort", "msort",
+                 "stable_sort", "merge", "auxiliary",
+                 "buffer", "run"):
+            return (f"`{w}` 型はありません。対象列と"
+                    "補助配列は tape の要素、区間の幅と "
+                    "lo / mid / hi の境界は int 変数で"
+                    "持ちます（例: tape<int, 10> a; "
+                    "tape<int, 10> tmp; "
+                    "var width: int = 1;）。再帰は"
                     "ありません。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
@@ -5255,7 +5387,140 @@ def contextual_hint(code: str, line_text: str = "",
                      "old-italic-numeral-fifty":
                          ("\U00010323", "u10323"),
                      "olditalic-a": ("\U00010300",
-                                     "u10300")}
+                                     "u10300"),
+                     # Ugaritic / Imperial Aramaic letter
+                     # guesses (compiler156).  u10380 etc.
+                     # resolve as post names in Noto Sans
+                     # Ugaritic, u10840 etc. in Noto Sans
+                     # Imperial Aramaic.  Bare "aleph"
+                     # already resolves as a post name in
+                     # IPA P Gothic and bare "beth" is
+                     # also a Hebrew letter name, so
+                     # neither is decoded here.
+                     "ugaritic-alpa": ("\U00010380",
+                                       "u10380"),
+                     "ugaritic-beta": ("\U00010381",
+                                       "u10381"),
+                     "ugaritic-gamla": ("\U00010382",
+                                        "u10382"),
+                     "ugaritic-kha": ("\U00010383",
+                                      "u10383"),
+                     "ugaritic-delta": ("\U00010384",
+                                        "u10384"),
+                     "ugaritic-ho": ("\U00010385",
+                                     "u10385"),
+                     "ugaritic-wo": ("\U00010386",
+                                     "u10386"),
+                     "ugaritic-zeta": ("\U00010387",
+                                       "u10387"),
+                     "ugaritic-hota": ("\U00010388",
+                                       "u10388"),
+                     "ugaritic-tet": ("\U00010389",
+                                      "u10389"),
+                     "ugaritic-yod": ("\U0001038a",
+                                      "u1038A"),
+                     "ugaritic-kaf": ("\U0001038b",
+                                      "u1038B"),
+                     "ugaritic-shin": ("\U0001038c",
+                                       "u1038C"),
+                     "ugaritic-lamda": ("\U0001038d",
+                                        "u1038D"),
+                     "ugaritic-mem": ("\U0001038e",
+                                      "u1038E"),
+                     "ugaritic-dhal": ("\U0001038f",
+                                       "u1038F"),
+                     "ugaritic-nun": ("\U00010390",
+                                      "u10390"),
+                     "ugaritic-zu": ("\U00010391",
+                                     "u10391"),
+                     "ugaritic-samka": ("\U00010392",
+                                        "u10392"),
+                     "ugaritic-ain": ("\U00010393",
+                                      "u10393"),
+                     "ugaritic-pu": ("\U00010394",
+                                     "u10394"),
+                     "ugaritic-sade": ("\U00010395",
+                                       "u10395"),
+                     "ugaritic-qopa": ("\U00010396",
+                                       "u10396"),
+                     "ugaritic-rasha": ("\U00010397",
+                                        "u10397"),
+                     "ugaritic-thanna": ("\U00010398",
+                                         "u10398"),
+                     "ugaritic-ghain": ("\U00010399",
+                                        "u10399"),
+                     "ugaritic-to": ("\U0001039a",
+                                     "u1039A"),
+                     "ugaritic-i": ("\U0001039b",
+                                    "u1039B"),
+                     "ugaritic-u": ("\U0001039c",
+                                    "u1039C"),
+                     "ugaritic-ssu": ("\U0001039d",
+                                      "u1039D"),
+                     "ugaritic-word-divider":
+                         ("\U0001039f", "u1039F"),
+                     "ugaritic-letter-alpa":
+                         ("\U00010380", "u10380"),
+                     "alpa": ("\U00010380", "u10380"),
+                     "gamla": ("\U00010382", "u10382"),
+                     "qopa": ("\U00010396", "u10396"),
+                     "thanna": ("\U00010398", "u10398"),
+                     "imperial-aramaic-aleph":
+                         ("\U00010840", "u10840"),
+                     "imperial-aramaic-beth":
+                         ("\U00010841", "u10841"),
+                     "imperial-aramaic-gimel":
+                         ("\U00010842", "u10842"),
+                     "imperial-aramaic-daleth":
+                         ("\U00010843", "u10843"),
+                     "imperial-aramaic-he":
+                         ("\U00010844", "u10844"),
+                     "imperial-aramaic-waw":
+                         ("\U00010845", "u10845"),
+                     "imperial-aramaic-zayin":
+                         ("\U00010846", "u10846"),
+                     "imperial-aramaic-heth":
+                         ("\U00010847", "u10847"),
+                     "imperial-aramaic-teth":
+                         ("\U00010848", "u10848"),
+                     "imperial-aramaic-yodh":
+                         ("\U00010849", "u10849"),
+                     "imperial-aramaic-kaph":
+                         ("\U0001084a", "u1084A"),
+                     "imperial-aramaic-lamedh":
+                         ("\U0001084b", "u1084B"),
+                     "imperial-aramaic-mem":
+                         ("\U0001084c", "u1084C"),
+                     "imperial-aramaic-nun":
+                         ("\U0001084d", "u1084D"),
+                     "imperial-aramaic-samekh":
+                         ("\U0001084e", "u1084E"),
+                     "imperial-aramaic-ayin":
+                         ("\U0001084f", "u1084F"),
+                     "imperial-aramaic-pe":
+                         ("\U00010850", "u10850"),
+                     "imperial-aramaic-sadhe":
+                         ("\U00010851", "u10851"),
+                     "imperial-aramaic-qoph":
+                         ("\U00010852", "u10852"),
+                     "imperial-aramaic-resh":
+                         ("\U00010853", "u10853"),
+                     "imperial-aramaic-shin":
+                         ("\U00010854", "u10854"),
+                     "imperial-aramaic-taw":
+                         ("\U00010855", "u10855"),
+                     "imperial-aramaic-section-sign":
+                         ("\U00010857", "u10857"),
+                     "imperial-aramaic-number-one":
+                         ("\U00010858", "u10858"),
+                     "imperial-aramaic-number-ten":
+                         ("\U0001085b", "u1085B"),
+                     "aramaic-aleph": ("\U00010840",
+                                       "u10840"),
+                     "aramaic-beth": ("\U00010841",
+                                      "u10841"),
+                     "aramaic-taw": ("\U00010855",
+                                     "u10855")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
