@@ -41,8 +41,10 @@ code, position and accepted range unchanged):
   XLine already get the Baseline/CapHeight guidance;
   capHeight / baseLine / xheight / _CapHeight /
   Baseline_Height / CapHeight_ get did-you-mean only;
-  sTypoAscender / usWinAscent / hheaAscender / Cap-Height /
-  X-Height / Undershoot / OvershootLine get neither.
+  Cap-Height / X-Height / Undershoot / OvershootLine get
+  neither. (compiler159: sTypoAscender / usWinAscent /
+  hheaAscender now also get the Baseline/CapHeight guidance;
+  pin updated to the new text, not relaxed.)
 - Glyph-name strings: a literal space name matches metrics
   exactly, a leading space does not; empty name is TH043;
   backslash-only and newline-only names compile; an escaped
@@ -439,10 +441,18 @@ def main():
                   and f"もしかして `{sug}` ですか" in err
                   and "Baseline と CapHeight だけ" not in err,
                   err.strip()[:200])
-        for sel, code in [("sTypoAscender", "TH010"),
-                          ("usWinAscent", "TH010"),
-                          ("hheaAscender", "TH010"),
-                          ("Cap-Height", "TH010"),
+        # compiler159 display fix: these three now get the
+        # height-line guidance (was: neither). Pin the new
+        # guidance text; code/position unchanged.
+        for sel in ["sTypoAscender", "usWinAscent",
+                    "hheaAscender"]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} names Baseline/CapHeight",
+                  rc == 1 and "TH010" in err
+                  and "Baseline と CapHeight だけ" in err,
+                  err.strip()[:200])
+        for sel, code in [("Cap-Height", "TH010"),
                           ("X-Height", "TH010"),
                           ("Undershoot", "TH004"),
                           ("OvershootLine", "TH004")]:

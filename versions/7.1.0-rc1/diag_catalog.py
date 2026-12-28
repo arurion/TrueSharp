@@ -2272,6 +2272,56 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Samaritan / Old Turkic letter selectors
+        # (compiler159 real-use: hinting Noto Sans
+        # Samaritan alaf/bit/gaman/dalat, Modify Noto
+        # Sans Old Turkic orkhon-a/yenisei-a).  All fell
+        # through to the raw_pt generic hint.  Generic
+        # names (Mim/Nun/It/In) are shared with
+        # Mandaic/Hebrew, so they are gated on a glyph
+        # of that script on the same line, like the
+        # blocks above.
+        m = re.search(r"\b(Samaritan|Alaf|Bit|Gaman"
+                      r"|Dalat|Iy|Baa|Zen|It|Tit|Yut|Kaaf"
+                      r"|Labat|Mim|Nun|Singaat|In|Fi"
+                      r"|Tsaadiy|Quf|Rish|Shan|Taaf"
+                      r"|Occlusion|Dagesh|EpentheticYut"
+                      r"|Nequdaa)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Samaritan"
+                or any("\u0800" <= c <= "\u083f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("サマリア文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        # OrkhonA / YeniseiAe / OrkhonBash style:
+        # any capitalised letter-name suffix.
+        m = re.search(r"\b(OldTurkic|Turkic|Orkhon"
+                      r"|Yenisei)(?:[A-Z][A-Za-z]*)?\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) in ("OldTurkic", "Turkic")
+                or any("\U00010c00" <= c <= "\U00010c4f"
+                       for c in text)):
+            name = m.group(0)
+            alt = ("古代テュルク文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2392,7 +2442,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|bucket|buckets|counts|digit"
                           r"|pass|radix|histogram"
                           r"|dist|path|vertex|edge"
-                          r"|matrix|graph|prev)"
+                          r"|matrix|graph|prev"
+                          r"|primes|is_prime|composite|marked"
+                          r"|largest|sieve|multiples)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2702,6 +2754,33 @@ def contextual_hint(code: str, line_text: str = "",
                             "while ループで "
                             "d[i * 5 + k] + d[k * 5 + j] "
                             "と比較して書いてください。")
+                # Sieve fields from an Eratosthenes
+                # scan (compiler159): c.primes/
+                # .is_prime/.composite/.marked/
+                # .largest/.sieve/.multiples were
+                # bare TH059 (.prime already explains
+                # itself in the RSA context, .count
+                # as tape length).  The composite
+                # table is the tape itself; counts
+                # and the largest prime are plain
+                # int variables.
+                if meth in ("primes", "is_prime",
+                            "composite", "marked",
+                            "largest", "sieve",
+                            "multiples"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（篩・素数表・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。合成数表は要素"
+                            "そのもの（例: tape<int, 101> "
+                            f"c; として {name}[m] = 1; が"
+                            "倍数の印、素数判定は "
+                            f"{name}[i] == 0）、素数の個数・"
+                            "印を付けた個数・最大の素数は"
+                            "数えた int 変数そのもので"
+                            "持ち、倍数の走査は "
+                            "m = p * p から m += p の "
+                            "while ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2872,13 +2951,37 @@ def contextual_hint(code: str, line_text: str = "",
         if at.startswith("[") and re.search(r"\bin\s*$", before):
             return ("when (ppem) の帯に角括弧は付きません。"
                     "`in 9..11 => ...;` の形で書いてください。")
-        if word in ("function", "def") or re.search(
-                r"\b(?:function|def)$", tail):
-            kw = word if word in ("function", "def") else \
-                re.search(r"\b(function|def)$", tail).group(1)
+        # compiler159 handoff: func in fpgm was bare TH001,
+        # unlike function/def above.
+        if word in ("function", "def", "func") or re.search(
+                r"\b(?:function|def|func)$", tail):
+            kw = word if word in ("function", "def", "func") \
+                else re.search(r"\b(function|def|func)$",
+                               tail).group(1)
             return (f"`{kw}` はありません。関数は fpgm 内に "
                     "fn 名前(...) -> 型 { ... } と定義して"
                     "ください。")
+        # Top-level block-name misspellings (compiler159
+        # handoff): glyphs("A") / metric("H") / kern { ... }
+        # / token { ... } were bare TH001 at the block name.
+        # The shape guard keeps kern inside metrics (kern =)
+        # and the token declaration form (token <name>,
+        # handled below) on their own hints.
+        if word == "glyphs" and re.match(r"glyphs\s*\(", at):
+            return ("`glyphs` ブロックはありません。グリフは "
+                    "glyph(\"名前\") { ... } と1字ずつ宣言して"
+                    "ください。")
+        if word == "metric" and re.match(r"metric\s*\(", at):
+            return ("`metric` ブロックはありません。送り幅・"
+                    "サイドベアリングは metrics(\"名前\") "
+                    "{ advance = 600.funits; } です。")
+        if word == "kern" and re.match(r"kern\s*\{", at):
+            return ("`kern` ブロックはありません。カーニングは "
+                    "kerning { pair(\"H\", \"A\") => "
+                    "-40.funits; } です。")
+        if word == "token" and re.match(r"token\s*\{", at):
+            return ("`token` ブロックはありません。定数・寸法は "
+                    "tokens { val 名前 = 80.funits; } です。")
         if word in ("void", "int", "px", "funits", "bool") and \
                 re.match(r"[A-Za-z_][A-Za-z0-9_]*\s+"
                          r"[A-Za-z_][A-Za-z0-9_]*\s*\(", at):
@@ -3515,6 +3618,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "d[i * 5 + k] + d[k * 5 + j] "
                     "と比較して緩和します。再帰は"
                     "ありません）。")
+        # Sieve declarations from an Eratosthenes
+        # scan (compiler159): sieve s; / primes p; /
+        # composite c; / multiple m; / divisor d; /
+        # factor f; / eratosthenes e; / bitset b; /
+        # boolean_array a; were bare generic TH001
+        # (prime already explains itself from the
+        # RSA scan).
+        m = re.search(r"(?:^|[{;]\s*)(eratosthenes"
+                      r"|boolean_array|sieve|primes"
+                      r"|composite|multiple|divisor"
+                      r"|factor|bitset)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "篩・素数表・ビット集合型自体が無く、"
+                    "合成数表は tape の要素の 0/1、"
+                    "素数・倍数・約数は int 変数で"
+                    "持ちます（例: tape<int, 101> c; "
+                    "として c[m] = 1; が倍数の印、"
+                    "p * p <= 100 の間、未印の p について "
+                    "m = p * p から m += p で印を付け、"
+                    "最後に c[i] == 0 を数えます。"
+                    "再帰はありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3721,6 +3847,31 @@ def contextual_hint(code: str, line_text: str = "",
                     "（高さの拘束は glyph 内の Baseline / "
                     "CapHeight / Contour[i].Extremes.Top / "
                     ".Bottom で行います）。")
+        # More metrics field guesses (compiler159 handoff):
+        # advanceHeight / leftSideBearing / bearingLeft /
+        # rightSideBearing / sideBearing inside metrics were
+        # bare TH001 although height / bearing above guide.
+        if word == "advanceHeight" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("metricsに `advanceHeight` の項目はあり"
+                    "ません。項目は advance / lsb / rsb だけ"
+                    "です（縦書きの送りは宣言できません）。")
+        if word in ("leftSideBearing", "bearingLeft") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("左サイドベアリングは `lsb` です"
+                    "（例: lsb = 40.funits;）。")
+        if word == "rightSideBearing" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("右サイドベアリングは `rsb` です"
+                    "（例: rsb = 40.funits;）。")
+        if word == "sideBearing" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("サイドベアリングは左が `lsb`、右が "
+                    "`rsb` です。")
         if word == "kerning" and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
@@ -4178,8 +4329,16 @@ def contextual_hint(code: str, line_text: str = "",
         if word in ("True", "False"):
             return (f"真偽値は小文字の `{word.lower()}` です"
                     f"（`{word}` という変数はありません）。")
+        # compiler159 handoff: the OS/2 / hhea height names
+        # typoAscender / hheaAscender / sTypoAscender /
+        # usWinAscent / xLine were bare TH010 with neither
+        # this guidance nor a suggestion (the capitalised
+        # TypoAscender / HheaAscender / XLine spellings are
+        # TH004 and already guide above).
         if word in ("xHeight", "ascender", "descender",
-                    "overshoot"):
+                    "overshoot", "typoAscender",
+                    "hheaAscender", "sTypoAscender",
+                    "usWinAscent", "xLine"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
@@ -4228,6 +4387,16 @@ def contextual_hint(code: str, line_text: str = "",
                     "指定できません。割当は glyph の名前"
                     "（文字そのものか post 名）で決まります"
                     "（例: glyph(\"A\") / glyph(\"seven\")）。")
+        # cmap / encoding assignment inside a glyph
+        # (compiler159 handoff): bare TH010, same family as
+        # unicode / codepoint above.
+        if word in ("cmap", "encoding") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。文字コードの割当はグリフ名（文字／"
+                    "post名）で決まり、cmap／encodingの項目"
+                    "はありません。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
         # ring): all bare TH010.
@@ -4257,6 +4426,18 @@ def contextual_hint(code: str, line_text: str = "",
                     "輪郭番号）で拘束してください（Inner は "
                     "VerticalPair.Leftmost.Inner のように"
                     "ステムの内側の辺に付く名前です）。")
+        # Bare Middle selector (compiler159 handoff): bare
+        # TH010, although Center. (TH004) already guides to
+        # HorizontalBar.Middle.  The dot guard keeps a plain
+        # undeclared variable named Middle on the generic /
+        # did-you-mean path, and HorizontalBar.Middle /
+        # VerticalPair.Middle / Extremes.Middle never reach
+        # TH010 here.
+        if word == "Middle" and column and re.match(
+                r"Middle\s*\.", text[column - 1:]):
+            return ("`Middle` セレクタはありません。横棒の"
+                    "中央は HorizontalBar.Middle で拘束して"
+                    "ください。")
         if word in ("halt", "pass"):
             return (f"`{word}` 文はありません。ループを止める"
                     "なら break、条件で止めるならフラグ変数を"
@@ -4729,6 +4910,23 @@ def contextual_hint(code: str, line_text: str = "",
                     "変数。経由点 k を外側にして "
                     "d[i * 5 + k] + d[k * 5 + j] が"
                     "小さいときだけ書き換えます）。")
+        # Sieve builtins assumed while writing an
+        # Eratosthenes loop (compiler159): sieve/
+        # primes/eratosthenes/next_prime/
+        # prime_count/is_composite/mark_multiples
+        # were bare TH057 (is_prime already
+        # explains itself from the RSA scan).
+        if word in ("sieve", "primes", "eratosthenes",
+                    "next_prime", "prime_count",
+                    "is_composite", "mark_multiples"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "篩は while ループで書いてください"
+                    "（合成数表は tape の要素の 0/1 "
+                    "c[m] = 1;、素数・倍数は int 変数。"
+                    "p * p <= 100 の間、未印の p の倍数を "
+                    "m = p * p から m += p で印付けし、"
+                    "素数の個数・最大値は c[i] == 0 を"
+                    "数えて持ちます）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -4804,6 +5002,12 @@ def contextual_hint(code: str, line_text: str = "",
             return ("`number` 型はありません。計算は int、"
                     "変位は px、フォント単位は funits で"
                     "書いてください。")
+        # em type guess (compiler159 handoff): bare TH051,
+        # although int32 / units already did-you-mean.
+        if w == "em":
+            return ("`em` 型はありません。フォント単位は "
+                    "funits、変位は px、計算は int で書いて"
+                    "ください。")
         if w in ("complex", "Complex"):
             return (f"`{w}` 型はありません。複素数は実部と"
                     "虚部を固定小数点の int の組で持ちます"
@@ -4902,6 +5106,17 @@ def contextual_hint(code: str, line_text: str = "",
                     "頂点・経由点・辺の端点は int 変数で"
                     "持ちます（例: tape<int, 25> d; "
                     "として d[i * 5 + j]）。")
+        # Sieve types (compiler159): var x: sieve /
+        # composite / bitset etc. were bare TH051.
+        if w in ("sieve", "primes", "composite",
+                 "multiple", "divisor", "factor",
+                 "eratosthenes", "bitset",
+                 "boolean_array"):
+            return (f"`{w}` 型はありません。合成数表は "
+                    "tape の要素の 0/1、素数・倍数・"
+                    "約数は int 変数で持ちます（例: "
+                    "tape<int, 101> c; として "
+                    "c[m] = 1; が倍数の印）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -6193,7 +6408,215 @@ def contextual_hint(code: str, line_text: str = "",
                      "mandaic-gemination-mark":
                          ("\u085b", "uni085B"),
                      "mandaic-punctuation":
-                         ("\u085e", "uni085E")}
+                         ("\u085e", "uni085E"),
+                     # Samaritan / Old Turkic letter
+                     # guesses (compiler159).
+                     # uni0800 etc. resolve as post
+                     # names in Noto Sans Samaritan,
+                     # u10C00 etc. in Noto Sans Old
+                     # Turkic.  Bare letter names
+                     # are shared with Mandaic/Hebrew
+                     # or are plain words (bit/in/it),
+                     # so only the script-prefixed
+                     # forms are decoded here.
+                     "samaritan-alaf":
+                         ("\u0800", "uni0800"),
+                     "samaritan-bit":
+                         ("\u0801", "uni0801"),
+                     "samaritan-gaman":
+                         ("\u0802", "uni0802"),
+                     "samaritan-dalat":
+                         ("\u0803", "uni0803"),
+                     "samaritan-iy":
+                         ("\u0804", "uni0804"),
+                     "samaritan-baa":
+                         ("\u0805", "uni0805"),
+                     "samaritan-zen":
+                         ("\u0806", "uni0806"),
+                     "samaritan-it":
+                         ("\u0807", "uni0807"),
+                     "samaritan-tit":
+                         ("\u0808", "uni0808"),
+                     "samaritan-yut":
+                         ("\u0809", "uni0809"),
+                     "samaritan-kaaf":
+                         ("\u080a", "uni080A"),
+                     "samaritan-labat":
+                         ("\u080b", "uni080B"),
+                     "samaritan-mim":
+                         ("\u080c", "uni080C"),
+                     "samaritan-nun":
+                         ("\u080d", "uni080D"),
+                     "samaritan-singaat":
+                         ("\u080e", "uni080E"),
+                     "samaritan-in":
+                         ("\u080f", "uni080F"),
+                     "samaritan-fi":
+                         ("\u0810", "uni0810"),
+                     "samaritan-tsaadiy":
+                         ("\u0811", "uni0811"),
+                     "samaritan-quf":
+                         ("\u0812", "uni0812"),
+                     "samaritan-rish":
+                         ("\u0813", "uni0813"),
+                     "samaritan-shan":
+                         ("\u0814", "uni0814"),
+                     "samaritan-taaf":
+                         ("\u0815", "uni0815"),
+                     "samaritan-mark-in":
+                         ("\u0816", "uni0816"),
+                     "samaritan-mark-in-alaf":
+                         ("\u0817", "uni0817"),
+                     "samaritan-mark-occlusion":
+                         ("\u0818", "uni0818"),
+                     "samaritan-mark-dagesh":
+                         ("\u0819", "uni0819"),
+                     "old-turkic-orkhon-a":
+                         ("\U00010c00", "u10C00"),
+                     "old-turkic-yenisei-a":
+                         ("\U00010c01", "u10C01"),
+                     "old-turkic-yenisei-ae":
+                         ("\U00010c02", "u10C02"),
+                     "old-turkic-orkhon-i":
+                         ("\U00010c03", "u10C03"),
+                     "old-turkic-yenisei-i":
+                         ("\U00010c04", "u10C04"),
+                     "old-turkic-yenisei-e":
+                         ("\U00010c05", "u10C05"),
+                     "old-turkic-orkhon-o":
+                         ("\U00010c06", "u10C06"),
+                     "old-turkic-orkhon-oe":
+                         ("\U00010c07", "u10C07"),
+                     "old-turkic-yenisei-oe":
+                         ("\U00010c08", "u10C08"),
+                     "old-turkic-orkhon-ab":
+                         ("\U00010c09", "u10C09"),
+                     "old-turkic-yenisei-ab":
+                         ("\U00010c0a", "u10C0A"),
+                     "old-turkic-orkhon-aeb":
+                         ("\U00010c0b", "u10C0B"),
+                     "old-turkic-yenisei-aeb":
+                         ("\U00010c0c", "u10C0C"),
+                     "old-turkic-orkhon-ag":
+                         ("\U00010c0d", "u10C0D"),
+                     "old-turkic-yenisei-ag":
+                         ("\U00010c0e", "u10C0E"),
+                     "old-turkic-orkhon-aeg":
+                         ("\U00010c0f", "u10C0F"),
+                     "old-turkic-yenisei-aeg":
+                         ("\U00010c10", "u10C10"),
+                     "old-turkic-orkhon-ad":
+                         ("\U00010c11", "u10C11"),
+                     "old-turkic-yenisei-ad":
+                         ("\U00010c12", "u10C12"),
+                     "old-turkic-orkhon-aed":
+                         ("\U00010c13", "u10C13"),
+                     "old-turkic-orkhon-ez":
+                         ("\U00010c14", "u10C14"),
+                     "old-turkic-yenisei-ez":
+                         ("\U00010c15", "u10C15"),
+                     "old-turkic-orkhon-ay":
+                         ("\U00010c16", "u10C16"),
+                     "old-turkic-yenisei-ay":
+                         ("\U00010c17", "u10C17"),
+                     "old-turkic-orkhon-aey":
+                         ("\U00010c18", "u10C18"),
+                     "old-turkic-yenisei-aey":
+                         ("\U00010c19", "u10C19"),
+                     "old-turkic-orkhon-aek":
+                         ("\U00010c1a", "u10C1A"),
+                     "old-turkic-yenisei-aek":
+                         ("\U00010c1b", "u10C1B"),
+                     "old-turkic-orkhon-oek":
+                         ("\U00010c1c", "u10C1C"),
+                     "old-turkic-yenisei-oek":
+                         ("\U00010c1d", "u10C1D"),
+                     "old-turkic-orkhon-al":
+                         ("\U00010c1e", "u10C1E"),
+                     "old-turkic-yenisei-al":
+                         ("\U00010c1f", "u10C1F"),
+                     "old-turkic-orkhon-ael":
+                         ("\U00010c20", "u10C20"),
+                     "old-turkic-orkhon-elt":
+                         ("\U00010c21", "u10C21"),
+                     "old-turkic-orkhon-em":
+                         ("\U00010c22", "u10C22"),
+                     "old-turkic-orkhon-an":
+                         ("\U00010c23", "u10C23"),
+                     "old-turkic-orkhon-aen":
+                         ("\U00010c24", "u10C24"),
+                     "old-turkic-yenisei-aen":
+                         ("\U00010c25", "u10C25"),
+                     "old-turkic-orkhon-ent":
+                         ("\U00010c26", "u10C26"),
+                     "old-turkic-yenisei-ent":
+                         ("\U00010c27", "u10C27"),
+                     "old-turkic-orkhon-enc":
+                         ("\U00010c28", "u10C28"),
+                     "old-turkic-yenisei-enc":
+                         ("\U00010c29", "u10C29"),
+                     "old-turkic-orkhon-eny":
+                         ("\U00010c2a", "u10C2A"),
+                     "old-turkic-yenisei-eny":
+                         ("\U00010c2b", "u10C2B"),
+                     "old-turkic-yenisei-ang":
+                         ("\U00010c2c", "u10C2C"),
+                     "old-turkic-orkhon-eng":
+                         ("\U00010c2d", "u10C2D"),
+                     "old-turkic-yenisei-aeng":
+                         ("\U00010c2e", "u10C2E"),
+                     "old-turkic-orkhon-ep":
+                         ("\U00010c2f", "u10C2F"),
+                     "old-turkic-orkhon-op":
+                         ("\U00010c30", "u10C30"),
+                     "old-turkic-orkhon-ic":
+                         ("\U00010c31", "u10C31"),
+                     "old-turkic-orkhon-ec":
+                         ("\U00010c32", "u10C32"),
+                     "old-turkic-yenisei-ec":
+                         ("\U00010c33", "u10C33"),
+                     "old-turkic-orkhon-aq":
+                         ("\U00010c34", "u10C34"),
+                     "old-turkic-yenisei-aq":
+                         ("\U00010c35", "u10C35"),
+                     "old-turkic-orkhon-iq":
+                         ("\U00010c36", "u10C36"),
+                     "old-turkic-yenisei-iq":
+                         ("\U00010c37", "u10C37"),
+                     "old-turkic-orkhon-oq":
+                         ("\U00010c38", "u10C38"),
+                     "old-turkic-yenisei-oq":
+                         ("\U00010c39", "u10C39"),
+                     "old-turkic-orkhon-ar":
+                         ("\U00010c3a", "u10C3A"),
+                     "old-turkic-yenisei-ar":
+                         ("\U00010c3b", "u10C3B"),
+                     "old-turkic-orkhon-aer":
+                         ("\U00010c3c", "u10C3C"),
+                     "old-turkic-orkhon-as":
+                         ("\U00010c3d", "u10C3D"),
+                     "old-turkic-orkhon-aes":
+                         ("\U00010c3e", "u10C3E"),
+                     "old-turkic-orkhon-ash":
+                         ("\U00010c3f", "u10C3F"),
+                     "old-turkic-yenisei-ash":
+                         ("\U00010c40", "u10C40"),
+                     "old-turkic-orkhon-esh":
+                         ("\U00010c41", "u10C41"),
+                     "old-turkic-yenisei-esh":
+                         ("\U00010c42", "u10C42"),
+                     "old-turkic-orkhon-at":
+                         ("\U00010c43", "u10C43"),
+                     "old-turkic-yenisei-at":
+                         ("\U00010c44", "u10C44"),
+                     "old-turkic-orkhon-aet":
+                         ("\U00010c45", "u10C45"),
+                     "old-turkic-yenisei-aet":
+                         ("\U00010c46", "u10C46"),
+                     "old-turkic-orkhon-ot":
+                         ("\U00010c47", "u10C47"),
+                     "old-turkic-orkhon-bash":
+                         ("\U00010c48", "u10C48")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

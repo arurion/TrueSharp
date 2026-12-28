@@ -88,6 +88,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-tibetan.json`](../examples/outline-tibetan.json) | 輪郭 JSON | `tibetan-letters.tsharp` の実演輪郭（チベット7種／`space`） |
 | [`../examples/lao-letters.tsharp`](../examples/lao-letters.tsharp) | Standalone ソース | ラーオ文字の字面バインド（母音記号・声調記号の配置と前置母音の並べ替えは行われず、`laoko`／`ko`／`kip` は入らず `o`／`zero`／`ellipsis` は他所へ入る） |
 | [`../examples/outline-lao.json`](../examples/outline-lao.json) | 輪郭 JSON | `lao-letters.tsharp` の実演輪郭（ラーオ7種／`space`） |
+| [`../examples/khmer-letters.tsharp`](../examples/khmer-letters.tsharp) | Standalone ソース | クメール文字の字面バインド（下接字（coeng）の結合・母音記号の配置は行われず、`khmerka`／`ka`／`riel` は入らず `a`／`zero`／`colon` は他所へ入る） |
+| [`../examples/outline-khmer.json`](../examples/outline-khmer.json) | 輪郭 JSON | `khmer-letters.tsharp` の実演輪郭（クメール7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -3322,6 +3324,225 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 実シェーパでの上下母音記号・声調記号の配置と積み
 重ね、前置母音の並べ替え、am の分解、ho no／ho mo
 置換、消去記号、ko la、ZWSP での単語区切り、
+フォールバックと、ラスタライザでの描画は未検証です。
+
+## khmer-letters.tsharp と outline-khmer.json
+
+```sh
+python3 truesharp.py examples/khmer-letters.tsharp \
+  --outline-json examples/outline-khmer.json \
+  -o khmer-letters.ttf
+```
+
+クメール文字 `ក`／`ខ`／`គ`／`ង`／`ច`／`ន`／`ម`
+（ka／kha／ko／ngo／ca／no／mo、字面名）の例です。
+輪郭は実演用多角形で、クメール文字の字形では
+ありません。`ក` はカウンター付きの胴が2本の脚で立ち
+上端1720、`ខ` は細いカウンターとベースラインまで
+届く右縦棒（左部は y = 260 止まり）で上端1560、`គ` は
+下端360で吊り下がり、`ង` は上バー・右縦棒・下バー、
+`ច` は基部バーの上の歯（y = 0〜680）と分離した上バー
+（y = 1280〜1560）、`ន` は3本の縦棒で中央だけ
+y = −420 まで下り両側は y = 0 で終わり、`ម` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`ម` は幅760に対し lsb／rsb 200／240 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **下接字（coeng）・母音記号の配置は行われません。**
+  7文字はそれぞれ U+1780／U+1781／U+1782／U+1784／
+  U+1785／U+1793／U+1798 へバインドされるだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため
+  （実測）、coeng `្`（U+17D2）＋後続子音を基字の
+  下の下接形にすること、上下・周囲の母音記号を
+  配置すること、前置母音記号を並べ替えること、
+  音域転換記号 muusikatoan `៉`（U+17C9）／triisap
+  `៊`（U+17CA）、robat `៌`（U+17CC）、消音記号
+  toandakhiat `៍`（U+17CD）の適用、lek too `ៗ`
+  （U+17D7）での語の反復、ZWSP での単語区切りは
+  このフォントでは行われません。シェーピングは
+  テキストエンジン側の仕事で、未検証です。他の形は
+  別々に入ります。`ក`／`ខ`／文字 qa `អ`（U+17A2）／
+  母音記号 aa `ា`（U+17B6）／i `ិ`（U+17B7）／
+  ii `ី`（U+17B8）／u `ុ`（U+17BB）／uu `ូ`
+  （U+17BC）／e `េ`（U+17C1）／ae `ែ`（U+17C2）／
+  ai `ៃ`（U+17C3）／oo `ោ`（U+17C4）／au `ៅ`
+  （U+17C5）／nikahit `ំ`（U+17C6）／reahmuk `ះ`
+  （U+17C7）／muusikatoan `៉`（U+17C9）／triisap
+  `៊`（U+17CA）／bantoc `់`（U+17CB）／robat `៌`
+  （U+17CC）／toandakhiat `៍`（U+17CD）／coeng `្`
+  （U+17D2）／khan `។`（U+17D4）／camnuc pii kuuh
+  `៖`（U+17D6）／lek too `ៗ`（U+17D7）／リエル記号
+  `៛`（U+17DB）／数字ゼロ `០`（U+17E0）／固有母音
+  aq `឴`（U+17B4）／aa `឵`（U+17B5）を並べて
+  宣言するとそれぞれのコードポイントへ入ります
+  （実測）。文字列をそのままグリフ名に書いても
+  入らず、`កា`／`កិ`／`កី`／`កុ`／`កេ`／`កែ`／
+  `កៃ`／`កោ`／`កៅ`／`កំ`／`កះ`／`ក៉`／`ក៊`／
+  `ក់`／`ក៌`／`ក៍`／coeng 結合の `ក្ក`／`ក្ខ`／
+  `ក្ម`／`ក្រ`／`ក្ល`／`ក្វ`／`ក្ស`／`ក្កា`／`ក្កិ`／
+  `គេ`／ZWJ 付きの `ក`＋U+200D＋`ិ`／`ក្កំ` は
+  post 名 `_1780_17B6`／`_1780_17B7`／`_1780_17B8`／
+  `_1780_17BB`／`_1780_17C1`／`_1780_17C2`／
+  `_1780_17C3`／`_1780_17C4`／`_1780_17C5`／
+  `_1780_17C6`／`_1780_17C7`／`_1780_17C9`／
+  `_1780_17CA`／`_1780_17CB`／`_1780_17CC`／
+  `_1780_17CD`／`_1780_17D2_1780`／`_1780_17D2_1781`／
+  `_1780_17D2_1798`／`_1780_17D2_179A`／
+  `_1780_17D2_179B`／`_1780_17D2_179C`／
+  `_1780_17D2_179F`／`_1780_17D2_1780_17B6`／
+  `_1780_17D2_1780_17B7`／`_1782_17C1`／
+  `_1780_200D_17B7`／`_1780_17D2_1780_17C6` の
+  死にグリフです（実測）。部品は別々に入ります。
+  `កា` を `ក` と `ា`、`កិ` を `ក` と `ិ`、`កេ` を
+  `ក` と `េ`、`ក្ក` を `ក` と `្`、`ក្ម` を `ក` と
+  `្` と `ម`、`ក់` を `ក` と `់`、`កំ` を `ក` と
+  `ំ` の隣に宣言すると文字列名は死んだまま共存し、
+  部品がそれぞれのコードポイントへ入ります（実測）。
+- **名前の罠は両方向です。** 文字・書体名 `khmerka`／
+  `khmerkha`／`khmerko`／`khmerngo`／`khmerca`／
+  `khmerno`／`khmermo`／`letterka`／`ka-khmer`／
+  `khmer-ka`／`kakhmer`／`khmer`／`khmerletterka`／
+  `KhmerKa`／`KHMERKA` と裸の転写 `ka`／`kha`／`ko`／
+  `ngo`／`ca`／`cha`／`co`／`cho`／`nyo`／`da`／
+  `ta`／`tha`／`to`／`tho`／`no`／`ba`／`pha`／
+  `po`／`pho`／`mo`／`yo`／`ro`／`lo`／`vo`／`sa`／
+  `ha`／`la`／`qa`／`khmugo`、母音・記号名
+  `vowelsignaa`／`vowelsigni`／`vowelsignii`／
+  `vowelsignu`／`vowelsignuu`／`vowelsigne`／
+  `vowelsignae`／`vowelsignai`／`vowelsignoo`／
+  `vowelsignau`／`aasign`／`isign`／`usign`／
+  `esign`／`osign`／`coeng`／`signcoeng`／
+  `khmercoeng`／`subscript`／`nikahit`／`reahmuk`／
+  `muusikatoan`／`triisap`／`bantoc`／`robat`／
+  `toandakhiat`／`kakabat`／`ahsda`／
+  `samyoksannya`／`viriam`／`bathamasat`／`khan`／
+  `bariyoosan`／`camnucpiikuuh`／`lektoo`／
+  `beyyal`／`phnaekmuan`／`koomuut`／
+  `avakrahasanya`／`atthacan`／`inherent`／
+  `inherentaq`／`inherentaa`、数字・通貨名
+  `khmerdigitzero`／`khmerzero`／`khmerdigitone`／
+  `digitzero`／`riel`／`rielsign`／`khmerriel`／
+  `currencyriel`／`lekattak`／`lekattakson`／
+  `fullstop`／`verticalbar`、`uni1780`／`u1780`／
+  `uni1781`／`uni17B7`／`uni17D2`／`uni17D4`／
+  `uni17DB`／`uni17E0` は全て cmap に入らない
+  死にグリフです（実測）。`riel` も入らず、リエル
+  記号は字面 `៛`（U+17DB）でだけ届き、死に名前
+  `riel` と共存します（実測）。一方単独の母音文字
+  `a`／`e`／`i`／`o`／`u` は入りますが、行き先は
+  クメールの母音記号ではなく ASCII のコードポイント
+  です（実測）。`a` を字面の母音記号 aa `ា`、`o` を
+  字面 `អ` の隣に宣言すると共存し、cmap には
+  U+0061 と U+17B6、U+006F と U+17A2 が並びます
+  （実測）。数字名 `zero`〜`nine` も U+0030〜U+0039
+  へ入り、クメール数字 U+17E0〜U+17E9 では
+  ありません。`period`／`comma`／`hyphen`／
+  `asterisk`／`bar`／`slash`／`bracketleft`／
+  `bracketright`／`parenleft`／`parenright`／
+  `backslash`／`ellipsis`／`colon` は U+002E／
+  U+002C／U+002D／U+002A／U+007C／U+002F／U+005B／
+  U+005D／U+0028／U+0029／U+005C／U+2026／U+003A へ
+  入り、khan `។`（U+17D4）や camnuc pii kuuh `៖`
+  （U+17D6）ではありません（実測）。`period` と
+  字面 `។`、`colon` と字面 `៖`、`zero` と字面 `០`
+  は共存し、cmap に U+002E と U+17D4、U+003A と
+  U+17D6、U+0030 と U+17E0 が並びます（実測）。
+  クメール文字のコードポイントへ入るのは字面だけで、
+  post 名は `uni1780`／`uni1781`／`uni1782`／
+  `uni1784`／`uni1785`／`uni1793`／`uni1798` に
+  なります（読み戻し実測）。つまり `uni1780` は
+  字面 `ក` の行き先であって宣言して届く名前では
+  なく、`glyph("uni1780")` と字面 `ក` の両宣言は
+  post 名の衝突で `TH050` です（実測）。死に名前
+  `khmerka` は字面 `ក` の隣に警告なしで共存します
+  （実測）。接尾辞付き字面 `ក.alt`／`ក.mark`／
+  `ក.sub`／`ក.blwf`／`ក.pstf`／`ក.vert`／`ម.alt`
+  も入らず post 名は `_1780.alt`／`_1780.mark`／
+  `_1780.sub`／`_1780.blwf`／`_1780.pstf`／
+  `_1780.vert`／`_1798.alt` です（実測）。`ក.alt` は
+  字面 `ក` と共存します（実測）。同じ字面の二重
+  宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。クメール文字
+  ブロックの割り当て済み114件（U+1780〜U+17DD、
+  U+17E0〜U+17E9、lek attak 記号 U+17F0〜U+17F9）は
+  `uniXXXX` の post 名で入ります（実測）。
+  割り当て有無は検査されません。未割り当ての隙間
+  U+17DE／U+17DF／U+17EA〜U+17EF／U+17FA〜U+17FF も
+  字面で入るため（実測）、バインドされたことは
+  割り当て済みの証拠にはなりません。送り幅は
+  コードポイントから自動では付きません。`ក`／母音
+  記号 i `ិ`／u `ុ`／bantoc `់`／間隔のある aa
+  `ា`／前置母音 e `េ`／coeng `្`／数字ゼロ `០` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100です（実測）。結合する母音記号・
+  bantoc・coeng にもカテゴリ由来の送り幅0は付かず、
+  送り幅0は `metrics` に明示する必要があります。
+  クメール文字は単語間に空白を置かないため単語
+  区切りの制御文字が問題になります。U+200B（ZWSP）
+  は字面で宣言すれば入り、U+200C／U+200D も同様
+  ですが、`zwsp`／`zwnj`／`zwj` は入りません
+  （実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `ក`
+  単独でどちらも0（母音記号 i `ិ`・coeng `្`・
+  khan `។`・数字ゼロ `០`・リエル記号 `៛` 単独でも
+  0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。範囲ビットは
+  `space` 由来で、クメール文字のコードページビットは
+  立ちません。
+- **`metrics` 省略は非対称な `ម` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`ម` は rsb 240 が lsb 200 の鏡像で
+  ないため1200から1160へ落ちます（実測）。`ម` の
+  送り幅4096は `TH202`、700は `TH201`＋`TH202` で
+  どちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `ក`／`ខ`／`ង`／`ច`／`ន`／`ម` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 260 止まりの `ខ` でも右縦棒が y = 0 に届く
+  ため可、中央が −420 まで下りる `ន` でも両側の
+  縦棒が y = 0 で終わるため可）、下端360で吊り下がる
+  `គ` では `TH004` です（実測）。`CapHeight` は上端
+  1720が `head.yMax` になる `ក` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端が1560の
+  他は `TH004`、それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −420（`head.yMin`）の `ន` を
+  含む7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `ខ`／`ន`／`ម` で受け
+  付けられ（`Contour[0].Extremes.Bottom` の代替可）、
+  `ក`／`គ` は `TH068`、`ង`／`ច` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離して
+  いる `ច` でも `TH004` です。`VerticalPair.Leftmost`
+  は7種全てで受け付けられ、7種全てで
+  `Contour[0].Extremes.Left` の代替になります
+  （実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni1780', 'uni1781', 'uni1782', 'uni1784', 'uni1785', 'uni1793', 'uni1798', 'space']`、
+cmap は Format 4／12 とも U+0020 とクメール7件の8件、
+外接矩形は `ក` (200, 0, 1000, 1720)、
+`ខ` (200, 0, 1000, 1560)、`គ` (200, 360, 1000,
+1560)、`ង` (200, 0, 1000, 1560)、`ច` (200, 0,
+1000, 1560)、`ន` (200, −420, 1000, 1560)、`ម`
+(200, 0, 960, 1560)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −420, 1000, 1720)（xMin は
+`.notdef`、yMin は `ន`、xMax は幅1000の文字、yMax
+は `ក` 由来）、`hhea` の ascent／descent
+1720／−420、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1720／−420、
+`usWinAscent`／`usWinDescent` 1720／420で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1552バイト）です。
+実シェーパでの coeng 下接結合、母音記号の配置と
+前置母音の並べ替え、音域転換記号、robat、消音記号、
+lek too の反復、ZWSP での単語区切り、
 フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example

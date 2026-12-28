@@ -2222,6 +2222,132 @@ python3 truesharp.py examples/lao-letters.tsharp \
   フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.33 クメール文字: 下接字（coeng）の結合は行われない `khmer-letters.tsharp`
+
+クメール文字は下接字（coeng）の結合、母音記号の
+配置と名前選びが罠です。
+[`examples/khmer-letters.tsharp`](../examples/khmer-letters.tsharp)
+は字面の `ក`／`ខ`／`គ`／`ង`／`ច`／`ន`／`ម`
+（ka／kha／ko／ngo／ca／no／mo）を輪郭
+（[`examples/outline-khmer.json`](../examples/outline-khmer.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`ក` は y = 1720 まで届き、`គ` の下端は360、`ន` の
+中央の縦棒は y = −420 まで下ります。
+
+```sh
+python3 truesharp.py examples/khmer-letters.tsharp \
+  --outline-json examples/outline-khmer.json \
+  -o khmer-letters.ttf
+```
+
+- 下接字（coeng）の結合、母音記号の配置は
+  行われません。7文字は U+1780／U+1781／U+1782／
+  U+1784／U+1785／U+1793／U+1798 へ入るだけで、
+  出力に GSUB／GPOS／GDEF はないため coeng `្`＋
+  後続子音の下接形化、上下・周囲の母音記号の配置、
+  前置母音記号の並べ替え、音域転換記号
+  muusikatoan／triisap、robat、消音記号
+  toandakhiat の適用、lek too での語の反復、ZWSP
+  での単語区切りはこのフォントでは行われません
+  （実測）。他の形は別々に入り、`ក`／`ខ`／文字 qa
+  `អ`／母音記号 aa `ា`／i `ិ`／ii `ី`／u `ុ`／
+  uu `ូ`／e `េ`／ae `ែ`／ai `ៃ`／oo `ោ`／au `ៅ`／
+  nikahit `ំ`／reahmuk `ះ`／muusikatoan `៉`／
+  triisap `៊`／bantoc `់`／robat `៌`／
+  toandakhiat `៍`／coeng `្`／khan `។`／
+  camnuc pii kuuh `៖`／lek too `ៗ`／リエル記号
+  `៛`／数字ゼロ `០`／固有母音 aq `឴`／aa `឵` を
+  並べるとそれぞれのコードポイントへ入ります。
+  文字列をグリフ名に書いても入らず、`កា`／`កិ`／
+  `កេ`／`កំ`／`ក់`／`ក្ក`／`ក្ម`／`ក្រ`／`ក្កា`／
+  ZWJ 付き文字列は `_1780_17B6`／`_1780_17B7`／
+  `_1780_17C1`／`_1780_17C6`／`_1780_17CB`／
+  `_1780_17D2_1780`／`_1780_17D2_1798`／
+  `_1780_17D2_179A`／`_1780_17D2_1780_17B6`／
+  `_1780_200D_17B7` 等の死にグリフです（実測）。
+  部品は別々に入り、文字列名は部品の隣で死んだまま
+  共存します（実測）。
+- 名前の罠は両方向です（実測）。`khmerka` 等の文字・
+  書体名、裸の転写 `ka`／`kha`／`ko` 等、
+  `vowelsignaa`／`coeng`／`nikahit`／`robat` 等の
+  母音・記号名、`riel`、`uni1780`／`u1780` は全て
+  cmap に入らない死にグリフです。リエル記号は字面
+  `៛`（U+17DB）でだけ届きます。一方単独の母音文字
+  `a`／`e`／`i`／`o`／`u` は ASCII へ入ります。`a` と
+  字面 `ា`、`o` と字面 `អ` は共存し cmap に
+  U+0061 と U+17B6、U+006F と U+17A2 が並びます。
+  数字名 `zero`〜`nine` は U+0030〜U+0039 へ入り
+  クメール数字ではありません。`period`／`comma`／
+  `hyphen`／`asterisk`／`bar`／`slash`／`colon` 等も
+  U+002E／U+002C／U+002D／U+002A／U+007C／U+002F／
+  U+003A へ入り、khan `។`（U+17D4）や
+  camnuc pii kuuh `៖`（U+17D6）ではありません。
+  字面の7文字は上記のコードポイントへ入り（cmap は
+  Format 4／12 とも8件、読み戻し実測）、post 名は
+  `uni1780` 等になります。`glyph("uni1780")` と字面
+  `ក` の両宣言は post 名衝突で `TH050`、死に名前
+  `khmerka` は `ក` と共存します（実測）。接尾辞付き
+  字面 `ក.alt`／`ក.mark`／`ក.sub`／`ក.blwf`／
+  `ក.pstf`／`ក.vert`／`ម.alt` も入らず `_1780.alt`
+  等になります（実測）。`ក.alt` は字面 `ក` と
+  共存します。
+- ブロックの残りも字面で入ります。クメール文字
+  ブロックの割り当て済み114件（U+1780〜U+17DD、
+  U+17E0〜U+17E9、lek attak 記号 U+17F0〜U+17F9）は
+  入ります（実測）。割り当て有無は検査されず、
+  未割り当ての隙間 U+17DE／U+17DF／U+17EA〜U+17EF／
+  U+17FA〜U+17FF も入ります（実測）。送り幅は自動では
+  付かず、`ក`／母音記号 i `ិ`／u `ុ`／bantoc `់`／
+  aa `ា`／前置母音 e `េ`／coeng `្`／数字ゼロ `០`
+  を `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100です（実測）。結合する母音記号・
+  bantoc・coeng にも送り幅0は付きません。U+200B
+  （ZWSP）は字面で入りますが `zwsp` は入りません
+  （実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `ក`
+  単独でどちらも0（母音記号 i・coeng・khan・
+  数字ゼロ・リエル記号単独でも0／0）、`space` 単独で
+  範囲ビット 0x1、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。
+  範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、
+  非対称な `ម`（lsb／rsb 200／240）だけ送り幅が
+  1200から1160へ落ちます（実測）。`ម` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。`Baseline` は `ក`／`ខ`／
+  `ង`／`ច`／`ន`／`ម` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が260止まりの `ខ` でも、中央が −420 まで
+  下りる `ន` でも可）、下端360の `គ` では `TH004`
+  です（実測）。`CapHeight` は上端1720が
+  `head.yMax` の `ក` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1560の
+  他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −420 の `ន` でも）。
+  `HorizontalBar.Middle` は `ខ`／`ន`／`ម` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `ក`／`គ` は `TH068`、`ង`／`ច` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni1780', 'uni1781', 'uni1782', 'uni1784', 'uni1785', 'uni1793', 'uni1798', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −420, 1000, 1720)、
+  `hhea` ascent／descent 1720／−420、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの coeng 下接結合、母音記号の配置と
+  前置母音の並べ替え、音域転換記号、robat、消音
+  記号、lek too の反復、ZWSP での単語区切り、
+  フォールバックと、ラスタライザでの見え方は
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、
