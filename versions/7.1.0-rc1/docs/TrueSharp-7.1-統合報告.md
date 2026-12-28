@@ -3016,6 +3016,24 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler164.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百六十三弾（2026-12-29）: beta2保守モード第36弾。
+  A 実使用検証（Hamming(7,4)誤り訂正・Noto Sans
+  Hanunoo・Noto Sans Osmanya改造、診断表示改善、
+  新規101/101）、
+  B 申し送り（判断待ち8件を別判別変形で再測定し
+  判断材料整理＋表示摩擦12系統160件を統合時に具体策
+  追加のみで修正、新規352/352）、C 例1件
+  （gujarati-letters）と文書同期（新規130/130）、
+  D CLI・設定・輪郭JSONヒント拡充（未知フラグ80件
+  追加、ヒント表1685→1765件）と結果不変の高速化
+  （_glyph_name_suggestions の facts()、
+  新規140/140）。
+  統合回帰631スイート全exit 0（初回失敗1件は発火条件
+  限定で直し再実行）、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler165-draft.zip`
+  （詳細は `reports/compiler165.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

@@ -685,7 +685,22 @@ def _vertex_detail(p: dict) -> str | None:
                       "musicalSymbolsSupplement", "chessSupplement",
                       "hiraganaExtended", "katakanaExtended",
                       "bopomofoExtendedB", "yiSyllablesSupplement",
-                      "vaiExtended", "chamExtended"}:
+                      "vaiExtended", "chamExtended",
+                      # compiler165.
+                      "jpn", "kor", "zho", "ara", "urd", "fas",
+                      "hin", "ben", "tam", "kan", "mal", "guj",
+                      "pan", "ori", "asm", "mar", "mya", "khm",
+                      "tha", "vie", "ind", "msa", "spa", "ita",
+                      "por", "nld", "rus", "ukr", "bul", "srp",
+                      "hrv", "slv", "ces", "slk", "hun", "tur",
+                      "yid", "amh", "tir", "som", "hau", "yor",
+                      "ibo", "swa", "zul", "xho", "afr", "eus",
+                      "cat", "glg", "cym", "gle", "isl", "est",
+                      "lav", "lit", "fin", "swe", "dan", "nor",
+                      "fao", "mlt", "sqi", "kaz", "kir", "tgk",
+                      "uzb", "tuk", "aze", "tat", "bak", "ava",
+                      "lez", "dar", "inh", "kbd", "ady", "abk",
+                      "oss", "tgl"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -1074,7 +1089,22 @@ def _vertex_detail(p: dict) -> str | None:
                             "musicalSymbolsSupplement", "chessSupplement",
                             "hiraganaExtended", "katakanaExtended",
                             "bopomofoExtendedB", "yiSyllablesSupplement",
-                            "vaiExtended", "chamExtended")
+                            "vaiExtended", "chamExtended",
+                            # compiler165.
+                            "jpn", "kor", "zho", "ara", "urd", "fas",
+                            "hin", "ben", "tam", "kan", "mal", "guj",
+                            "pan", "ori", "asm", "mar", "mya", "khm",
+                            "tha", "vie", "ind", "msa", "spa", "ita",
+                            "por", "nld", "rus", "ukr", "bul", "srp",
+                            "hrv", "slv", "ces", "slk", "hun", "tur",
+                            "yid", "amh", "tir", "som", "hau", "yor",
+                            "ibo", "swa", "zul", "xho", "afr", "eus",
+                            "cat", "glg", "cym", "gle", "isl", "est",
+                            "lav", "lit", "fin", "swe", "dan", "nor",
+                            "fao", "mlt", "sqi", "kaz", "kir", "tgk",
+                            "uzb", "tuk", "aze", "tat", "bak", "ava",
+                            "lez", "dar", "inh", "kbd", "ady", "abk",
+                            "oss", "tgl")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1345,7 +1375,9 @@ def _vertex_detail(p: dict) -> str | None:
                               # compiler164.
                               "gara", "gukh", "krai", "onao", "sunw",
                               "todr", "tutg", "sidt", "bhaiksuki",
-                              "marchen", "khmersymbols", "wancho", "adlam"):
+                              "marchen", "khmersymbols", "wancho", "adlam",
+                              # compiler165.
+                              "jpn", "kor", "zho", "ara", "hin", "ben", "tam", "kan", "mal", "tha", "vie", "ind"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1473,7 +1505,10 @@ def _vertex_detail(p: dict) -> str | None:
                 r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu"
                 # compiler164: further length, volume,
                 # mass, area, and time units likewise.
-                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa)",
+                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa"
+                # compiler165: further length, volume,
+                # mass, area, and coin units likewise.
+                r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1617,7 +1652,10 @@ def _vertex_detail(p: dict) -> str | None:
                 r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu"
                 # compiler164: further length, volume,
                 # mass, area, and time units likewise.
-                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa)",
+                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa"
+                # compiler165: further length, volume,
+                # mass, area, and coin units likewise.
+                r"|shaku|ken|jo|ri|rin|go|sho|to|koku|monme|cun|chi|zhang|jin|liang|mu|qing|angula|hasta|yojana|kos|gaz|bigha|katha|wa|sen|yot|rai|ngan|mina|drachma|denarius|solidus|ducat|florin|thaler)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1796,7 +1834,9 @@ def _vertex_detail(p: dict) -> str | None:
                     # compiler164.
                     "gara", "gukh", "krai", "onao", "sunw", "todr", "tutg",
                     "sidt", "bhaiksuki", "marchen", "khmersymbols",
-                    "wancho", "adlam"):
+                    "wancho", "adlam",
+                    # compiler165.
+                    "jpn", "kor", "zho", "ara", "hin", "ben", "tam", "kan", "mal", "tha", "vie", "ind"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2762,7 +2802,22 @@ def load_outline_json(path) -> dict:
                      "musicalSymbolsSupplement", "chessSupplement",
                      "hiraganaExtended", "katakanaExtended",
                      "bopomofoExtendedB", "yiSyllablesSupplement",
-                     "vaiExtended", "chamExtended"}
+                     "vaiExtended", "chamExtended",
+                     # compiler165.
+                     "jpn", "kor", "zho", "ara", "urd", "fas",
+                     "hin", "ben", "tam", "kan", "mal", "guj",
+                     "pan", "ori", "asm", "mar", "mya", "khm",
+                     "tha", "vie", "ind", "msa", "spa", "ita",
+                     "por", "nld", "rus", "ukr", "bul", "srp",
+                     "hrv", "slv", "ces", "slk", "hun", "tur",
+                     "yid", "amh", "tir", "som", "hau", "yor",
+                     "ibo", "swa", "zul", "xho", "afr", "eus",
+                     "cat", "glg", "cym", "gle", "isl", "est",
+                     "lav", "lit", "fin", "swe", "dan", "nor",
+                     "fao", "mlt", "sqi", "kaz", "kir", "tgk",
+                     "uzb", "tuk", "aze", "tat", "bak", "ava",
+                     "lez", "dar", "inh", "kbd", "ady", "abk",
+                     "oss", "tgl"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -3434,7 +3489,22 @@ def load_outline_json(path) -> dict:
                             "musicalSymbolsSupplement", "chessSupplement",
                             "hiraganaExtended", "katakanaExtended",
                             "bopomofoExtendedB", "yiSyllablesSupplement",
-                            "vaiExtended", "chamExtended"}
+                            "vaiExtended", "chamExtended",
+                            # compiler165.
+                            "jpn", "kor", "zho", "ara", "urd", "fas",
+                            "hin", "ben", "tam", "kan", "mal", "guj",
+                            "pan", "ori", "asm", "mar", "mya", "khm",
+                            "tha", "vie", "ind", "msa", "spa", "ita",
+                            "por", "nld", "rus", "ukr", "bul", "srp",
+                            "hrv", "slv", "ces", "slk", "hun", "tur",
+                            "yid", "amh", "tir", "som", "hau", "yor",
+                            "ibo", "swa", "zul", "xho", "afr", "eus",
+                            "cat", "glg", "cym", "gle", "isl", "est",
+                            "lav", "lit", "fin", "swe", "dan", "nor",
+                            "fao", "mlt", "sqi", "kaz", "kir", "tgk",
+                            "uzb", "tuk", "aze", "tat", "bak", "ava",
+                            "lez", "dar", "inh", "kbd", "ady", "abk",
+                            "oss", "tgl"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -3846,7 +3916,9 @@ def load_outline_json(path) -> dict:
                             # compiler164.
                             "gara", "gukh", "krai", "onao", "sunw", "todr",
                             "tutg", "sidt", "bhaiksuki", "marchen",
-                            "khmersymbols", "wancho", "adlam"):
+                            "khmersymbols", "wancho", "adlam",
+                            # compiler165.
+                            "jpn", "kor", "zho", "ara", "hin", "ben", "tam", "kan", "mal", "tha", "vie", "ind"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

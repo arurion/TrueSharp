@@ -1,0 +1,264 @@
+// Gujarati letters: અ / આ / ક / ર / િ / ્ / ળ (literal a /
+// aa / ka / ra / vowel sign i / virama / lla glyph names) plus space.
+//   python3 truesharp.py examples/gujarati-letters.tsharp \
+//     --outline-json examples/outline-gujarati.json \
+//     -o gujarati-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Gujarati forms.  અ is a countered body on two legs reaching y =
+// 1740, આ a narrow counter with a right stem to the baseline (its
+// left part stops at y = 280) and top y = 1580, ક a hanging body
+// whose bottom is y = 380, ર a top bar, right stem and bottom bar,
+// િ teeth on a base bar (y = 0..680) with a separate top bar (y =
+// 1280..1580), ્ three stems with the middle stem descending to y =
+// -400 while the side stems end at y = 0, and ળ a top bar with a
+// diagonal to the baseline.  Advances are 1200 for all seven (ળ is
+// deliberately asymmetric: lsb/rsb 200/230 over a 770-wide bbox,
+// the other six lsb/rsb 200/200 over 800), space 512.  The vowel
+// sign િ and virama ્ get the same 1200 advance as the
+// letters here: no zero or reduced advance is attached from the
+// codepoint (measured below), so a real font must write the
+// advance it wants in metrics() explicitly.
+// Conjuncts, repha, pre-base vowel-sign reordering, two-part
+// vowel signs and nukta sequences are not made here.  The seven
+// glyphs bind only their own codepoints (U+0A85 / U+0A86 /
+// U+0A95 / U+0AB0 / U+0ABF / U+0ACD / U+0AB3); the output has no
+// GSUB, GPOS or GDEF table (measured), so declaring ક and ્
+// does not make the conjunct ક્ક, declaring ર and ્ does not
+// make repha in ર્ક, the pre-base vowel sign in કિ is not
+// reordered or placed, the two-part vowel sign in કો is not
+// split into કેા or the reverse, and nukta sequences such as
+// ડ઼ / જ઼ are not composed into one glyph -- shaping
+// belongs to the text engine, which was not verified.  The other
+// forms bind separately instead: અ, આ, ઇ (i, U+0A87), એ (e,
+// U+0A8F), ઓ (o, U+0A93), ક, ખ (kha, U+0A96), ગ (ga, U+0A97),
+// ડ (dda, U+0AA1), ઢ (ddha, U+0AA2), ત (ta, U+0AA4), પ (pa,
+// U+0AAA), મ (ma, U+0AAE), ય (ya, U+0AAF), ર, લ (la, U+0AB2),
+// ળ (lla, U+0AB3), સ (sa, U+0AB8), હ (ha, U+0AB9), ઼ (nukta,
+// U+0ABC), ા (vowel sign aa, U+0ABE), િ, ી (vowel sign ii,
+// U+0AC0), ુ (vowel sign u, U+0AC1), ે (vowel sign e, U+0AC7),
+// ૈ (vowel sign ai, U+0AC8), ો (vowel sign o, U+0ACB), ૌ
+// (vowel sign au, U+0ACC), ્, ૐ (om, U+0AD0), ૠ (vocalic rr,
+// U+0AE0), ૹ (zha, U+0AF9), ૦ (digit zero, U+0AE6), ૧ (digit
+// one, U+0AE7), ૯ (digit nine, U+0AEF), ૰ (abbreviation sign,
+// U+0AF0), ૱ (rupee sign, U+0AF1), ઁ (candrabindu, U+0A81),
+// ં (anusvara, U+0A82), ઃ (visarga, U+0A83) and ઽ (avagraha,
+// U+0ABD) declared together bind their own codepoints
+// respectively (measured).  Writing a sequence as a glyph name
+// binds nothing either: ક્ક / ર્ક / કિ / કા / કો / કેા /
+// ડ઼ / જ઼ / ક્ + ZWJ (U+0A95 U+0ACD U+200D) / ક્ + ZWNJ + ક /
+// ક + combining acute (U+0A95 U+0301) / ક્ર / ત્ + ZWJ /
+// કુ / અઆ / ક્ષ / જ્ઞ read back as dead post names
+// _0A95_0ACD_0A95 / _0AB0_0ACD_0A95 / _0A95_0ABF / _0A95_0ABE /
+// _0A95_0ACB / _0A95_0AC7_0ABE / _0AA1_0ABC / _0A9C_0ABC /
+// _0A95_0ACD_200D / _0A95_0ACD_200C_0A95 / _0A95_0301 /
+// _0A95_0ACD_0AB0 / _0AA4_0ACD_200D / _0A95_0AC1 / _0A85_0A86 /
+// _0A95_0ACD_0AB7 / _0A9C_0ACD_0A9E (measured).  The parts
+// bind separately instead: ક્ક next to ક and ્, and કિ
+// next to ક and િ, coexist dead while the parts bind their
+// own codepoints (measured).  The nukta sequences are separate
+// too: ડ઼ next to ડ, ઼ and ળ, and જ઼ next to જ, ઼ and
+// ૹ, coexist with only U+0AA1 + U+0ABC + U+0AB3 and U+0A9C +
+// U+0ABC + U+0AF9 in the cmap (measured).
+// The names are the trap, in two directions.  The letter and
+// script names gujaratia / gujaratika / gujaratira / gujaratii /
+// gujarativirama / gujaratinukta / ka-gujarati / gujarati-ka /
+// kagujarati / gujarati / gujaratiletterka / letterka /
+// gujaratisignvirama / signvirama / virama / halant / halanta /
+// nukta / candrabindu / anusvara / visarga / avagraha /
+// repha / om / abbreviation, the bare transliterations
+// aa / ii / uu / vocalicr / vocalicrr / vocalicl / ai / au /
+// ka / kha / ga / gha / nga / ca / cha / ja / jha / nya / tta /
+// ttha / dda / ddha / nna / ta / tha / da / dha / na / pa /
+// pha / ba / bha / ma / ya / ra / la / lla / va / sha / ssa /
+// sa / ha / zha, the vowel-sign names vowelsignaa / vowelsigni /
+// vowelsignii / vowelsignu / vowelsignuu / vowelsigne /
+// vowelsignai / vowelsigno / vowelsignau / vowelsigncandrae /
+// vowelsigncandrao / vowelsignvocalicr / matra / ikar / aakar,
+// and the digit, currency and uni names gujaratidigitzero /
+// digitzero / gujaratizero / rupee / rupees / gujaratirupee /
+// gujaratirupeesign / rupeesign / paisa / cents / dollars /
+// apostrophe / uni0A85 / u0a85 / uni0A95 / uni0ABF / uni0ACD /
+// uni0AB3 / uni0AE6 / uni0AF1 all compile warning-free as dead
+// glyphs with an empty cmap (measured).
+// The transliteration exceptions are the single letters e / o,
+// which bind elsewhere instead of dying: e binds U+0065 and o
+// U+006F.  Likewise a / i / u bind U+0061 / U+0069 / U+0075
+// (measured), and A / E / I / O / U bind U+0041 / U+0045 /
+// U+0049 / U+004F / U+0055 (measured) -- none of them to a
+// Gujarati letter; a next to અ, A next to અ and i next to િ
+// coexist with U+0061 + U+0A85, U+0041 + U+0A85 and U+0069 +
+// U+0ABF in the cmap (measured).  The digit names zero..nine
+// likewise bind U+0030..U+0039, and period / comma / hyphen /
+// asterisk / bar / slash / bracketleft / bracketright /
+// parenleft / parenright / backslash / ellipsis / colon /
+// question / exclam / quotedbl / quotesingle / semicolon bind
+// U+002E / U+002C / U+002D / U+002A / U+007C / U+002F / U+005B /
+// U+005D / U+0028 / U+0029 / U+005C / U+2026 / U+003A / U+003F /
+// U+0021 / U+0022 / U+0027 / U+003B (measured); period next to
+// ક and zero next to ૦ coexist with U+002E + U+0A95 and
+// U+0030 + U+0AE6 in the cmap (measured).  Currency names bind
+// elsewhere instead of dying: dollar binds U+0024, cent
+// U+00A2, sterling U+00A3, Euro U+20AC and yen U+00A5
+// (measured), dollar and cent both coexisting next to the
+// literal ક with U+0024 + U+0A95 and U+00A2 + U+0A95 in the cmap
+// (measured).  Only the literal letters bind the Gujarati
+// codepoints, reading back with post names uni0A85 / uni0A86 /
+// uni0A95 / uni0AB0 / uni0ABF / uni0ACD / uni0AB3 (measured) --
+// so uni0A85 is what the literal અ becomes, not a name you can
+// declare to get there; declaring glyph("uni0A85") next to the
+// literal અ stops with TH050 (duplicate declaration), because
+// both want the post name uni0A85 (measured), while the dead
+// names gujaratika / ka coexist next to ક warning-free
+// (measured).  Suffixed literals અ.alt / અ.half / ક.half /
+// ક.alt / ક.init / િ.alt / ્.alt / ળ.alt also bind
+// nothing, reading back as _0A85.alt / _0A85.half / _0A95.half
+// / _0A95.alt / _0A95.init / _0ABF.alt / _0ACD.alt / _0AB3.alt
+// (measured), and ક.half coexists next to ક (measured).
+// Declaring the same literal twice is TH050 (measured).
+// The rest of the block binds literally too: all 128
+// codepoints of the Gujarati block U+0A80..U+0AFF bind with
+// uniXXXX post names (measured in two runs, U+0A80..U+0ABF and
+// U+0AC0..U+0AFF; the unassigned gaps bind as literals too).
+// No advance is attached automatically from the codepoint: અ,
+// ક, િ, ્, ળ, ૦ and ૱ declared without metrics()
+// over an 800-wide outline with lsb 150 all get advance 1100
+// (measured) -- the vowel sign and virama get no zero advance
+// either, so a different advance for them has to be written in
+// metrics() explicitly.  U+200B (ZWSP) binds when declared as
+// the literal character, as do U+200C / U+200D, while zwsp /
+// zwnj / zwj bind nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and ulCodePageRange
+// is 0/0.  Split measurements: અ alone gives 0 for both (ક,
+// િ, ્, ળ, ૦ and ૱ alone likewise 0/0), space
+// alone gives range bit 0x1 and codepage 0, and Latin A / a
+// alone give 0x1 and codepage 0x20000001 (measured).  The range
+// bit comes from space; no Gujarati codepage bit is set.
+// Omitting metrics() shifts only the asymmetric ળ: with all
+// metrics omitted the font still builds warning-free and the
+// other advances are reproduced, but ળ drops from 1200 to
+// 1170 because its rsb 230 is not the mirror of its lsb 200
+// (measured).  Advance 4096 for ળ builds with warning TH202,
+// and 700 with TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.  Baseline is
+// accepted on અ / આ / ર / િ / ્ / ળ (and can replace
+// their Contour[0].Extremes.Bottom; આ qualifies although its
+// left part stops at y = 280 because the right stem reaches y =
+// 0, and ્ although its middle stem descends to -400 because
+// the side stems end at y = 0), but is TH004 on the hanging ક
+// (bottom 380) (measured).  CapHeight is accepted only on અ,
+// whose top 1740 is head.yMax (and can replace its
+// Contour[0].Extremes.Top); the others at top 1580 are TH004,
+// and OS/2 sCapHeight stays 0 either way (measured).  XHeight
+// is TH004 on all seven, and Descender is TH004 on all seven
+// too, including ્ at y = -400 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ્ / ળ (and can
+// replace their Contour[0].Extremes.Bottom); અ / આ / ક are
+// TH068 and ર / િ are TH004 (measured).
+// VerticalPair.Leftmost is accepted on all seven and can
+// replace Contour[0].Extremes.Left on all seven (measured).
+// This example anchors every contour with Extremes Left /
+// Bottom / Top so all seven are treated identically.
+// Verified by reading the output back: glyph order ['.notdef',
+// 'uni0A85', 'uni0A86', 'uni0A95', 'uni0AB0', 'uni0ABF',
+// 'uni0ACD', 'uni0AB3', 'space'], cmap Format 4 and 12 both
+// bind U+0020 and the seven Gujarati codepoints (8 entries),
+// bboxes અ (200, 0, 1000, 1740), આ (200, 0, 1000, 1580), ક
+// (200, 380, 1000, 1580), ર (200, 0, 1000, 1580), િ (200, 0,
+// 1000, 1580), ્ (200, -400, 1000, 1580), ળ (200, 0, 970,
+// 1580), instruction lengths 26 / 26 / 14 / 14 / 26 / 14 / 14
+// bytes in glyph order, hmtx (1200, 200) for all seven glyphs
+// and space (512, 0), head bbox (100, -400, 1000, 1740) --
+// xMin from .notdef, yMin from ્, xMax from the 1000-wide
+// glyphs, yMax from અ -- hhea ascent/descent 1740/-400 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1740/-400, usWinAscent/usWinDescent 1740/400, sxHeight and
+// sCapHeight both 0.  The output has no GSUB, GPOS, GDEF, COLR
+// or CPAL table.  Overall checksum 0xB1B0AFBA (1588 bytes).
+// Conjunct and repha formation, pre-base vowel-sign
+// reordering, two-part vowel-sign splitting, nukta-sequence
+// handling, virama + ZWJ / ZWNJ handling, combining-acute
+// placement and fallback in a real text engine, and rendering
+// in a rasterizer, were not verified.
+metrics("અ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("આ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ક") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ર") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("િ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("્") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ળ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 230.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("અ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("આ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ક") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ર") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("િ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("્") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ળ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

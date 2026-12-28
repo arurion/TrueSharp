@@ -184,11 +184,11 @@ def main():
                  "Width.ConstrainTo(Tokens.w // 2); "
                  "Baseline.AlignToGrid(); }\n",
                  ":2:61:", True),
-                ("Contour index no hint",
+                ("Contour index hinted (compiler165)",
                  'glyph("A") { Contour[7 // 2].Extremes.'
                  "Left.AlignToGrid(); "
                  "Baseline.AlignToGrid(); }\n",
-                 ":1:22:", False),
+                 ":1:22:", True),
                 ("compose component not relocated",
                  'glyph("B") { compose("H" // 2); }\n' + H,
                  ":2:1:", False)]:
