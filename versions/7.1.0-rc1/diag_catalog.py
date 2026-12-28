@@ -1576,6 +1576,32 @@ def contextual_hint(code: str, line_text: str = "",
                     "相対変位・変形のメソッドはなく、変位は "
                     "ShiftX(...) / ShiftY(...) で量を書いて"
                     "ください。")
+        # compiler168 handoff: PinTo / LockTo / AttachTo /
+        # JoinTo / LinkTo / BindTo / FixTo / HoldAt /
+        # KeepAt / SetAt / PlaceAt / DockTo / SnapAt /
+        # AlignAt / CenterAt / CentreAt were bare TH014.
+        m = re.search(r"\.(PinTo|LockTo|AttachTo|JoinTo"
+                      r"|LinkTo|BindTo|FixTo|HoldAt|KeepAt"
+                      r"|SetAt|PlaceAt|DockTo|SnapAt|AlignAt"
+                      r"|CenterAt|CentreAt)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "固定・接続のメソッドはなく、位置は "
+                    "Baseline / CapHeight / "
+                    "Contour[i].Extremes.* の拘束で決まります。")
+        # compiler168 handoff: Warp / Distort / Twist /
+        # Curl / Wave / Ripple / Bulge / Pinch / Inflate /
+        # Deflate / Taper / Slant / Italicize / Oblique /
+        # Condense / Extend were bare TH014.
+        m = re.search(r"\.(Warp|Distort|Twist|Curl|Wave"
+                      r"|Ripple|Bulge|Pinch|Inflate|Deflate"
+                      r"|Taper|Slant|Italicize|Oblique"
+                      r"|Condense|Extend)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "グリフ全体の変形はなく、変位は軸ごとに "
+                    "ShiftX(...) / ShiftY(...) で書いて"
+                    "ください。")
         # Snap/Align/Round method guesses (compiler135): the
         # did-you-mean used to blame the valid Extremes.Left
         # and suggest Leftmost, because Left was missing from
@@ -2910,6 +2936,62 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Rejang / Vai letter selectors (compiler168
+        # real-use: hinting Noto Sans Rejang ka/na/ga/ta,
+        # Modify Noto Sans Vai hee/wee).  All fell
+        # through to the generic hint, and Syllable on a
+        # Vai line even got the Cherokee guidance below
+        # (that block claims Syllable unconditionally),
+        # so the Vai block sits before it.  Generic
+        # names are shared with other scripts or plain
+        # English, so they are gated on a glyph of that
+        # script on the same line, like the blocks above
+        # (earlier script blocks still win on their own
+        # glyph lines; Syllable with no Vai glyph on the
+        # line keeps the Cherokee guidance).
+        m = re.search(r"\b(Rejang|VowelSign|Virama"
+                      r"|SectionMark|Ngga|Nyja|Nga|Nya"
+                      r"|Mba|Nda|Ka|Ga|Ta|Da|Na|Pa|Ba|Ma"
+                      r"|Ca|Ja|Sa|Ra|La|Ya|Wa|Ha|A)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Rejang"
+                or any("\ua930" <= c <= "\ua95f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Rejang文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Vai|Syllable|Nggee|Dhhee"
+                      r"|Mgbee|Mbee|Kpee|Gbee|Bhee|Thee"
+                      r"|Dhee|Ndee|Shee|Zhee|Njee|Nyee"
+                      r"|Een|Hee|Wee|Pee|Bee|Fee|Vee|Tee"
+                      r"|Lee|Ree|Dee|See|Zee|Cee|Jee|Yee"
+                      r"|Kee|Gee|Mee|Nee|Ee)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Vai"
+                or any("\ua500" <= c <= "\ua62b"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Vai文字は音節名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -3060,7 +3142,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|prerequisites|vertices|visited"
                           r"|order|queue|dag"
                           r"|lis|subsequence|tails"
-                          r"|predecessor|pred|dp|best)"
+                          r"|predecessor|pred|dp|best"
+                          r"|max_flow|flow|residual"
+                          r"|source|sink|bottleneck)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -3630,6 +3714,31 @@ def contextual_hint(code: str, line_text: str = "",
                             "たどります）、最良の添字・長さは "
                             "int 変数そのもので持ち、while "
                             "ループで書いてください。")
+                # Max-flow fields from an Edmonds-Karp
+                # scan (compiler168): cap.flow/.residual/
+                # .source/.sink/.bottleneck/.max_flow were
+                # bare TH059 (.capacity already explains
+                # itself as the tape-length guess and
+                # .parent in the union-find context above).
+                # Capacities, flows and parents are tape
+                # elements; source/sink/total/bottleneck
+                # are int variables.
+                if meth in ("flow", "residual", "source",
+                            "sink", "bottleneck",
+                            "max_flow"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（ネットワークフロー・"
+                            "レコード型は無く、要素は"
+                            "スカラだけです）。容量・流量・"
+                            "親は要素そのもの（例: "
+                            "tape<int, 36> cap; "
+                            "tape<int, 36> flow; として "
+                            f"cap[u * 6 + v] - flow[u * 6 + v] "
+                            f"が残余容量、{name}[i] が要素）、"
+                            "始点・終点・総流量・ボトル"
+                            "ネックは int 変数そのもので"
+                            "持ち、while ループで書いて"
+                            "ください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -4276,6 +4385,21 @@ def contextual_hint(code: str, line_text: str = "",
                     "prep / fpgm / tokens / glyph / "
                     "metrics(\"名前\") / kerning をトップ"
                     "レベルに書いてください。")
+        # compiler168 handoff: contours / points / paths /
+        # segments / curves / scripts / nodes / vertices /
+        # edges / stems / zones / guides / rulers / grids /
+        # snapshots / variations as top-level blocks were
+        # bare TH001.
+        if word in ("contours", "points", "paths",
+                    "segments", "curves", "scripts", "nodes",
+                    "vertices", "edges", "stems", "zones",
+                    "guides", "rulers", "grids", "snapshots",
+                    "variations") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "輪郭・点・ガイドの宣言はなく、グリフは "
+                    "glyph(\"名前\") で宣言し、輪郭は輪郭JSON／"
+                    "入力フォントから来ます。")
         if word in ("callback", "delegate", "event",
                     "property", "getter", "setter",
                     "accessor", "mutator", "factory") and \
@@ -4331,6 +4455,24 @@ def contextual_hint(code: str, line_text: str = "",
                     "呼び出しの形はなく、関数は fpgm 内に "
                     "fn 名前(...) -> 型 { ... } と定義して"
                     "ください。")
+        # compiler168 handoff: implements / inherit /
+        # derive / defer / guard / readonly / mutable /
+        # volatile / transient / constexpr / weak / strong /
+        # synchronized / checked / unchecked / explicit in
+        # fpgm were bare TH001.
+        if word in ("implements", "inherit", "derive",
+                    "defer", "guard", "readonly", "mutable",
+                    "volatile", "transient", "constexpr",
+                    "weak", "strong", "synchronized",
+                    "checked", "unchecked", "explicit") and \
+                re.match(word + r"\s+[A-Za-z_]\w*\s*\(",
+                         at) and \
+                _inside_named_block(source, line, column,
+                                    r"\bfpgm\b"):
+            return (f"`{word}` はありません。継承・修飾子の"
+                    "形はなく、関数は fpgm 内に "
+                    "fn 名前(...) -> 型 { ... } と定義して"
+                    "ください。")
         _prep165 = re.search(
             r"\b(my|using|namespace|import|include|require"
             r"|move|copy|clone|borrow|shared|unique)$", tail)
@@ -4381,6 +4523,25 @@ def contextual_hint(code: str, line_text: str = "",
                     source, line, column, r"\bprep\b"):
             return (f"`{_prep167.group(1)}` はありません。"
                     "修飾子はなく、変数は "
+                    "`var x: int = ...;` / "
+                    "`val x: int = ...;` と書いてください。")
+        # compiler168 handoff: await / defer / guard /
+        # inherit / derive / implements / extends / throws /
+        # raises / except / ensure / rescue / skip / todo /
+        # unimplemented / until before a prep declaration
+        # were bare TH001; the name-colon shape inside prep
+        # keeps plain variables of the same name on their
+        # own hints.
+        _prep168 = re.search(
+            r"\b(await|defer|guard|inherit|derive"
+            r"|implements|extends|throws|raises|except"
+            r"|ensure|rescue|skip|todo|unimplemented"
+            r"|until)$", tail)
+        if _prep168 and re.match(r"[A-Za-z_]\w*\s*:", at) \
+                and _inside_named_block(
+                    source, line, column, r"\bprep\b"):
+            return (f"`{_prep168.group(1)}` はありません。"
+                    "例外・継承・非同期の形はなく、変数は "
                     "`var x: int = ...;` / "
                     "`val x: int = ...;` と書いてください。")
         # compiler163 handoff: the remaining kerning-internal
@@ -4928,6 +5089,18 @@ def contextual_hint(code: str, line_text: str = "",
                     "います）。when の条件は ppem の帯で"
                     "書いてください（例: when (ppem) "
                     "{ in 9..12 => ...; }）。")
+        # compiler168 handoff: // after an assignment to a
+        # non-interval stab item (host / x / ppem / size /
+        # threshold / value) was bare TH001 at the stab
+        # keyword; the interval form already relocates.
+        _stab168 = re.search(
+            r"\bstab\s*\{[^;]*=[^;]*//", text)
+        if _stab168 and column and \
+                _stab168.start() < column <= _stab168.end():
+            return ("`//` は行コメントで、床除算・複合代入では"
+                    "ありません（行の残りがコメント化して"
+                    "います）。除算は `/`、複合代入は "
+                    "`x /= 2;` と書いてください。")
         if floor_div_comment_position(source, line, column):
             return ("`//` は行コメントで、床除算・複合代入では"
                     "ありません（行の残りがコメント化しています）。"
@@ -5477,6 +5650,32 @@ def contextual_hint(code: str, line_text: str = "",
                     "dp[i] なら dp[i] と pred[i] = j を"
                     "更新し、前任者をたどって復元します。"
                     "再帰はありません）。")
+        # Max-flow declarations from an Edmonds-Karp
+        # scan (compiler168): max_flow x; / flow x; /
+        # residual x; / capacity x; / network x; /
+        # source x; / sink x; / augmenting_path x; /
+        # edmonds_karp x; / ford_fulkerson x; /
+        # min_cut x; / bottleneck x; were bare generic
+        # TH001 (graph/edge/vertex already explain
+        # themselves in the graph contexts).
+        m = re.search(r"(?:^|[{;]\s*)(augmenting_path"
+                      r"|ford_fulkerson|edmonds_karp"
+                      r"|max_flow|residual|capacity"
+                      r"|bottleneck|network|min_cut"
+                      r"|source|sink|flow)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "ネットワークフロー型自体が無く、"
+                    "容量・流量・親・キューは tape の"
+                    "要素の int、始点・終点・総流量・"
+                    "ボトルネックは int 変数で"
+                    "持ちます（例: tape<int, 36> cap; "
+                    "tape<int, 36> flow; として容量行列を"
+                    "平坦化し、残余容量 "
+                    "cap[u * 6 + v] - flow[u * 6 + v] が"
+                    "正の辺を BFS でたどって増加路を"
+                    "流します。再帰はありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -5917,6 +6116,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "項目は advance / lsb / rsb だけです"
                     "（輪郭の辺は glyph 内の "
                     "Contour[i].Extremes.* で拘束します）。")
+        # compiler168 handoff: advanceAmount / lsbAmount /
+        # rsbAmount / widthAmount / heightAmount /
+        # bearingValue / kernValue / pairValue /
+        # offsetValue / originValue / extentValue /
+        # boundValue / sizeValue / rectValue / frameValue /
+        # insetValue inside metrics were bare TH001.
+        if word in ("advanceAmount", "lsbAmount",
+                    "rsbAmount", "widthAmount",
+                    "heightAmount", "bearingValue",
+                    "kernValue", "pairValue", "offsetValue",
+                    "originValue", "extentValue",
+                    "boundValue", "sizeValue", "rectValue",
+                    "frameValue", "insetValue") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありません。"
+                    "項目は advance / lsb / rsb だけです"
+                    "（値は 600.funits のように直接書いて"
+                    "ください）。")
         if word == "kerning" and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
@@ -6479,7 +6697,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "blue_height", "full_height",
                     "figure_height", "lining_height",
                     "smallcap_height", "optical_height",
-                    "center_height", "centre_height"):
+                    "center_height", "centre_height",
+                    # compiler168 handoff: descenderBottom /
+                    # ascenderTop / centreline /
+                    # opticalCenter / opticalCentre /
+                    # visualCenter / visualCentre /
+                    # capCenter / xCenter / xLineTop /
+                    # figureTop / liningTop / oldStyleTop /
+                    # superiorTop / inferiorBottom /
+                    # numeratorTop were bare TH010.
+                    "descenderBottom", "ascenderTop",
+                    "centreline", "opticalCenter",
+                    "opticalCentre", "visualCenter",
+                    "visualCentre", "capCenter", "xCenter",
+                    "xLineTop", "figureTop", "liningTop",
+                    "oldStyleTop", "superiorTop",
+                    "inferiorBottom", "numeratorTop"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
@@ -6905,6 +7138,30 @@ def contextual_hint(code: str, line_text: str = "",
                     "ん。グリフの個数・添字の項目はなく、"
                     "輪郭は Contour[i]（iは0始まり）で"
                     "拘束してください。")
+        # compiler168 handoff: glyphIndex / glyphOrder /
+        # sortKey / direction / bidiClass / combiningClass /
+        # decomposition / mirrored / unicodeBlock /
+        # unicodeCategory / generalCategory /
+        # eastAsianWidth / lineBreak / wordBreak /
+        # graphemeBreak / sentenceBreak assigned inside a
+        # glyph were bare TH010.
+        if word in ("glyphIndex", "glyphOrder", "sortKey",
+                    "direction", "bidiClass",
+                    "combiningClass", "decomposition",
+                    "mirrored", "unicodeBlock",
+                    "unicodeCategory", "generalCategory",
+                    "eastAsianWidth", "lineBreak",
+                    "wordBreak", "graphemeBreak",
+                    "sentenceBreak") and \
+                column and re.match(
+                    r"\s*=(?!=)",
+                    text[column - 1 + len(word):]) and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。Unicode特性・順序の項目はなく、"
+                    "割当はグリフ名（文字／post名）で"
+                    "決まります。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
         # ring): all bare TH010.
@@ -7646,6 +7903,24 @@ def contextual_hint(code: str, line_text: str = "",
                     "dp[j] + 1 > dp[i] なら dp[i] と "
                     "pred[i] = j を更新し、前任者を"
                     "たどって復元します）。")
+        # Max-flow builtins assumed while writing an
+        # Edmonds-Karp loop (compiler168): max_flow/
+        # edmonds_karp/ford_fulkerson/augment/min_cut/
+        # bfs were bare TH057.
+        if word in ("max_flow", "edmonds_karp",
+                    "ford_fulkerson", "augment",
+                    "min_cut", "bfs"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "最大フローは while ループで"
+                    "書いてください（容量・流量・親・"
+                    "キューは tape の要素の int "
+                    "cap[u * 6 + v] / flow[u * 6 + v] / "
+                    "parent[v]、始点・終点・総流量・"
+                    "ボトルネックは int 変数。残余容量 "
+                    "cap[u * 6 + v] - flow[u * 6 + v] が"
+                    "正の辺だけを BFS でたどり、増加路の"
+                    "最小残余容量だけ流量と逆向き流量を"
+                    "更新します）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -7759,6 +8034,20 @@ def contextual_hint(code: str, line_text: str = "",
                  "resultType", "future", "promise",
                  "taskType", "threadType", "handle",
                  "referenceType", "valueType"):
+            return (f"`{w}` 型はありません。値は int / bool / "
+                    "px / funits のいずれかで宣言して"
+                    "ください。")
+        # compiler168 handoff: glyphType / outlineType /
+        # contourType / anchorType / componentType /
+        # layerType / segmentType / curveType / lineType /
+        # fontType / tableType / recordType / tupleType /
+        # arrayType / listType / setType were bare TH051.
+        if w in ("glyphType", "outlineType", "contourType",
+                 "anchorType", "componentType", "layerType",
+                 "segmentType", "curveType", "lineType",
+                 "fontType", "tableType", "recordType",
+                 "tupleType", "arrayType", "listType",
+                 "setType"):
             return (f"`{w}` 型はありません。値は int / bool / "
                     "px / funits のいずれかで宣言して"
                     "ください。")
@@ -8091,6 +8380,17 @@ def contextual_hint(code: str, line_text: str = "",
                     "要素の int、最良の添字・長さは int "
                     "変数で持ちます（例: tape<int, 16> "
                     "dp; として dp[i]）。")
+        # Max-flow types (compiler168): var x: max_flow /
+        # flow / residual / capacity / source / sink
+        # were bare TH051.
+        if w in ("max_flow", "flow", "residual",
+                 "capacity", "source", "sink"):
+            return (f"`{w}` 型はありません。"
+                    "容量・流量・親・キューは tape の"
+                    "要素の int、始点・終点・総流量・"
+                    "ボトルネックは int 変数で"
+                    "持ちます（例: tape<int, 36> cap; "
+                    "として cap[u * 6 + v]）。")
         # compiler162 handoff: F2DOT14 / Fixed / Tag / dword /
         # percent / f32 were bare TH051.
         if w in ("F2DOT14", "Fixed"):
@@ -10862,7 +11162,225 @@ def contextual_hint(code: str, line_text: str = "",
                      "tai-viet-low-o":
                          ("\uaaae", "uniAAAE"),
                      "tai-viet-high-o":
-                         ("\uaaaf", "uniAAAF")}
+                         ("\uaaaf", "uniAAAF"),
+                     "rejang-ka":
+                         ("\ua930", "uniA930"),
+                     "rejang-ga":
+                         ("\ua931", "uniA931"),
+                     "rejang-nga":
+                         ("\ua932", "uniA932"),
+                     "rejang-ta":
+                         ("\ua933", "uniA933"),
+                     "rejang-da":
+                         ("\ua934", "uniA934"),
+                     "rejang-na":
+                         ("\ua935", "uniA935"),
+                     "rejang-pa":
+                         ("\ua936", "uniA936"),
+                     "rejang-ba":
+                         ("\ua937", "uniA937"),
+                     "rejang-ma":
+                         ("\ua938", "uniA938"),
+                     "rejang-ca":
+                         ("\ua939", "uniA939"),
+                     "rejang-ja":
+                         ("\ua93a", "uniA93A"),
+                     "rejang-nya":
+                         ("\ua93b", "uniA93B"),
+                     "rejang-sa":
+                         ("\ua93c", "uniA93C"),
+                     "rejang-ra":
+                         ("\ua93d", "uniA93D"),
+                     "rejang-la":
+                         ("\ua93e", "uniA93E"),
+                     "rejang-ya":
+                         ("\ua93f", "uniA93F"),
+                     "rejang-wa":
+                         ("\ua940", "uniA940"),
+                     "rejang-ha":
+                         ("\ua941", "uniA941"),
+                     "rejang-mba":
+                         ("\ua942", "uniA942"),
+                     "rejang-ngga":
+                         ("\ua943", "uniA943"),
+                     "rejang-nda":
+                         ("\ua944", "uniA944"),
+                     "rejang-nyja":
+                         ("\ua945", "uniA945"),
+                     "rejang-a":
+                         ("\ua946", "uniA946"),
+                     "rejang-vowel-sign-i":
+                         ("\ua947", "uniA947"),
+                     "rejang-vowel-sign-u":
+                         ("\ua948", "uniA948"),
+                     "rejang-vowel-sign-e":
+                         ("\ua949", "uniA949"),
+                     "rejang-vowel-sign-ai":
+                         ("\ua94a", "uniA94A"),
+                     "rejang-vowel-sign-o":
+                         ("\ua94b", "uniA94B"),
+                     "rejang-vowel-sign-au":
+                         ("\ua94c", "uniA94C"),
+                     "rejang-vowel-sign-eu":
+                         ("\ua94d", "uniA94D"),
+                     "rejang-vowel-sign-ea":
+                         ("\ua94e", "uniA94E"),
+                     "rejang-consonant-sign-ng":
+                         ("\ua94f", "uniA94F"),
+                     "rejang-consonant-sign-n":
+                         ("\ua950", "uniA950"),
+                     "rejang-consonant-sign-r":
+                         ("\ua951", "uniA951"),
+                     "rejang-consonant-sign-h":
+                         ("\ua952", "uniA952"),
+                     "rejang-virama":
+                         ("\ua953", "uniA953"),
+                     "rejang-section-mark":
+                         ("\ua95f", "uniA95F"),
+                     "vai-ee":
+                         ("\ua500", "uA500"),
+                     "vai-syllable-ee":
+                         ("\ua500", "uA500"),
+                     "vai-een":
+                         ("\ua501", "uA501"),
+                     "vai-syllable-een":
+                         ("\ua501", "uA501"),
+                     "vai-hee":
+                         ("\ua502", "uA502"),
+                     "vai-syllable-hee":
+                         ("\ua502", "uA502"),
+                     "vai-wee":
+                         ("\ua503", "uA503"),
+                     "vai-syllable-wee":
+                         ("\ua503", "uA503"),
+                     "vai-ween":
+                         ("\ua504", "uA504"),
+                     "vai-syllable-ween":
+                         ("\ua504", "uA504"),
+                     "vai-pee":
+                         ("\ua505", "uA505"),
+                     "vai-syllable-pee":
+                         ("\ua505", "uA505"),
+                     "vai-bhee":
+                         ("\ua506", "uA506"),
+                     "vai-syllable-bhee":
+                         ("\ua506", "uA506"),
+                     "vai-bee":
+                         ("\ua507", "uA507"),
+                     "vai-syllable-bee":
+                         ("\ua507", "uA507"),
+                     "vai-mbee":
+                         ("\ua508", "uA508"),
+                     "vai-syllable-mbee":
+                         ("\ua508", "uA508"),
+                     "vai-kpee":
+                         ("\ua509", "uA509"),
+                     "vai-syllable-kpee":
+                         ("\ua509", "uA509"),
+                     "vai-mgbee":
+                         ("\ua50a", "uA50A"),
+                     "vai-syllable-mgbee":
+                         ("\ua50a", "uA50A"),
+                     "vai-gbee":
+                         ("\ua50b", "uA50B"),
+                     "vai-syllable-gbee":
+                         ("\ua50b", "uA50B"),
+                     "vai-fee":
+                         ("\ua50c", "uA50C"),
+                     "vai-syllable-fee":
+                         ("\ua50c", "uA50C"),
+                     "vai-vee":
+                         ("\ua50d", "uA50D"),
+                     "vai-syllable-vee":
+                         ("\ua50d", "uA50D"),
+                     "vai-tee":
+                         ("\ua50e", "uA50E"),
+                     "vai-syllable-tee":
+                         ("\ua50e", "uA50E"),
+                     "vai-thee":
+                         ("\ua50f", "uA50F"),
+                     "vai-syllable-thee":
+                         ("\ua50f", "uA50F"),
+                     "vai-dhee":
+                         ("\ua510", "uA510"),
+                     "vai-syllable-dhee":
+                         ("\ua510", "uA510"),
+                     "vai-dhhee":
+                         ("\ua511", "uA511"),
+                     "vai-syllable-dhhee":
+                         ("\ua511", "uA511"),
+                     "vai-lee":
+                         ("\ua512", "uA512"),
+                     "vai-syllable-lee":
+                         ("\ua512", "uA512"),
+                     "vai-ree":
+                         ("\ua513", "uA513"),
+                     "vai-syllable-ree":
+                         ("\ua513", "uA513"),
+                     "vai-dee":
+                         ("\ua514", "uA514"),
+                     "vai-syllable-dee":
+                         ("\ua514", "uA514"),
+                     "vai-ndee":
+                         ("\ua515", "uA515"),
+                     "vai-syllable-ndee":
+                         ("\ua515", "uA515"),
+                     "vai-see":
+                         ("\ua516", "uA516"),
+                     "vai-syllable-see":
+                         ("\ua516", "uA516"),
+                     "vai-shee":
+                         ("\ua517", "uA517"),
+                     "vai-syllable-shee":
+                         ("\ua517", "uA517"),
+                     "vai-zee":
+                         ("\ua518", "uA518"),
+                     "vai-syllable-zee":
+                         ("\ua518", "uA518"),
+                     "vai-zhee":
+                         ("\ua519", "uA519"),
+                     "vai-syllable-zhee":
+                         ("\ua519", "uA519"),
+                     "vai-cee":
+                         ("\ua51a", "uA51A"),
+                     "vai-syllable-cee":
+                         ("\ua51a", "uA51A"),
+                     "vai-jee":
+                         ("\ua51b", "uA51B"),
+                     "vai-syllable-jee":
+                         ("\ua51b", "uA51B"),
+                     "vai-njee":
+                         ("\ua51c", "uA51C"),
+                     "vai-syllable-njee":
+                         ("\ua51c", "uA51C"),
+                     "vai-yee":
+                         ("\ua51d", "uA51D"),
+                     "vai-syllable-yee":
+                         ("\ua51d", "uA51D"),
+                     "vai-kee":
+                         ("\ua51e", "uA51E"),
+                     "vai-syllable-kee":
+                         ("\ua51e", "uA51E"),
+                     "vai-nggee":
+                         ("\ua51f", "uA51F"),
+                     "vai-syllable-nggee":
+                         ("\ua51f", "uA51F"),
+                     "vai-gee":
+                         ("\ua520", "uA520"),
+                     "vai-syllable-gee":
+                         ("\ua520", "uA520"),
+                     "vai-mee":
+                         ("\ua521", "uA521"),
+                     "vai-syllable-mee":
+                         ("\ua521", "uA521"),
+                     "vai-nee":
+                         ("\ua522", "uA522"),
+                     "vai-syllable-nee":
+                         ("\ua522", "uA522"),
+                     "vai-nyee":
+                         ("\ua523", "uA523"),
+                     "vai-syllable-nyee":
+                         ("\ua523", "uA523")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
@@ -10989,6 +11507,36 @@ def contextual_hint(code: str, line_text: str = "",
                         "0.5.px、funits の引数には "
                         "80.funits、int の引数には整数を"
                         "渡してください。")
+        # compiler168 handoff: f(80.funits) / f(0.funits) /
+        # f(-80.funits) for a bool parameter and a plain
+        # assignment x = 80.funits (bool x) were bare
+        # TH104; the declared bool type in the source ties
+        # each shape to this hint.
+        for _call168 in re.finditer(
+                r"\b([A-Za-z_]\w*)\s*\(\s*"
+                r"-?\d+(?:\.\d+)?\.funits\s*\)", text):
+            if not source:
+                break
+            if re.search(
+                    r"\bfn\s+" + re.escape(_call168.group(1))
+                    + r"\s*\([^)]*:\s*bool\b", source):
+                return ("引数の型が合いません。bool の引数"
+                        "には true / false を渡して"
+                        "ください（数値で持つなら仮引数を "
+                        "int / funits で宣言してください）。")
+        for _assign168 in re.finditer(
+                r"(?<![\w.])([A-Za-z_]\w*)\s*=\s*"
+                r"-?\d+(?:\.\d+)?\.funits\s*;", text):
+            if not source:
+                break
+            if re.search(
+                    r"\b(?:var|val)\s+"
+                    + re.escape(_assign168.group(1))
+                    + r"\s*:\s*bool\b", source):
+                return ("代入の型が合いません。bool には "
+                        "true / false を代入してください"
+                        "（数値で持つなら int / funits で"
+                        "宣言してください）。")
         for _assign166 in re.finditer(
                 r"(?<![\w.])([A-Za-z_]\w*)\s*=\s*"
                 r"(true|false|-?\d+)\s*;", text):

@@ -91,6 +91,15 @@ def _typename(value) -> str:
     return type(value).__name__
 
 
+# Exporter field names for the same thing (compiler141):
+# upem for unitsPerEm, points/paths for contours.  The
+# table is module-level (compiler168) instead of rebuilt
+# for every unexpected key; the mapping is unchanged.
+_FIELD_ALIASES = {"upem": "unitsPerEm", "points": "contours",
+                  "outline": "contours", "outlines": "contours",
+                  "paths": "contours", "on": "onCurve"}
+
+
 def _field_detail(got: set, required: set) -> str:
     """'; missing: X; unexpected: Y (did you mean Z?)' suffix.
 
@@ -103,83 +112,73 @@ def _field_detail(got: set, required: set) -> str:
     missing = sorted(required - got)
     if missing:
         parts.append(f"missing: {', '.join(missing)}")
-    # Required names' normalized forms are loop-invariant
-    # (compiler150); they were recomputed for every
-    # unexpected key.  The exact list, order included, is
-    # unchanged.
-    required_norms = [(name, name.lower().replace("_", "")
-                       .replace("-", ""))
-                      for name in required]
-    for key in sorted(got - required):
-        # A case/separator-only variant (X for x, ONCURVE or
-        # on_curve for onCurve) is a sure suggestion that edit
-        # distance misses for the one-letter field (compiler135).
-        norm = key.lower().replace("_", "").replace("-", "")
-        exact = [name for name, name_norm in required_norms
-                 if name_norm == norm]
-        # Exporter field names for the same thing (compiler141):
-        # upem for unitsPerEm, points/paths for contours.
-        alias = {"upem": "unitsPerEm", "points": "contours",
-                 "outline": "contours", "outlines": "contours",
-                 "paths": "contours",
-                 "on": "onCurve"}.get(
-                     key.lower().replace("_", ""))
-        if alias in required:
-            exact = [alias]
-        close = exact[:1] if len(exact) == 1 else \
-            difflib.get_close_matches(key, sorted(required), n=1)
-        if norm == "offcurve" and "onCurve" in required:
-            # offCurve is the boolean opposite, not a
-            # spelling of onCurve: suggesting the rename
-            # would flip every point (compiler143).  The
-            # vertex detail names the flipped conversion.
-            close = []
-        if key in ("dx", "dy", "cx", "cy") and \
-                required == {"x", "y", "onCurve"}:
-            # dx/dy are deltas and cx/cy a control point,
-            # not spellings of the absolute x/y: suggesting
-            # the rename would silently move every point
-            # (compiler146).  The vertex detail names it.
-            close = []
-        if key in ("px", "py", "x1", "y1", "x2", "y2") and \
-                required == {"x", "y", "onCurve"}:
-            # px/py (pixel or point coordinates) and the
-            # numbered x1/y1/x2/y2 of a cubic segment are
-            # likewise not spellings of x/y: edit distance
-            # suggested the rename, silently reinterpreting
-            # the values (compiler147).
-            close = []
-        if key == "curve" and \
-                required == {"x", "y", "onCurve"}:
-            # A boolean 'curve' field is not a spelling
-            # of onCurve: it does not say whether the
-            # point is on the curve, and edit distance
-            # suggested the rename (compiler148).  The
-            # vertex detail names the explicit field.
-            close = []
-        if key == "glyphOrder" and \
-                required == {"unitsPerEm", "glyphs"}:
-            # glyphOrder is exporter metadata, not a
-            # spelling of glyphs: renaming it would
-            # replace the glyph items (compiler148).
-            close = []
-        if key == "glyphNames" and \
-                required == {"unitsPerEm", "glyphs"}:
-            # glyphNames is likewise a name list, not
-            # the glyph items (compiler149); renaming
-            # it would replace them.
-            close = []
-        # Renaming to a field that is already present
-        # only duplicates it (compiler149): 'units'
-        # beside unitsPerEm, a second outline field
-        # beside contours, 'color' (edit distance:
-        # contours) beside contours, X beside x.  The
-        # suggestion is kept exactly where the target
-        # field is missing, which is where a rename
-        # is the fix.
-        close = [name for name in close if name not in got]
-        hint = f" (did you mean {close[0]!r}?)" if close else ""
-        parts.append(f"unexpected: {key!r}{hint}")
+    unexpected = sorted(got - required)
+    if unexpected:
+        # Required names' normalized forms are loop-invariant
+        # (compiler150); they were recomputed for every
+        # unexpected key.  The exact list, order included, is
+        # unchanged.  compiler168 also hoists the sorted
+        # required list (re-sorted for every key's edit-
+        # distance call), the alias table, and the two
+        # required-set identities the suppression rules test
+        # per key, and skips all of it when nothing is
+        # unexpected; every suggestion and suppression below
+        # is the same comparison as before.
+        required_norms = [(name, name.lower().replace("_", "")
+                           .replace("-", ""))
+                          for name in required]
+        sorted_required = sorted(required)
+        vertex = required == {"x", "y", "onCurve"}
+        top = required == {"unitsPerEm", "glyphs"}
+        for key in unexpected:
+            # A case/separator-only variant (X for x, ONCURVE or
+            # on_curve for onCurve) is a sure suggestion that edit
+            # distance misses for the one-letter field (compiler135).
+            low = key.lower()
+            norm = low.replace("_", "").replace("-", "")
+            exact = [name for name, name_norm in required_norms
+                     if name_norm == norm]
+            alias = _FIELD_ALIASES.get(low.replace("_", ""))
+            if alias in required:
+                exact = [alias]
+            close = exact[:1] if len(exact) == 1 else \
+                difflib.get_close_matches(key, sorted_required, n=1)
+            if norm == "offcurve" and "onCurve" in required:
+                # offCurve is the boolean opposite, not a
+                # spelling of onCurve: suggesting the rename
+                # would flip every point (compiler143).  The
+                # vertex detail names the flipped conversion.
+                close = []
+            if vertex and key in ("dx", "dy", "cx", "cy",
+                                  "px", "py", "x1", "y1",
+                                  "x2", "y2", "curve"):
+                # dx/dy are deltas, cx/cy a control point,
+                # px/py pixel or point coordinates, and the
+                # numbered x1/y1/x2/y2 of a cubic segment are
+                # not spellings of the absolute x/y, and a
+                # boolean 'curve' field does not say whether
+                # the point is on the curve: suggesting the
+                # rename would silently move or flip every
+                # point (compiler146/147/148).  The vertex
+                # detail names it.
+                close = []
+            if top and key in ("glyphOrder", "glyphNames"):
+                # glyphOrder/glyphNames are exporter
+                # metadata, not spellings of glyphs:
+                # renaming either would replace the glyph
+                # items (compiler148/149).
+                close = []
+            # Renaming to a field that is already present
+            # only duplicates it (compiler149): 'units'
+            # beside unitsPerEm, a second outline field
+            # beside contours, 'color' (edit distance:
+            # contours) beside contours, X beside x.  The
+            # suggestion is kept exactly where the target
+            # field is missing, which is where a rename
+            # is the fix.
+            close = [name for name in close if name not in got]
+            hint = f" (did you mean {close[0]!r}?)" if close else ""
+            parts.append(f"unexpected: {key!r}{hint}")
     return "; " + "; ".join(parts) if parts else ""
 
 
@@ -725,7 +724,17 @@ def _vertex_detail(p: dict) -> str | None:
                       "so", "er", "dj", "mr", "ga", "cg", "bw", "na", "ls",
                       "sz", "il", "sa", "ae", "qa", "kw", "om", "bh", "jo",
                       "lb", "sy", "ye", "ps", "uz", "kz", "kg", "tj", "tm",
-                      "az", "ge", "am", "by", "md", "rs", "hr", "ba"}:
+                      "az", "ge", "am", "by", "md", "rs", "hr", "ba",
+                      # compiler168.
+                      "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe",
+                      "bo", "py", "uy", "gt", "cu", "do", "pa", "cr", "sv",
+                      "ni", "hn", "jm", "ht", "tt", "bs", "bz", "gy", "sr",
+                      "at", "be", "bg", "cy", "cz", "dk", "ee", "fi", "gr",
+                      "hu", "lv", "lt", "lu", "mt", "nl", "pl", "ro", "sk",
+                      "si", "ag", "dm", "gd", "is", "kn", "mk", "ad", "mc",
+                      "lc", "sm", "va", "vc", "gi", "je", "gg", "im", "ax",
+                      "sj", "gl", "bb", "vi", "gu", "mp", "as", "um", "fk",
+                      "vg", "ky", "tc", "bm", "ai", "aw", "cw", "sx"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -1155,7 +1164,17 @@ def _vertex_detail(p: dict) -> str | None:
                             "mr", "ga", "cg", "bw", "na", "ls", "sz", "il",
                             "sa", "ae", "qa", "kw", "om", "bh", "jo", "lb",
                             "sy", "ye", "ps", "uz", "kz", "kg", "tj", "tm",
-                            "az", "ge", "am", "by", "md", "rs", "hr", "ba")
+                            "az", "ge", "am", "by", "md", "rs", "hr", "ba",
+                            # compiler168.
+                            "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe",
+                            "bo", "py", "uy", "gt", "cu", "do", "pa", "cr", "sv",
+                            "ni", "hn", "jm", "ht", "tt", "bs", "bz", "gy", "sr",
+                            "at", "be", "bg", "cy", "cz", "dk", "ee", "fi", "gr",
+                            "hu", "lv", "lt", "lu", "mt", "nl", "pl", "ro", "sk",
+                            "si", "ag", "dm", "gd", "is", "kn", "mk", "ad", "mc",
+                            "lc", "sm", "va", "vc", "gi", "je", "gg", "im", "ax",
+                            "sj", "gl", "bb", "vi", "gu", "mp", "as", "um", "fk",
+                            "vg", "ky", "tc", "bm", "ai", "aw", "cw", "sx")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1432,7 +1451,9 @@ def _vertex_detail(p: dict) -> str | None:
                               # compiler166.
                               "en-us", "ja-jp", "ko-kr", "zh-cn", "ar-eg", "hi-in", "bn-in", "ta-in", "th-th", "vi-vn", "id-id", "fr-fr",
                               # compiler167.
-                              "jp", "kr", "cn", "tw", "hk", "sg", "my", "ua", "th", "vn", "ph", "mm"):
+                              "jp", "kr", "cn", "tw", "hk", "sg", "my", "ua", "th", "vn", "ph", "mm",
+                              # compiler168.
+                              "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe", "bo", "py", "uy"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1567,9 +1588,9 @@ def _vertex_detail(p: dict) -> str | None:
                 # compiler166: further coin, mass,
                 # and length units likewise.
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-                # compiler167: further currency
+                # compiler167/168: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1720,9 +1741,9 @@ def _vertex_detail(p: dict) -> str | None:
                 # compiler166: further coin, mass,
                 # and length units likewise.
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-                # compiler167: further currency
+                # compiler167/168: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1907,7 +1928,9 @@ def _vertex_detail(p: dict) -> str | None:
                     # compiler166.
                     "en-us", "ja-jp", "ko-kr", "zh-cn", "ar-eg", "hi-in", "bn-in", "ta-in", "th-th", "vi-vn", "id-id", "fr-fr",
                     # compiler167.
-                    "jp", "kr", "cn", "tw", "hk", "sg", "my", "ua", "th", "vn", "ph", "mm"):
+                    "jp", "kr", "cn", "tw", "hk", "sg", "my", "ua", "th", "vn", "ph", "mm",
+                              # compiler168.
+                              "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe", "bo", "py", "uy"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2913,7 +2936,17 @@ def load_outline_json(path) -> dict:
                      "so", "er", "dj", "mr", "ga", "cg", "bw", "na", "ls",
                      "sz", "il", "sa", "ae", "qa", "kw", "om", "bh", "jo",
                      "lb", "sy", "ye", "ps", "uz", "kz", "kg", "tj", "tm",
-                     "az", "ge", "am", "by", "md", "rs", "hr", "ba"}
+                     "az", "ge", "am", "by", "md", "rs", "hr", "ba",
+                     # compiler168.
+                     "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe",
+                     "bo", "py", "uy", "gt", "cu", "do", "pa", "cr", "sv",
+                     "ni", "hn", "jm", "ht", "tt", "bs", "bz", "gy", "sr",
+                     "at", "be", "bg", "cy", "cz", "dk", "ee", "fi", "gr",
+                     "hu", "lv", "lt", "lu", "mt", "nl", "pl", "ro", "sk",
+                     "si", "ag", "dm", "gd", "is", "kn", "mk", "ad", "mc",
+                     "lc", "sm", "va", "vc", "gi", "je", "gg", "im", "ax",
+                     "sj", "gl", "bb", "vi", "gu", "mp", "as", "um", "fk",
+                     "vg", "ky", "tc", "bm", "ai", "aw", "cw", "sx"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -3626,7 +3659,17 @@ def load_outline_json(path) -> dict:
                             "mr", "ga", "cg", "bw", "na", "ls", "sz", "il",
                             "sa", "ae", "qa", "kw", "om", "bh", "jo", "lb",
                             "sy", "ye", "ps", "uz", "kz", "kg", "tj", "tm",
-                            "az", "ge", "am", "by", "md", "rs", "hr", "ba"}
+                            "az", "ge", "am", "by", "md", "rs", "hr", "ba",
+                            # compiler168.
+                            "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe",
+                            "bo", "py", "uy", "gt", "cu", "do", "pa", "cr", "sv",
+                            "ni", "hn", "jm", "ht", "tt", "bs", "bz", "gy", "sr",
+                            "at", "be", "bg", "cy", "cz", "dk", "ee", "fi", "gr",
+                            "hu", "lv", "lt", "lu", "mt", "nl", "pl", "ro", "sk",
+                            "si", "ag", "dm", "gd", "is", "kn", "mk", "ad", "mc",
+                            "lc", "sm", "va", "vc", "gi", "je", "gg", "im", "ax",
+                            "sj", "gl", "bb", "vi", "gu", "mp", "as", "um", "fk",
+                            "vg", "ky", "tc", "bm", "ai", "aw", "cw", "sx"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -4044,7 +4087,9 @@ def load_outline_json(path) -> dict:
                             # compiler166.
                             "en-us", "ja-jp", "ko-kr", "zh-cn", "ar-eg", "hi-in", "bn-in", "ta-in", "th-th", "vi-vn", "id-id", "fr-fr",
                             # compiler167.
-                            "jp", "kr", "cn", "tw", "hk", "sg", "my", "ua", "th", "vn", "ph", "mm"):
+                            "jp", "kr", "cn", "tw", "hk", "sg", "my", "ua", "th", "vn", "ph", "mm",
+                              # compiler168.
+                              "us", "gb", "ca", "nz", "mx", "br", "ar", "cl", "pe", "bo", "py", "uy"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

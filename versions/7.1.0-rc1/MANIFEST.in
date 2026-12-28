@@ -62,6 +62,7 @@ include examples/bengali-letters.tsharp examples/outline-bengali.json
 include examples/gujarati-letters.tsharp examples/outline-gujarati.json
 include examples/gurmukhi-letters.tsharp examples/outline-gurmukhi.json
 include examples/oriya-letters.tsharp examples/outline-oriya.json
+include examples/tamil-letters.tsharp examples/outline-tamil.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

@@ -1,0 +1,133 @@
+// Tamil letters: அ / ஆ / க / ர / ி / ் / ற (literal a / aa / ka /
+// ra / vowel sign i / virama (pulli) / rra glyph names) plus space.
+//   python3 truesharp.py examples/tamil-letters.tsharp \
+//     --outline-json examples/outline-tamil.json \
+//     -o tamil-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn Tamil
+// forms. அ is a countered body on two legs reaching y = 1720, ஆ a
+// narrow counter with a right stem to the baseline (its left part
+// stops at y = 280) and top y = 1560, க a hanging body whose bottom
+// is y = 360, ர a top bar, right stem and bottom bar, ி teeth on a
+// base bar (y = 0..660) with a separate top bar (y = 1260..1560), ்
+// three stems with the middle stem descending to y = -380 while the
+// side stems end at y = 0, and ற a top bar with a diagonal to the
+// baseline. Advances are 1200 for all seven (ற is deliberately
+// asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the other six
+// lsb/rsb 200/200 over 800), space 512. The vowel sign ி and virama
+// ் get the same 1200 advance as the letters here: no zero or
+// reduced advance is attached from the codepoint (measured below),
+// so a real font must write the advance it wants in metrics()
+// explicitly.
+// Conjuncts (including the Grantha க்ஷ ksha and ஸ்ரீ sri), pre-base
+// vowel-sign reordering, two-part vowel signs, akh (ஃ) sequences
+// and au length mark sequences are not made here. The seven glyphs
+// bind only their own codepoints (U+0B85 / U+0B86 / U+0B95 / U+0BB0
+// / U+0BBF / U+0BCD / U+0BB1); the output has no GSUB, GPOS or GDEF
+// table (measured), so declaring க and ் does not make the conjunct
+// க்க or க்ஷ, the pre-base vowel signs in கி / கெ are not
+// reordered or placed, the two-part vowel signs in கொ / கௌ are not
+// split or placed, and ஃக / கௌௗ are not composed into one glyph
+// -- shaping belongs to the text engine, which was not verified.
+// The other forms bind separately instead (measured; see
+// docs/examples.md for the full list), sequence names read back as
+// dead post names such as _0B95_0BCD_0B95 (measured), and the parts
+// bind separately next to a dead sequence name (measured).
+// Name traps run both ways (all measured): no tamilka / ka /
+// pulli / akh / ksha / sri / rupee / uni0B85-style name binds, but
+// a/e/i/o/u and A/E/I/O/U bind ASCII, zero..nine bind
+// U+0030..U+0039, dollar/cent/sterling/Euro/yen bind elsewhere,
+// and numbersign binds U+0023, not the Tamil number sign U+0BFA.
+// The whole Tamil block U+0B80..U+0BFF (128, unassigned gaps
+// included) binds literally (measured in two runs). Anchors follow
+// the geometry, not the script: Baseline is accepted on all but
+// க (bottom 360, TH004), CapHeight only on அ (top 1720), XHeight /
+// Descender on none, HorizontalBar.Middle only on ் / ற, and
+// VerticalPair.Leftmost on all seven (measured; details in
+// docs/examples.md). Read back: glyph order .notdef, uni0B85,
+// uni0B86, uni0B95, uni0BB0, uni0BBF, uni0BCD, uni0BB1, space;
+// cmap Format 4 and 12 both bind the 8 codepoints; 1584 bytes,
+// overall checksum 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/CPAL table.
+// Shaper behaviour and rasterizer rendering are not verified.
+metrics("அ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ஆ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("க") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ர") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ி") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("்") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ற") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("அ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ஆ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("க") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ர") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ி") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("்") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ற") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}
