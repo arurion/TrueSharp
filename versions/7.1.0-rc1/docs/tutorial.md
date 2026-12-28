@@ -2100,6 +2100,128 @@ python3 truesharp.py examples/tibetan-letters.tsharp \
   フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.32 ラーオ文字: 前置母音の並べ替えは行われない `lao-letters.tsharp`
+
+ラーオ文字は母音記号・声調記号の配置、前置母音の
+並べ替えと名前選びが罠です。
+[`examples/lao-letters.tsharp`](../examples/lao-letters.tsharp)
+は字面の `ກ`／`ຂ`／`ຄ`／`ງ`／`ຈ`／`ນ`／`ມ`
+（ko／kho sung／kho tam／ngo／co／no／mo）を輪郭
+（[`examples/outline-lao.json`](../examples/outline-lao.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`ກ` は y = 1680 まで届き、`ຄ` の下端は340、`ນ` の
+中央の縦棒は y = −460 まで下ります。
+
+```sh
+python3 truesharp.py examples/lao-letters.tsharp \
+  --outline-json examples/outline-lao.json \
+  -o lao-letters.ttf
+```
+
+- 母音記号・声調記号の配置、前置母音の並べ替えは
+  行われません。7文字は U+0E81／U+0E82／U+0E84／
+  U+0E87／U+0E88／U+0E99／U+0EA1 へ入るだけで、
+  出力に GSUB／GPOS／GDEF はないため上下の母音
+  記号・声調記号の配置、記号の積み重ね、前置母音の
+  並べ替え、am `ຳ` の分解・合成、ho no／ho mo
+  `ໜ`／`ໝ` への置換、消去記号・ko la の適用、
+  ZWSP での単語区切りはこのフォントでは行われません
+  （実測）。他の形は別々に入り、`ກ`／`ຂ`／母音記号
+  a `ະ`／aa `າ`／am `ຳ`／i `ິ`／ii `ີ`／u `ຸ`／
+  uu `ູ`／e `ເ`／ei `ແ`／o `ໂ`／ay `ໃ`／ai `ໄ`／
+  声調 mai ek `່`／mai tho `້`／消去記号 `໌`／
+  ニッガヒータ `ໍ`／半母音記号 lo `ຼ`／ko la `ໆ`／
+  省略記号 `ຯ`／数字ゼロ `໐`／ho no `ໜ`／ho mo
+  `ໝ`／文字 o `ອ` を並べるとそれぞれの
+  コードポイントへ入ります。文字列をグリフ名に
+  書いても入らず、`ກາ`／`ກິ`／`ເກ`／`ກຳ`／`ກໍາ`／
+  `ກ່`／`ຫນ`／`ຫຼ`／ZWJ 付き文字列は
+  `_0E81_0EB2`／`_0E81_0EB4`／`_0EC0_0E81`／
+  `_0E81_0EB3`／`_0E81_0ECD_0EB2`／`_0E81_0EC8`／
+  `_0EAB_0E99`／`_0EAB_0EBC`／`_0E81_200D_0EB4` 等の
+  死にグリフです（実測）。部品は別々に入り、文字列名は
+  部品の隣で死んだまま共存します（実測）。
+- 名前の罠は両方向です（実測）。`laoko` 等の文字・
+  書体名、裸の転写 `ko`／`kho`／`ngo` 等、
+  `vowelsignaa`／`maiek`／`niggahita`／`hono` 等の
+  母音・記号名、`kip`、`uni0E81`／`u0E81` は全て
+  cmap に入らない死にグリフです。キープ記号は字面
+  `₭`（U+20AD）でだけ届きます。一方単独の母音文字
+  `a`／`e`／`i`／`o`／`u` は ASCII へ入ります。`o` と
+  字面 `ອ` は共存し cmap に U+006F と U+0EAD が
+  並びます。数字名 `zero`〜`nine` は U+0030〜U+0039
+  へ入りラーオ数字ではありません。`period`／
+  `comma`／`hyphen`／`asterisk`／`bar`／`slash`／
+  `ellipsis` 等も U+002E／U+002C／U+002D／U+002A／
+  U+007C／U+002F／U+2026 へ入り、ラーオの省略記号
+  `ຯ`（U+0EAF）ではありません。字面の7文字は上記の
+  コードポイントへ入り（cmap は Format 4／12 とも
+  8件、読み戻し実測）、post 名は `uni0E81` 等に
+  なります。`glyph("uni0E81")` と字面 `ກ` の両宣言は
+  post 名衝突で `TH050`、死に名前 `laoko` は `ກ` と
+  共存します（実測）。接尾辞付き字面 `ກ.alt`／
+  `ກ.mark`／`ກ.init`／`ກ.medi`／`ກ.fina`／
+  `ກ.vert`／`ມ.alt` も入らず `_0E81.alt` 等になります
+  （実測）。`ກ.alt` は字面 `ກ` と共存します。
+- ブロックの残りも字面で入ります。ラーオ文字
+  ブロックの割り当て済み83件（U+0E81〜U+0E82、
+  U+0E84、U+0E86〜U+0E8A、U+0E8C〜U+0EA3、U+0EA5、
+  U+0EA7〜U+0EBD、U+0EC0〜U+0EC4、U+0EC6、
+  U+0EC8〜U+0ECE、U+0ED0〜U+0ED9、U+0EDC〜U+0EDF）
+  は入ります（実測）。割り当て有無は検査されず、
+  未割り当ての隙間 U+0E80／U+0E83／U+0E85／U+0E8B／
+  U+0EA4／U+0EA6／U+0EBE／U+0EC5／U+0EC7／U+0ECF／
+  U+0EDA も入ります（実測）。送り幅は自動では付かず、
+  `ກ`／母音記号 i `ິ`／u `ຸ`／声調 mai ek `່`／
+  aa `າ`／前置母音 e `ເ`／数字ゼロ `໐` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100です（実測）。結合する母音記号・
+  声調記号にも送り幅0は付きません。U+200B（ZWSP）は
+  字面で入りますが `zwsp` は入りません（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `ກ`
+  単独でどちらも0（母音記号 i・声調 mai ek・
+  省略記号・数字ゼロ・キープ記号単独でも0／0）、
+  `space` 単独で範囲ビット 0x1、ラテン `A` 単独で
+  0x1 とコードページ 0x20000001 です（実測）。
+  範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、
+  非対称な `ມ`（lsb／rsb 200／260）だけ送り幅が
+  1200から1140へ落ちます（実測）。`ມ` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。`Baseline` は `ກ`／`ຂ`／
+  `ງ`／`ຈ`／`ນ`／`ມ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が260止まりの `ຂ` でも、中央が −460 まで
+  下りる `ນ` でも可）、下端340の `ຄ` では `TH004`
+  です（実測）。`CapHeight` は上端1680が
+  `head.yMax` の `ກ` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1520の
+  他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −460 の `ນ` でも）。
+  `HorizontalBar.Middle` は `ຂ`／`ນ`／`ມ` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `ກ`／`ຄ` は `TH068`、`ງ`／`ຈ` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni0E81', 'uni0E82', 'uni0E84', 'uni0E87', 'uni0E88', 'uni0E99', 'uni0EA1', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −460, 1000, 1680)、
+  `hhea` ascent／descent 1680／−460、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの上下母音記号・声調記号の配置と積み
+  重ね、前置母音の並べ替え、am の分解、ho no／ho mo
+  置換、消去記号、ko la、ZWSP での単語区切り、
+  フォールバックと、ラスタライザでの見え方は
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

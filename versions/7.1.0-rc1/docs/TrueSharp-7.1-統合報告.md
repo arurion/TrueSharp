@@ -2896,6 +2896,23 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler157.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百五十六弾（2026-12-28）: beta2保守モード第29弾。
+  A 実使用検証（Floyd-Warshall法・Noto Sans Hatran・
+  Noto Sans Mandaic改造、診断表示改善、新規77/77）、
+  B 申し送り（判断待ち8件を別判別変形で再測定し
+  判断材料整理＋表示摩擦5系統を具体策追加のみで
+  修正、新規179/179）、C 例1件（lao-letters）と
+  文書同期（新規135/135）、D CLI・設定・輪郭JSON
+  ヒント拡充（未知フラグ80件追加、ヒント表1125→1205件）
+  と結果不変の高速化（_references_hint参照2588件で
+  中央値358.7→307.2μs等、新規91/91）。
+  統合回帰603スイート全exit 0（初回失敗1件は
+  .Width.Set()案内の優先順序を直して再実行PASS）、
+  受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler158-draft.zip`
+  （詳細は `reports/compiler158.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

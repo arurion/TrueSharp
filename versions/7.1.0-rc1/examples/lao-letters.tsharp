@@ -1,0 +1,282 @@
+// Lao letters: ກ / ຂ / ຄ / ງ / ຈ / ນ / ມ (literal ko /
+// kho sung / kho tam / ngo / co / no / mo glyph names)
+// plus space.
+//   python3 truesharp.py examples/lao-letters.tsharp \
+//     --outline-json examples/outline-lao.json \
+//     -o lao-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Lao forms.  ກ is a countered body on two legs reaching
+// y = 1680, ຂ a narrow counter with a right stem to the
+// baseline (its left part stops at y = 260) and top
+// y = 1520, ຄ a hanging body whose bottom is y = 340,
+// ງ a top bar, right stem and bottom bar, ຈ teeth on a
+// base bar (y = 0..680) with a separate top bar
+// (y = 1250..1520), ນ three stems with the middle stem
+// descending to y = -460 while the side stems end at
+// y = 0, and ມ a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (ມ is deliberately
+// asymmetric: lsb/rsb 200/260 over a 740-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512.
+// Mark placement, preposed vowels and clusters are not
+// made here.  The seven letters bind only their own
+// codepoints (U+0E81, U+0E82, U+0E84, U+0E87, U+0E88,
+// U+0E99, U+0EA1); the output has no GSUB, GPOS or GDEF
+// table (measured), so nothing in this font positions an
+// above- or below-base vowel sign or a tone mark over its
+// base, stacks marks, reorders a preposed vowel sign
+// written before its consonant, decomposes or composes
+// vowel sign am (ຳ, U+0EB3) against niggahita + aa
+// (ໍ + າ), substitutes ho no / ho mo (ໜ / ໝ) for the
+// sequences ຫນ / ຫມ, applies the cancellation mark or
+// ko la, or breaks words at ZWSP -- shaping belongs to
+// the text engine, which was not verified.  The other
+// forms bind separately instead: ກ, ຂ, vowel sign a ະ
+// (U+0EB0), aa າ (U+0EB2), am ຳ (U+0EB3), i ິ
+// (U+0EB4), ii ີ (U+0EB5), u ຸ (U+0EB8), uu ູ
+// (U+0EB9), e ເ (U+0EC0), ei ແ (U+0EC1), o ໂ
+// (U+0EC2), ay ໃ (U+0EC3), ai ໄ (U+0EC4), tone mai
+// ek ່ (U+0EC8), mai tho ້ (U+0EC9), cancellation
+// mark ໌ (U+0ECC), niggahita ໍ (U+0ECD), semivowel
+// sign lo ຼ (U+0EBC), ko la ໆ (U+0EC6), ellipsis ຯ
+// (U+0EAF), digit zero ໐ (U+0ED0), ho no ໜ (U+0EDC),
+// ho mo ໝ (U+0EDD) and letter o ອ (U+0EAD) declared
+// together bind their own codepoints respectively
+// (measured).  Writing a sequence as a glyph name binds
+// nothing either: ກາ, ກິ, ກີ, ກຸ, the preposed-vowel
+// spellings ເກ, ແກ, ໂກ, ໄກ, ໃກ (vowel sign written
+// before the consonant), ກຳ and its decomposed spelling
+// ກໍາ (ກ + niggahita + aa), ກ່, ກ້, ກ໌, the clusters
+// ຫນ, ຫມ, ຫຼ, ກວ, ກ with ZWJ and ິ (U+0E81 U+200D
+// U+0EB4) and ກາ່ read back as dead post names
+// _0E81_0EB2, _0E81_0EB4, _0E81_0EB5, _0E81_0EB8,
+// _0EC0_0E81, _0EC1_0E81, _0EC2_0E81, _0EC4_0E81,
+// _0EC3_0E81, _0E81_0EB3, _0E81_0ECD_0EB2,
+// _0E81_0EC8, _0E81_0EC9, _0E81_0ECC, _0EAB_0E99,
+// _0EAB_0EA1, _0EAB_0EBC, _0E81_0EA7, _0E81_200D_0EB4
+// and _0E81_0EB2_0EC8 (measured).  The parts bind
+// separately instead: ກາ next to ກ and າ, ເກ next to ເ
+// and ກ, ກຳ next to ກ and ຳ, ກໍາ next to ກ, ໍ and າ,
+// ຫນ next to ຫ, ນ and the precomposed ໜ, ຫຼ next to ຫ
+// and ຼ, and ກ່ next to ກ and ່ all coexist dead while
+// the parts bind their own codepoints (measured).
+// The names are the trap, in two directions.  The letter
+// and script names laoko / laokhosung / laokhotam /
+// laongo / laoco / laono / laomo / letterko / ko-lao /
+// lao-ko / kolao / lao / laoletterko / LaoKo / LAOKO and
+// the bare transliterations ko / kho / khosung / khotam /
+// ngo / co / so / nyo / do / to / tho / no / bo / po /
+// pho / fo / mo / yo / lo / wo / ho / khmugo, the vowel
+// and mark names vowelsigna / vowelsignaa / vowelsignam /
+// vowelsigni / vowelsignu / vowelsigne / vowelsigno /
+// vowelsignai / aasign / isign / usign / esign / osign /
+// aisign / maiek / mai-ek / maitho / mai-tho / maiti /
+// maicatawa / tonemaiek / cancellationmark / niggahita /
+// yamakkan / semivowelsignlo / hono / homo / kola /
+// laokola / ellipsislao / laoellipsis, the digit and
+// currency names laodigitzero / laozero / laodigitone /
+// digitzero / kip / kipsign / laokip / currencykip /
+// fullstop / verticalbar, and uni0E81 / u0E81 / uni0E82 /
+// uni0EB4 / uni0EC8 / uni0ED0 / uni20AD all compile
+// warning-free as dead glyphs with an empty cmap
+// (measured) -- kip included, so the kip sign is
+// reachable only as the literal ₭ (U+20AD), which
+// coexists next to the dead name kip (measured).  But
+// the single vowel letters a / e / i / o / u do bind --
+// to their ASCII codepoints, not to Lao vowel signs
+// (measured); o declared next to the literal ອ coexists
+// with it and the cmap holds U+006F and U+0EAD side by
+// side (measured).  The digit names zero..nine likewise
+// bind U+0030..U+0039, not the Lao digits
+// U+0ED0..U+0ED9, and period / comma / hyphen /
+// asterisk / bar / slash / bracketleft / bracketright /
+// parenleft / parenright / backslash / ellipsis bind
+// U+002E / U+002C / U+002D / U+002A / U+007C / U+002F /
+// U+005B / U+005D / U+0028 / U+0029 / U+005C / U+2026,
+// not the Lao ellipsis ຯ (U+0EAF) (measured); period
+// and ellipsis next to the literal ຯ and zero next to
+// ໐ coexist with U+002E + U+0EAF, U+2026 + U+0EAF and
+// U+0030 + U+0ED0 in the cmap (measured).  Only the
+// literal letters bind the Lao codepoints, reading back
+// with post names uni0E81 / uni0E82 / uni0E84 / uni0E87 /
+// uni0E88 / uni0E99 / uni0EA1 (measured) -- so uni0E81
+// is what the literal ກ becomes, not a name you can
+// declare to get there; declaring glyph("uni0E81") next
+// to the literal ກ stops with TH050 (duplicate
+// declaration), because both want the post name uni0E81
+// (measured), while the dead name laoko coexists next to
+// ກ warning-free (measured).  Suffixed literals ກ.alt /
+// ກ.mark / ກ.init / ກ.medi / ກ.fina / ກ.vert / ມ.alt
+// also bind nothing, reading back as _0E81.alt /
+// _0E81.mark / _0E81.init / _0E81.medi / _0E81.fina /
+// _0E81.vert / _0EA1.alt (measured), and ກ.alt coexists
+// next to ກ (measured).  Declaring the same literal
+// twice is TH050 (measured).
+// The rest of the block binds literally too: all 83
+// assigned codepoints (U+0E81..U+0E82, U+0E84,
+// U+0E86..U+0E8A, U+0E8C..U+0EA3, U+0EA5,
+// U+0EA7..U+0EBD, U+0EC0..U+0EC4, U+0EC6,
+// U+0EC8..U+0ECE, U+0ED0..U+0ED9 and U+0EDC..U+0EDF)
+// bind with uniXXXX post names (measured).  Assignment
+// is not checked: the unassigned gaps U+0E80, U+0E83,
+// U+0E85, U+0E8B, U+0EA4, U+0EA6, U+0EBE, U+0EC5,
+// U+0EC7, U+0ECF and U+0EDA also bind literally
+// (measured), so a bound codepoint is not proof that
+// the codepoint is assigned.  No advance is attached
+// automatically from the codepoint: ກ, vowel sign i ິ,
+// u ຸ, tone mai ek ່, spacing aa າ, preposed e ເ and
+// digit zero ໐ declared without metrics() over an
+// 800-wide outline with lsb 150 all get advance 1100
+// (measured) -- the combining vowel signs and tone mark
+// get no zero advance from their category either, so a
+// zero advance has to be written in metrics()
+// explicitly.  Lao is written without spaces between
+// words, so the word-break control matters: U+200B
+// (ZWSP) binds when declared as the literal character,
+// as do U+200C / U+200D, while zwsp / zwnj / zwj bind
+// nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and
+// ulCodePageRange is 0/0.  Split measurements: ກ alone
+// gives 0 for both (vowel sign i ິ, tone mai ek ່,
+// ellipsis ຯ, digit zero ໐ and kip sign ₭ alone
+// likewise 0/0), space alone gives range bit 0x1 and
+// codepage 0, and Latin A alone gives 0x1 and codepage
+// 0x20000001 (measured).  The range bit comes from
+// space; no Lao codepage bit is set.
+// Omitting metrics() shifts only the asymmetric ມ:
+// with all metrics omitted the font still builds
+// warning-free and the other advances are reproduced,
+// but ມ drops from 1200 to 1140 because its rsb 260 is
+// not the mirror of its lsb 200 (measured).  Advance
+// 4096 for ມ builds with warning TH202, and 700 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on ກ / ຂ / ງ / ຈ / ນ / ມ (and
+// can replace their Contour[0].Extremes.Bottom; ຂ
+// qualifies although its left part stops at y = 260
+// because the right stem reaches y = 0, and ນ although
+// its middle stem descends to -460 because the side
+// stems end at y = 0), but is TH004 on the hanging ຄ
+// (bottom 340) (measured).  CapHeight is accepted only
+// on ກ, whose top 1680 is head.yMax (and can replace
+// its Contour[0].Extremes.Top); the others at top 1520
+// are TH004, and OS/2 sCapHeight stays 0 either way
+// (measured).  XHeight is TH004 on all seven, and
+// Descender is TH004 on all seven too, including ນ at
+// y = -460 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ຂ / ນ / ມ (and
+// can replace their Contour[0].Extremes.Bottom); ກ / ຄ
+// are TH068 and ງ / ຈ are TH004 (measured), ຈ included
+// although its teeth sit on a base bar under a separate
+// top bar.  VerticalPair.Leftmost is accepted on all
+// seven and can replace Contour[0].Extremes.Left on all
+// seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are
+// treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni0E81', 'uni0E82', 'uni0E84', 'uni0E87',
+// 'uni0E88', 'uni0E99', 'uni0EA1', 'space'], cmap
+// Format 4 and 12 both bind U+0020 and the seven Lao
+// codepoints (8 entries), bboxes ກ (200, 0, 1000, 1680),
+// ຂ (200, 0, 1000, 1520), ຄ (200, 340, 1000, 1520), ງ
+// (200, 0, 1000, 1520), ຈ (200, 0, 1000, 1520), ນ
+// (200, -460, 1000, 1520), ມ (200, 0, 940, 1520),
+// instruction lengths 26 / 26 / 14 / 14 / 26 / 14 / 14
+// bytes in glyph order, hmtx (1200, 200) for all seven
+// letters and space (512, 0), head bbox
+// (100, -460, 1000, 1680) -- xMin from .notdef, yMin
+// from ນ, xMax from the 1000-wide letters, yMax from
+// ກ -- hhea ascent/descent 1680/-460 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1680/-460, usWinAscent/usWinDescent 1680/460, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1572 bytes).
+// Shaping in a real text engine (above/below vowel-sign
+// and tone-mark placement and stacking, preposed-vowel
+// reordering, am decomposition, ho-no/ho-mo
+// substitution, cancellation, ko la, word breaking at
+// ZWSP, fallback) and rendering in a rasterizer were
+// not verified.
+metrics("ກ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ຂ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ຄ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ງ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ຈ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ນ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ມ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 260.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ກ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ຂ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ຄ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ງ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ຈ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ນ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ມ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

@@ -1213,6 +1213,123 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler158: the -font/-existing profile
+        # compounds, the -diagnostics/single-object
+        # format words, add/insert/append-all and
+        # swap/discard-existing mode words (gasp
+        # included where it applies), bar/veto/
+        # prevent-coexistence and bump/nudge/yield-
+        # host-time stab words, and examine/analyze/
+        # report/verify profile, minified-json/
+        # array-json/json-list format, combine-
+        # instructions/consolidate/guard/protect
+        # mode, and note/record/flag-only stab words
+        # drew the bare listing, as on the CLI.
+        # keep/preserve/retain mode words and stab
+        # ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "craft-new-font", "produce-new-font",
+                "create-fresh-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "fix-existing-font", "tweak-existing",
+                "adjust-existing", "repair-font",
+                "mend-font"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "pick-font", "select-font",
+                "choose-profile", "auto-select",
+                "auto-pick"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "examine", "examine-font", "analyze",
+                "analyze-font", "report",
+                "verify-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "readable-diagnostics",
+                "human-diagnostics",
+                "text-diagnostics"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "json-diagnostics", "single-object"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "minified-json", "array-json",
+                "json-list"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("add-instructions",
+                      "insert-instructions",
+                      "append-all") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("add-instructions",
+                         "insert-instructions",
+                         "append-all"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("swap-instructions",
+                      "discard-existing") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("swap-instructions",
+                         "discard-existing"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("combine-instructions",
+                      "consolidate", "guard",
+                      "protect") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("combine-instructions",
+                         "consolidate", "guard",
+                         "protect"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("bar-coexistence",
+                         "veto-coexistence",
+                         "prevent-coexistence"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("bump-host-time",
+                         "nudge-host-time",
+                         "yield-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("note-only", "record-only",
+                         "flag-only"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -1352,7 +1469,11 @@ def _int_hint(value) -> str:
             # spelled-out data/rate/length/
             # volume/mass/electrical/time/
             # angle/frequency units likewise.
-            r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
+            r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz"
+            # compiler158: further binary/spelled-out
+            # data, length, volume, mass, electrical,
+            # time, and frequency units likewise.
+            r"|zebibit|yobibit|kilobit|megabit|gigabit|terabit|petabit|exabit|femtometer|attometer|megameter|gigameter|microliter|nanoliter|picoliter|megaliter|nanogram|picogram|megagram|centigram|decigram|nanovolt|microvolt|megavolt|microamp|nanoamp|milliwatt|microwatt|gigawatt|millisecond|centisecond|decisecond|megahertz|gigahertz|millihertz|microhertz)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -1427,7 +1548,11 @@ def _int_hint(value) -> str:
                 # spelled-out data/rate/length/
                 # volume/mass/electrical/time/
                 # angle/frequency units likewise.
-                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)", text,
+                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz"
+                # compiler158: further binary/spelled-out
+                # data, length, volume, mass, electrical,
+                # time, and frequency units likewise.
+                r"|zebibit|yobibit|kilobit|megabit|gigabit|terabit|petabit|exabit|femtometer|attometer|megameter|gigameter|microliter|nanoliter|picoliter|megaliter|nanogram|picogram|megagram|centigram|decigram|nanovolt|microvolt|megavolt|microamp|nanoamp|milliwatt|microwatt|gigawatt|millisecond|centisecond|decisecond|megahertz|gigahertz|millihertz|microhertz)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -4233,6 +4358,233 @@ def _absent_setting_hints():
                           "selected in the config",
         "vrot": "there is no vrot setting -- variation axes are not "
                           "selected in the config",
+        # compiler158: the script-tag/feature-tag/
+        # CSS/coverage/axis settings above at both
+        # levels drew the bare allowed list,
+        # although the CLI side now names them.
+        "geok": "there is no geok setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "newa": "there is no newa setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "olch": "there is no olch setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "orkh": "there is no orkh setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "osge": "there is no osge setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "osma": "there is no osma setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "palm": "there is no palm setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "pauc": "there is no pauc setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "perm": "there is no perm setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "phag": "there is no phag setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "phlp": "there is no phlp setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "phnx": "there is no phnx setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "plrd": "there is no plrd setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "prti": "there is no prti setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "rjng": "there is no rjng setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "runr": "there is no runr setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "samr": "there is no samr setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "sarb": "there is no sarb setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "saur": "there is no saur setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "sgnw": "there is no sgnw setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "shaw": "there is no shaw setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "sind": "there is no sind setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "sora": "there is no sora setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "sund": "there is no sund setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "sylo": "there is no sylo setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "syrc": "there is no syrc setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tagb": "there is no tagb setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tale": "there is no tale setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "talu": "there is no talu setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tang": "there is no tang setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tavt": "there is no tavt setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tfng": "there is no tfng setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "thaa": "there is no thaa setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tirh": "there is no tirh setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "tnsa": "there is no tnsa setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "ugaa": "there is no ugaa setting -- OpenType script "
+                          "tags are not selected in the config; glyphs "
+                          "are declared in the source",
+        "ss11": "there is no ss11 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss12": "there is no ss12 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss13": "there is no ss13 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss14": "there is no ss14 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss15": "there is no ss15 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss16": "there is no ss16 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss17": "there is no ss17 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "ss18": "there is no ss18 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv08": "there is no cv08 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv09": "there is no cv09 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv10": "there is no cv10 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv11": "there is no cv11 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv12": "there is no cv12 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv13": "there is no cv13 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv14": "there is no cv14 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "cv15": "there is no cv15 setting -- OpenType feature "
+                          "tags are not enabled in the config",
+        "text_underline": "there is no text-underline setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "text_emphasis_skip": "there is no text-emphasis-skip setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "text_emphasis_skip_ink": "there is no text-emphasis-skip-ink setting "
+                          "-- CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "overflow_anchor": "there is no overflow-anchor setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "overflow_block": "there is no overflow-block setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "overflow_inline": "there is no overflow-inline setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "hyphenate_character": "there is no hyphenate-character setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "white_space_collapse": "there is no white-space-collapse setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "text_combine_upright": "there is no text-combine-upright setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "ruby_merge": "there is no ruby-merge setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "font_variant_alternates": "there is no font-variant-alternates setting "
+                          "-- CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "mongolian": "there is no mongolian setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "sinhala": "there is no sinhala setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "oriya": "there is no oriya setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "cjk_unified": "there is no cjk-unified setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "combining_diacritical": "there is no combining-diacritical setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "superscripts": "there is no superscripts setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "subscripts": "there is no subscripts setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "small_form_variants": "there is no small-form-variants setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "arabic_presentation": "there is no arabic-presentation setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "runic": "there is no runic setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "edpt": "there is no edpt setting -- variation axes "
+                          "are not selected in the config",
+        "ehlt": "there is no ehlt setting -- variation axes "
+                          "are not selected in the config",
+        "xrot": "there is no xrot setting -- variation axes "
+                          "are not selected in the config",
+        "yrot": "there is no yrot setting -- variation axes "
+                          "are not selected in the config",
+        "zrot": "there is no zrot setting -- variation axes "
+                          "are not selected in the config",
+        "bled": "there is no bled setting -- variation axes "
+                          "are not selected in the config",
+        "scan": "there is no scan setting -- variation axes "
+                          "are not selected in the config",
     }
     return _ABSENT_SETTING_HINTS
 

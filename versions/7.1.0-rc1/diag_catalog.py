@@ -1220,8 +1220,12 @@ def contextual_hint(code: str, line_text: str = "",
             # 180.pt / 1.pixels (compiler133 real-use).  The
             # diagnostic points at the number, and the generic
             # hint never names the two real suffixes.
+            # compiler158 handoff: .pxs / .PX / .Funits /
+            # .FUnits / .fun / .fu / .grid were likewise bare
+            # TH059 with neither real suffix named.
             m = re.search(r"\b\d+(?:\.\d+)?\."
-                          r"(funit|pt|pixel|pixels|em|units|unit)\b",
+                          r"(funit|pt|pixel|pixels|em|units|unit"
+                          r"|pxs|PX|Funits|FUnits|fun|fu|grid)\b",
                           text)
             if m:
                 return (f"単位サフィックス `.{m.group(1)}` は"
@@ -1423,11 +1427,38 @@ def contextual_hint(code: str, line_text: str = "",
         m = re.search(r"\.(SnapToGrid|RoundToGrid|Snap|Align"
                       r"|Round|AlignLeft|AlignRight|AlignTop"
                       r"|AlignBottom|AlignX|AlignY|CenterOnGrid"
-                      r"|Hint|SnapX|SnapY)\s*\(", text)
+                      r"|Hint|SnapX|SnapY|GridAlign)\s*\(", text)
         if m and code in ("TH014", "TH059"):
             return (f"`{m.group(1)}()` メソッドはありません。"
                     "グリッドへ合わせるのは `AlignToGrid()` "
                     "です。")
+        # Bare Translate/Move/Offset/Set (compiler158
+        # handoff): the axis-suffixed forms already guide to
+        # ShiftX/ShiftY, but the bare forms were bare TH014.
+        m = re.search(r"\.(Translate|Move|Offset|Set)\s*\(",
+                      text)
+        if m and code == "TH014":
+            if m.group(1) == "Set":
+                # .Width.Set()/.Height.Set() keep their
+                # specific guidance (compiler139) instead of
+                # the bare-Set() text above.
+                dim = re.search(r"\.(Width|Height)\.Set\s*\(",
+                                text)
+                if dim:
+                    return (f"`.{dim.group(1)}.Set()` は"
+                            "ありません。寸法の固定は "
+                            f".{dim.group(1)}.ConstrainTo"
+                            "(Tokens.<名前>) です。")
+                return ("`Set()` メソッドはありません。"
+                        "グリッドへ合わせるのは "
+                        "`AlignToGrid()`、変位は "
+                        "ShiftX(...) / ShiftY(...)、寸法の"
+                        "固定は .Width.ConstrainTo"
+                        "(Tokens.<名前>) です。")
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "変位は軸ごとに ShiftX(...) / "
+                    "ShiftY(...) で、向きは量の符号で"
+                    "表してください（例: ShiftX(-0.5.px)）。")
         if code == "TH014":
             # Currency-glyph method guesses (compiler139
             # real-use, Liberation Mono Bold yen/euro/cent):
@@ -2187,6 +2218,60 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Hatran / Mandaic letter selectors
+        # (compiler158 real-use: hinting Noto Sans
+        # Hatran aleph/beth/gimel/shin, Modify Noto
+        # Sans Mandaic halqa/ab).  All fell through
+        # to the raw_pt generic hint.  Generic names
+        # (Aleph/Beth/He/Pe/Mem/Nun/Shin, Ain) are
+        # shared with Imperial Aramaic/Palmyrene/
+        # Nabataean/Ugaritic/Hebrew, so they are
+        # gated on a glyph of that script on the
+        # same line, like the blocks above.
+        m = re.search(r"\b(Hatran|Aleph|Beth|Gimel"
+                      r"|DalethResh|He|Waw|Zayn|Heth|Teth"
+                      r"|Yodh|Kaph|Lamedh|Mem|Nun|Samekh"
+                      r"|Ayn|Pe|Sadhe|Qoph|Shin|Taw"
+                      r"|NumberOne|NumberFive|NumberTen"
+                      r"|NumberTwenty|NumberOneHundred"
+                      r"|NumberHundred)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Hatran"
+                or any("\U000108e0" <= c <= "\U000108ff"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("ハトラ文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Mandaic|Halqa|Ab|Ag|Ad|Ah"
+                      r"|Ushenna|Az|It|Att|Aksa|Ak|Al|Am"
+                      r"|An|As|In|Ap|Asz|Aq|Ar|Ash|At"
+                      r"|Dushenna|Kad|Ain"
+                      r"|AffricationMark|VocalizationMark"
+                      r"|GeminationMark|Punctuation)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Mandaic"
+                or any("\u0840" <= c <= "\u085f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("マンダ文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2305,7 +2390,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|merge|aux|buffer|run|mid"
                           r"|left_half|right_half|merged"
                           r"|bucket|buckets|counts|digit"
-                          r"|pass|radix|histogram)"
+                          r"|pass|radix|histogram"
+                          r"|dist|path|vertex|edge"
+                          r"|matrix|graph|prev)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2587,6 +2674,34 @@ def contextual_hint(code: str, line_text: str = "",
                             f"({name}[i] / exp) % 10）で持ち、"
                             "数えて累積位置へ散らす "
                             "while ループで書いてください。")
+                # Floyd-Warshall fields from an
+                # all-pairs scan (compiler158):
+                # a.dist/.path/.vertex/.edge/.matrix/
+                # .graph/.prev were bare TH059
+                # (.distance/.next already explain
+                # themselves in edit-distance / RNG
+                # contexts).  The distance matrix is
+                # a flattened tape; vertices, edges
+                # and the via vertex are int
+                # variables / index arithmetic.
+                if meth in ("dist", "path", "vertex",
+                            "edge", "matrix", "graph",
+                            "prev"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（グラフ・行列・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。距離行列は1次元へ"
+                            "平坦化した tape（例: "
+                            "tape<int, 25> d; として "
+                            f"d[i * 5 + j]。{name} 自体が"
+                            "その表です）、頂点・経由点・"
+                            "辺の端点は int 変数そのもの、"
+                            "経路の復元用の中継点も別の "
+                            "tape の要素で持ち、全点対の"
+                            "緩和は k / i / j の三重 "
+                            "while ループで "
+                            "d[i * 5 + k] + d[k * 5 + j] "
+                            "と比較して書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -3375,6 +3490,31 @@ def contextual_hint(code: str, line_text: str = "",
                     "数え、累積位置へ out へ散らして"
                     "書き戻し、exp を10倍して繰り返します）。"
                     )
+        # Floyd-Warshall declarations from an
+        # all-pairs scan (compiler158): floyd f; /
+        # warshall w; / graph g; / distance d; /
+        # vertex v; / edge e; / path p; /
+        # adjacency a; / relax r; were bare generic
+        # TH001 (matrix already explains tape from
+        # the perceptron scan).
+        m = re.search(r"(?:^|[{;]\s*)(floyd_warshall"
+                      r"|floyd|warshall|graph|distance"
+                      r"|vertex|edge|path|adjacency"
+                      r"|relax)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "グラフ・距離行列型自体が無く、"
+                    "距離行列は1次元へ平坦化した tape "
+                    "の要素、頂点・経由点・辺の端点は "
+                    "int 変数で持ちます（例: "
+                    "tape<int, 25> d; として "
+                    "d[i * 5 + j]、辺が無い所は大きな"
+                    "数 999 を入れておき、k / i / j の"
+                    "三重 while ループで "
+                    "d[i * 5 + k] + d[k * 5 + j] "
+                    "と比較して緩和します。再帰は"
+                    "ありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3548,6 +3688,39 @@ def contextual_hint(code: str, line_text: str = "",
             return ("metrics の送り幅は width ではなく advance "
                     "です（例: metrics(\"名前\") { advance = "
                     "600.funits; }）。")
+        # Other metrics field guesses (compiler158 handoff):
+        # advanceWidth / advance_width / left / bearing /
+        # lsbearing / kern / height inside metrics were bare
+        # TH001 although width above already guides.
+        if word in ("advanceWidth", "advance_width") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metrics の送り幅は {word} ではなく "
+                    "advance です（例: metrics(\"名前\") "
+                    "{ advance = 600.funits; }）。")
+        if word in ("left", "bearing", "lsbearing") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("metrics のサイドベアリングは lsb / rsb "
+                    "です（例: metrics(\"名前\") { advance = "
+                    "600.funits; lsb = 40.funits; "
+                    "rsb = 40.funits; }）。")
+        if word == "kern" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("カーニングは metrics 内ではなく"
+                    "トップレベルの kerning ブロックに"
+                    "書きます（kerning { pair(\"W\", \"A\") "
+                    "=> -40.funits; }）。metrics の項目は "
+                    "advance / lsb / rsb です。")
+        if word == "height" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("metrics に height の項目はありません。"
+                    "項目は advance / lsb / rsb だけです"
+                    "（高さの拘束は glyph 内の Baseline / "
+                    "CapHeight / Contour[i].Extremes.Top / "
+                    ".Bottom で行います）。")
         if word == "kerning" and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
@@ -4028,11 +4201,16 @@ def contextual_hint(code: str, line_text: str = "",
         # (AdvanceWidth, advance_width, LSB, WIDTH, Advance,
         # RSB, LeftSideBearing, Advance_Width, bearing) were
         # likewise bare TH010 inside a glyph.
+        # compiler158 handoff: advance_height /
+        # verticalAdvance / SideBearing / LSBearing assigned
+        # inside a glyph were likewise bare TH010.
         if word in ("width", "advanceWidth", "leftSideBearing",
                     "rightSideBearing", "AdvanceWidth",
                     "advance_width", "LSB", "WIDTH", "Advance",
                     "RSB", "LeftSideBearing", "RightSideBearing",
-                    "Advance_Width", "bearing") and \
+                    "Advance_Width", "bearing",
+                    "advance_height", "verticalAdvance",
+                    "SideBearing", "LSBearing") and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
             return (f"`{word}` は glyph ブロック内では宣言"
@@ -4040,6 +4218,16 @@ def contextual_hint(code: str, line_text: str = "",
                     "metrics(\"名前\") { advance = 600.funits; "
                     "lsb = 40.funits; } のように別ブロックで"
                     "宣言してください。")
+        # unicode / codepoint assignment inside a glyph
+        # (compiler158 handoff): bare TH010, although the
+        # mapping comes from the glyph name itself.
+        if word in ("unicode", "codepoint") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` への代入でコードポイントは"
+                    "指定できません。割当は glyph の名前"
+                    "（文字そのものか post 名）で決まります"
+                    "（例: glyph(\"A\") / glyph(\"seven\")）。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
         # ring): all bare TH010.
@@ -4527,6 +4715,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "（例: (a[i] / exp) % 10。exp は "
                     "1 / 10 / 100 と10倍していく int "
                     "変数です）。")
+        # Floyd-Warshall builtins assumed while
+        # writing an all-pairs loop (compiler158):
+        # floyd_warshall/shortest_path/all_pairs/
+        # relax/distance were bare TH057.
+        if word in ("floyd_warshall", "shortest_path",
+                    "all_pairs", "relax", "distance"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "全点対最短路・緩和は三重 while "
+                    "ループで書いてください（距離行列は"
+                    "1次元へ平坦化した tape の要素 "
+                    "d[i * 5 + j]、頂点・経由点は int "
+                    "変数。経由点 k を外側にして "
+                    "d[i * 5 + k] + d[k * 5 + j] が"
+                    "小さいときだけ書き換えます）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -4593,6 +4795,15 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{w}` 型はありません。計算は int"
                     "（固定小数点として使う）、変位は px、"
                     "フォント単位は funits で書いてください。")
+        # pixel / F26Dot6 / number type guesses (compiler158
+        # handoff): bare TH051 with no real type named.
+        if w in ("pixel", "pixels", "F26Dot6"):
+            return (f"`{w}` 型はありません。ピクセル量は "
+                    "px 型です（例: var d: px = 0.5.px;）。")
+        if w == "number":
+            return ("`number` 型はありません。計算は int、"
+                    "変位は px、フォント単位は funits で"
+                    "書いてください。")
         if w in ("complex", "Complex"):
             return (f"`{w}` 型はありません。複素数は実部と"
                     "虚部を固定小数点の int の組で持ちます"
@@ -4683,6 +4894,14 @@ def contextual_hint(code: str, line_text: str = "",
                     "パス・指数は int 変数で持ちます（例: "
                     "tape<int, 8> a; tape<int, 10> cnt; "
                     "var exp: int = 1;）。")
+        if w in ("floyd", "floyd_warshall", "warshall",
+                 "graph", "distance", "vertex", "edge",
+                 "path", "adjacency", "relax"):
+            return (f"`{w}` 型はありません。距離行列は"
+                    "1次元へ平坦化した tape の要素、"
+                    "頂点・経由点・辺の端点は int 変数で"
+                    "持ちます（例: tape<int, 25> d; "
+                    "として d[i * 5 + j]）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -5852,7 +6071,129 @@ def contextual_hint(code: str, line_text: str = "",
                      "nabataean-number-one-hundred":
                          ("\U000108af", "u108AF"),
                      "nabataean-number-hundred":
-                         ("\U000108af", "u108AF")}
+                         ("\U000108af", "u108AF"),
+                     # Hatran / Mandaic letter
+                     # guesses (compiler158).
+                     # u108E0 etc. resolve as post
+                     # names in Noto Sans Hatran,
+                     # uni0840 etc. in Noto Sans
+                     # Mandaic.  Bare letter names
+                     # are shared with Imperial
+                     # Aramaic/Hebrew, so only the
+                     # script-prefixed forms are
+                     # decoded here.
+                     "hatran-aleph":
+                         ("\U000108e0", "u108E0"),
+                     "hatran-beth":
+                         ("\U000108e1", "u108E1"),
+                     "hatran-gimel":
+                         ("\U000108e2", "u108E2"),
+                     "hatran-daleth-resh":
+                         ("\U000108e3", "u108E3"),
+                     "hatran-he":
+                         ("\U000108e4", "u108E4"),
+                     "hatran-waw":
+                         ("\U000108e5", "u108E5"),
+                     "hatran-zayn":
+                         ("\U000108e6", "u108E6"),
+                     "hatran-heth":
+                         ("\U000108e7", "u108E7"),
+                     "hatran-teth":
+                         ("\U000108e8", "u108E8"),
+                     "hatran-yodh":
+                         ("\U000108e9", "u108E9"),
+                     "hatran-kaph":
+                         ("\U000108ea", "u108EA"),
+                     "hatran-lamedh":
+                         ("\U000108eb", "u108EB"),
+                     "hatran-mem":
+                         ("\U000108ec", "u108EC"),
+                     "hatran-nun":
+                         ("\U000108ed", "u108ED"),
+                     "hatran-samekh":
+                         ("\U000108ee", "u108EE"),
+                     "hatran-ayn":
+                         ("\U000108ef", "u108EF"),
+                     "hatran-pe":
+                         ("\U000108f0", "u108F0"),
+                     "hatran-sadhe":
+                         ("\U000108f1", "u108F1"),
+                     "hatran-qoph":
+                         ("\U000108f2", "u108F2"),
+                     "hatran-shin":
+                         ("\U000108f4", "u108F4"),
+                     "hatran-taw":
+                         ("\U000108f5", "u108F5"),
+                     "hatran-number-one":
+                         ("\U000108fb", "u108FB"),
+                     "hatran-number-five":
+                         ("\U000108fc", "u108FC"),
+                     "hatran-number-ten":
+                         ("\U000108fd", "u108FD"),
+                     "hatran-number-twenty":
+                         ("\U000108fe", "u108FE"),
+                     "hatran-number-one-hundred":
+                         ("\U000108ff", "u108FF"),
+                     "hatran-number-hundred":
+                         ("\U000108ff", "u108FF"),
+                     "mandaic-halqa":
+                         ("\u0840", "uni0840"),
+                     "mandaic-ab":
+                         ("\u0841", "uni0841"),
+                     "mandaic-ag":
+                         ("\u0842", "uni0842"),
+                     "mandaic-ad":
+                         ("\u0843", "uni0843"),
+                     "mandaic-ah":
+                         ("\u0844", "uni0844"),
+                     "mandaic-ushenna":
+                         ("\u0845", "uni0845"),
+                     "mandaic-az":
+                         ("\u0846", "uni0846"),
+                     "mandaic-it":
+                         ("\u0847", "uni0847"),
+                     "mandaic-att":
+                         ("\u0848", "uni0848"),
+                     "mandaic-aksa":
+                         ("\u0849", "uni0849"),
+                     "mandaic-ak":
+                         ("\u084a", "uni084A"),
+                     "mandaic-al":
+                         ("\u084b", "uni084B"),
+                     "mandaic-am":
+                         ("\u084c", "uni084C"),
+                     "mandaic-an":
+                         ("\u084d", "uni084D"),
+                     "mandaic-as":
+                         ("\u084e", "uni084E"),
+                     "mandaic-in":
+                         ("\u084f", "uni084F"),
+                     "mandaic-ap":
+                         ("\u0850", "uni0850"),
+                     "mandaic-asz":
+                         ("\u0851", "uni0851"),
+                     "mandaic-aq":
+                         ("\u0852", "uni0852"),
+                     "mandaic-ar":
+                         ("\u0853", "uni0853"),
+                     "mandaic-ash":
+                         ("\u0854", "uni0854"),
+                     "mandaic-at":
+                         ("\u0855", "uni0855"),
+                     "mandaic-dushenna":
+                         ("\u0856", "uni0856"),
+                     "mandaic-kad":
+                         ("\u0857", "uni0857"),
+                     "mandaic-ain":
+                         ("\u0858", "uni0858"),
+                     "mandaic-affrication-mark":
+                         ("\u0859", "uni0859"),
+                     "mandaic-vocalization-mark":
+                         ("\u085a", "uni085A"),
+                     "mandaic-gemination-mark":
+                         ("\u085b", "uni085B"),
+                     "mandaic-punctuation":
+                         ("\u085e", "uni085E")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

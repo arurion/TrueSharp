@@ -2113,6 +2113,151 @@ U+2191、`arrowdown` U+2193。輪郭は
   区切り・フォールバックと、ラスタライザでの描画は
   未検証です。
 
+### ラーオ文字（`ກ`／`ເກ`／`ກິ`）で詰まる
+
+実例は [`../examples/lao-letters.tsharp`](../examples/lao-letters.tsharp)
+（字面の `ກ`／`ຂ`／`ຄ`／`ງ`／`ຈ`／`ນ`／`ມ`。輪郭は
+[`../examples/outline-lao.json`](../examples/outline-lao.json)）で、
+次を実測しています。
+
+- **母音記号・声調記号の配置、前置母音の並べ替えは
+  行われません。** 7文字は `ກ` U+0E81、`ຂ` U+0E82、
+  `ຄ` U+0E84、`ງ` U+0E87、`ຈ` U+0E88、`ນ` U+0E99、
+  `ມ` U+0EA1 へ各自のコードポイントへ入るだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため上下の
+  母音記号・声調記号の配置、記号の積み重ね、前置
+  母音の並べ替え、am `ຳ`（U+0EB3）の分解・合成、
+  ho no／ho mo `ໜ`／`ໝ` への `ຫນ`／`ຫມ` の置換、
+  消去記号（U+0ECC）・ko la（U+0EC6）の適用、
+  ZWSP での単語区切りはこのフォントでは行われません。
+  他の形は別々に入り、`ກ`／`ຂ`／母音記号 a `ະ`／
+  aa `າ`／am `ຳ`／i `ິ`／ii `ີ`／u `ຸ`／uu `ູ`／
+  e `ເ`／ei `ແ`／o `ໂ`／ay `ໃ`／ai `ໄ`／声調
+  mai ek `່`／mai tho `້`／消去記号 `໌`／
+  ニッガヒータ `ໍ`／半母音記号 lo `ຼ`／ko la `ໆ`／
+  省略記号 `ຯ`／数字ゼロ `໐`／ho no `ໜ`／ho mo
+  `ໝ`／文字 o `ອ` を並べて宣言するとそれぞれの
+  コードポイントへ入ります。文字列をグリフ名に
+  書いても入らず、`ກາ`／`ກິ`／`ກີ`／`ກຸ`／`ເກ`／
+  `ແກ`／`ໂກ`／`ໄກ`／`ໃກ`／`ກຳ`／`ກໍາ`／`ກ່`／
+  `ກ້`／`ກ໌`／`ຫນ`／`ຫມ`／`ຫຼ`／`ກວ`／ZWJ 付き
+  文字列（U+0E81 U+200D U+0EB4）／`ກາ່` は post 名
+  `_0E81_0EB2`／`_0E81_0EB4`／`_0E81_0EB5`／
+  `_0E81_0EB8`／`_0EC0_0E81`／`_0EC1_0E81`／
+  `_0EC2_0E81`／`_0EC4_0E81`／`_0EC3_0E81`／
+  `_0E81_0EB3`／`_0E81_0ECD_0EB2`／`_0E81_0EC8`／
+  `_0E81_0EC9`／`_0E81_0ECC`／`_0EAB_0E99`／
+  `_0EAB_0EA1`／`_0EAB_0EBC`／`_0E81_0EA7`／
+  `_0E81_200D_0EB4`／`_0E81_0EB2_0EC8` の死に
+  グリフです。部品は別々に入ります。`ກາ` を `ກ` と
+  `າ`、`ເກ` を `ເ` と `ກ`、`ກຳ` を `ກ` と `ຳ`、
+  `ກໍາ` を `ກ` と `ໍ` と `າ`、`ຫນ` を `ຫ` と `ນ` と
+  合成済み `ໜ`、`ຫຼ` を `ຫ` と `ຼ`、`ກ່` を `ກ` と
+  `່` の隣に宣言すると文字列名は死んだまま共存し、
+  部品がそれぞれのコードポイントへ入ります。
+- **名前の罠は両方向です。** 文字・書体名 `laoko`／
+  `laokhosung`／`laokhotam`／`laongo`／`laoco`／
+  `laono`／`laomo`／`letterko`／`ko-lao`／`lao-ko`／
+  `kolao`／`lao`／`laoletterko`／`LaoKo`／`LAOKO` と
+  裸の転写 `ko`／`kho`／`khosung`／`khotam`／`ngo`／
+  `co`／`so`／`nyo`／`do`／`to`／`tho`／`no`／`bo`／
+  `po`／`pho`／`fo`／`mo`／`yo`／`lo`／`wo`／`ho`／
+  `khmugo`、母音・記号名 `vowelsigna`／
+  `vowelsignaa`／`vowelsignam`／`vowelsigni`／
+  `vowelsignu`／`vowelsigne`／`vowelsigno`／
+  `vowelsignai`／`aasign`／`isign`／`usign`／`esign`／
+  `osign`／`aisign`／`maiek`／`mai-ek`／`maitho`／
+  `mai-tho`／`maiti`／`maicatawa`／`tonemaiek`／
+  `cancellationmark`／`niggahita`／`yamakkan`／
+  `semivowelsignlo`／`hono`／`homo`／`kola`／
+  `laokola`／`ellipsislao`／`laoellipsis`、数字・
+  通貨名 `laodigitzero`／`laozero`／`laodigitone`／
+  `digitzero`／`kip`／`kipsign`／`laokip`／
+  `currencykip`／`fullstop`／`verticalbar`、
+  `uni0E81`／`u0E81`／`uni0E82`／`uni0EB4`／
+  `uni0EC8`／`uni0ED0`／`uni20AD` は警告なしで
+  生成されても cmap に入りません。キープ記号は字面
+  `₭`（U+20AD）でだけ届き、死に名前 `kip` と
+  共存します。一方単独の母音文字 `a`／`e`／`i`／
+  `o`／`u` は ASCII へ入ります。`o` と字面 `ອ` は
+  共存し cmap に U+006F と U+0EAD が並びます。数字名
+  `zero`〜`nine` は U+0030〜U+0039 へ入りラーオ数字
+  ではなく、`period`／`comma`／`hyphen`／
+  `asterisk`／`bar`／`slash`／`bracketleft`／
+  `bracketright`／`parenleft`／`parenright`／
+  `backslash`／`ellipsis` は U+002E／U+002C／
+  U+002D／U+002A／U+007C／U+002F／U+005B／U+005D／
+  U+0028／U+0029／U+005C／U+2026 へ入ります。
+  `period` と字面 `ຯ`、`ellipsis` と字面 `ຯ`、`zero`
+  と字面 `໐` は共存します。バインドされるラーオ文字は
+  字面だけです（cmap は Format 4／12 とも）。post 名は
+  `uni0E81` 等になりますが、`glyph("uni0E81")` と
+  字面 `ກ` の両宣言は post 名衝突で `TH050` です。
+  死に名前 `laoko` は字面 `ກ` の隣で共存し、接尾辞
+  付き字面 `ກ.alt`／`ກ.mark`／`ກ.init`／`ກ.medi`／
+  `ກ.fina`／`ກ.vert`／`ມ.alt` は入らず post 名
+  `_0E81.alt`／`_0E81.mark`／`_0E81.init`／
+  `_0E81.medi`／`_0E81.fina`／`_0E81.vert`／
+  `_0EA1.alt` です。`ກ.alt` は字面 `ກ` と共存します。
+  同じ字面の二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。ラーオ文字
+  ブロックの割り当て済み83件（U+0E81〜U+0E82、
+  U+0E84、U+0E86〜U+0E8A、U+0E8C〜U+0EA3、U+0EA5、
+  U+0EA7〜U+0EBD、U+0EC0〜U+0EC4、U+0EC6、
+  U+0EC8〜U+0ECE、U+0ED0〜U+0ED9、U+0EDC〜U+0EDF）
+  は入ります。割り当て有無は検査されず、未割り当ての
+  隙間 U+0E80／U+0E83／U+0E85／U+0E8B／U+0EA4／
+  U+0EA6／U+0EBE／U+0EC5／U+0EC7／U+0ECF／U+0EDA も
+  入るため、バインドは割り当て済みの証拠にはなり
+  ません。送り幅は自動では付きません。`ກ`／母音記号
+  i `ິ`／u `ຸ`／声調 mai ek `່`／aa `າ`／前置母音
+  e `ເ`／数字ゼロ `໐` を `metrics` なしで幅800・
+  lsb 150 の輪郭で宣言すると全て送り幅1100になり、
+  結合する母音記号・声調記号にも送り幅0は付き
+  ません。U+200B（ZWSP）／U+200C／U+200D は字面で
+  入りますが `zwsp`／`zwnj`／`zwj` は入りません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、`ກ` 単独でどちらも0
+  （母音記号 i・声調 mai ek・省略記号・数字ゼロ・
+  キープ記号単独でも0／0）、`space` 単独で範囲
+  ビット 0x1 とコードページ0、ラテン `A` 単独で 0x1
+  とコードページ 0x20000001 です。範囲ビットは
+  `space` 由来で、ラーオ文字のコードページビットは
+  立ちません。
+- **`metrics` 省略は非対称な `ມ` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されます
+  が、`ມ`（lsb／rsb 200／260）は1200から1140へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ຄ` で止まります。** `Baseline` は
+  `ກ`／`ຂ`／`ງ`／`ຈ`／`ນ`／`ມ` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 260 止まりの `ຂ` でも右縦棒が y = 0 に
+  届くため可、中央が −460 まで下りる `ນ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端340で吊り下がる
+  `ຄ` では `TH004` です。`CapHeight` は上端1680が
+  `head.yMax` になる `ກ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1520の
+  他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −460 の `ນ` でも）。`HorizontalBar.Middle` は
+  `ຂ`／`ນ`／`ມ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ກ`／`ຄ` は `TH068`、`ງ`／`ຈ` は `TH004` です
+  （歯が基部バーの上にあり上バーが分離している
+  `ຈ` でも）。`VerticalPair.Leftmost` は7種全てで
+  受け付けられ、`Contour[0].Extremes.Left` の代替
+  にもなります。扱いを揃えるなら全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して
+  ください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの上下母音記号・声調記号の
+  配置と積み重ね、前置母音の並べ替え、am の分解、
+  ho no／ho mo 置換、消去記号、ko la、ZWSP での
+  単語区切り、フォールバックと、ラスタライザでの
+  描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

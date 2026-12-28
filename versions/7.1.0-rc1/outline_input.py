@@ -484,7 +484,23 @@ def _vertex_detail(p: dict) -> str | None:
                       "myanmar", "bopomofo", "kanbun", "enclosedCjk",
                       "cjkSymbols", "halfwidthForms", "fullwidthForms",
                       "verticalForms", "HEXP", "SERE", "SERF", "SRIF",
-                      "VROT", "hexp", "sere", "serf", "srif", "vrot"}:
+                      "VROT", "hexp", "sere", "serf", "srif", "vrot",
+                      # compiler158.
+                      "geok", "newa", "olch", "orkh", "osge", "osma",
+                      "palm", "pauc", "perm", "phag", "phlp", "phnx",
+                      "plrd", "prti", "rjng", "runr", "samr", "sarb",
+                      "saur", "sgnw", "shaw", "sind", "sora", "sund",
+                      "sylo", "syrc", "tagb", "tale", "talu", "tang",
+                      "tavt", "tfng", "thaa", "tirh", "tnsa", "ugaa",
+                      "ss11", "ss12", "ss13", "ss14", "ss15", "ss16",
+                      "ss17", "ss18", "cv08", "cv09", "cv10", "cv11",
+                      "cv12", "cv13", "cv14", "cv15", "textUnderline", "textEmphasisSkip",
+                      "textEmphasisSkipInk", "overflowAnchor", "overflowBlock", "overflowInline", "hyphenateCharacter", "whiteSpaceCollapse",
+                      "textCombineUpright", "rubyMerge", "fontVariantAlternates", "mongolian", "sinhala", "oriya",
+                      "cjkUnified", "combiningDiacritical", "superscripts", "subscripts", "smallFormVariants", "arabicPresentation",
+                      "runic", "EDPT", "EHLT", "XROT", "YROT", "ZROT",
+                      "BLED", "SCAN", "edpt", "ehlt", "xrot", "yrot",
+                      "zrot", "bled", "scan"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -648,7 +664,23 @@ def _vertex_detail(p: dict) -> str | None:
                             "halfwidthForms", "fullwidthForms",
                             "verticalForms", "HEXP", "SERE", "SERF",
                             "SRIF", "VROT", "hexp", "sere", "serf",
-                            "srif", "vrot")
+                            "srif", "vrot",
+                            # compiler158.
+                            "geok", "newa", "olch", "orkh", "osge", "osma",
+                            "palm", "pauc", "perm", "phag", "phlp", "phnx",
+                            "plrd", "prti", "rjng", "runr", "samr", "sarb",
+                            "saur", "sgnw", "shaw", "sind", "sora", "sund",
+                            "sylo", "syrc", "tagb", "tale", "talu", "tang",
+                            "tavt", "tfng", "thaa", "tirh", "tnsa", "ugaa",
+                            "ss11", "ss12", "ss13", "ss14", "ss15", "ss16",
+                            "ss17", "ss18", "cv08", "cv09", "cv10", "cv11",
+                            "cv12", "cv13", "cv14", "cv15", "textUnderline", "textEmphasisSkip",
+                            "textEmphasisSkipInk", "overflowAnchor", "overflowBlock", "overflowInline", "hyphenateCharacter", "whiteSpaceCollapse",
+                            "textCombineUpright", "rubyMerge", "fontVariantAlternates", "mongolian", "sinhala", "oriya",
+                            "cjkUnified", "combiningDiacritical", "superscripts", "subscripts", "smallFormVariants", "arabicPresentation",
+                            "runic", "EDPT", "EHLT", "XROT", "YROT", "ZROT",
+                            "BLED", "SCAN", "edpt", "ehlt", "xrot", "yrot",
+                            "zrot", "bled", "scan")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -886,7 +918,11 @@ def _vertex_detail(p: dict) -> str | None:
                               "hluw", "ogam", "mgrk", "ss02", "hexp",
                               "sere", "enclosedcjk", "halfwidthforms",
                               "textdecorationline", "overflowx",
-                              "tibetan", "kanbun"):
+                              "tibetan", "kanbun",
+                              # compiler158.
+                              "geok", "ugaa", "ss11", "cv08",
+                              "edpt", "xrot", "cjkunified", "smallformvariants",
+                              "textunderline", "overflowanchor", "mongolian", "runic"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -983,7 +1019,11 @@ def _vertex_detail(p: dict) -> str | None:
                 # spelled-out data/rate/length/
                 # volume/mass/electrical/time/
                 # angle/frequency units likewise.
-                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
+                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz"
+                # compiler158: further binary/spelled-out
+                # data, length, volume, mass, electrical,
+                # time, and frequency units likewise.
+                r"|zebibit|yobibit|kilobit|megabit|gigabit|terabit|petabit|exabit|femtometer|attometer|megameter|gigameter|microliter|nanoliter|picoliter|megaliter|nanogram|picogram|megagram|centigram|decigram|nanovolt|microvolt|megavolt|microamp|nanoamp|milliwatt|microwatt|gigawatt|millisecond|centisecond|decisecond|megahertz|gigahertz|millihertz|microhertz)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1095,7 +1135,12 @@ def _vertex_detail(p: dict) -> str | None:
                     # spelled-out data/rate/length/
                     # volume/mass/electrical/time/
                     # angle/frequency units likewise.
-                    r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
+                    r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz"
+                    # compiler158: further binary/
+                    # spelled-out data, length, volume,
+                    # mass, electrical, time, and
+                    # frequency units likewise.
+                    r"|zebibit|yobibit|kilobit|megabit|gigabit|terabit|petabit|exabit|femtometer|attometer|megameter|gigameter|microliter|nanoliter|picoliter|megaliter|nanogram|picogram|megagram|centigram|decigram|nanovolt|microvolt|megavolt|microamp|nanoamp|milliwatt|microwatt|gigawatt|millisecond|centisecond|decisecond|megahertz|gigahertz|millihertz|microhertz)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1244,7 +1289,11 @@ def _vertex_detail(p: dict) -> str | None:
                     "hluw", "ogam", "mgrk", "ss02", "hexp", "sere",
                     "enclosedcjk", "halfwidthforms",
                     "textdecorationline", "overflowx", "tibetan",
-                    "kanbun"):
+                    "kanbun",
+                    # compiler158.
+                    "geok", "ugaa", "ss11", "cv08",
+                    "edpt", "xrot", "cjkunified", "smallformvariants",
+                    "textunderline", "overflowanchor", "mongolian", "runic"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2014,7 +2063,23 @@ def load_outline_json(path) -> dict:
                      "myanmar", "bopomofo", "kanbun", "enclosedCjk",
                      "cjkSymbols", "halfwidthForms", "fullwidthForms",
                      "verticalForms", "HEXP", "SERE", "SERF", "SRIF",
-                     "VROT", "hexp", "sere", "serf", "srif", "vrot"}
+                     "VROT", "hexp", "sere", "serf", "srif", "vrot",
+                     # compiler158.
+                     "geok", "newa", "olch", "orkh", "osge", "osma",
+                     "palm", "pauc", "perm", "phag", "phlp", "phnx",
+                     "plrd", "prti", "rjng", "runr", "samr", "sarb",
+                     "saur", "sgnw", "shaw", "sind", "sora", "sund",
+                     "sylo", "syrc", "tagb", "tale", "talu", "tang",
+                     "tavt", "tfng", "thaa", "tirh", "tnsa", "ugaa",
+                     "ss11", "ss12", "ss13", "ss14", "ss15", "ss16",
+                     "ss17", "ss18", "cv08", "cv09", "cv10", "cv11",
+                     "cv12", "cv13", "cv14", "cv15", "textUnderline", "textEmphasisSkip",
+                     "textEmphasisSkipInk", "overflowAnchor", "overflowBlock", "overflowInline", "hyphenateCharacter", "whiteSpaceCollapse",
+                     "textCombineUpright", "rubyMerge", "fontVariantAlternates", "mongolian", "sinhala", "oriya",
+                     "cjkUnified", "combiningDiacritical", "superscripts", "subscripts", "smallFormVariants", "arabicPresentation",
+                     "runic", "EDPT", "EHLT", "XROT", "YROT", "ZROT",
+                     "BLED", "SCAN", "edpt", "ehlt", "xrot", "yrot",
+                     "zrot", "bled", "scan"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2461,7 +2526,23 @@ def load_outline_json(path) -> dict:
                             "halfwidthForms", "fullwidthForms",
                             "verticalForms", "HEXP", "SERE", "SERF",
                             "SRIF", "VROT", "hexp", "sere", "serf",
-                            "srif", "vrot"}
+                            "srif", "vrot",
+                            # compiler158.
+                            "geok", "newa", "olch", "orkh", "osge", "osma",
+                            "palm", "pauc", "perm", "phag", "phlp", "phnx",
+                            "plrd", "prti", "rjng", "runr", "samr", "sarb",
+                            "saur", "sgnw", "shaw", "sind", "sora", "sund",
+                            "sylo", "syrc", "tagb", "tale", "talu", "tang",
+                            "tavt", "tfng", "thaa", "tirh", "tnsa", "ugaa",
+                            "ss11", "ss12", "ss13", "ss14", "ss15", "ss16",
+                            "ss17", "ss18", "cv08", "cv09", "cv10", "cv11",
+                            "cv12", "cv13", "cv14", "cv15", "textUnderline", "textEmphasisSkip",
+                            "textEmphasisSkipInk", "overflowAnchor", "overflowBlock", "overflowInline", "hyphenateCharacter", "whiteSpaceCollapse",
+                            "textCombineUpright", "rubyMerge", "fontVariantAlternates", "mongolian", "sinhala", "oriya",
+                            "cjkUnified", "combiningDiacritical", "superscripts", "subscripts", "smallFormVariants", "arabicPresentation",
+                            "runic", "EDPT", "EHLT", "XROT", "YROT", "ZROT",
+                            "BLED", "SCAN", "edpt", "ehlt", "xrot", "yrot",
+                            "zrot", "bled", "scan"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -2842,7 +2923,11 @@ def load_outline_json(path) -> dict:
                             "hluw", "ogam", "mgrk", "ss02", "hexp",
                             "sere", "enclosedcjk", "halfwidthforms",
                             "textdecorationline", "overflowx",
-                            "tibetan", "kanbun"):
+                            "tibetan", "kanbun",
+                            # compiler158.
+                            "geok", "ugaa", "ss11", "cv08",
+                            "edpt", "xrot", "cjkunified", "smallformvariants",
+                            "textunderline", "overflowanchor", "mongolian", "runic"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the
