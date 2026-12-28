@@ -2348,6 +2348,133 @@ python3 truesharp.py examples/khmer-letters.tsharp \
   フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.34 ミャンマー文字: kinzi・重ね・medial は行われない `myanmar-letters.tsharp`
+
+ミャンマー文字は kinzi、virama の重ね、medial の
+付着、母音記号の配置と名前選びが罠です。
+[`examples/myanmar-letters.tsharp`](../examples/myanmar-letters.tsharp)
+は字面の `က`／`ခ`／`ဂ`／`င`／`စ`／`န`／`မ`
+（ka／kha／ga／nga／ca／na／ma）を輪郭
+（[`examples/outline-myanmar.json`](../examples/outline-myanmar.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`က` は y = 1720 まで届き、`ဂ` の下端は360、`န` の
+中央の縦棒は y = −420 まで下ります。
+
+```sh
+python3 truesharp.py examples/myanmar-letters.tsharp \
+  --outline-json examples/outline-myanmar.json \
+  -o myanmar-letters.ttf
+```
+
+- kinzi・重ね・medial・母音記号の配置は
+  行われません。7文字は U+1000／U+1001／U+1002／
+  U+1004／U+1005／U+1014／U+1019 へ入るだけで、
+  出力に GSUB／GPOS／GDEF はないため `င`＋asat＋
+  virama の kinzi 化、virama での子音の重ね、asat
+  での末子音消去、medial ya／ra／wa／ha の付着、
+  上下・周囲の母音記号の配置、前置母音記号 e の
+  並べ替え、anusvara／dot below／visarga の適用、
+  ZWSP での単語区切りはこのフォントでは行われません
+  （実測）。他の形は別々に入り、`က`／`ခ`／独立母音
+  a `အ`／i `ဣ`／u `ဥ`／e `ဧ`／o `ဩ`／母音記号
+  tall aa `ါ`／aa `ာ`／i `ိ`／ii `ီ`／u `ု`／
+  uu `ူ`／e `ေ`／ai `ဲ`／anusvara `ံ`／dot below
+  `့`／visarga `း`／virama `္`／asat `်`／medial
+  ya `ျ`／ra `ြ`／wa `ွ`／ha `ှ`／great sa `ဿ`／
+  数字ゼロ `၀`／little section `၊`／section `။`／
+  aforementioned `၎`／genitive `၏` を並べると
+  それぞれのコードポイントへ入ります。文字列を
+  グリフ名に書いても入らず、`ကာ`／`ကိ`／`ကေ`／
+  `ကံ`／`က့`／`က်`／`ကျ`／`ကြွ`／`ကော`／kinzi の
+  `င်္က`／重ねの `က္က`／ZWJ 付き文字列は
+  `_1000_102C`／`_1000_102D`／`_1000_1031`／
+  `_1000_1036`／`_1000_1037`／`_1000_103A`／
+  `_1000_103B`／`_1000_103C_103D`／`_1000_1031_102C`／
+  `_1004_103A_1039_1000`／`_1000_1039_1000`／
+  `_1000_200D_102D` 等の死にグリフです（実測）。
+  部品は別々に入り、文字列名は部品の隣で死んだまま
+  共存します（実測）。
+- 名前の罠は両方向です（実測）。`myanmarka` 等の
+  文字・書体名、裸の転写 `ka`／`kha`／`ga` 等、
+  `vowelsignaa`／`virama`／`asat`／`medialya`／
+  `kinzi` 等の母音・記号名、`kyat`、`uni1000`／
+  `u1000` は全て cmap に入らない死にグリフです。
+  一方単独の母音文字 `a`／`e`／`i`／`o`／`u` は
+  ASCII へ入ります。`a` と字面 `အ`、`e` と `ဧ`、
+  `i` と `ဣ`、`o` と `ဩ`、`u` と `ဥ` は共存し
+  cmap に U+0061 と U+1021 等が並びます。数字名
+  `zero`〜`nine` は U+0030〜U+0039 へ入り
+  ミャンマー数字ではありません。`period`／`comma`／
+  `hyphen`／`asterisk`／`bar`／`slash`／`colon` 等も
+  U+002E／U+002C／U+002D／U+002A／U+007C／U+002F／
+  U+003A へ入り、little section `၊`（U+104A）や
+  section `။`（U+104B）ではありません。記号名の
+  うち `section` だけは死なず U+00A7 へ入り、字面
+  `။` と共存します（実測）。字面の7文字は上記の
+  コードポイントへ入り（cmap は Format 4／12 とも
+  8件、読み戻し実測）、post 名は `uni1000` 等に
+  なります。`glyph("uni1000")` と字面 `က` の両宣言は
+  post 名衝突で `TH050`、死に名前 `myanmarka` と
+  `kyat` は `က` と共存します（実測）。接尾辞付き
+  字面 `က.alt`／`က.mark`／`က.sub`／`က.blwf`／
+  `က.pstf`／`က.vert`／`က.abvm`／`မ.alt` も入らず
+  `_1000.alt` 等になります（実測）。`က.alt` は字面
+  `က` と共存します。
+- ブロックの残りも字面で入ります。ミャンマー文字
+  ブロック U+1000〜U+109F の160件全て（未割り当ての
+  隙間なし）は入ります（3回に分けて実測）。送り幅は
+  自動では付かず、`က`／母音記号 i `ိ`／u `ု`／
+  dot below `့`／aa `ာ`／前置母音 e `ေ`／virama
+  `္`／asat `်`／medial ya `ျ`／数字ゼロ `၀` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100です（実測）。結合する母音記号・
+  dot below・virama・asat・medial ya にも送り幅0は
+  付きません。U+200B（ZWSP）は字面で入りますが
+  `zwsp` は入りません（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `က`
+  単独でどちらも0（母音記号 i・virama・section `။`・
+  数字ゼロ・shan exclamation 単独でも0／0）、
+  `space` 単独で範囲ビット 0x1、ラテン `A` 単独で
+  0x1 とコードページ 0x20000001 です（実測）。
+  範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、
+  非対称な `မ`（lsb／rsb 200／240）だけ送り幅が
+  1200から1160へ落ちます（実測）。`မ` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。`Baseline` は `က`／`ခ`／
+  `င`／`စ`／`န`／`မ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が260止まりの `ခ` でも、中央が −420 まで
+  下りる `န` でも可）、下端360の `ဂ` では `TH004`
+  です（実測）。`CapHeight` は上端1720が
+  `head.yMax` の `က` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1560の
+  他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −420 の `န` でも）。
+  `HorizontalBar.Middle` は `န`／`မ` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `က`／`ခ`／`ဂ` は `TH068`、`င`／`စ` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni1000', 'uni1001', 'uni1002', 'uni1004', 'uni1005', 'uni1014', 'uni1019', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −420, 1000, 1720)、
+  `hhea` ascent／descent 1720／−420、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの kinzi、virama の重ね、asat の
+  末子音、medial の付着、母音記号の配置と前置母音の
+  並べ替え、anusvara／dot below／visarga、ZWSP での
+  単語区切り、フォールバックと、ラスタライザでの
+  見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

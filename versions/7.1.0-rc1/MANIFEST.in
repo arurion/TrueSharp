@@ -54,6 +54,7 @@ include examples/mongolian-letters.tsharp examples/outline-mongolian.json
 include examples/tibetan-letters.tsharp examples/outline-tibetan.json
 include examples/lao-letters.tsharp examples/outline-lao.json
 include examples/khmer-letters.tsharp examples/outline-khmer.json
+include examples/myanmar-letters.tsharp examples/outline-myanmar.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

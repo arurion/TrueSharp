@@ -90,6 +90,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-lao.json`](../examples/outline-lao.json) | 輪郭 JSON | `lao-letters.tsharp` の実演輪郭（ラーオ7種／`space`） |
 | [`../examples/khmer-letters.tsharp`](../examples/khmer-letters.tsharp) | Standalone ソース | クメール文字の字面バインド（下接字（coeng）の結合・母音記号の配置は行われず、`khmerka`／`ka`／`riel` は入らず `a`／`zero`／`colon` は他所へ入る） |
 | [`../examples/outline-khmer.json`](../examples/outline-khmer.json) | 輪郭 JSON | `khmer-letters.tsharp` の実演輪郭（クメール7種／`space`） |
+| [`../examples/myanmar-letters.tsharp`](../examples/myanmar-letters.tsharp) | Standalone ソース | ミャンマー文字の字面バインド（kinzi・virama の重ね・medial の付着・母音記号の配置は行われず、`myanmarka`／`ka`／`kyat` は入らず `a`／`zero`／`section` は他所へ入る） |
+| [`../examples/outline-myanmar.json`](../examples/outline-myanmar.json) | 輪郭 JSON | `myanmar-letters.tsharp` の実演輪郭（ミャンマー7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -3543,6 +3545,235 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 実シェーパでの coeng 下接結合、母音記号の配置と
 前置母音の並べ替え、音域転換記号、robat、消音記号、
 lek too の反復、ZWSP での単語区切り、
+フォールバックと、ラスタライザでの描画は未検証です。
+
+## myanmar-letters.tsharp と outline-myanmar.json
+
+```sh
+python3 truesharp.py examples/myanmar-letters.tsharp \
+  --outline-json examples/outline-myanmar.json \
+  -o myanmar-letters.ttf
+```
+
+ミャンマー文字 `က`／`ခ`／`ဂ`／`င`／`စ`／`န`／`မ`
+（ka／kha／ga／nga／ca／na／ma、字面名）の例です。
+輪郭は実演用多角形で、ミャンマー文字の字形では
+ありません。`က` はカウンター付きの胴が2本の脚で立ち
+上端1720、`ခ` は細いカウンターとベースラインまで
+届く右縦棒（左部は y = 260 止まり）で上端1560、`ဂ` は
+下端360で吊り下がり、`င` は上バー・右縦棒・下バー、
+`စ` は基部バーの上の歯（y = 0〜680）と分離した上バー
+（y = 1280〜1560）、`န` は3本の縦棒で中央だけ
+y = −420 まで下り両側は y = 0 で終わり、`မ` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`မ` は幅760に対し lsb／rsb 200／240 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **kinzi・重ね・medial・母音記号の配置は行われません。**
+  7文字はそれぞれ U+1000／U+1001／U+1002／U+1004／
+  U+1005／U+1014／U+1019 へバインドされるだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため
+  （実測）、`င`＋asat `်`（U+103A）＋virama `္`
+  （U+1039）を後続子音の上の kinzi にすること、
+  virama で子音を下に重ねること、asat で末子音を
+  消すこと、medial ya `ျ`（U+103B）／ra `ြ`
+  （U+103C）／wa `ွ`（U+103D）／ha `ှ`（U+103E）を
+  基字の周囲に付けること、上下・周囲の母音記号を
+  配置すること、前置母音記号 e `ေ`（U+1031）を
+  並べ替えること、anusvara `ံ`（U+1036）・dot below
+  `့`（U+1037）・visarga `း`（U+1038）の適用、ZWSP
+  での単語区切りはこのフォントでは行われません。
+  シェーピングはテキストエンジン側の仕事で、
+  未検証です。他の形は別々に入ります。`က`／`ခ`／
+  独立母音 a `အ`（U+1021）／i `ဣ`（U+1023）／u `ဥ`
+  （U+1025）／e `ဧ`（U+1027）／o `ဩ`（U+1029）／
+  母音記号 tall aa `ါ`（U+102B）／aa `ာ`（U+102C）／
+  i `ိ`（U+102D）／ii `ီ`（U+102E）／u `ု`（U+102F）／
+  uu `ူ`（U+1030）／e `ေ`（U+1031）／ai `ဲ`
+  （U+1032）／anusvara `ံ`（U+1036）／dot below `့`
+  （U+1037）／visarga `း`（U+1038）／virama `္`
+  （U+1039）／asat `်`（U+103A）／medial ya `ျ`
+  （U+103B）／ra `ြ`（U+103C）／wa `ွ`（U+103D）／
+  ha `ှ`（U+103E）／great sa `ဿ`（U+103F）／数字
+  ゼロ `၀`（U+1040）／little section `၊`（U+104A）／
+  section `။`（U+104B）／aforementioned `၎`
+  （U+104E）／genitive `၏`（U+104F）を並べて
+  宣言するとそれぞれのコードポイントへ入ります
+  （実測）。文字列をそのままグリフ名に書いても
+  入らず、`ကာ`／`ကိ`／`ကီ`／`ကု`／`ကေ`／`ကဲ`／
+  `ကံ`／`က့`／`ကား`／`က်`／`ကျ`／`ကြ`／`ကွ`／
+  `ကှ`／`ကြွ`／`ကြှ`／`ကျာ`／`ကြာ`／`ကော`／
+  `ကော်`／kinzi の `င်္က`／`င်္`／重ねの `က္က`／
+  `က္`／`မ္မ`／ZWJ 付きの `က`＋U+200D＋`ိ`／
+  `ကျော်`／`ဿာ` は post 名 `_1000_102C`／
+  `_1000_102D`／`_1000_102E`／`_1000_102F`／
+  `_1000_1031`／`_1000_1032`／`_1000_1036`／
+  `_1000_1037`／`_1000_102C_1038`／`_1000_103A`／
+  `_1000_103B`／`_1000_103C`／`_1000_103D`／
+  `_1000_103E`／`_1000_103C_103D`／`_1000_103C_103E`／
+  `_1000_103B_102C`／`_1000_103C_102C`／
+  `_1000_1031_102C`／`_1000_1031_102C_103A`／
+  `_1004_103A_1039_1000`／`_1004_103A_1039`／
+  `_1000_1039_1000`／`_1000_1039`／`_1019_1039_1019`／
+  `_1000_200D_102D`／`_1000_103B_1031_102C_103A`／
+  `_103F_102C` の死にグリフです（実測）。部品は
+  別々に入ります。`ကာ` を `က` と `ာ`、`ကိ` を `က` と
+  `ိ`、`ကေ` を `က` と `ေ`、`ကျ` を `က` と `ျ`、
+  `ကြွ` を `က` と `ြ` と `ွ`、`က်` を `က` と `်`、
+  `က္က` を `က` と `္`、`င်္က` を `င` と `်` と `္` と
+  `က`、`က့` を `က` と `့`、`ကံ` を `က` と `ံ` の
+  隣に宣言すると文字列名は死んだまま共存し、部品が
+  それぞれのコードポイントへ入ります（実測）。
+- **名前の罠は両方向です。** 文字・書体名
+  `myanmarka`／`myanmarkha`／`myanmarga`／
+  `myanmarnga`／`myanmarca`／`myanmarna`／
+  `myanmama`／`burmeseka`／`letterka`／`ka-myanmar`／
+  `myanmar-ka`／`kamyanmar`／`myanmar`／`burmese`／
+  `myanmarletterka`／`MyanmarKa`／`MYANMARKA` と裸の
+  転写 `ka`／`kha`／`ga`／`gha`／`nga`／`ca`／
+  `cha`／`ja`／`jha`／`nya`／`nnya`／`tta`／
+  `ttha`／`dda`／`ddha`／`nna`／`ta`／`tha`／`da`／
+  `dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／
+  `ya`／`ra`／`la`／`wa`／`sa`／`ha`／`lla`／
+  `shana`／`mone`／`greatsa`、母音・記号名
+  `vowelsigntallaa`／`vowelsignaa`／`vowelsigni`／
+  `vowelsignii`／`vowelsignu`／`vowelsignuu`／
+  `vowelsigne`／`vowelsignai`／`aasign`／`isign`／
+  `usign`／`esign`／`anusvara`／`dotbelow`／
+  `visarga`／`virama`／`asat`／`medialya`／
+  `medialra`／`medialwa`／`medialha`／
+  `consonantsignmedialya`／`kinzi`／`signvirama`／
+  `signasat`／`signanusvara`／`signdotbelow`／
+  `signvisarga`／`littlesection`／`locative`／
+  `completed`／`aforementioned`／`genitive`／
+  `symbolgenitive`／`shanone`／`shanexclamation`／
+  `tone1`／`hathi`、数字・通貨名
+  `myanmardigitzero`／`myanmarzero`／
+  `myanmardigitone`／`digitzero`／`kyat`／
+  `kyatsign`／`myanmarkyat`／`currencykyat`／`pya`／
+  `shandigitzero`、`uni1000`／`u1000`／`uni1001`／
+  `uni102D`／`uni1039`／`uni103A`／`uni1040`／
+  `uni104B` は全て cmap に入らない死にグリフです
+  （実測）。`kyat` も入らず、死に名前 `kyat` は
+  字面 `က` の隣に共存します（実測）。一方単独の
+  母音文字 `a`／`e`／`i`／`o`／`u` は入りますが、
+  行き先はミャンマーの独立母音ではなく ASCII の
+  コードポイントです（実測）。`a` を字面 `အ`、`e` を
+  `ဧ`、`i` を `ဣ`、`o` を `ဩ`、`u` を `ဥ` の隣に
+  宣言すると共存し、cmap には U+0061 と U+1021、
+  U+0065 と U+1027、U+0069 と U+1023、U+006F と
+  U+1029、U+0075 と U+1025 が並びます（実測）。
+  数字名 `zero`〜`nine` も U+0030〜U+0039 へ入り、
+  ミャンマー数字 U+1040〜U+1049 ではありません。
+  `period`／`comma`／`hyphen`／`asterisk`／`bar`／
+  `slash`／`bracketleft`／`bracketright`／
+  `parenleft`／`parenright`／`backslash`／
+  `ellipsis`／`colon` は U+002E／U+002C／U+002D／
+  U+002A／U+007C／U+002F／U+005B／U+005D／U+0028／
+  U+0029／U+005C／U+2026／U+003A へ入り、little
+  section `၊`（U+104A）や section `။`（U+104B）では
+  ありません（実測）。`period` と字面 `။`、`comma` と
+  字面 `၊`、`zero` と字面 `၀` は共存し、cmap に
+  U+002E と U+104B、U+002C と U+104A、U+0030 と
+  U+1040 が並びます（実測）。記号名のうち `section`
+  だけは死なず他所へ入ります。`section` は U+00A7 へ
+  入り section `။`（U+104B）ではなく、字面 `။` と
+  共存して cmap に U+00A7 と U+104B が並びます
+  （実測）。ミャンマー文字のコードポイントへ入るのは
+  字面だけで、post 名は `uni1000`／`uni1001`／
+  `uni1002`／`uni1004`／`uni1005`／`uni1014`／
+  `uni1019` になります（読み戻し実測）。つまり
+  `uni1000` は字面 `က` の行き先であって宣言して
+  届く名前ではなく、`glyph("uni1000")` と字面 `က` の
+  両宣言は post 名の衝突で `TH050` です（実測）。
+  死に名前 `myanmarka` は字面 `က` の隣に警告なしで
+  共存します（実測）。接尾辞付き字面 `က.alt`／
+  `က.mark`／`က.sub`／`က.blwf`／`က.pstf`／
+  `က.vert`／`က.abvm`／`မ.alt` も入らず post 名は
+  `_1000.alt`／`_1000.mark`／`_1000.sub`／
+  `_1000.blwf`／`_1000.pstf`／`_1000.vert`／
+  `_1000.abvm`／`_1019.alt` です（実測）。`က.alt` は
+  字面 `က` と共存します（実測）。同じ字面の二重
+  宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。ミャンマー文字
+  ブロック U+1000〜U+109F の160件全て（未割り当ての
+  隙間はありません）は `uniXXXX` の post 名で
+  入ります（U+1000〜U+103F、U+1040〜U+107F、
+  U+1080〜U+109F の3回に分けて実測）。送り幅は
+  コードポイントから自動では付きません。`က`／母音
+  記号 i `ိ`／u `ု`／dot below `့`／間隔のある aa
+  `ာ`／前置母音 e `ေ`／virama `္`／asat `်`／
+  medial ya `ျ`／数字ゼロ `၀` を `metrics` なしで
+  幅800・lsb 150 の輪郭で宣言すると全て送り幅1100
+  です（実測）。結合する母音記号・dot below・
+  virama・asat・medial ya にもカテゴリ由来の送り幅0
+  は付かず、送り幅0は `metrics` に明示する必要が
+  あります。ミャンマー文字は単語間に空白を置かない
+  ため単語区切りの制御文字が問題になります。
+  U+200B（ZWSP）は字面で宣言すれば入り、U+200C／
+  U+200D も同様ですが、`zwsp`／`zwnj`／`zwj` は
+  入りません（実測）。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `က`
+  単独でどちらも0（母音記号 i `ိ`・virama `္`・
+  section `။`・数字ゼロ `၀`・shan exclamation `႟`
+  単独でも0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。範囲ビットは
+  `space` 由来で、ミャンマー文字のコードページ
+  ビットは立ちません。
+- **`metrics` 省略は非対称な `မ` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`မ` は rsb 240 が lsb 200 の鏡像で
+  ないため1200から1160へ落ちます（実測）。`မ` の
+  送り幅4096は `TH202`、700は `TH201`＋`TH202` で
+  どちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `က`／`ခ`／`င`／`စ`／`န`／`မ` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 260 止まりの `ခ` でも右縦棒が y = 0 に届く
+  ため可、中央が −420 まで下りる `န` でも両側の
+  縦棒が y = 0 で終わるため可）、下端360で吊り下がる
+  `ဂ` では `TH004` です（実測）。`CapHeight` は上端
+  1720が `head.yMax` になる `က` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端が1560の
+  他は `TH004`、それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −420（`head.yMin`）の `န` を
+  含む7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `န`／`မ` で受け
+  付けられ（`Contour[0].Extremes.Bottom` の代替可）、
+  `က`／`ခ`／`ဂ` は `TH068`、`င`／`စ` は `TH004`
+  です（実測）。歯が基部バーの上にあり上バーが
+  分離している `စ` でも `TH004` です。
+  `VerticalPair.Leftmost` は7種全てで受け付けられ、
+  7種全てで `Contour[0].Extremes.Left` の代替に
+  なります（実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni1000', 'uni1001', 'uni1002', 'uni1004', 'uni1005', 'uni1014', 'uni1019', 'space']`、
+cmap は Format 4／12 とも U+0020 とミャンマー7件の8件、
+外接矩形は `က` (200, 0, 1000, 1720)、
+`ခ` (200, 0, 1000, 1560)、`ဂ` (200, 360, 1000,
+1560)、`င` (200, 0, 1000, 1560)、`စ` (200, 0,
+1000, 1560)、`န` (200, −420, 1000, 1560)、`မ`
+(200, 0, 960, 1560)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −420, 1000, 1720)（xMin は
+`.notdef`、yMin は `န`、xMax は幅1000の文字、yMax
+は `က` 由来）、`hhea` の ascent／descent
+1720／−420、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1720／−420、
+`usWinAscent`／`usWinDescent` 1720／420で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1552バイト）です。
+実シェーパでの kinzi、virama の重ね、asat の末子音、
+medial の付着、母音記号の配置と前置母音の並べ替え、
+anusvara／dot below／visarga、ZWSP での単語区切り、
 フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example

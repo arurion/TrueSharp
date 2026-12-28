@@ -2418,6 +2418,173 @@ U+2191、`arrowdown` U+2193。輪郭は
   区切り、フォールバックと、ラスタライザでの
   描画は未検証です。
 
+### ミャンマー文字（`က`／`င်္က`／`ကိ`）で詰まる
+
+実例は [`../examples/myanmar-letters.tsharp`](../examples/myanmar-letters.tsharp)
+（字面の `က`／`ခ`／`ဂ`／`င`／`စ`／`န`／`မ`。輪郭は
+[`../examples/outline-myanmar.json`](../examples/outline-myanmar.json)）で、
+次を実測しています。
+
+- **kinzi・重ね・medial・母音記号の配置は
+  行われません。** 7文字は `က` U+1000、`ခ` U+1001、
+  `ဂ` U+1002、`င` U+1004、`စ` U+1005、`န` U+1014、
+  `မ` U+1019 へ各自のコードポイントへ入るだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため `င`＋
+  asat `်`（U+103A）＋virama `္`（U+1039）の kinzi
+  化、virama での子音の重ね、asat での末子音消去、
+  medial ya `ျ`（U+103B）／ra `ြ`（U+103C）／wa
+  `ွ`（U+103D）／ha `ှ`（U+103E）の付着、上下・
+  周囲の母音記号の配置、前置母音記号 e `ေ`
+  （U+1031）の並べ替え、anusvara `ံ`（U+1036）・
+  dot below `့`（U+1037）・visarga `း`（U+1038）の
+  適用、ZWSP での単語区切りはこのフォントでは
+  行われません。他の形は別々に入り、`က`／`ခ`／
+  独立母音 a `အ`／i `ဣ`／u `ဥ`／e `ဧ`／o `ဩ`／
+  母音記号 tall aa `ါ`／aa `ာ`／i `ိ`／ii `ီ`／
+  u `ု`／uu `ူ`／e `ေ`／ai `ဲ`／anusvara `ံ`／
+  dot below `့`／visarga `း`／virama `္`／asat `်`／
+  medial ya `ျ`／ra `ြ`／wa `ွ`／ha `ှ`／great sa
+  `ဿ`／数字ゼロ `၀`／little section `၊`／section
+  `။`／aforementioned `၎`／genitive `၏` を並べて
+  宣言するとそれぞれのコードポイントへ入ります。
+  文字列をグリフ名に書いても入らず、`ကာ`／`ကိ`／
+  `ကီ`／`ကု`／`ကေ`／`ကဲ`／`ကံ`／`က့`／`ကား`／
+  `က်`／`ကျ`／`ကြ`／`ကွ`／`ကှ`／`ကြွ`／`ကြှ`／
+  `ကျာ`／`ကြာ`／`ကော`／`ကော်`／kinzi の `င်္က`／
+  `င်္`／重ねの `က္က`／`က္`／`မ္မ`／ZWJ 付き
+  文字列（U+1000 U+200D U+102D）／`ကျော်`／`ဿာ`
+  は post 名 `_1000_102C`／`_1000_102D`／
+  `_1000_102E`／`_1000_102F`／`_1000_1031`／
+  `_1000_1032`／`_1000_1036`／`_1000_1037`／
+  `_1000_102C_1038`／`_1000_103A`／`_1000_103B`／
+  `_1000_103C`／`_1000_103D`／`_1000_103E`／
+  `_1000_103C_103D`／`_1000_103C_103E`／
+  `_1000_103B_102C`／`_1000_103C_102C`／
+  `_1000_1031_102C`／`_1000_1031_102C_103A`／
+  `_1004_103A_1039_1000`／`_1004_103A_1039`／
+  `_1000_1039_1000`／`_1000_1039`／`_1019_1039_1019`／
+  `_1000_200D_102D`／`_1000_103B_1031_102C_103A`／
+  `_103F_102C` の死にグリフです。部品は別々に
+  入ります。`ကာ` を `က` と `ာ`、`ကိ` を `က` と `ိ`、
+  `ကေ` を `က` と `ေ`、`ကျ` を `က` と `ျ`、`ကြွ` を
+  `က` と `ြ` と `ွ`、`က်` を `က` と `်`、`က္က` を
+  `က` と `္`、`င်္က` を `င` と `်` と `္` と `က`、
+  `က့` を `က` と `့`、`ကံ` を `က` と `ံ` の隣に
+  宣言すると文字列名は死んだまま共存し、部品が
+  それぞれのコードポイントへ入ります。
+- **名前の罠は両方向です。** 文字・書体名
+  `myanmarka`／`myanmarkha`／`myanmarga`／
+  `myanmarnga`／`myanmarca`／`myanmarna`／
+  `myanmama`／`burmeseka`／`letterka`／`ka-myanmar`／
+  `myanmar-ka`／`kamyanmar`／`myanmar`／`burmese`／
+  `myanmarletterka`／`MyanmarKa`／`MYANMARKA` と裸の
+  転写 `ka`／`kha`／`ga`／`gha`／`nga`／`ca`／
+  `cha`／`ja`／`jha`／`nya`／`nnya`／`tta`／
+  `ttha`／`dda`／`ddha`／`nna`／`ta`／`tha`／`da`／
+  `dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／
+  `ya`／`ra`／`la`／`wa`／`sa`／`ha`／`lla`／
+  `shana`／`mone`／`greatsa`、母音・記号名
+  `vowelsigntallaa`／`vowelsignaa`／`vowelsigni`／
+  `vowelsignii`／`vowelsignu`／`vowelsignuu`／
+  `vowelsigne`／`vowelsignai`／`aasign`／`isign`／
+  `usign`／`esign`／`anusvara`／`dotbelow`／
+  `visarga`／`virama`／`asat`／`medialya`／
+  `medialra`／`medialwa`／`medialha`／
+  `consonantsignmedialya`／`kinzi`／`signvirama`／
+  `signasat`／`signanusvara`／`signdotbelow`／
+  `signvisarga`／`littlesection`／`locative`／
+  `completed`／`aforementioned`／`genitive`／
+  `symbolgenitive`／`shanone`／`shanexclamation`／
+  `tone1`／`hathi`、数字・通貨名
+  `myanmardigitzero`／`myanmarzero`／
+  `myanmardigitone`／`digitzero`／`kyat`／
+  `kyatsign`／`myanmarkyat`／`currencykyat`／`pya`／
+  `shandigitzero`、`uni1000`／`u1000`／`uni1001`／
+  `uni102D`／`uni1039`／`uni103A`／`uni1040`／
+  `uni104B` は警告なしで生成されても cmap に
+  入りません。死に名前 `kyat` は字面 `က` の隣で
+  共存します。一方単独の母音文字 `a`／`e`／`i`／
+  `o`／`u` は ASCII へ入ります。`a` と字面 `အ`、
+  `e` と `ဧ`、`i` と `ဣ`、`o` と `ဩ`、`u` と `ဥ`
+  は共存し cmap に U+0061 と U+1021、U+0065 と
+  U+1027、U+0069 と U+1023、U+006F と U+1029、
+  U+0075 と U+1025 が並びます。数字名 `zero`〜`nine`
+  は U+0030〜U+0039 へ入りミャンマー数字ではなく、
+  `period`／`comma`／`hyphen`／`asterisk`／`bar`／
+  `slash`／`bracketleft`／`bracketright`／
+  `parenleft`／`parenright`／`backslash`／
+  `ellipsis`／`colon` は U+002E／U+002C／U+002D／
+  U+002A／U+007C／U+002F／U+005B／U+005D／U+0028／
+  U+0029／U+005C／U+2026／U+003A へ入ります。
+  `period` と字面 `။`、`comma` と字面 `၊`、`zero` と
+  字面 `၀` は共存します。記号名のうち `section`
+  だけは死なず U+00A7 へ入り section `။`（U+104B）
+  ではなく、字面 `။` と共存して cmap に U+00A7 と
+  U+104B が並びます。バインドされるミャンマー文字は
+  字面だけです（cmap は Format 4／12 とも）。post 名は
+  `uni1000` 等になりますが、`glyph("uni1000")` と
+  字面 `က` の両宣言は post 名衝突で `TH050` です。
+  死に名前 `myanmarka` は字面 `က` の隣で共存し、
+  接尾辞付き字面 `က.alt`／`က.mark`／`က.sub`／
+  `က.blwf`／`က.pstf`／`က.vert`／`က.abvm`／`မ.alt`
+  は入らず post 名 `_1000.alt`／`_1000.mark`／
+  `_1000.sub`／`_1000.blwf`／`_1000.pstf`／
+  `_1000.vert`／`_1000.abvm`／`_1019.alt` です。
+  `က.alt` は字面 `က` と共存します。同じ字面の
+  二重宣言は `TH050` です。
+- ブロックの残りも字面で入ります。ミャンマー文字
+  ブロック U+1000〜U+109F の160件全て（未割り当ての
+  隙間なし）は入ります（3回に分けて実測）。送り幅は
+  自動では付きません。`က`／母音記号 i `ိ`／u `ု`／
+  dot below `့`／aa `ာ`／前置母音 e `ေ`／virama
+  `္`／asat `်`／medial ya `ျ`／数字ゼロ `၀` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100になり、結合する母音記号・
+  dot below・virama・asat・medial ya にも送り幅0は
+  付きません。U+200B（ZWSP）／U+200C／U+200D は字面で
+  入りますが `zwsp`／`zwnj`／`zwj` は入りません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、`က` 単独でどちらも0
+  （母音記号 i・virama・section `။`・数字ゼロ・
+  shan exclamation 単独でも0／0）、`space` 単独で
+  範囲ビット 0x1 とコードページ0、ラテン `A` 単独で
+  0x1 とコードページ 0x20000001 です。範囲ビットは
+  `space` 由来で、ミャンマー文字のコードページ
+  ビットは立ちません。
+- **`metrics` 省略は非対称な `မ` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されます
+  が、`မ`（lsb／rsb 200／240）は1200から1160へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ဂ` で止まります。** `Baseline` は
+  `က`／`ခ`／`င`／`စ`／`န`／`မ` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 260 止まりの `ခ` でも右縦棒が y = 0 に
+  届くため可、中央が −420 まで下りる `န` でも両側の
+  縦棒が y = 0 で終わるため可）、下端360で吊り下がる
+  `ဂ` では `TH004` です。`CapHeight` は上端1720が
+  `head.yMax` になる `က` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1560の
+  他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −420 の `န` でも）。`HorizontalBar.Middle` は
+  `န`／`မ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `က`／`ခ`／`ဂ` は `TH068`、`င`／`စ` は `TH004`
+  です（歯が基部バーの上にあり上バーが分離している
+  `စ` でも）。`VerticalPair.Leftmost` は7種全てで
+  受け付けられ、`Contour[0].Extremes.Left` の代替
+  にもなります。扱いを揃えるなら全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して
+  ください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの kinzi、virama の重ね、
+  asat の末子音、medial の付着、母音記号の配置と
+  前置母音の並べ替え、anusvara／dot below／visarga、
+  ZWSP での単語区切り、フォールバックと、
+  ラスタライザでの描画は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

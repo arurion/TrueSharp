@@ -1,0 +1,301 @@
+// Myanmar letters: က / ခ / ဂ / င / စ / န / မ (literal ka /
+// kha / ga / nga / ca / na / ma glyph names) plus space.
+//   python3 truesharp.py examples/myanmar-letters.tsharp \
+//     --outline-json examples/outline-myanmar.json \
+//     -o myanmar-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Myanmar forms.  က is a countered body on two legs reaching
+// y = 1720, ခ a narrow counter with a right stem to the
+// baseline (its left part stops at y = 260) and top
+// y = 1560, ဂ a hanging body whose bottom is y = 360,
+// င a top bar, right stem and bottom bar, စ teeth on a
+// base bar (y = 0..680) with a separate top bar
+// (y = 1280..1560), န three stems with the middle stem
+// descending to y = -420 while the side stems end at
+// y = 0, and မ a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (မ is deliberately
+// asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512.
+// Kinzi, stacked consonants, medials and vowel-sign
+// placement are not made here.  The seven letters bind
+// only their own codepoints (U+1000, U+1001, U+1002,
+// U+1004, U+1005, U+1014, U+1019); the output has no
+// GSUB, GPOS or GDEF table (measured), so nothing in
+// this font turns င + asat (်, U+103A) + virama (္,
+// U+1039) into a kinzi over the following consonant,
+// stacks a consonant under another at virama, kills a
+// final consonant at asat, attaches the medials ya
+// (ျ, U+103B) / ra (ြ, U+103C) / wa (ွ, U+103D) / ha
+// (ှ, U+103E) around a base, places an above-, below-
+// or around-base vowel sign, reorders the preposed
+// vowel sign e (ေ, U+1031), applies anusvara (ံ,
+// U+1036), dot below (့, U+1037) or visarga (း,
+// U+1038), or breaks words at ZWSP -- shaping belongs
+// to the text engine, which was not verified.
+// The other forms bind separately instead: က, ခ,
+// letter a အ (U+1021), i ဣ (U+1023), u ဥ (U+1025),
+// e ဧ (U+1027), o ဩ (U+1029), vowel sign tall aa ါ
+// (U+102B), aa ာ (U+102C), i ိ (U+102D), ii ီ
+// (U+102E), u ု (U+102F), uu ူ (U+1030), e ေ
+// (U+1031), ai ဲ (U+1032), anusvara ံ (U+1036), dot
+// below ့ (U+1037), visarga း (U+1038), virama ္
+// (U+1039), asat ် (U+103A), medial ya ျ (U+103B),
+// ra ြ (U+103C), wa ွ (U+103D), ha ှ (U+103E),
+// great sa ဿ (U+103F), digit zero ၀ (U+1040), little
+// section ၊ (U+104A), section ။ (U+104B),
+// aforementioned ၎ (U+104E) and genitive ၏ (U+104F)
+// declared together bind their own codepoints
+// respectively (measured).  Writing a sequence as a
+// glyph name binds nothing either: ကာ, ကိ, ကီ, ကု,
+// ကေ, ကဲ, ကံ, က့, ကား, က်, ကျ, ကြ, ကွ, ကှ, ကြွ,
+// ကြှ, ကျာ, ကြာ, ကော, ကော်, the kinzi sequences
+// င်္က and င်္, the stacked က္က, က္, မ္မ, က with ZWJ
+// and ိ (U+1000 U+200D U+102D), ကျော် and ဿာ read
+// back as dead post names _1000_102C, _1000_102D,
+// _1000_102E, _1000_102F, _1000_1031, _1000_1032,
+// _1000_1036, _1000_1037, _1000_102C_1038,
+// _1000_103A, _1000_103B, _1000_103C, _1000_103D,
+// _1000_103E, _1000_103C_103D, _1000_103C_103E,
+// _1000_103B_102C, _1000_103C_102C, _1000_1031_102C,
+// _1000_1031_102C_103A, _1004_103A_1039_1000,
+// _1004_103A_1039, _1000_1039_1000, _1000_1039,
+// _1019_1039_1019, _1000_200D_102D,
+// _1000_103B_1031_102C_103A and _103F_102C
+// (measured).  The parts bind separately instead: ကာ
+// next to က and ာ, ကိ next to က and ိ, ကေ next to က
+// and ေ, ကျ next to က and ျ, ကြွ next to က, ြ and
+// ွ, က် next to က and ်, က္က next to က and ္, င်္က
+// next to င, ်, ္ and က, က့ next to က and ့, and ကံ
+// next to က and ံ all coexist dead while the parts
+// bind their own codepoints (measured).
+// The names are the trap, in two directions.  The letter
+// and script names myanmarka / myanmarkha / myanmarga /
+// myanmarnga / myanmarca / myanmarna / myanmama /
+// burmeseka / letterka / ka-myanmar / myanmar-ka /
+// kamyanmar / myanmar / burmese / myanmarletterka /
+// MyanmarKa / MYANMARKA and the bare transliterations
+// ka / kha / ga / gha / nga / ca / cha / ja / jha /
+// nya / nnya / tta / ttha / dda / ddha / nna / ta /
+// tha / da / dha / na / pa / pha / ba / bha / ma /
+// ya / ra / la / wa / sa / ha / lla / shana / mone /
+// greatsa, the vowel and mark names vowelsigntallaa /
+// vowelsignaa / vowelsigni / vowelsignii / vowelsignu /
+// vowelsignuu / vowelsigne / vowelsignai / aasign /
+// isign / usign / esign / anusvara / dotbelow /
+// visarga / virama / asat / medialya / medialra /
+// medialwa / medialha / consonantsignmedialya / kinzi /
+// signvirama / signasat / signanusvara / signdotbelow /
+// signvisarga / littlesection / locative / completed /
+// aforementioned / genitive / symbolgenitive / shanone /
+// shanexclamation / tone1 / hathi, the digit and
+// currency names myanmardigitzero / myanmarzero /
+// myanmardigitone / digitzero / kyat / kyatsign /
+// myanmarkyat / currencykyat / pya / shandigitzero, and
+// uni1000 / u1000 / uni1001 / uni102D / uni1039 /
+// uni103A / uni1040 / uni104B all compile warning-free
+// as dead glyphs with an empty cmap (measured) -- kyat
+// included, so the kyat word is reachable only as its
+// literal letters, and the dead name kyat coexists next
+// to က (measured).  But the single vowel letters a / e
+// / i / o / u do bind -- to their ASCII codepoints, not
+// to Myanmar independent vowels (measured); a next to
+// the literal အ, e next to ဧ, i next to ဣ, o next to
+// ဩ and u next to ဥ coexist with U+0061 + U+1021,
+// U+0065 + U+1027, U+0069 + U+1023, U+006F + U+1029
+// and U+0075 + U+1025 in the cmap (measured).  The
+// digit names zero..nine likewise bind U+0030..U+0039,
+// not the Myanmar digits U+1040..U+1049, and period /
+// comma / hyphen / asterisk / bar / slash /
+// bracketleft / bracketright / parenleft / parenright /
+// backslash / ellipsis / colon bind U+002E / U+002C /
+// U+002D / U+002A / U+007C / U+002F / U+005B / U+005D /
+// U+0028 / U+0029 / U+005C / U+2026 / U+003A, not
+// little section ၊ (U+104A) or section ။ (U+104B)
+// (measured); period next to ။, comma next to ၊ and
+// zero next to ၀ coexist with U+002E + U+104B,
+// U+002C + U+104A and U+0030 + U+1040 in the cmap
+// (measured).  One mark name binds elsewhere instead
+// of dying: section binds U+00A7, not section ။
+// (U+104B), and coexists next to the literal ။ with
+// U+00A7 + U+104B in the cmap (measured).  Only the
+// literal letters bind the Myanmar codepoints, reading
+// back with post names uni1000 / uni1001 / uni1002 /
+// uni1004 / uni1005 / uni1014 / uni1019 (measured) --
+// so uni1000 is what the literal က becomes, not a name
+// you can declare to get there; declaring
+// glyph("uni1000") next to the literal က stops with
+// TH050 (duplicate declaration), because both want the
+// post name uni1000 (measured), while the dead name
+// myanmarka coexists next to က warning-free
+// (measured).  Suffixed literals က.alt / က.mark /
+// က.sub / က.blwf / က.pstf / က.vert / က.abvm / မ.alt
+// also bind nothing, reading back as _1000.alt /
+// _1000.mark / _1000.sub / _1000.blwf / _1000.pstf /
+// _1000.vert / _1000.abvm / _1019.alt (measured), and
+// က.alt coexists next to က (measured).  Declaring the
+// same literal twice is TH050 (measured).
+// The rest of the block binds literally too: all 160
+// codepoints of the Myanmar block U+1000..U+109F bind
+// with uniXXXX post names (measured in three runs,
+// U+1000..U+103F, U+1040..U+107F and U+1080..U+109F;
+// the block has no unassigned gap in that range).  No
+// advance is attached automatically from the codepoint:
+// က, vowel sign i ိ, u ု, dot below ့, spacing aa ာ,
+// preposed e ေ, virama ္, asat ်, medial ya ျ and
+// digit zero ၀ declared without metrics() over an
+// 800-wide outline with lsb 150 all get advance 1100
+// (measured) -- the combining vowel signs, dot below,
+// virama, asat and medial ya get no zero advance from
+// their category either, so a zero advance has to be
+// written in metrics() explicitly.  Myanmar is written
+// without spaces between words, so the word-break
+// control matters: U+200B (ZWSP) binds when declared
+// as the literal character, as do U+200C / U+200D,
+// while zwsp / zwnj / zwj bind nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and
+// ulCodePageRange is 0/0.  Split measurements: က alone
+// gives 0 for both (vowel sign i ိ, virama ္, section
+// ။, digit zero ၀ and shan exclamation ႟ alone
+// likewise 0/0), space alone gives range bit 0x1 and
+// codepage 0, and Latin A alone gives 0x1 and codepage
+// 0x20000001 (measured).  The range bit comes from
+// space; no Myanmar codepage bit is set.
+// Omitting metrics() shifts only the asymmetric မ:
+// with all metrics omitted the font still builds
+// warning-free and the other advances are reproduced,
+// but မ drops from 1200 to 1160 because its rsb 240 is
+// not the mirror of its lsb 200 (measured).  Advance
+// 4096 for မ builds with warning TH202, and 700 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on က / ခ / င / စ / န / မ (and
+// can replace their Contour[0].Extremes.Bottom; ခ
+// qualifies although its left part stops at y = 260
+// because the right stem reaches y = 0, and န although
+// its middle stem descends to -420 because the side
+// stems end at y = 0), but is TH004 on the hanging ဂ
+// (bottom 360) (measured).  CapHeight is accepted only
+// on က, whose top 1720 is head.yMax (and can replace
+// its Contour[0].Extremes.Top); the others at top 1560
+// are TH004, and OS/2 sCapHeight stays 0 either way
+// (measured).  XHeight is TH004 on all seven, and
+// Descender is TH004 on all seven too, including န at
+// y = -420 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on န / မ (and can
+// replace their Contour[0].Extremes.Bottom); က / ခ /
+// ဂ are TH068 and င / စ are TH004 (measured), စ
+// included although its teeth sit on a base bar under
+// a separate top bar.  VerticalPair.Leftmost is
+// accepted on all seven and can replace
+// Contour[0].Extremes.Left on all seven (measured).
+// This example anchors every contour with Extremes
+// Left / Bottom / Top so all seven are treated
+// identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni1000', 'uni1001', 'uni1002', 'uni1004',
+// 'uni1005', 'uni1014', 'uni1019', 'space'], cmap
+// Format 4 and 12 both bind U+0020 and the seven
+// Myanmar codepoints (8 entries), bboxes က (200, 0,
+// 1000, 1720), ခ (200, 0, 1000, 1560), ဂ (200, 360,
+// 1000, 1560), င (200, 0, 1000, 1560), စ (200, 0,
+// 1000, 1560), န (200, -420, 1000, 1560), မ (200, 0,
+// 960, 1560), instruction lengths 26 / 26 / 14 / 14 /
+// 26 / 14 / 14 bytes in glyph order, hmtx (1200, 200)
+// for all seven letters and space (512, 0), head bbox
+// (100, -420, 1000, 1720) -- xMin from .notdef, yMin
+// from န, xMax from the 1000-wide letters, yMax from
+// က -- hhea ascent/descent 1720/-420 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1720/-420, usWinAscent/usWinDescent 1720/420, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1552 bytes).
+// Shaping in a real text engine (kinzi, stacked
+// consonants at virama, asat finals, medial attachment,
+// vowel-sign placement and preposed-vowel reordering,
+// anusvara / dot below / visarga, word breaking at
+// ZWSP, fallback) and rendering in a rasterizer were
+// not verified.
+metrics("က") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ခ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ဂ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("င") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("စ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("န") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("မ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("က") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ခ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ဂ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("င") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("စ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("န") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("မ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

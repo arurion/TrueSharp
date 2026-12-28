@@ -515,7 +515,25 @@ def _vertex_detail(p: dict) -> str | None:
                       "cypriot", "braille", "buginese", "coptic", "glagolitic", "tifinagh",
                       "sylotiNagari", "oldPersian", "kharoshthi", "balinese", "cuneiform", "phoenician",
                       "phagsPa", "linearA", "egyptianHieroglyphs", "anatolianHieroglyphs", "imperialAramaic", "palmyrene",
-                      "nabataean", "hatran"}:
+                      "nabataean", "hatran",
+                      # compiler160.
+                      "aran", "cyrs", "dolo", "mro", "nko", "phlv", "qaac",
+                      "qaai", "rohg", "shui", "soyo", "tagl", "takr", "toto",
+                      "ugar", "vai", "zmth", "zsym", "hngl", "pkna", "smpl",
+                      "vrtr", "cv30", "cv31", "cv32", "cv33", "cv34", "cv35",
+                      "cv36", "cv37", "cv38", "cv39", "cv40", "cv41", "cv42",
+                      "cv43", "cv44", "cv45", "hyphenateLimitZone",
+                      "hyphenateLimitLines", "hyphenateLimitLast",
+                      "fontSizeAdjust", "samaritan", "mandaic", "syriac",
+                      "thaana", "tagalog", "cypriotSyllabary", "oldItalic",
+                      "gothic", "deseret", "avestan", "inscriptionalPahlavi",
+                      "inscriptionalParthian", "javanese", "kaithi",
+                      "lepcha", "olChiki", "rejang", "saurashtra",
+                      "sundanese", "taiTham", "taiViet", "batak", "brahmi",
+                      "chakma", "meroiticCursive", "meroiticHieroglyphs",
+                      "miao", "sharada", "soraSompeng", "bamum", "bassaVah",
+                      "caucasianAlbanian", "duployan", "elbasan", "grantha",
+                      "pahawHmong", "pauCinHau", "psalterPahlavi"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -710,7 +728,29 @@ def _vertex_detail(p: dict) -> str | None:
                             "cypriot", "braille", "buginese", "coptic", "glagolitic", "tifinagh",
                             "sylotiNagari", "oldPersian", "kharoshthi", "balinese", "cuneiform", "phoenician",
                             "phagsPa", "linearA", "egyptianHieroglyphs", "anatolianHieroglyphs", "imperialAramaic", "palmyrene",
-                            "nabataean", "hatran")
+                            "nabataean", "hatran",
+                            # compiler160.
+                            "aran", "cyrs", "dolo", "mro", "nko", "phlv",
+                            "qaac", "qaai", "rohg", "shui", "soyo", "tagl",
+                            "takr", "toto", "ugar", "vai", "zmth", "zsym",
+                            "hngl", "pkna", "smpl", "vrtr", "cv30", "cv31",
+                            "cv32", "cv33", "cv34", "cv35", "cv36", "cv37",
+                            "cv38", "cv39", "cv40", "cv41", "cv42", "cv43",
+                            "cv44", "cv45", "hyphenateLimitZone",
+                            "hyphenateLimitLines", "hyphenateLimitLast",
+                            "fontSizeAdjust", "samaritan", "mandaic",
+                            "syriac", "thaana", "tagalog",
+                            "cypriotSyllabary", "oldItalic", "gothic",
+                            "deseret", "avestan", "inscriptionalPahlavi",
+                            "inscriptionalParthian", "javanese", "kaithi",
+                            "lepcha", "olChiki", "rejang", "saurashtra",
+                            "sundanese", "taiTham", "taiViet", "batak",
+                            "brahmi", "chakma", "meroiticCursive",
+                            "meroiticHieroglyphs", "miao", "sharada",
+                            "soraSompeng", "bamum", "bassaVah",
+                            "caucasianAlbanian", "duployan", "elbasan",
+                            "grantha", "pahawHmong", "pauCinHau",
+                            "psalterPahlavi")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -958,7 +998,11 @@ def _vertex_detail(p: dict) -> str | None:
                               "cfar", "rjmo", "textkashidaspace",
                               "fontvariantemoji",
                               "canadiansyllabics", "linearb",
-                              "ogham", "braille"):
+                              "ogham", "braille",
+                              # compiler160.
+                              "aran", "zsym", "cv30", "hngl",
+                              "vrtr", "hyphenatelimitzone", "fontsizeadjust", "samaritan",
+                              "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1064,7 +1108,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # rate, length, volume, mass,
                 # electrical, time, and frequency
                 # units likewise.
-                r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz)",
+                r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz"
+                # compiler160: further spelled-out
+                # data, rate, length, volume, mass,
+                # electrical, time, and frequency
+                # units likewise.
+                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1186,7 +1235,12 @@ def _vertex_detail(p: dict) -> str | None:
                     # rate, length, volume, mass,
                     # electrical, time, and frequency
                     # units likewise.
-                    r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz)",
+                    r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz"
+                # compiler160: further spelled-out
+                # data, rate, length, volume, mass,
+                # electrical, time, and frequency
+                # units likewise.
+                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1345,7 +1399,11 @@ def _vertex_detail(p: dict) -> str | None:
                     "cfar", "rjmo", "textkashidaspace",
                     "fontvariantemoji",
                     "canadiansyllabics", "linearb",
-                    "ogham", "braille"):
+                    "ogham", "braille",
+                    # compiler160.
+                    "aran", "zsym", "cv30", "hngl",
+                    "vrtr", "hyphenatelimitzone", "fontsizeadjust", "samaritan",
+                    "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2146,7 +2204,25 @@ def load_outline_json(path) -> dict:
                      "cypriot", "braille", "buginese", "coptic", "glagolitic", "tifinagh",
                      "sylotiNagari", "oldPersian", "kharoshthi", "balinese", "cuneiform", "phoenician",
                      "phagsPa", "linearA", "egyptianHieroglyphs", "anatolianHieroglyphs", "imperialAramaic", "palmyrene",
-                     "nabataean", "hatran"}
+                     "nabataean", "hatran",
+                     # compiler160.
+                     "aran", "cyrs", "dolo", "mro", "nko", "phlv", "qaac",
+                     "qaai", "rohg", "shui", "soyo", "tagl", "takr", "toto",
+                     "ugar", "vai", "zmth", "zsym", "hngl", "pkna", "smpl",
+                     "vrtr", "cv30", "cv31", "cv32", "cv33", "cv34", "cv35",
+                     "cv36", "cv37", "cv38", "cv39", "cv40", "cv41", "cv42",
+                     "cv43", "cv44", "cv45", "hyphenateLimitZone",
+                     "hyphenateLimitLines", "hyphenateLimitLast",
+                     "fontSizeAdjust", "samaritan", "mandaic", "syriac",
+                     "thaana", "tagalog", "cypriotSyllabary", "oldItalic",
+                     "gothic", "deseret", "avestan", "inscriptionalPahlavi",
+                     "inscriptionalParthian", "javanese", "kaithi", "lepcha",
+                     "olChiki", "rejang", "saurashtra", "sundanese",
+                     "taiTham", "taiViet", "batak", "brahmi", "chakma",
+                     "meroiticCursive", "meroiticHieroglyphs", "miao",
+                     "sharada", "soraSompeng", "bamum", "bassaVah",
+                     "caucasianAlbanian", "duployan", "elbasan", "grantha",
+                     "pahawHmong", "pauCinHau", "psalterPahlavi"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2624,7 +2700,29 @@ def load_outline_json(path) -> dict:
                             "cypriot", "braille", "buginese", "coptic", "glagolitic", "tifinagh",
                             "sylotiNagari", "oldPersian", "kharoshthi", "balinese", "cuneiform", "phoenician",
                             "phagsPa", "linearA", "egyptianHieroglyphs", "anatolianHieroglyphs", "imperialAramaic", "palmyrene",
-                            "nabataean", "hatran"}
+                            "nabataean", "hatran",
+                            # compiler160.
+                            "aran", "cyrs", "dolo", "mro", "nko", "phlv",
+                            "qaac", "qaai", "rohg", "shui", "soyo", "tagl",
+                            "takr", "toto", "ugar", "vai", "zmth", "zsym",
+                            "hngl", "pkna", "smpl", "vrtr", "cv30", "cv31",
+                            "cv32", "cv33", "cv34", "cv35", "cv36", "cv37",
+                            "cv38", "cv39", "cv40", "cv41", "cv42", "cv43",
+                            "cv44", "cv45", "hyphenateLimitZone",
+                            "hyphenateLimitLines", "hyphenateLimitLast",
+                            "fontSizeAdjust", "samaritan", "mandaic",
+                            "syriac", "thaana", "tagalog",
+                            "cypriotSyllabary", "oldItalic", "gothic",
+                            "deseret", "avestan", "inscriptionalPahlavi",
+                            "inscriptionalParthian", "javanese", "kaithi",
+                            "lepcha", "olChiki", "rejang", "saurashtra",
+                            "sundanese", "taiTham", "taiViet", "batak",
+                            "brahmi", "chakma", "meroiticCursive",
+                            "meroiticHieroglyphs", "miao", "sharada",
+                            "soraSompeng", "bamum", "bassaVah",
+                            "caucasianAlbanian", "duployan", "elbasan",
+                            "grantha", "pahawHmong", "pauCinHau",
+                            "psalterPahlavi"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -3015,7 +3113,11 @@ def load_outline_json(path) -> dict:
                             "cfar", "rjmo", "textkashidaspace",
                             "fontvariantemoji",
                             "canadiansyllabics", "linearb",
-                            "ogham", "braille"):
+                            "ogham", "braille",
+                            # compiler160.
+                            "aran", "zsym", "cv30", "hngl",
+                            "vrtr", "hyphenatelimitzone", "fontsizeadjust", "samaritan",
+                            "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

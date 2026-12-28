@@ -187,32 +187,75 @@ def _reference_counts(references, target_gids) -> dict:
     dedup_cache: dict | None = {}
     for r in references:
         cats = r.get("categories") or []
-        if type(cats) in (list, tuple):
-            if len(cats) > 1:
-                if dedup_cache is not None:
-                    key = tuple(cats)
-                    dedup = dedup_cache.get(key)
-                    if dedup is None:
-                        dedup = sorted(set(cats))
-                        if len(dedup_cache) < 128:
-                            dedup_cache[key] = dedup
-                        else:
-                            dedup_cache = None
-                    cats = dedup
-                else:
-                    cats = sorted(set(cats))
+        if type(cats) is list:
+            # The producer's categories are a list, and
+            # the common shapes are empty or a single
+            # category, whose sorted dedup is itself;
+            # count it directly instead of building the
+            # dedup and walking it (compiler160).
+            # Insertion order is unchanged.
+            if len(cats) == 1:
+                cat = cats[0]
+                try:
+                    categories[cat] += 1
+                except KeyError:
+                    categories[cat] = 1
+                continue
+            if not cats:
+                continue
+            if dedup_cache is not None:
+                key = tuple(cats)
+                dedup = dedup_cache.get(key)
+                if dedup is None:
+                    dedup = sorted(set(cats))
+                    if len(dedup_cache) < 128:
+                        dedup_cache[key] = dedup
+                    else:
+                        dedup_cache = None
+                cats = dedup
+            else:
+                cats = sorted(set(cats))
+        elif type(cats) is tuple:
+            if len(cats) == 1:
+                cat = cats[0]
+                try:
+                    categories[cat] += 1
+                except KeyError:
+                    categories[cat] = 1
+                continue
+            if not cats:
+                continue
+            if dedup_cache is not None:
+                dedup = dedup_cache.get(cats)
+                if dedup is None:
+                    dedup = sorted(set(cats))
+                    if len(dedup_cache) < 128:
+                        dedup_cache[cats] = dedup
+                    else:
+                        dedup_cache = None
+                cats = dedup
+            else:
+                cats = sorted(set(cats))
         else:
             cats = sorted(set(cats))
         for cat in cats:
-            categories[cat] = categories.get(cat, 0) + 1
+            try:
+                categories[cat] += 1
+            except KeyError:
+                categories[cat] = 1
     # Only the count of the pasteable list is
     # reported here, so it is not sorted
     # (compiler157); the set union is the same
     # and its size is unchanged.  Gids and
     # targets are ints from the producer/config.
-    paste_count = len(
-        set(target_gids or []) | set(removable)) \
-        if removable else 0
+    # One set, updated in place, not two sets and
+    # their union (compiler160); the size is the same.
+    if removable:
+        union = set(removable)
+        union.update(target_gids or [])
+        paste_count = len(union)
+    else:
+        paste_count = 0
     return {
         "glyph_reference_count": sum(
             1 for r in references if r.get("kind") == "glyph"),
@@ -2517,7 +2560,12 @@ def _selector_band(text: str):
                 # rate, length, volume, mass,
                 # electrical, time, and frequency
                 # units likewise.
-                r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz)",
+                r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz"
+                # compiler160: further spelled-out
+                # data, rate, length, volume, mass,
+                # electrical, time, and frequency
+                # units likewise.
+                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2598,7 +2646,12 @@ def _selector_band(text: str):
                 # rate, length, volume, mass,
                 # electrical, time, and frequency
                 # units likewise.
-                r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz)", stripped,
+                r"|zebibyte|yobibyte|exbibyte|pebibyte|tebibyte|gibibyte|mebibyte|kibibyte|tbps|pbps|zeptometer|yoctometer|terameter|petameter|hectoliter|decaliter|zeptoliter|yoctoliter|hectogram|decagram|femtogram|attogram|gigavolt|teravolt|picoamp|kiloamp|megaamp|kiloohm|megaohm|milliohm|attosecond|zeptosecond|terahertz|petahertz|nanohertz|picohertz"
+                # compiler160: further spelled-out
+                # data, rate, length, volume, mass,
+                # electrical, time, and frequency
+                # units likewise.
+                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -6412,6 +6465,236 @@ def _unknown_flag_hints():
                           "selection -- glyphs are declared in the source",
         "--hatran": "there is no hatran option; there is no coverage "
                           "selection -- glyphs are declared in the source",
+        # compiler160: further OpenType script
+        # tags, feature tags, CSS text-layout
+        # properties, and Unicode-block coverage
+        # words drew the bare unrecognized text
+        # (--mro/--ol-chiki drew a wrong
+        # did-you-mean instead).
+        "--aran": "there is no aran option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--cyrs": "there is no cyrs option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--dolo": "there is no dolo option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--mro": "there is no mro option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--nko": "there is no nko option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--phlv": "there is no phlv option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--qaac": "there is no qaac option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--qaai": "there is no qaai option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--rohg": "there is no rohg option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--shui": "there is no shui option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--soyo": "there is no soyo option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--tagl": "there is no tagl option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--takr": "there is no takr option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--toto": "there is no toto option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--ugar": "there is no ugar option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--vai": "there is no vai option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--zmth": "there is no zmth option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--zsym": "there is no zsym option; OpenType script tags are "
+                          "not selected on the command line -- glyphs "
+                          "are declared in the source",
+        "--hngl": "there is no hngl option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--pkna": "there is no pkna option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--smpl": "there is no smpl option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--vrtr": "there is no vrtr option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv30": "there is no cv30 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv31": "there is no cv31 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv32": "there is no cv32 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv33": "there is no cv33 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv34": "there is no cv34 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv35": "there is no cv35 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv36": "there is no cv36 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv37": "there is no cv37 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv38": "there is no cv38 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv39": "there is no cv39 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv40": "there is no cv40 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv41": "there is no cv41 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv42": "there is no cv42 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv43": "there is no cv43 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv44": "there is no cv44 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--cv45": "there is no cv45 option; OpenType feature tags are "
+                          "not enabled on the command line",
+        "--hyphenate-limit-zone": "there is no hyphenate-limit-zone "
+                          "option; CSS text-layout properties are not "
+                          "set on the command line -- this compiler "
+                          "does not lay out text",
+        "--hyphenate-limit-lines": "there is no hyphenate-limit-lines "
+                          "option; CSS text-layout properties are not "
+                          "set on the command line -- this compiler "
+                          "does not lay out text",
+        "--hyphenate-limit-last": "there is no hyphenate-limit-last "
+                          "option; CSS text-layout properties are not "
+                          "set on the command line -- this compiler "
+                          "does not lay out text",
+        "--font-size-adjust": "there is no font-size-adjust option; CSS "
+                          "text-layout properties are not set on the "
+                          "command line -- this compiler does not lay "
+                          "out text",
+        "--samaritan": "there is no samaritan option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--mandaic": "there is no mandaic option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--syriac": "there is no syriac option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--thaana": "there is no thaana option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--tagalog": "there is no tagalog option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--cypriot-syllabary": "there is no cypriot-syllabary option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--old-italic": "there is no old-italic option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--gothic": "there is no gothic option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--deseret": "there is no deseret option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--avestan": "there is no avestan option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--inscriptional-pahlavi": "there is no inscriptional-pahlavi "
+                          "option; there is no coverage selection -- "
+                          "glyphs are declared in the source",
+        "--inscriptional-parthian": "there is no inscriptional-parthian "
+                          "option; there is no coverage selection -- "
+                          "glyphs are declared in the source",
+        "--javanese": "there is no javanese option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--kaithi": "there is no kaithi option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--lepcha": "there is no lepcha option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--ol-chiki": "there is no ol-chiki option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--rejang": "there is no rejang option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--saurashtra": "there is no saurashtra option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--sundanese": "there is no sundanese option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--tai-tham": "there is no tai-tham option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--tai-viet": "there is no tai-viet option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--batak": "there is no batak option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--brahmi": "there is no brahmi option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--chakma": "there is no chakma option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--meroitic-cursive": "there is no meroitic-cursive option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--meroitic-hieroglyphs": "there is no meroitic-hieroglyphs "
+                          "option; there is no coverage selection -- "
+                          "glyphs are declared in the source",
+        "--miao": "there is no miao option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--sharada": "there is no sharada option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--sora-sompeng": "there is no sora-sompeng option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--bamum": "there is no bamum option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--bassa-vah": "there is no bassa-vah option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--caucasian-albanian": "there is no caucasian-albanian option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--duployan": "there is no duployan option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--elbasan": "there is no elbasan option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--grantha": "there is no grantha option; there is no coverage "
+                          "selection -- glyphs are declared in the "
+                          "source",
+        "--pahaw-hmong": "there is no pahaw-hmong option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--pau-cin-hau": "there is no pau-cin-hau option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--psalter-pahlavi": "there is no psalter-pahlavi option; there "
+                          "is no coverage selection -- glyphs are "
+                          "declared in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -6844,6 +7127,46 @@ def _enum_value_hints():
         ("--stab-host-time", "push-host-time"): "relocate",
         ("--stab-host-time", "slide-host-time"): "relocate",
         ("--stab-host-time", "pull-host-time"): "relocate",
+        # compiler160: assemble/fabricate/
+        # originate-font is Standalone, refurbish-
+        # existing/overhaul/rework is Modify,
+        # resolve/determine/infer-profile is auto,
+        # the narrative/prose/written-diagnostics
+        # and payload/record/document-json words
+        # name the format, add-fresh/insert-fresh/
+        # append-fresh is keep-append, overwrite-
+        # all-instructions/substitute-everything/
+        # displace-instructions is replace, and
+        # exclude/disallow/bar-host-time /
+        # defer/postpone/reschedule-host-time name
+        # the stab mode; all drew the bare listing.
+        ("--profile", "assemble-fresh-font"): "standalone",
+        ("--profile", "fabricate-font"): "standalone",
+        ("--profile", "originate-font"): "standalone",
+        ("--profile", "refurbish-existing"): "modify",
+        ("--profile", "overhaul-font"): "modify",
+        ("--profile", "rework-existing"): "modify",
+        ("--profile", "resolve-profile"): "auto",
+        ("--profile", "determine-profile"): "auto",
+        ("--profile", "infer-profile"): "auto",
+        ("--format", "narrative-diagnostics"): "text",
+        ("--format", "prose-diagnostics"): "text",
+        ("--format", "written-diagnostics"): "text",
+        ("--format", "payload-json"): "json",
+        ("--format", "record-json"): "json",
+        ("--format", "document-json"): "json",
+        ("--mode", "add-fresh-instructions"): "keep-append",
+        ("--mode", "insert-fresh"): "keep-append",
+        ("--mode", "append-fresh-instructions"): "keep-append",
+        ("--mode", "overwrite-all-instructions"): "replace",
+        ("--mode", "substitute-everything"): "replace",
+        ("--mode", "displace-instructions"): "replace",
+        ("--stab-host-time", "exclude-host-time"): "forbid",
+        ("--stab-host-time", "disallow-host-time"): "forbid",
+        ("--stab-host-time", "bar-host-time"): "forbid",
+        ("--stab-host-time", "defer-host-time"): "relocate",
+        ("--stab-host-time", "postpone-host-time"): "relocate",
+        ("--stab-host-time", "reschedule-host-time"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -7777,6 +8100,73 @@ class _Parser(argparse.ArgumentParser):
                          "log-coexistence"):
                     # No trace/report/log-only
                     # coexistence mode (compiler159,
+                    # bare listing before;
+                    # ignore/tolerate stay unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("verify", "scrutinize",
+                         "scrutinize-font", "appraise",
+                         "appraise-font", "assess"):
+                    # Verifying/scrutinizing/appraising
+                    # is not a profile (compiler160,
+                    # bare listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("json-per-line", "streamed-json",
+                         "chunked-json"):
+                    # No per-line/streamed/chunked
+                    # framing (compiler160, bare
+                    # listing before); --format json
+                    # is one indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("unify-instructions",
+                         "fuse-instructions",
+                         "amalgamate-instructions",
+                         "blend-instructions"):
+                    # Unifying/fusing/blending does not
+                    # say whether existing instructions
+                    # are kept or replaced
+                    # (compiler160, bare listing
+                    # before; preserve/retain stay
+                    # unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("observe-only", "watch-only",
+                         "monitor-coexistence"):
+                    # No observe/watch/monitor-only
+                    # coexistence mode (compiler160,
                     # bare listing before;
                     # ignore/tolerate stay unnamed).
                     message += (" (there is no "

@@ -1137,6 +1137,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "（iは0始まりの輪郭番号、複数輪郭では各輪郭に"
                     "両軸）。")
         if code == "TH014":
+            # Bare selector heads with a method directly
+            # attached (compiler160 handoff): Contour. /
+            # VerticalPair. / HorizontalBar. AlignToGrid()
+            # were bare TH014; each head needs its member.
+            if re.search(r"\bContour\s*\.\s*(?:AlignToGrid"
+                         r"|ShiftX|ShiftY|ConstrainTo)\s*\(",
+                         text):
+                return ("`Contour` だけでは拘束できません。"
+                        "輪郭番号を付けて Contour[0].Extremes"
+                        ".Left のように書いてください"
+                        "（iは0始まり）。")
+            if re.search(r"\bVerticalPair\s*\.\s*"
+                         r"(?:AlignToGrid|ShiftX|ShiftY"
+                         r"|ConstrainTo)\s*\(", text):
+                return ("`VerticalPair` だけでは拘束できませ"
+                        "ん。VerticalPair.Leftmost / .Rightmost "
+                        "のように端を指定してください。")
+            if re.search(r"\bHorizontalBar\s*\.\s*"
+                         r"(?:AlignToGrid|ShiftX|ShiftY"
+                         r"|ConstrainTo)\s*\(", text):
+                return ("`HorizontalBar` だけでは拘束できませ"
+                        "ん。横棒の中央は HorizontalBar.Middle "
+                        "で拘束してください。")
             # Extremes.TopLeft: a corner is two sides, not one
             # member (compiler134 real-use).
             m = re.search(r"\.Extremes\.(TopLeft|TopRight|"
@@ -2322,6 +2345,60 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Old Permic / Deseret letter selectors
+        # (compiler160 real-use: hinting Noto Sans
+        # Old Permic an/bur/gai/doi, Modify Noto Sans
+        # Deseret long-i/long-e).  All fell through to
+        # the generic hint.  Generic names (An/Ya/Ef
+        # etc.) are shared with Mandaic/Tifinagh/other
+        # scripts, so they are gated on a glyph of
+        # that script on the same line, like the
+        # blocks above.  Single-letter names (E/I/U/O,
+        # H) are not decoded.
+        m = re.search(r"\b(OldPermic|Permic|An|Bur|Gai"
+                      r"|Doi|Zhoi|Dzhoi|Zata|Dzita|Koke"
+                      r"|Lei|Menoe|Nenoe|Vooi|Peei|Rei"
+                      r"|Sii|Tai|Chery|Shooi|Shchooi|Yry"
+                      r"|Yeru|Oo|Ef|Ha|Tsiu|Ver|Yer|Yeri"
+                      r"|Yat|Ie|Yu|Ya|Ia)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) in ("OldPermic", "Permic")
+                or any("\U00010350" <= c <= "\U0001037a"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("古代ペルミ文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Deseret"
+                      r"|(?:Capital|Small)?(?:Long|Short)"
+                      r"(?:I|E|A|Ah|O|Oo)"
+                      r"|Ay|Ow|Wu|Yee|Pee|Bee|Tee|Dee"
+                      r"|Chee|Jee|Kay|Gay|Ef|Vee|Eth|Ith"
+                      r"|Thee|Es|Zee|Esh|Zhee|Er|El|Em|En"
+                      r"|Eng|Oi|Ew|Aitch)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Deseret"
+                or any("\U00010400" <= c <= "\U0001044f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("デセレット文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（大文字・"
+                   "小文字とも文字ごとに複数輪郭の"
+                   "ことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2444,7 +2521,11 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|dist|path|vertex|edge"
                           r"|matrix|graph|prev"
                           r"|primes|is_prime|composite|marked"
-                          r"|largest|sieve|multiples)"
+                          r"|largest|sieve|multiples"
+                          r"|pixels|pixel|kernel|width|height"
+                          r"|rows|cols|channels|stride"
+                          r"|convolution|sobel|blurred"
+                          r"|grayscale)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2781,6 +2862,40 @@ def contextual_hint(code: str, line_text: str = "",
                             "持ち、倍数の走査は "
                             "m = p * p から m += p の "
                             "while ループで書いてください。")
+                # Image-convolution fields from a Sobel
+                # scan (compiler160): img.pixels/.pixel/
+                # .kernel/.rows/.cols/.channels/.stride/
+                # .convolution/.sobel/.blurred/.grayscale
+                # were bare TH059 and .width/.height
+                # did-you-meaned to the Width/Height
+                # selectors (.edge already explains
+                # itself in the graph context).  Pixels
+                # are tape elements; the kernel and the
+                # output are other tapes; dimensions
+                # are int constants/variables.
+                if meth in ("pixels", "pixel", "kernel",
+                            "width", "height", "rows",
+                            "cols", "channels", "stride",
+                            "convolution", "sobel",
+                            "blurred", "grayscale"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（画像・カーネル・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。画素は要素そのもの"
+                            "（例: tape<int, 25> img; として "
+                            f"{name}[y * 5 + x] が輝度）、"
+                            "幅・高さ・行数・列数・"
+                            "チャンネル数・ストライドは "
+                            "int 定数／変数、カーネルと"
+                            "出力先は別の tape（例: "
+                            "tape<int, 9> kern; "
+                            "tape<int, 9> out;）で持ち、"
+                            "畳み込みは y / x / ky / kx の"
+                            "四重 while ループで "
+                            "kern[ky * 3 + kx] * "
+                            "img[(y + ky - 1) * 5 + "
+                            "(x + kx - 1)] を累積して"
+                            "書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2982,6 +3097,58 @@ def contextual_hint(code: str, line_text: str = "",
         if word == "token" and re.match(r"token\s*\{", at):
             return ("`token` ブロックはありません。定数・寸法は "
                     "tokens { val 名前 = 80.funits; } です。")
+        # More top-level block-name misspellings and fn
+        # keyword guesses (compiler160 handoff): preps /
+        # prepare / fpgms / cvts / tokenss / metricss /
+        # kernings and proc / sub in fpgm were bare TH001,
+        # same family as glyphs / func above.  The shape
+        # guards keep plain identifiers of the same name on
+        # their own hints.
+        if word in ("preps", "prepare") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。初期化は "
+                    "prep { ... } です。")
+        if word == "fpgms" and re.match(r"fpgms\s*\{", at):
+            return ("`fpgms` ブロックはありません。関数は "
+                    "fpgm { fn 名前(...) -> 型 { ... } } "
+                    "です。")
+        if word in ("cvts", "tokenss") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。定数・"
+                    "寸法は tokens { val 名前 = 80.funits; } "
+                    "です。")
+        if word == "metricss" and re.match(r"metricss\s*\(",
+                                           at):
+            return ("`metricss` ブロックはありません。送り幅・"
+                    "サイドベアリングは metrics(\"名前\") "
+                    "{ advance = 600.funits; } です。")
+        if word == "kernings" and re.match(r"kernings\s*\{",
+                                           at):
+            return ("`kernings` ブロックはありません。"
+                    "カーニングは kerning { pair(\"H\", \"A\") "
+                    "=> -40.funits; } です。")
+        if word in ("proc", "sub") and re.match(
+                word + r"\s+[A-Za-z_]\w*\s*\(", at):
+            return (f"`{word}` はありません。関数は fpgm 内に "
+                    "fn 名前(...) -> 型 { ... } と定義して"
+                    "ください。")
+        # BOM inside a glyph name and string concatenation
+        # of a glyph / compose name (compiler160 handoff):
+        # both bare TH001, unlike the escape / single-quote
+        # name hints.
+        if re.search(r"\b(?:glyph|compose)\s*\(\s*\"[^\"]*"
+                     "\ufeff", text):
+            return ("グリフ名にBOM（U+FEFF）は使えません。"
+                    "BOMを取り除いて文字そのものか post 名で"
+                    "書いてください。")
+        if at.startswith("+") and re.search(
+                r"\b(?:glyph|compose)\s*\(\s*\"[^\"]*\"\s*$",
+                before):
+            return ("グリフ名の文字列連結はありません。名前は"
+                    "1つの文字列リテラルで書いてください"
+                    "（例: glyph(\"Hx\")。composeの成分は"
+                    "引数を分けて compose(\"H\", \"x\") と"
+                    "書きます）。")
         if word in ("void", "int", "px", "funits", "bool") and \
                 re.match(r"[A-Za-z_][A-Za-z0-9_]*\s+"
                          r"[A-Za-z_][A-Za-z0-9_]*\s*\(", at):
@@ -3641,6 +3808,31 @@ def contextual_hint(code: str, line_text: str = "",
                     "m = p * p から m += p で印を付け、"
                     "最後に c[i] == 0 を数えます。"
                     "再帰はありません）。")
+        # Image-convolution declarations from a
+        # Sobel scan (compiler160): image i; /
+        # pixel p; / kernel k; / convolution c; /
+        # sobel s; / grayscale g; / bitmap b; /
+        # framebuffer f; / canvas c; / filter f; /
+        # blur b; / sharpen s; / edge_map e; were
+        # bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(convolution"
+                      r"|framebuffer|grayscale|edge_map"
+                      r"|image|pixel|kernel|sobel|bitmap"
+                      r"|canvas|filter|blur|sharpen)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "画像・カーネル・フィルタ型自体が無く、"
+                    "画素は tape の要素の int（輝度）、"
+                    "カーネルと出力先も別の tape、"
+                    "座標・幅は int 変数で持ちます"
+                    "（例: tape<int, 25> img; "
+                    "tape<int, 9> kern; として "
+                    "img[y * 5 + x] と "
+                    "kern[ky * 3 + kx] を y / x / ky / kx "
+                    "の四重 while ループで累積します。"
+                    "ピクセル量なら px 型、再帰は"
+                    "ありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3872,6 +4064,40 @@ def contextual_hint(code: str, line_text: str = "",
                                     r"\bmetrics\s*\("):
             return ("サイドベアリングは左が `lsb`、右が "
                     "`rsb` です。")
+        # More metrics field guesses (compiler160 handoff):
+        # leftBearing / rightBearing / tsb / bsb /
+        # topSideBearing / verticalAdvance / advanceX /
+        # origin / vOrigin inside metrics were bare TH001,
+        # same family as advanceHeight above.
+        if word == "leftBearing" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("左サイドベアリングは `lsb` です"
+                    "（例: lsb = 40.funits;）。")
+        if word == "rightBearing" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("右サイドベアリングは `rsb` です"
+                    "（例: rsb = 40.funits;）。")
+        if word in ("tsb", "bsb", "topSideBearing",
+                    "verticalAdvance") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありませ"
+                    "ん。項目は advance / lsb / rsb だけです"
+                    "（縦書きの送り・ベアリングは宣言でき"
+                    "ません）。")
+        if word == "advanceX" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("横の送り幅は `advance` です"
+                    "（例: advance = 600.funits;）。")
+        if word in ("origin", "vOrigin") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありませ"
+                    "ん。項目は advance / lsb / rsb だけ"
+                    "です。")
         if word == "kerning" and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
@@ -4335,10 +4561,21 @@ def contextual_hint(code: str, line_text: str = "",
         # this guidance nor a suggestion (the capitalised
         # TypoAscender / HheaAscender / XLine spellings are
         # TH004 and already guide above).
+        # compiler160 handoff: the descender / line-gap
+        # spellings (sTypoDescender / usWinDescent /
+        # typoDescender / hheaDescender / descenderDepth /
+        # typoLineGap / winAscent / winDescent /
+        # overshootLine / underscorePosition) were likewise
+        # bare TH010, asymmetric with the ascender side above.
         if word in ("xHeight", "ascender", "descender",
                     "overshoot", "typoAscender",
                     "hheaAscender", "sTypoAscender",
-                    "usWinAscent", "xLine"):
+                    "usWinAscent", "xLine",
+                    "sTypoDescender", "usWinDescent",
+                    "typoDescender", "hheaDescender",
+                    "descenderDepth", "typoLineGap",
+                    "winAscent", "winDescent",
+                    "overshootLine", "underscorePosition"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
@@ -4397,6 +4634,44 @@ def contextual_hint(code: str, line_text: str = "",
                     "ん。文字コードの割当はグリフ名（文字／"
                     "post名）で決まり、cmap／encodingの項目"
                     "はありません。")
+        # More glyph-internal field guesses (compiler160
+        # handoff): glyphId / gid / xMin / bbox /
+        # unicodeValue / charCode / postName / component /
+        # points / outline assigned inside a glyph were bare
+        # TH010, same family as cmap / encoding above.
+        if word in ("glyphId", "gid") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。グリフIDの項目はなく、グリフは "
+                    "glyph(\"名前\") の名前で識別します。")
+        if word in ("xMin", "bbox") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。輪郭の外接矩形の項目はなく、辺は "
+                    "Contour[i].Extremes.Left / .Right / .Top / "
+                    ".Bottom で拘束してください。")
+        if word in ("unicodeValue", "charCode", "postName") \
+                and _inside_named_block(source, line, column,
+                                        r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。文字コード・post名の項目はなく、"
+                    "割当はグリフ名（文字／post名）で"
+                    "決まります。")
+        if word == "component" and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return ("`component` という変数は宣言されていま"
+                    "せん。複合グリフの成分は compose(\"A\", "
+                    "\"acute\"); と書いてください。")
+        if word in ("points", "outline") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。輪郭そのものの項目はなく、輪郭は"
+                    "輪郭JSON／入力フォントから来て、拘束は "
+                    "Contour[i].Extremes.* で書きます。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
         # ring): all bare TH010.
@@ -4438,6 +4713,36 @@ def contextual_hint(code: str, line_text: str = "",
             return ("`Middle` セレクタはありません。横棒の"
                     "中央は HorizontalBar.Middle で拘束して"
                     "ください。")
+        # Bare side / stem / dimension selectors (compiler160
+        # handoff): Left / Right / Top / Bottom / Leftmost /
+        # Rightmost / Width / Extremes with a method dot were
+        # bare TH010, same family as Middle above.  The dot
+        # guard keeps plain undeclared variables of the same
+        # name on the generic / did-you-mean path.
+        if word in ("Left", "Right", "Top", "Bottom") and \
+                column and re.match(
+                    word + r"\s*\.", text[column - 1:]):
+            side = {"Left": "左辺", "Right": "右辺",
+                    "Top": "上辺", "Bottom": "下辺"}[word]
+            return (f"`{word}` セレクタはありません。輪郭の"
+                    f"{side}は Contour[i].Extremes.{word} で"
+                    "拘束してください。")
+        if word in ("Leftmost", "Rightmost") and column and \
+                re.match(word + r"\s*\.", text[column - 1:]):
+            end = "左端" if word == "Leftmost" else "右端"
+            return (f"`{word}` セレクタはありません。縦画の"
+                    f"{end}は VerticalPair.{word} で拘束して"
+                    "ください。")
+        if word == "Width" and column and re.match(
+                r"Width\s*\.", text[column - 1:]):
+            return ("`Width` セレクタはありません。幅は "
+                    "VerticalPair.Leftmost.Width.ConstrainTo"
+                    "(Tokens.名前) で拘束してください。")
+        if word == "Extremes" and column and re.match(
+                r"Extremes\s*\.", text[column - 1:]):
+            return ("`Extremes` セレクタはありません。輪郭の"
+                    "辺は Contour[i].Extremes.Left / .Right / "
+                    ".Top / .Bottom で拘束してください。")
         if word in ("halt", "pass"):
             return (f"`{word}` 文はありません。ループを止める"
                     "なら break、条件で止めるならフラグ変数を"
@@ -4927,6 +5232,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "m = p * p から m += p で印付けし、"
                     "素数の個数・最大値は c[i] == 0 を"
                     "数えて持ちます）。")
+        # Image-convolution builtins assumed while
+        # writing a Sobel loop (compiler160):
+        # convolve/convolution/sobel/blur/sharpen/
+        # grayscale/edge_detect/filter_image were
+        # bare TH057 (clamp/abs already explain
+        # themselves as generic fn definitions).
+        if word in ("convolve", "convolution",
+                    "sobel", "blur", "sharpen",
+                    "grayscale", "edge_detect",
+                    "filter_image"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "畳み込みは while ループで書いて"
+                    "ください（画素は tape の要素の "
+                    "int img[y * 5 + x]、カーネルと"
+                    "出力先は別の tape kern[ky * 3 + kx] / "
+                    "out[...]、座標は int 変数。内側の"
+                    "画素ごとに近傍3x3を累積し、"
+                    "ぼかし・鮮鋭化もカーネルの重みを"
+                    "変えるだけです）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -5008,6 +5332,28 @@ def contextual_hint(code: str, line_text: str = "",
             return ("`em` 型はありません。フォント単位は "
                     "funits、変位は px、計算は int で書いて"
                     "ください。")
+        # More type guesses (compiler160 handoff): length /
+        # decimal / fixed / F2Dot14 / float32 / word / text /
+        # auto were bare TH051, same family as em above.
+        if w == "length":
+            return ("`length` 型はありません。フォント単位は "
+                    "funits、変位は px、計算は int で書いて"
+                    "ください。")
+        if w in ("decimal", "fixed", "F2Dot14", "float32"):
+            return (f"`{w}` 型はありません。浮動小数・固定"
+                    "小数型はなく、計算は int、フォント単位は "
+                    "funits、変位は px で書いてください。")
+        if w == "word":
+            return ("`word` 型はありません。整数は int で"
+                    "書いてください。")
+        if w == "text":
+            return ("`text` 型はありません。文字列型はなく、"
+                    "文字列リテラルは glyph(\"...\") 等の"
+                    "名前指定だけに使えます。")
+        if w == "auto":
+            return ("`auto` 型はありません。型を書くか、"
+                    "型注釈自体を省略してください"
+                    "（例: var x = 1;）。")
         if w in ("complex", "Complex"):
             return (f"`{w}` 型はありません。複素数は実部と"
                     "虚部を固定小数点の int の組で持ちます"
@@ -5117,6 +5463,21 @@ def contextual_hint(code: str, line_text: str = "",
                     "約数は int 変数で持ちます（例: "
                     "tape<int, 101> c; として "
                     "c[m] = 1; が倍数の印）。")
+        # Image-convolution types (compiler160):
+        # var x: image / kernel / convolution /
+        # sobel / grayscale / bitmap / filter etc.
+        # were bare TH051 (pixel already explains
+        # itself as the px quantity).
+        if w in ("image", "kernel", "convolution",
+                 "sobel", "grayscale", "bitmap",
+                 "filter", "canvas", "framebuffer",
+                 "blur", "sharpen", "edge_map"):
+            return (f"`{w}` 型はありません。画素は "
+                    "tape の要素の int（輝度）、"
+                    "カーネルと出力先も別の tape、"
+                    "座標・幅は int 変数で持ちます"
+                    "（例: tape<int, 25> img; として "
+                    "img[y * 5 + x]）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -6616,7 +6977,265 @@ def contextual_hint(code: str, line_text: str = "",
                      "old-turkic-orkhon-ot":
                          ("\U00010c47", "u10C47"),
                      "old-turkic-orkhon-bash":
-                         ("\U00010c48", "u10C48")}
+                         ("\U00010c48", "u10C48"),
+                     # Old Permic / Deseret letter
+                     # guesses (compiler160).
+                     # u10350 etc. resolve as post
+                     # names in Noto Sans Old Permic,
+                     # uni10400 etc. in Noto Sans
+                     # Deseret.  Bare letter names
+                     # are shared with other scripts
+                     # or plain words, and a bare
+                     # deseret-long-i would be
+                     # ambiguous between capital and
+                     # small, so only the fully
+                     # prefixed forms are decoded.
+                     "old-permic-an":
+                         ("\U00010350", "u10350"),
+                     "old-permic-bur":
+                         ("\U00010351", "u10351"),
+                     "old-permic-gai":
+                         ("\U00010352", "u10352"),
+                     "old-permic-doi":
+                         ("\U00010353", "u10353"),
+                     "old-permic-e":
+                         ("\U00010354", "u10354"),
+                     "old-permic-zhoi":
+                         ("\U00010355", "u10355"),
+                     "old-permic-dzhoi":
+                         ("\U00010356", "u10356"),
+                     "old-permic-zata":
+                         ("\U00010357", "u10357"),
+                     "old-permic-dzita":
+                         ("\U00010358", "u10358"),
+                     "old-permic-i":
+                         ("\U00010359", "u10359"),
+                     "old-permic-koke":
+                         ("\U0001035a", "u1035A"),
+                     "old-permic-lei":
+                         ("\U0001035b", "u1035B"),
+                     "old-permic-menoe":
+                         ("\U0001035c", "u1035C"),
+                     "old-permic-nenoe":
+                         ("\U0001035d", "u1035D"),
+                     "old-permic-vooi":
+                         ("\U0001035e", "u1035E"),
+                     "old-permic-peei":
+                         ("\U0001035f", "u1035F"),
+                     "old-permic-rei":
+                         ("\U00010360", "u10360"),
+                     "old-permic-sii":
+                         ("\U00010361", "u10361"),
+                     "old-permic-tai":
+                         ("\U00010362", "u10362"),
+                     "old-permic-u":
+                         ("\U00010363", "u10363"),
+                     "old-permic-chery":
+                         ("\U00010364", "u10364"),
+                     "old-permic-shooi":
+                         ("\U00010365", "u10365"),
+                     "old-permic-shchooi":
+                         ("\U00010366", "u10366"),
+                     "old-permic-yry":
+                         ("\U00010367", "u10367"),
+                     "old-permic-yeru":
+                         ("\U00010368", "u10368"),
+                     "old-permic-o":
+                         ("\U00010369", "u10369"),
+                     "old-permic-oo":
+                         ("\U0001036a", "u1036A"),
+                     "old-permic-ef":
+                         ("\U0001036b", "u1036B"),
+                     "old-permic-ha":
+                         ("\U0001036c", "u1036C"),
+                     "old-permic-tsiu":
+                         ("\U0001036d", "u1036D"),
+                     "old-permic-ver":
+                         ("\U0001036e", "u1036E"),
+                     "old-permic-yer":
+                         ("\U0001036f", "u1036F"),
+                     "old-permic-yeri":
+                         ("\U00010370", "u10370"),
+                     "old-permic-yat":
+                         ("\U00010371", "u10371"),
+                     "old-permic-ie":
+                         ("\U00010372", "u10372"),
+                     "old-permic-yu":
+                         ("\U00010373", "u10373"),
+                     "old-permic-ya":
+                         ("\U00010374", "u10374"),
+                     "old-permic-ia":
+                         ("\U00010375", "u10375"),
+                     "old-permic-combining-an":
+                         ("\U00010376", "u10376"),
+                     "old-permic-combining-doi":
+                         ("\U00010377", "u10377"),
+                     "old-permic-combining-zata":
+                         ("\U00010378", "u10378"),
+                     "old-permic-combining-nenoe":
+                         ("\U00010379", "u10379"),
+                     "old-permic-combining-sii":
+                         ("\U0001037a", "u1037A"),
+                     "deseret-capital-long-i":
+                         ("\U00010400", "uni10400"),
+                     "deseret-capital-long-e":
+                         ("\U00010401", "uni10401"),
+                     "deseret-capital-long-a":
+                         ("\U00010402", "uni10402"),
+                     "deseret-capital-long-ah":
+                         ("\U00010403", "uni10403"),
+                     "deseret-capital-long-o":
+                         ("\U00010404", "uni10404"),
+                     "deseret-capital-long-oo":
+                         ("\U00010405", "uni10405"),
+                     "deseret-capital-short-i":
+                         ("\U00010406", "uni10406"),
+                     "deseret-capital-short-e":
+                         ("\U00010407", "uni10407"),
+                     "deseret-capital-short-a":
+                         ("\U00010408", "uni10408"),
+                     "deseret-capital-short-ah":
+                         ("\U00010409", "uni10409"),
+                     "deseret-capital-short-o":
+                         ("\U0001040a", "uni1040A"),
+                     "deseret-capital-short-oo":
+                         ("\U0001040b", "uni1040B"),
+                     "deseret-capital-ay":
+                         ("\U0001040c", "uni1040C"),
+                     "deseret-capital-ow":
+                         ("\U0001040d", "uni1040D"),
+                     "deseret-capital-wu":
+                         ("\U0001040e", "uni1040E"),
+                     "deseret-capital-yee":
+                         ("\U0001040f", "uni1040F"),
+                     "deseret-capital-h":
+                         ("\U00010410", "uni10410"),
+                     "deseret-capital-pee":
+                         ("\U00010411", "uni10411"),
+                     "deseret-capital-bee":
+                         ("\U00010412", "uni10412"),
+                     "deseret-capital-tee":
+                         ("\U00010413", "uni10413"),
+                     "deseret-capital-dee":
+                         ("\U00010414", "uni10414"),
+                     "deseret-capital-chee":
+                         ("\U00010415", "uni10415"),
+                     "deseret-capital-jee":
+                         ("\U00010416", "uni10416"),
+                     "deseret-capital-kay":
+                         ("\U00010417", "uni10417"),
+                     "deseret-capital-gay":
+                         ("\U00010418", "uni10418"),
+                     "deseret-capital-ef":
+                         ("\U00010419", "uni10419"),
+                     "deseret-capital-vee":
+                         ("\U0001041a", "uni1041A"),
+                     "deseret-capital-eth":
+                         ("\U0001041b", "uni1041B"),
+                     "deseret-capital-thee":
+                         ("\U0001041c", "uni1041C"),
+                     "deseret-capital-es":
+                         ("\U0001041d", "uni1041D"),
+                     "deseret-capital-zee":
+                         ("\U0001041e", "uni1041E"),
+                     "deseret-capital-esh":
+                         ("\U0001041f", "uni1041F"),
+                     "deseret-capital-zhee":
+                         ("\U00010420", "uni10420"),
+                     "deseret-capital-er":
+                         ("\U00010421", "uni10421"),
+                     "deseret-capital-el":
+                         ("\U00010422", "uni10422"),
+                     "deseret-capital-em":
+                         ("\U00010423", "uni10423"),
+                     "deseret-capital-en":
+                         ("\U00010424", "uni10424"),
+                     "deseret-capital-eng":
+                         ("\U00010425", "uni10425"),
+                     "deseret-capital-oi":
+                         ("\U00010426", "uni10426"),
+                     "deseret-capital-ew":
+                         ("\U00010427", "uni10427"),
+                     "deseret-small-long-i":
+                         ("\U00010428", "uni10428"),
+                     "deseret-small-long-e":
+                         ("\U00010429", "uni10429"),
+                     "deseret-small-long-a":
+                         ("\U0001042a", "uni1042A"),
+                     "deseret-small-long-ah":
+                         ("\U0001042b", "uni1042B"),
+                     "deseret-small-long-o":
+                         ("\U0001042c", "uni1042C"),
+                     "deseret-small-long-oo":
+                         ("\U0001042d", "uni1042D"),
+                     "deseret-small-short-i":
+                         ("\U0001042e", "uni1042E"),
+                     "deseret-small-short-e":
+                         ("\U0001042f", "uni1042F"),
+                     "deseret-small-short-a":
+                         ("\U00010430", "uni10430"),
+                     "deseret-small-short-ah":
+                         ("\U00010431", "uni10431"),
+                     "deseret-small-short-o":
+                         ("\U00010432", "uni10432"),
+                     "deseret-small-short-oo":
+                         ("\U00010433", "uni10433"),
+                     "deseret-small-ay":
+                         ("\U00010434", "uni10434"),
+                     "deseret-small-ow":
+                         ("\U00010435", "uni10435"),
+                     "deseret-small-wu":
+                         ("\U00010436", "uni10436"),
+                     "deseret-small-yee":
+                         ("\U00010437", "uni10437"),
+                     "deseret-small-h":
+                         ("\U00010438", "uni10438"),
+                     "deseret-small-pee":
+                         ("\U00010439", "uni10439"),
+                     "deseret-small-bee":
+                         ("\U0001043a", "uni1043A"),
+                     "deseret-small-tee":
+                         ("\U0001043b", "uni1043B"),
+                     "deseret-small-dee":
+                         ("\U0001043c", "uni1043C"),
+                     "deseret-small-chee":
+                         ("\U0001043d", "uni1043D"),
+                     "deseret-small-jee":
+                         ("\U0001043e", "uni1043E"),
+                     "deseret-small-kay":
+                         ("\U0001043f", "uni1043F"),
+                     "deseret-small-gay":
+                         ("\U00010440", "uni10440"),
+                     "deseret-small-ef":
+                         ("\U00010441", "uni10441"),
+                     "deseret-small-vee":
+                         ("\U00010442", "uni10442"),
+                     "deseret-small-eth":
+                         ("\U00010443", "uni10443"),
+                     "deseret-small-thee":
+                         ("\U00010444", "uni10444"),
+                     "deseret-small-es":
+                         ("\U00010445", "uni10445"),
+                     "deseret-small-zee":
+                         ("\U00010446", "uni10446"),
+                     "deseret-small-esh":
+                         ("\U00010447", "uni10447"),
+                     "deseret-small-zhee":
+                         ("\U00010448", "uni10448"),
+                     "deseret-small-er":
+                         ("\U00010449", "uni10449"),
+                     "deseret-small-el":
+                         ("\U0001044a", "uni1044A"),
+                     "deseret-small-em":
+                         ("\U0001044b", "uni1044B"),
+                     "deseret-small-en":
+                         ("\U0001044c", "uni1044C"),
+                     "deseret-small-eng":
+                         ("\U0001044d", "uni1044D"),
+                     "deseret-small-oi":
+                         ("\U0001044e", "uni1044E"),
+                     "deseret-small-ew":
+                         ("\U0001044f", "uni1044F")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
