@@ -1056,6 +1056,10 @@ def contextual_hint(code: str, line_text: str = "",
         # CAP_HEIGHT, OverShoot, StemHeight, ...) fell through to
         # that same generic hint with no CapHeight suggestion,
         # while the lowercase TH010 spellings did suggest it.
+        # compiler154 handoff: the CAPS ascender/descender,
+        # OS/2 typo/win/hhea descender and *Line spellings
+        # (ASCENDER, TypoDescender, WinDescent, CapLine, ...)
+        # still fell through to the raw_pt generic hint.
         m = re.search(r"\b(CAP_HEIGHT|X_HEIGHT|AscenderHeight"
                       r"|DescenderHeight|BaselineHeight|OverShoot"
                       r"|StemHeight|Xheight|Cap_Height|X_Height"
@@ -1063,7 +1067,10 @@ def contextual_hint(code: str, line_text: str = "",
                       r"|CAPHEIGHT|Capheight|XHEIGHT|MeanHeight"
                       r"|TypoAscender|WinAscent|HheaAscender"
                       r"|XHeight|Ascender|Descender|Overshoot"
-                      r"|MeanLine|BaselineShift)\b", text)
+                      r"|MeanLine|BaselineShift|ASCENDER|DESCENDER"
+                      r"|TypoDescender|WinDescent|HheaDescender"
+                      r"|AscenderLine|DescenderLine|CapLine|XLine"
+                      r"|CapHeightLine)\b", text)
         if m and code in ("TH004", "TH014"):
             alt = {"XHeight": "小文字の上端は Contour[i].Extremes.Top",
                    "Ascender": "アセンダーの上端は "
@@ -1099,6 +1106,23 @@ def contextual_hint(code: str, line_text: str = "",
                                       "Contour[i].Extremes.Bottom",
                    "Descender_Height": "ディセンダーの下端は "
                                        "Contour[i].Extremes.Bottom",
+                   "ASCENDER": "アセンダーの上端は "
+                               "Contour[i].Extremes.Top",
+                   "AscenderLine": "アセンダーの上端は "
+                                   "Contour[i].Extremes.Top",
+                   "DESCENDER": "ディセンダーの下端は "
+                                "Contour[i].Extremes.Bottom",
+                   "TypoDescender": "ディセンダーの下端は "
+                                    "Contour[i].Extremes.Bottom",
+                   "WinDescent": "ディセンダーの下端は "
+                                 "Contour[i].Extremes.Bottom",
+                   "HheaDescender": "ディセンダーの下端は "
+                                    "Contour[i].Extremes.Bottom",
+                   "DescenderLine": "ディセンダーの下端は "
+                                    "Contour[i].Extremes.Bottom",
+                   "CapLine": "大文字の高さは CapHeight",
+                   "CapHeightLine": "大文字の高さは CapHeight",
+                   "XLine": "小文字の上端は Contour[i].Extremes.Top",
                    }.get(m.group(1),
                          "その高さは Contour[i].Extremes.Top / "
                          ".Bottom")
@@ -1960,6 +1984,45 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Carian / Cypriot letter selectors (compiler154
+        # real-use: hinting Noto Sans Carian a/p2/d/l,
+        # Modify Noto Sans Cypriot a/e).  All fell through
+        # to the raw_pt generic hint, and Syllable on a
+        # Cypriot line was claimed by the Cherokee branch
+        # below.  Generic names (A/D/L/P2, A/E/Pa/Ta) are
+        # gated on a glyph of that script on the same line.
+        m = re.search(r"\b(Carian|A|D|L|P2)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Carian"
+                or any("\U000102a0" <= c <= "\U000102df"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("カリア文字は文字名では選べず、字形は"
+                   "輪郭の集まりです（文字ごとに複数輪郭の"
+                   "ことがあります）。Contour[i].Extremes."
+                   "Left / .Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。ステムの"
+                   "太さなら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Cypriot|Syllable|A|E|Pa|Ta)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Cypriot"
+                or any("\U00010800" <= c <= "\U0001083f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("キプロス音節文字は音節名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2072,7 +2135,8 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|exponent|key|prime|public"
                           r"|private|cipher|message"
                           r"|state|random|deck|card|draw"
-                          r"|shuffle|next|rng)"
+                          r"|shuffle|next|rng"
+                          r"|pivot|stack|sorted|swap|top)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2268,6 +2332,26 @@ def contextual_hint(code: str, line_text: str = "",
                             f"{name}[1] が復号結果）、"
                             "冪剰余は fpgm 内 fn の二乗・"
                             "乗算ループで計算してください。")
+                # Quicksort fields from an explicit-stack
+                # scan (compiler154): a.pivot/.stack/.sorted/
+                # .swap were bare TH059 and a.top was
+                # did-you-meaned to the Top selector.  The
+                # array and the pending-range stack are tape
+                # elements; pivot/top are int variables /
+                # the element under the stack pointer.
+                if meth in ("pivot", "stack", "sorted",
+                            "swap", "top"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（配列・スタック・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。対象列と未処理区間の"
+                            "スタックは tape の要素、ピボットは"
+                            " int 変数そのもの、スタック先端は"
+                            f"添字変数の下の要素（例: {name}[sp"
+                            " - 1]、区間なら lo / hi の2要素）で"
+                            "持ち、交換は一時変数経由、並べ替え"
+                            "済みかは走査ループで確かめて"
+                            "ください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2389,14 +2473,25 @@ def contextual_hint(code: str, line_text: str = "",
         # required.  The multiline form compose(\n) lands on
         # a line holding only ");", so look at the source
         # prefix when the line itself has no compose(.
-        if at.startswith(")") and (
-                re.search(r"\bcompose\s*\(\s*$", before)
+        # compiler154 handoff: compose(/*x*/) and the
+        # line-comment form compose(//x\n) land on the same
+        # closing paren but the comment between the parens
+        # broke the compose(\s*$ match, and compose(, ...)
+        # lands on the leading comma; all three got only the
+        # generic hint.  A trailing comma compose("H",) does
+        # not match (a component precedes it) and keeps its
+        # own hint.
+        _empty_compose = (r"\bcompose\s*\((?:\s|/\*.*?\*/"
+                          r"|//[^\n]*(?:\n|$))*$")
+        if (at.startswith(")") or at.startswith(",")) and (
+                re.search(_empty_compose, before, re.DOTALL)
                 or (source and line and line > 1
                     and not before.strip()
                     and re.search(
-                        r"\bcompose\s*\(\s*$",
+                        _empty_compose,
                         "\n".join(
-                            source.splitlines()[:line - 1])))):
+                            source.splitlines()[:line - 1]),
+                        re.DOTALL))):
             return ("compose には成分グリフが1つ以上要ります"
                     "（例: compose(\"A\", \"acute\");。"
                     "成分なしの複合グリフは書けません）。")
@@ -2942,6 +3037,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "j = s % (i + 1); で deck[i] と "
                     "deck[j] を交換します）。真の乱数源は"
                     "無く、同じ種からは同じ列になります。")
+        # Quicksort / explicit-stack declarations from a
+        # sorting scan (compiler154): sort s; / quicksort q;
+        # / stack st; / pivot p; / partition part; /
+        # array a; / list a; were bare generic TH001
+        # (stack<...> and list<...> already explain tape).
+        m = re.search(r"(?:^|[{;]\s*)(quicksort|sort"
+                      r"|stack|pivot|partition|array|list)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "配列・スタック・ソート型自体が無く、"
+                    "対象列と未処理区間（lo / hi の組）は "
+                    "tape の要素、ピボットとスタックポインタは "
+                    "int 変数で持ちます（例: tape<int, 10> a; "
+                    "tape<int, 20> st; var sp: int = 0; "
+                    "として st[sp] = lo; st[sp + 1] = hi; "
+                    "sp += 2; と積み、sp -= 2; で降ろして "
+                    "while (sp > 0) で回します。再帰は"
+                    "ありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3578,6 +3692,27 @@ def contextual_hint(code: str, line_text: str = "",
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
                     ".Bottom で拘束してください。")
+        # compiler154 handoff: the snake_case height spellings
+        # got no hint at all (cap_height did-you-meaned to
+        # CapHeight, x_height did not), and width /
+        # advanceWidth / leftSideBearing assigned inside a
+        # glyph were bare TH010 although advance/lsb/rsb
+        # there already guide to the metrics block.
+        if word in ("x_height", "ascender_height",
+                    "descender_height", "mean_height"):
+            return (f"`{word}` セレクタはありません。名前の"
+                    "ある水平線は Baseline と CapHeight だけ"
+                    "です。その高さは Contour[i].Extremes.Top / "
+                    ".Bottom で拘束してください。")
+        if word in ("width", "advanceWidth", "leftSideBearing",
+                    "rightSideBearing") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` は glyph ブロック内では宣言"
+                    "できません。送り幅・サイドベアリングは "
+                    "metrics(\"名前\") { advance = 600.funits; "
+                    "lsb = 40.funits; } のように別ブロックで"
+                    "宣言してください。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
         # ring): all bare TH010.
@@ -3969,6 +4104,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "next16(s); j = s % (i + 1); "
                     "deck[i] と deck[j] を一時変数で交換; "
                     "i = i - 1; }）。")
+        # Quicksort builtins assumed while writing an
+        # explicit-stack partition loop (compiler154):
+        # quicksort/partition/compare/push/pop/reverse were
+        # bare TH057 (sort/swap already explain themselves).
+        if word in ("quicksort", "partition", "compare"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "分割は while ループで書いてください"
+                    "（ピボットは int 変数、比較は < / <= "
+                    "演算子、交換は一時変数経由。未処理区間は "
+                    "tape の要素へ lo / hi の組で積み、再帰の"
+                    "代わりに while (sp > 0) で降ろします）。")
+        if word in ("push", "pop"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "スタックは tape と添字変数で書いて"
+                    "ください（例: st[sp] = v; sp += 1; / "
+                    "sp -= 1; v = st[sp];。区間なら lo / hi "
+                    "の2要素を積み降ろしします）。")
+        if word == "reverse":
+            return ("組み込み関数 `reverse` はありません。"
+                    "逆順は両端の添字を寄せながら一時変数で"
+                    "交換する while ループで書いてください"
+                    "（例: i = 0; j = a.length - 1; "
+                    "while (i < j) { ... i += 1; j -= 1; }）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -4088,6 +4246,14 @@ def contextual_hint(code: str, line_text: str = "",
                     "（例: var s: int = 44257; "
                     "tape<int, 8> deck;）。真の乱数源は"
                     "ありません。")
+        if w in ("quicksort", "sort", "stack", "pivot",
+                 "partition", "array", "list"):
+            return (f"`{w}` 型はありません。対象列と"
+                    "未処理区間のスタックは tape の要素、"
+                    "ピボットとスタックポインタは int 変数で"
+                    "持ちます（例: tape<int, 10> a; "
+                    "tape<int, 20> st; var sp: int = 0;）。"
+                    "再帰はありません。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -4321,11 +4487,22 @@ def contextual_hint(code: str, line_text: str = "",
         declared = _declared_glyphs(source) if source else []
         for name in names:
             if name not in declared:
-                fix = _close(name, declared)
+                # compiler154 handoff: a case-only difference
+                # (compose("h") with glyph("H") declared) is
+                # invisible to _close (ratio 0 for one letter)
+                # and got no candidate, although glyph names
+                # are case-sensitive.
+                fix = _close(name, declared) or next(
+                    (d for d in declared
+                     if d.lower() == name.lower()), None)
                 if fix:
                     extra = ("名前の前後の空白は取り除かれず"
                              "別名として扱われます。"
                              if name != name.strip() else "")
+                    if fix.lower() == name.lower() \
+                            and fix != name:
+                        extra += ("グリフ名の大文字・小文字は"
+                                  "区別されます。")
                     return (f"成分グリフ `{name}` は宣言されて"
                             f"いません。もしかして `{fix}` "
                             "ですか。" + extra)
@@ -4351,12 +4528,32 @@ def contextual_hint(code: str, line_text: str = "",
         # in the same source got no candidate (compiler132).
         declared = _declared_glyphs(source)
         names = re.findall(r'"([^"]*)"', text)
+        # compiler154 handoff: TH042 reports at 1:1, so when
+        # the first line is a glyph declaration the line text
+        # holds that glyph's (declared) name and no candidate
+        # or concrete hint appeared, although the offending
+        # metrics("...") name is in the source.  Fall back to
+        # the source's metrics names when the line yields no
+        # undeclared name.  A case-only difference (metrics
+        # ("h") vs glyph("H")) also gets a candidate now,
+        # as in TH028 above.
+        if code == "TH042" and not any(
+                n not in declared for n in names):
+            names = re.findall(r'\bmetrics\(\s*"([^"]*)"',
+                               source)
         for name in names:
             if name not in declared:
-                fix = _close(name, declared)
+                fix = _close(name, declared) or next(
+                    (d for d in declared
+                     if d.lower() == name.lower()), None)
                 if fix:
+                    extra = ("グリフ名の大文字・小文字は"
+                             "区別されます。"
+                             if fix.lower() == name.lower()
+                             and fix != name else "")
                     return (f"グリフ `{name}` は宣言されていません。"
-                            f"もしかして `{fix}` ですか。")
+                            f"もしかして `{fix}` ですか。"
+                            + extra)
         # pair("Z", "7") before/without glyph declarations
         # (compiler135 real-use, Modify Z+7): kerning names
         # must be declared glyphs (or input-font glyphs in
@@ -4864,7 +5061,25 @@ def contextual_hint(code: str, line_text: str = "",
                      "cherokee-e": ("Ꭱ", "uni13A1"),
                      "cherokee-i": ("Ꭲ", "uni13A2"),
                      "cherokee-o": ("Ꭳ", "uni13A3"),
-                     "syllable-a": ("Ꭰ", "uni13A0")}
+                     "syllable-a": ("Ꭰ", "uni13A0"),
+                     # Carian / Cypriot letter guesses
+                     # (compiler154).  u102A0 etc. resolve
+                     # as post names in Noto Sans Carian,
+                     # u10800 etc. in Noto Sans Cypriot.
+                     # Bare "a"/"pa"/"ta" are left out
+                     # (also other scripts' names).
+                     "carian-a": ("\U000102a0", "u102A0"),
+                     "carian-p2": ("\U000102a1", "u102A1"),
+                     "carian-d": ("\U000102a2", "u102A2"),
+                     "carian-l": ("\U000102a3", "u102A3"),
+                     "cypriot-a": ("\U00010800", "u10800"),
+                     "cypriot-e": ("\U00010801", "u10801"),
+                     "cypriot-i": ("\U00010802", "u10802"),
+                     "cypriot-o": ("\U00010803", "u10803"),
+                     "cypriot-pa": ("\U0001081e", "u1081E"),
+                     "cypriot-ta": ("\U0001082d", "u1082D"),
+                     "syllable-pa": ("\U0001081e",
+                                     "u1081E")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
@@ -4953,9 +5168,21 @@ def contextual_hint(code: str, line_text: str = "",
                 if m:
                     expr = re.sub(r"cast\s*<[^>]*>", "cast",
                                   m.group(2))
+                    # cast<funits>(true) keeps its non-bool
+                    # hint (compiler153 pin): blank the cast
+                    # argument before the bool scan below.
+                    expr = re.sub(r"cast\([^()]*\)", "cast",
+                                  expr)
+                    # compiler154 handoff: a bare bool literal
+                    # (val a = true / !false / (true)) has no
+                    # comparison operator, so it fell to the
+                    # funits-only hint below, which never says
+                    # bool itself is the problem or where a
+                    # bool constant belongs.
                     if re.search(r"==|!=|<=|>=|&&|\|\||"
                                  r"(?<![<])<(?![<=])|"
-                                 r"(?<![>])>(?![>=])", expr):
+                                 r"(?<![>])>(?![>=])|"
+                                 r"\b(?:true|false)\b", expr):
                         return ("tokens の val に置けるのは "
                                 "funits の値だけで、比較・論理"
                                 "演算の結果（bool）は置けません"

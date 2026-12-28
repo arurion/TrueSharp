@@ -1629,6 +1629,112 @@ U+2191、`arrowdown` U+2193。輪郭は
   配置・フォールバックと、ラスタライザでの描画
   （縦書き含む）は未検証です。
 
+### エチオピア文字（`ሀ`／`ሇ`／`፡`）で詰まる
+
+実例は [`../examples/ethiopic-syllables.tsharp`](../examples/ethiopic-syllables.tsharp)
+（字面の `ሀ`／`ሁ`／`ሂ`／`ሃ`／`ሄ`／`ህ`／`ሆ`。輪郭は
+[`../examples/outline-ethiopic.json`](../examples/outline-ethiopic.json)）で、
+次を実測しています。
+
+- **音節の合成・分解は行われません。** 7音節は
+  `ሀ` U+1200 から `ሆ` U+1206 まで各自のコード
+  ポイントへ入るだけで、出力に GSUB／GPOS／GDEF
+  テーブルはないため部品からの音節合成、`ሀ` の
+  子音・母音への分解、結合記号（重音記号 U+135F
+  等）の配置、単語間隔 `፡`（U+1361）の代用はこの
+  フォントでは行われません。他の形は別々に入り、
+  `ሀ`／`ሇ`／`፡`／`።`／`፩` を並べて宣言すると
+  U+1200／U+1207／U+1361／U+1362／U+1369 へ
+  それぞれ入ります。文字列をグリフ名に書いても
+  入らず、`ሀሀሁ`／`ሀሁሂ`／`ሃሄ`／結合重音記号付き
+  `ሀ፟`（U+1200 U+135F）／`ሀ፡`（U+1200 U+1361）は
+  post 名 `_1200_1200_1201`／`_1200_1201_1202`／
+  `_1203_1204`／`_1200_135F`／`_1200_1361` の
+  死にグリフです。部品は別々に入ります。`ሀሁሂ` を
+  `ሀ` と `ሁ` と `ሂ`、`ሃሄ` を `ሃ` と `ሄ`、`ሀ፡` を
+  `ሀ` と `፡`、重音記号付き文字列を `ሀ` の隣に宣言
+  すると文字列名は死んだまま共存し、部品がそれぞれの
+  コードポイントへ入ります。
+- **入る転写名がありません。** 音節名 `ha`／`hu`／
+  `hi`／`haa`／`hee`／`he`／`ho`／`hoa`／`hha`／
+  `la`／`ma`／`sa`／`ra`／`ba`／`ta`／`na`／`ka`／
+  `wa`／`za`／`ya`／`da`／`ga`／`pa`／`fa`／`va`／
+  `qa`／`xa`／`ca`／`ja`／`nya`／`tza`／`tsa`／
+  `ppa`、書体名 `Ha`／`HA`／`Hu`／`ha-ethiopic`／
+  `ethiopic-ha`／`ethiopicha`／`haethiopic`／
+  `ethiopic`／`amharic`／`geez`／`fidel`／
+  `syllableha`／`ha-syllable`／`letterha`／
+  `ha-letter`／`capitalha`／`ha.capital`／`smallha`、
+  約物・数字・ブル名 `wordspace`／
+  `ethiopicwordspace`／`word-space`／
+  `ethiopic-wordspace`／`fullstop`／
+  `ethiopicfullstop`／`sectionmark`／`digitone`／
+  `ethiopicdigitone`／`numberten`／`birr`／`Birr`／
+  `ETB`／`etb`／`ethiopianbirr`／`gemination`／
+  `vowellength`、`uni1200`／`u1200`／`uni1207`／
+  `uni1361`／`uni1362`／`uni1369`／`uni135F`／
+  `uni2D80`／`uniAB01` は警告なしで生成されても
+  cmap に入りません。`wordspace` も `birr` も
+  入らないので単語間隔は字面 `፡`（U+1361）でしか
+  届きません。バインドされるのは字面だけです
+  （cmap は Format 4／12 とも）。post 名は
+  `uni1200` 等になりますが、`glyph("uni1200")` と
+  字面 `ሀ` の両宣言は post 名衝突で `TH050` です。
+  死に名前 `ha` は字面 `ሀ` の隣で共存し、接尾辞
+  付き字面 `ሀ.alt`／`ሀ.capital`／`ሀ.sc`／`ሀ.smcp`
+  は入らず post 名 `_1200.alt`／`_1200.capital`／
+  `_1200.sc`／`_1200.smcp` です。同じ字面の二重
+  宣言は `TH050` です。
+- ブロックの残りも字面で入ります。エチオピア文字
+  ブロックの割り当て済み358件（音節と結合記号・
+  約物・数字 U+135D〜U+137C）、Supplement 26件
+  （U+1380〜U+1399）、Extended 79件、Extended-A
+  32件、Extended-B 28件（Format 12、`uXXXXX` の
+  post 名）は入ります（未割り当ては含めていません）。
+  送り幅は自動では付きません。結合重音記号
+  （U+135F）／`ሀ`／`ሇ`／`፡`／`።`／`፩` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100になりますので、結合記号の
+  送り幅0等は `metrics` に明示してください。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、`ሀ` 単独でどちらも0
+  （`ሇ`・`፡`・`፩`・結合記号単独でも0／0）、
+  `space` 単独で範囲ビット 0x1 とコードページ0、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001
+  です。範囲ビットは `space` 由来で、エチオピア
+  文字のコードページビットは立ちません。
+- **`metrics` 省略は非対称な `ሆ` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されます
+  が、`ሆ`（lsb／rsb 200／280）は1200から1120へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ሂ` で止まります。** `Baseline` は
+  `ሀ`／`ሁ`／`ሃ`／`ሄ`／`ህ`／`ሆ` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 280 止まりの `ሁ` でも右縦棒が y = 0 に
+  届くため可、中央が −420 まで下りる `ህ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端380で
+  吊り下がる `ሂ` では `TH004` です。`CapHeight` は
+  上端1650が `head.yMax` になる `ሀ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1500
+  の他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −420 の `ህ` でも）。`HorizontalBar.Middle` は
+  `ሁ`／`ህ`／`ሆ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ሀ`／`ሂ` は `TH068`、`ሃ`／`ሄ` は `TH004` です
+  （歯が基部バーの上にあり上バーが分離している
+  `ሄ` でも）。`VerticalPair.Leftmost` は7種全てで
+  受け付けられ、`Contour[0].Extremes.Left` の代替
+  にもなります。扱いを揃えるなら全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して
+  ください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの音節合成・結合記号の
+  配置・単語間隔の扱い・フォールバックと、
+  ラスタライザでの描画（縦書き含む）は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

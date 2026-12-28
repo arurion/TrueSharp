@@ -78,6 +78,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-georgian.json`](../examples/outline-georgian.json) | 輪郭 JSON | `georgian-letters.tsharp` の実演輪郭（ジョージア7種／`space`） |
 | [`../examples/armenian-letters.tsharp`](../examples/armenian-letters.tsharp) | Standalone ソース | アルメニア文字の字面バインド（合字置換は行われず、`ayb`／`ev`／`dram` は入らない） |
 | [`../examples/outline-armenian.json`](../examples/outline-armenian.json) | 輪郭 JSON | `armenian-letters.tsharp` の実演輪郭（アルメニア7種／`space`） |
+| [`../examples/ethiopic-syllables.tsharp`](../examples/ethiopic-syllables.tsharp) | Standalone ソース | エチオピア文字の字面バインド（音節合成・分解は行われず、`ha`／`wordspace`／`birr` は入らない） |
+| [`../examples/outline-ethiopic.json`](../examples/outline-ethiopic.json) | 輪郭 JSON | `ethiopic-syllables.tsharp` の実演輪郭（エチオピア7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -2418,6 +2420,162 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 （`ե`＋`ւ`→`և`）・スモールキャップ置換・結合
 記号の配置・フォールバックと、ラスタライザでの
 描画（縦書き含む）は未検証です。
+
+## ethiopic-syllables.tsharp と outline-ethiopic.json
+
+```sh
+python3 truesharp.py examples/ethiopic-syllables.tsharp \
+  --outline-json examples/outline-ethiopic.json \
+  -o ethiopic-syllables.ttf
+```
+
+エチオピア文字（音節文字）`ሀ`／`ሁ`／`ሂ`／`ሃ`／`ሄ`／
+`ህ`／`ሆ`（ha 系列の母音順、字面名）の例です。輪郭は
+実演用多角形で、エチオピア文字の字形ではありません。
+`ሀ` はカウンター付きの胴が2本の脚で立ち上端1650、
+`ሁ` は細いカウンターとベースラインまで届く右縦棒
+（左部は y = 280 止まり）で上端1500、`ሂ` は下端380で
+吊り下がり、`ሃ` は上バー・右縦棒・下バー、`ሄ` は
+基部バーの上の歯（y = 0〜680）と分離した上バー
+（y = 1290〜1500）、`ህ` は3本の縦棒で中央だけ
+y = −420 まで下り両側は y = 0 で終わり、`ሆ` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`ሆ` は幅720に対し lsb／rsb 200／280 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **音節の合成・分解は行われません。** 7音節は
+  それぞれ U+1200〜U+1206 へバインドされるだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため
+  （実測）、部品から音節を作ること、`ሀ` を子音と
+  母音へ分けること、結合記号（重音記号 U+135F 等）の
+  配置、エチオピア文字の単語間隔 `፡`（U+1361）を
+  `space` の代わりに使うことはこのフォントでは
+  行われません。シェーピングはテキストエンジン側の
+  仕事で、未検証です。他の形は別々に入ります。
+  `ሀ`／hoa 音節 `ሇ`（U+1207）／単語間隔 `፡`／句点
+  `።`（U+1362）／数字1 `፩`（U+1369）を並べて宣言
+  すると U+1200／U+1207／U+1361／U+1362／U+1369 へ
+  それぞれ入ります（実測）。文字列をそのままグリフ名に
+  書いても入らず、`ሀሀሁ`、`ሀሁሂ`、`ሃሄ`、結合
+  重音記号付きの `ሀ፟`（U+1200 U+135F）、単語間隔付きの
+  `ሀ፡`（U+1200 U+1361）は post 名
+  `_1200_1200_1201`／`_1200_1201_1202`／`_1203_1204`／
+  `_1200_135F`／`_1200_1361` の死にグリフです
+  （実測）。部品は別々に入ります。`ሀሁሂ` を `ሀ` と
+  `ሁ` と `ሂ`、`ሃሄ` を `ሃ` と `ሄ`、`ሀ፡` を `ሀ` と
+  `፡`、重音記号付き文字列を `ሀ` の隣に宣言すると
+  文字列名は死んだまま共存し、部品がそれぞれの
+  コードポイントへ入ります（実測）。
+- **入る転写名がありません。** 音節名 `ha`／`hu`／
+  `hi`／`haa`／`hee`／`he`／`ho`／`hoa`／`hha`／
+  `la`／`ma`／`sa`／`ra`／`ba`／`ta`／`na`／`ka`／
+  `wa`／`za`／`ya`／`da`／`ga`／`pa`／`fa`／`va`／
+  `qa`／`xa`／`ca`／`ja`／`nya`／`tza`／`tsa`／
+  `ppa`、書体名 `Ha`／`HA`／`Hu`／`ha-ethiopic`／
+  `ethiopic-ha`／`ethiopicha`／`haethiopic`／
+  `ethiopic`／`amharic`／`geez`／`fidel`／
+  `syllableha`／`ha-syllable`／`letterha`／
+  `ha-letter`／`capitalha`／`ha.capital`／`smallha`、
+  約物・数字・ブル名 `wordspace`／
+  `ethiopicwordspace`／`word-space`／
+  `ethiopic-wordspace`／`fullstop`／
+  `ethiopicfullstop`／`sectionmark`／`digitone`／
+  `ethiopicdigitone`／`numberten`／`birr`／`Birr`／
+  `ETB`／`etb`／`ethiopianbirr`／`gemination`／
+  `vowellength`、`uni1200`／`u1200`／`uni1207`／
+  `uni1361`／`uni1362`／`uni1369`／`uni135F`／
+  `uni2D80`／`uniAB01` は全て cmap に入らない
+  死にグリフです（実測）。`wordspace` も `birr` も
+  入らないので、単語間隔は字面 `፡`（U+1361）でしか
+  届きません。入るのは字面だけで、post 名は
+  `uni1200`／`uni1201`／`uni1202`／`uni1203`／
+  `uni1204`／`uni1205`／`uni1206` になります
+  （読み戻し実測）。つまり `uni1200` は字面 `ሀ` の
+  行き先であって宣言して届く名前ではなく、
+  `glyph("uni1200")` と字面 `ሀ` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `ha` は字面
+  `ሀ` の隣に警告なしで共存します（実測）。接尾辞付き
+  字面 `ሀ.alt`／`ሀ.capital`／`ሀ.sc`／`ሀ.smcp` も
+  入らず post 名は `_1200.alt`／`_1200.capital`／
+  `_1200.sc`／`_1200.smcp` です（実測）。同じ字面の
+  二重宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。エチオピア文字
+  ブロックの割り当て済み358件（音節 U+1200〜U+1248 と
+  欠番のある音節範囲 U+135A まで、結合記号・約物・
+  数字 U+135D〜U+137C）、Supplement
+  U+1380〜U+1399 の26件、Extended（U+2D80〜U+2DDE
+  の割り当て済み79件）、Extended-A（U+AB01〜U+AB2E
+  の割り当て済み32件）、Extended-B（U+1E7E0〜
+  U+1E7FE の割り当て済み28件、cmap Format 12 で
+  `uXXXXX` の post 名）も入ります（実測。BMP 内は
+  `uniXXXX` の post 名、未割り当てのコードポイントは
+  含めていません）。送り幅はコードポイントから
+  自動では付きません。結合重音記号（U+135F）／`ሀ`／
+  `ሇ`／`፡`／`።`／`፩` を `metrics` なしで幅800・
+  lsb 150 の輪郭で宣言すると全て送り幅1100です
+  （実測）ので、結合記号の送り幅0等は `metrics` に
+  明示してください。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `ሀ`
+  単独でどちらも0（`ሇ`・`፡`・`፩`・結合記号単独でも
+  0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。範囲
+  ビットは `space` 由来で、エチオピア文字の
+  コードページビットは立ちません。
+- **`metrics` 省略は非対称な `ሆ` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`ሆ` は rsb 280 が lsb 200 の
+  鏡像でないため1200から1120へ落ちます（実測）。
+  `ሆ` の送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `ሀ`／`ሁ`／`ሃ`／`ሄ`／`ህ`／`ሆ` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 280 止まりの `ሁ` でも右縦棒が y = 0 に届く
+  ため可、中央が −420 まで下りる `ህ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端380で
+  吊り下がる `ሂ` では `TH004` です（実測）。
+  `CapHeight` は上端1650が `head.yMax` になる `ሀ`
+  だけ受け付け（`Contour[0].Extremes.Top` の代替
+  可）、上端が1500の他は `TH004`、それでも `OS/2`
+  の `sCapHeight` は0のままです（実測）。`XHeight`
+  は7種全て `TH004`、`Descender` も y = −420
+  （`head.yMin`）の `ህ` を含む7種全てで `TH004`
+  です（実測）。`HorizontalBar.Middle` は `ሁ`／
+  `ህ`／`ሆ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ሀ`／`ሂ` は `TH068`、`ሃ`／`ሄ` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離
+  している `ሄ` でも `TH004` です。
+  `VerticalPair.Leftmost` は7種全てで受け付けられ、
+  7種全てで `Contour[0].Extremes.Left` の代替に
+  なります（実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni1200', 'uni1201', 'uni1202', 'uni1203', 'uni1204', 'uni1205', 'uni1206', 'space']`、
+cmap は Format 4／12 とも U+0020 と U+1200〜U+1206
+の8件、外接矩形は `ሀ` (200, 0, 1000, 1650)、
+`ሁ` (200, 0, 1000, 1500)、`ሂ` (200, 380, 1000,
+1500)、`ሃ` (200, 0, 1000, 1500)、`ሄ` (200, 0,
+1000, 1500)、`ህ` (200, −420, 1000, 1500)、`ሆ`
+(200, 0, 920, 1500)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7音節
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −420, 1000, 1650)（xMin は
+`.notdef`、yMin は `ህ`、xMax は幅1000の音節、yMax
+は `ሀ` 由来）、`hhea` の ascent／descent
+1650／−420、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1650／−420、
+`usWinAscent`／`usWinDescent` 1650／420で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1484バイト）です。
+実シェーパでの音節合成・結合記号の配置・単語間隔の
+扱い・フォールバックと、ラスタライザでの描画
+（縦書き含む）は未検証です。
 
 ## truesharp.toml.example
 

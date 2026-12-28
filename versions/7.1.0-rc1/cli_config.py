@@ -844,6 +844,83 @@ def _str(path, where, value, choices=None) -> str:
                     "rejects the coexistence, "
                     "'relocate' allows it by moving "
                     "the host time aside")
+        # compiler154: authoring/designing/drawing
+        # profile (authoring was mis-suggested as
+        # 'auto'), update/retouch profile,
+        # compose/typeset/layout/shape profile
+        # (layout was mis-suggested as 'auto'),
+        # log/report and color/encoding format
+        # words, substitute mode (gasp included),
+        # swap/inject mode words (splice was
+        # mis-suggested as 'replace'; gasp
+        # included), and displace/bump stab words
+        # drew the bare listing, as on the CLI.
+        # keep/preserve/retain mode words and stab
+        # ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "authoring", "designing", "drawing"):
+            hint = ("; authoring a font is "
+                    "'standalone' (hinting an existing "
+                    "one is 'modify')")
+        elif where == "profile" and norm in (
+                "update-existing", "upgrade-existing",
+                "retouch", "revise"):
+            hint = ("; updating an existing font is "
+                    "'modify' (synthesizing one is "
+                    "'standalone')")
+        elif where == "profile" and norm in (
+                "compose", "typeset", "layout",
+                "shape"):
+            hint = (f"; there is no {norm!r} profile "
+                    "-- 'standalone' synthesizes a new "
+                    "font, 'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given")
+        elif where == "format" and norm in (
+                "log", "report", "table", "tree",
+                "graph"):
+            hint = (f"; {norm!r} is not a diagnostic "
+                    'format -- format = "text" or '
+                    '"json" picks the diagnostic '
+                    "format")
+        elif where == "format" and norm in (
+                "color", "colour", "ansi", "unicode",
+                "utf8", "ascii"):
+            hint = (f"; {norm!r} is not a format -- "
+                    "diagnostics are plain text and "
+                    'format = "text" or "json" picks '
+                    "the diagnostic format")
+        elif norm == "substitute" and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm == "substitute":
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' or "
+                    "'replace')")
+        elif norm in ("swap", "exchange", "inject",
+                      "embed", "splice", "graft",
+                      "layer", "stack") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick a mode "
+                    "-- 'keep-append' keeps existing "
+                    "instructions and appends the new "
+                    "ones, 'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("swap", "exchange", "inject",
+                         "embed", "splice", "graft",
+                         "layer", "stack"):
+            hint = (f"; {norm!r} does not pick a mode "
+                    "-- gasp supports only 'keep' or "
+                    "'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("displace", "evict", "bump",
+                         "nudge", "move-time",
+                         "shift-time",
+                         "allow-host-time",
+                         "coexist-ok"):
+            hint = ("; moving the stab host time "
+                    "aside is 'relocate'")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -963,7 +1040,12 @@ def _int_hint(value) -> str:
             # ric, and binary data sizes, as on the
             # CLI selector-band.
             r"|twip|emu|upem|units-per-em|vb|vi|cqb"
-            r"|rcap|rch|rex|ric|kib|mib|gib|tib)",
+            r"|rcap|rch|rex|ric|kib|mib|gib|tib"
+            # compiler154: larger data sizes, angle
+            # and typographic units, as on the CLI
+            # selector-band.
+            r"|pb|eb|pib|eib|kbit|mbit|gbit|gon"
+            r"|arcmin|arcsec|agate|ligne|en)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -1019,7 +1101,13 @@ def _int_hint(value) -> str:
                 r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
                 r"funits?|units?|fu|vh|vw|vmin|vmax|mm"
                 r"|cm|in|pc|ex|ch|q|cap|ic|lh|rlh|svw"
-                r"|svh|vb|vi)", text,
+                r"|svh|vb|vi"
+                # compiler154: a decimal with a
+                # container/root/data/angle/time
+                # unit, as on the CLI selector-band.
+                r"|cqi|cqw|cqh|cqb|cqmin|cqmax|rcap"
+                r"|rch|rex|ric|kib|mib|gib|tib|svmin"
+                r"|svmax|deg|rad|s|ms)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -2985,6 +3073,182 @@ def _absent_setting_hints():
                   "selection; glyphs are declared in the source",
         "gurmukhi": "there is no gurmukhi setting -- there is no script "
                   "selection; glyphs are declared in the source",
+        # compiler154: the feature-tag/axis/
+        # language/coverage/CSS text-layout
+        # settings above at both levels drew
+        # the bare allowed list, although the
+        # CLI side now names them.
+        "aalt": "there is no aalt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "abvf": "there is no abvf setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "abvs": "there is no abvs setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "afrc": "there is no afrc setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "akhn": "there is no akhn setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "blwf": "there is no blwf setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "blws": "there is no blws setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "case": "there is no case setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "chws": "there is no chws setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "cjct": "there is no cjct setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "cpct": "there is no cpct setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "cpsp": "there is no cpsp setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "dist": "there is no dist setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "drcs": "there is no drcs setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "expt": "there is no expt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "haln": "there is no haln setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "halt": "there is no halt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "hist": "there is no hist setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "hojo": "there is no hojo setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "jalt": "there is no jalt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "jp04": "there is no jp04 setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "jp78": "there is no jp78 setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "jp83": "there is no jp83 setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "jp90": "there is no jp90 setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "ljmo": "there is no ljmo setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "nalt": "there is no nalt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "nlck": "there is no nlck setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "nukt": "there is no nukt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "pref": "there is no pref setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "pres": "there is no pres setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "pstf": "there is no pstf setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "pwid": "there is no pwid setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "qwid": "there is no qwid setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "rand": "there is no rand setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "rphf": "there is no rphf setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "tjmo": "there is no tjmo setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "twid": "there is no twid setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "unic": "there is no unic setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "valt": "there is no valt setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "vatu": "there is no vatu setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "vchw": "there is no vchw setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "vhal": "there is no vhal setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "vjmo": "there is no vjmo setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "vkrn": "there is no vkrn setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "vpal": "there is no vpal setting -- OpenType feature tags are "
+                  "not enabled in the config",
+        "xtra": "there is no xtra setting -- variation axes are not "
+                  "selected in the config",
+        "xopq": "there is no xopq setting -- variation axes are not "
+                  "selected in the config",
+        "yopq": "there is no yopq setting -- variation axes are not "
+                  "selected in the config",
+        "ytlc": "there is no ytlc setting -- variation axes are not "
+                  "selected in the config",
+        "ytuc": "there is no ytuc setting -- variation axes are not "
+                  "selected in the config",
+        "ytas": "there is no ytas setting -- variation axes are not "
+                  "selected in the config",
+        "ytde": "there is no ytde setting -- variation axes are not "
+                  "selected in the config",
+        "ytfi": "there is no ytfi setting -- variation axes are not "
+                  "selected in the config",
+        "en": "there is no en setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "ja": "there is no ja setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "zh": "there is no zh setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "ko": "there is no ko setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "de": "there is no de setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "fr": "there is no fr setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "es": "there is no es setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "it": "there is no it setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "pt": "there is no pt setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "ru": "there is no ru setting -- there is no language "
+                  "selection; glyphs are declared in the source",
+        "hiragana": "there is no hiragana setting -- there is no script "
+                  "selection; glyphs are declared in the source",
+        "katakana": "there is no katakana setting -- there is no script "
+                  "selection; glyphs are declared in the source",
+        "kanji": "there is no kanji setting -- there is no script "
+                  "selection; glyphs are declared in the source",
+        "cjk": "there is no cjk setting -- there is no script "
+                  "selection; glyphs are declared in the source",
+        "digits": "there is no digits setting -- there is no coverage "
+                  "selection; glyphs are declared in the source",
+        "letters": "there is no letters setting -- there is no coverage "
+                  "selection; glyphs are declared in the source",
+        "punctuation": "there is no punctuation setting -- there is no "
+                  "coverage selection; glyphs are declared in "
+                  "the source",
+        "direction": "there is no direction setting -- CSS text-layout "
+                  "properties are not set in the config; this "
+                  "compiler does not lay out text",
+        "writing_mode": "there is no writing-mode setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
+        "hyphens": "there is no hyphens setting -- CSS text-layout "
+                  "properties are not set in the config; this "
+                  "compiler does not lay out text",
+        "tab_size": "there is no tab-size setting -- CSS text-layout "
+                  "properties are not set in the config; this "
+                  "compiler does not lay out text",
+        "text_align": "there is no text-align setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
+        "vertical_align": "there is no vertical-align setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
+        "overflow_wrap": "there is no overflow-wrap setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
+        "word_break": "there is no word-break setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
+        "line_break": "there is no line-break setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
+        "ruby_position": "there is no ruby-position setting -- CSS "
+                  "text-layout properties are not set in the "
+                  "config; this compiler does not lay out text",
     }
     return _ABSENT_SETTING_HINTS
 

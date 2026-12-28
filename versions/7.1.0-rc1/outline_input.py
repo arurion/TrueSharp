@@ -405,7 +405,25 @@ def _vertex_detail(p: dict) -> str | None:
                       "devanagari", "thai", "hangul", "kana", "han",
                       "latin", "armenian", "georgian", "ethiopic",
                       "cherokee", "bengali", "tamil", "telugu",
-                      "kannada", "malayalam", "gujarati", "gurmukhi"}:
+                      "kannada", "malayalam", "gujarati", "gurmukhi",
+                      # compiler154.
+                      "aalt", "abvf", "abvs", "afrc", "akhn", "blwf",
+                      "blws", "case", "chws", "cjct", "cpct", "cpsp",
+                      "dist", "drcs", "expt", "haln", "halt", "hist",
+                      "hojo", "jalt", "jp04", "jp78", "jp83", "jp90",
+                      "ljmo", "nalt", "nlck", "nukt", "pref", "pres",
+                      "pstf", "pwid", "qwid", "rand", "rphf", "tjmo",
+                      "twid", "unic", "valt", "vatu", "vchw", "vhal",
+                      "vjmo", "vkrn", "vpal", "XTRA", "XOPQ", "YOPQ",
+                      "YTLC", "YTUC", "YTAS", "YTDE", "YTFI", "xtra",
+                      "xopq", "yopq", "ytlc", "ytuc", "ytas", "ytde",
+                      "ytfi", "en", "ja", "zh", "ko", "de", "fr", "es",
+                      "it", "pt", "ru", "hiragana", "katakana",
+                      "kanji", "cjk", "digits", "letters",
+                      "punctuation", "direction", "writingMode",
+                      "hyphens", "tabSize", "textAlign",
+                      "verticalAlign", "overflowWrap", "wordBreak",
+                      "lineBreak", "rubyPosition"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -481,7 +499,27 @@ def _vertex_detail(p: dict) -> str | None:
                             "kana", "han", "latin", "armenian",
                             "georgian", "ethiopic", "cherokee",
                             "bengali", "tamil", "telugu", "kannada",
-                            "malayalam", "gujarati", "gurmukhi")
+                            "malayalam", "gujarati", "gurmukhi",
+                            "aalt", "abvf", "abvs", "afrc", "akhn",
+                            "blwf", "blws", "case", "chws", "cjct",
+                            "cpct", "cpsp", "dist", "drcs", "expt",
+                            "haln", "halt", "hist", "hojo", "jalt",
+                            "jp04", "jp78", "jp83", "jp90", "ljmo",
+                            "nalt", "nlck", "nukt", "pref", "pres",
+                            "pstf", "pwid", "qwid", "rand", "rphf",
+                            "tjmo", "twid", "unic", "valt", "vatu",
+                            "vchw", "vhal", "vjmo", "vkrn", "vpal",
+                            "XTRA", "XOPQ", "YOPQ", "YTLC", "YTUC",
+                            "YTAS", "YTDE", "YTFI", "xtra", "xopq",
+                            "yopq", "ytlc", "ytuc", "ytas", "ytde",
+                            "ytfi", "en", "ja", "zh", "ko", "de", "fr",
+                            "es", "it", "pt", "ru", "hiragana",
+                            "katakana", "kanji", "cjk", "digits",
+                            "letters", "punctuation", "direction",
+                            "writingMode", "hyphens", "tabSize",
+                            "textAlign", "verticalAlign",
+                            "overflowWrap", "wordBreak", "lineBreak",
+                            "rubyPosition")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -696,7 +734,13 @@ def _vertex_detail(p: dict) -> str | None:
                               "wght", "wdth", "opsz",
                               "greek", "cyrillic",
                               "arabic", "layout", "css",
-                              "variation", "variable"):
+                              "variation", "variable",
+                              # compiler154.
+                              "aalt", "halt", "jp78",
+                              "xtra", "ytuc", "hiragana",
+                              "kanji", "cjk", "digits",
+                              "punctuation", "direction",
+                              "hyphens"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -773,7 +817,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # rex/ric, and binary data sizes, as
                 # on the CLI selector-band.
                 r"|emu|upem|units-per-em|vb|vi|cqb"
-                r"|rcap|rch|rex|ric|kib|mib|gib|tib)",
+                r"|rcap|rch|rex|ric|kib|mib|gib|tib"
+                # compiler154: larger data sizes,
+                # angle and typographic units, as
+                # on the CLI selector-band.
+                r"|pb|eb|pib|eib|kbit|mbit|gbit|gon"
+                r"|arcmin|arcsec|agate|ligne|en)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -866,7 +915,14 @@ def _vertex_detail(p: dict) -> str | None:
                     r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
                     r"funits?|units?|fu|vh|vw|vmin|vmax"
                     r"|mm|cm|in|pc|ex|ch|q|cap|ic|lh"
-                    r"|rlh|svw|svh|vb|vi)", text,
+                    r"|rlh|svw|svh|vb|vi"
+                    # compiler154: a decimal with a
+                    # container/root/data/angle/time
+                    # unit, as on the CLI.
+                    r"|cqi|cqw|cqh|cqb|cqmin|cqmax"
+                    r"|rcap|rch|rex|ric|kib|mib|gib"
+                    r"|tib|svmin|svmax|deg|rad|s|ms)",
+                    text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
                 # 20.5vh and kin, compiler153).
@@ -994,7 +1050,12 @@ def _vertex_detail(p: dict) -> str | None:
                     "liga", "smcp", "onum", "wght",
                     "wdth", "opsz", "greek",
                     "cyrillic", "arabic", "layout",
-                    "css", "variation", "variable"):
+                    "css", "variation", "variable",
+                    # compiler154.
+                    "aalt", "halt", "jp78", "xtra",
+                    "ytuc", "hiragana", "kanji", "cjk",
+                    "digits", "punctuation",
+                    "direction", "hyphens"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -1076,10 +1137,19 @@ def _fast_contour(contour):
     # changes nothing; whenever an access fails, the
     # old path runs.  Dropping the guards removes the
     # small tax the test put on canonical contours.
+    # The first vertex is bound once and reused for
+    # the permuted-order dispatch below, which used
+    # to re-index contour[0] three more times
+    # (compiler154).  On the failure path it is
+    # re-indexed there, so the dispatch still sees
+    # the same object (and raises the same way on a
+    # malformed first vertex) as before.
     try:
-        skip_canonical = contour[0][0][0] != "x" \
-            or contour[0][1][0] == "onCurve"
+        first = contour[0]
+        skip_canonical = first[0][0] != "x" \
+            or first[1][0] == "onCurve"
     except (TypeError, KeyError, IndexError):
+        first = contour[0] if contour else None
         skip_canonical = False
     if not skip_canonical:
         try:
@@ -1096,13 +1166,30 @@ def _fast_contour(contour):
             fast = None
         if fast is not None and len(fast) == len(contour):
             return fast
-    if not contour or type(contour[0]) is not _Obj \
-            or len(contour[0]) != 3:
+    if not contour or type(first) is not _Obj \
+            or len(first) != 3:
         return None
-    order = tuple(k for k, _v in contour[0])
-    if sorted(order) != ["onCurve", "x", "y"] \
-            or order == ("x", "y", "onCurve"):
-        return None
+    order = tuple(k for k, _v in first)
+    # Membership in the five permuted orders replaces
+    # sorting the order and comparing lists
+    # (compiler154).  A non-permuted order of strings
+    # (canonical, a duplicate, another field) returns
+    # None exactly as the sorted test did; a
+    # non-string key keeps the sorted test itself,
+    # so even its TypeError on an unorderable key is
+    # unchanged (JSON keys are always strings).
+    if order not in (("y", "x", "onCurve"),
+                     ("x", "onCurve", "y"),
+                     ("y", "onCurve", "x"),
+                     ("onCurve", "x", "y"),
+                     ("onCurve", "y", "x")):
+        if type(order[0]) is str \
+                and type(order[1]) is str \
+                and type(order[2]) is str:
+            return None
+        if sorted(order) != ["onCurve", "x", "y"] \
+                or order == ("x", "y", "onCurve"):
+            return None
     # Each of the five non-canonical orders converts in
     # its own comprehension with the values bound
     # directly (compiler150), where the generic form
@@ -1661,7 +1748,24 @@ def load_outline_json(path) -> dict:
                      "devanagari", "thai", "hangul", "kana", "han",
                      "latin", "armenian", "georgian", "ethiopic",
                      "cherokee", "bengali", "tamil", "telugu",
-                     "kannada", "malayalam", "gujarati", "gurmukhi"}
+                     "kannada", "malayalam", "gujarati", "gurmukhi",
+                     # compiler154.
+                     "aalt", "abvf", "abvs", "afrc", "akhn", "blwf",
+                     "blws", "case", "chws", "cjct", "cpct", "cpsp",
+                     "dist", "drcs", "expt", "haln", "halt", "hist",
+                     "hojo", "jalt", "jp04", "jp78", "jp83", "jp90",
+                     "ljmo", "nalt", "nlck", "nukt", "pref", "pres",
+                     "pstf", "pwid", "qwid", "rand", "rphf", "tjmo",
+                     "twid", "unic", "valt", "vatu", "vchw", "vhal",
+                     "vjmo", "vkrn", "vpal", "XTRA", "XOPQ", "YOPQ",
+                     "YTLC", "YTUC", "YTAS", "YTDE", "YTFI", "xtra",
+                     "xopq", "yopq", "ytlc", "ytuc", "ytas", "ytde",
+                     "ytfi", "en", "ja", "zh", "ko", "de", "fr", "es",
+                     "it", "pt", "ru", "hiragana", "katakana", "kanji",
+                     "cjk", "digits", "letters", "punctuation",
+                     "direction", "writingMode", "hyphens", "tabSize",
+                     "textAlign", "verticalAlign", "overflowWrap",
+                     "wordBreak", "lineBreak", "rubyPosition"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2015,7 +2119,28 @@ def load_outline_json(path) -> dict:
                             "kana", "han", "latin", "armenian",
                             "georgian", "ethiopic", "cherokee",
                             "bengali", "tamil", "telugu", "kannada",
-                            "malayalam", "gujarati", "gurmukhi"}
+                            "malayalam", "gujarati", "gurmukhi",
+                            # compiler154.
+                            "aalt", "abvf", "abvs", "afrc", "akhn",
+                            "blwf", "blws", "case", "chws", "cjct",
+                            "cpct", "cpsp", "dist", "drcs", "expt",
+                            "haln", "halt", "hist", "hojo", "jalt",
+                            "jp04", "jp78", "jp83", "jp90", "ljmo",
+                            "nalt", "nlck", "nukt", "pref", "pres",
+                            "pstf", "pwid", "qwid", "rand", "rphf",
+                            "tjmo", "twid", "unic", "valt", "vatu",
+                            "vchw", "vhal", "vjmo", "vkrn", "vpal",
+                            "XTRA", "XOPQ", "YOPQ", "YTLC", "YTUC",
+                            "YTAS", "YTDE", "YTFI", "xtra", "xopq",
+                            "yopq", "ytlc", "ytuc", "ytas", "ytde",
+                            "ytfi", "en", "ja", "zh", "ko", "de", "fr",
+                            "es", "it", "pt", "ru", "hiragana",
+                            "katakana", "kanji", "cjk", "digits",
+                            "letters", "punctuation", "direction",
+                            "writingMode", "hyphens", "tabSize",
+                            "textAlign", "verticalAlign",
+                            "overflowWrap", "wordBreak", "lineBreak",
+                            "rubyPosition"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -2374,7 +2499,13 @@ def load_outline_json(path) -> dict:
                             "wght", "wdth", "opsz",
                             "greek", "cyrillic",
                             "arabic", "layout", "css",
-                            "variation", "variable"):
+                            "variation", "variable",
+                            # compiler154, as above.
+                            "aalt", "halt", "jp78",
+                            "xtra", "ytuc", "hiragana",
+                            "kanji", "cjk", "digits",
+                            "punctuation", "direction",
+                            "hyphens"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the
