@@ -1,0 +1,236 @@
+// Runic letters: ᚠ / ᚢ / ᚦ / ᚨ / ᚱ / ᚲ / ᚷ
+// (literal fehu / uruz / thurisaz / ansuz / raido /
+// kauna / gebo glyph names) plus space.
+//   python3 truesharp.py examples/runic-letters.tsharp \
+//     --outline-json examples/outline-runic.json \
+//     -o runic-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// runic forms.  ᚠ is a countered body on two legs
+// reaching y = 1650, ᚢ a narrow counter with a right stem
+// to the baseline (its left part stops at y = 280) and top
+// y = 1500, ᚦ a hanging body whose bottom is y = 380,
+// ᚨ a top bar, right stem and bottom bar, ᚱ teeth on a
+// base bar (y = 0..700) with a separate top bar
+// (y = 1280..1500), ᚲ three stems with the middle stem
+// descending to y = -420 while the side stems end at
+// y = 0, and ᚷ a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (ᚷ is deliberately
+// asymmetric: lsb/rsb 200/280 over a 720-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512.
+// Bind-rune composition is not made here.  The seven
+// letters bind only their own codepoints (U+16A0, U+16A2,
+// U+16A6, U+16A8, U+16B1, U+16B2, U+16B7); the output has
+// no GSUB, GPOS or GDEF table (measured), so nothing in
+// this font joins runes into a bind rune, substitutes the
+// runic single punctuation ᛫ (U+16EB) for space, or
+// converts between long-branch and short-twig variants --
+// shaping belongs to the text engine, which was not
+// verified.  The other forms bind separately instead:
+// ᚠ, the V letter ᚡ (U+16A1), single punctuation ᛫,
+// multiple punctuation ᛬ (U+16EC) and the arlaug symbol
+// ᛮ (U+16EE) declared together bind U+16A0, U+16A1,
+// U+16EB, U+16EC and U+16EE respectively (measured).
+// Writing a sequence as a glyph name binds nothing either:
+// ᚠᚢ, ᚠᚢᚦ, ᚨᚱ, ᚠ with single punctuation
+// (U+16A0 U+16EB) and ᚠ with ZWJ and ᚢ
+// (U+16A0 U+200D U+16A2) read back as dead post names
+// _16A0_16A2, _16A0_16A2_16A6, _16A8_16B1, _16A0_16EB and
+// _16A0_200D_16A2 (measured).  The parts bind separately
+// instead: ᚠᚢᚦ declared next to ᚠ, ᚢ and ᚦ, ᚨᚱ next
+// to ᚨ and ᚱ, ᚠ᛫ next to ᚠ and ᛫, and the ZWJ
+// sequence next to ᚠ and ᚢ all coexist dead while the
+// parts bind their own codepoints (measured).
+// The names are the trap, in two directions.  The rune
+// names fehu / feoh / uruz / thurisaz / thurs / ansuz /
+// raido / rad / reid / kauna / cen / kaun / gebo / gyfu /
+// wunjo / wynn / hagalaz / haegl / naudiz / isaz / jeran /
+// iwaz / eoh / pertho / peorth / algiz / sowilo / sigel /
+// tiwaz / tir / tyr / berkanan / beorc / ehwaz / mannaz /
+// laukaz / lagu / ingwaz / dagaz / daeg / othalan /
+// ethel / cweorth / calc / stan / arlaug / tvimadur /
+// belgthor, the script names Fehu / FEHU / Uruz /
+// fehu-runic / runic-fehu / runicfehu / fehurunic /
+// runic / runes / rune / futhark / elderfuthark /
+// youngerfuthark / letterfehu / fehu-letter /
+// capitalfehu / fehu.capital / smallfehu / longbranch /
+// shorttwig / long-branch-oss / short-twig-oss /
+// dotted-n / bindrune / bind-rune, the punctuation names
+// singlepunctuation / multiplepunctuation /
+// crosspunctuation / runicsinglepunctuation /
+// runicmultiplepunctuation / runiccrosspunctuation /
+// runicpunctuation / worddivider / word-divider, and
+// uni16A0 / u16A0 / uni16A2 / uni16EB / uni16EC /
+// uni16EE / uni16F1 / uni00FE all compile warning-free as
+// dead glyphs with an empty cmap (measured).  But thorn /
+// eth / ae / oe do bind -- to the Latin letters þ
+// (U+00FE), ð (U+00F0), æ (U+00E6) and œ (U+0153), not
+// to ᚦ or any runic codepoint (measured); thorn declared
+// next to the literal ᚦ coexists with it and the cmap
+// holds U+00FE and U+16A6 side by side (measured).  The
+// single transliteration letters f / u / a / r / k / g /
+// v / w / y / q / x likewise bind their ASCII codepoints
+// (measured), not the runes.  Only the literal runes bind
+// the runic codepoints, reading back with post names
+// uni16A0 / uni16A2 / uni16A6 / uni16A8 / uni16B1 /
+// uni16B2 / uni16B7 (measured) -- so uni16A0 is what the
+// literal ᚠ becomes, not a name you can declare to get
+// there; declaring glyph("uni16A0") next to the literal ᚠ
+// stops with TH050 (duplicate declaration), because both
+// want the post name uni16A0 (measured), while the dead
+// name fehu coexists next to ᚠ warning-free (measured).
+// Suffixed literals ᚠ.alt / ᚠ.capital / ᚠ.sc / ᚠ.smcp
+// also bind nothing, reading back as _16A0.alt /
+// _16A0.capital / _16A0.sc / _16A0.smcp (measured).
+// Declaring the same literal twice is TH050 (measured).
+// The rest of the block binds literally too: all 89
+// assigned codepoints U+16A0..U+16F8 (letters, the three
+// punctuation marks U+16EB..U+16ED and the arlaug /
+// tvimadur / belgthor symbols U+16EE..U+16F0 included)
+// bind with uniXXXX post names (measured).  No advance is
+// attached automatically from the codepoint: ᚠ, ᚡ, ᛫,
+// ᛬ and ᛮ declared without metrics() over an 800-wide
+// outline with lsb 150 all get advance 1100 (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and
+// ulCodePageRange is 0/0.  Split measurements: ᚠ alone
+// gives 0 for both (ᚡ, ᛫ and ᛮ alone likewise 0/0),
+// space alone gives range bit 0x1 and codepage 0, Latin
+// A alone gives 0x1 and codepage 0x20000001, and thorn
+// alone gives range bit 0x2 and codepage 0x1 (measured).
+// The range bit comes from space; no runic codepage bit
+// is set.
+// Omitting metrics() shifts only the asymmetric ᚷ:
+// with all metrics omitted the font still builds
+// warning-free and the other advances are reproduced,
+// but ᚷ drops from 1200 to 1120 because its rsb 280 is
+// not the mirror of its lsb 200 (measured).  Advance
+// 4096 for ᚷ builds with warning TH202, and 700 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on ᚠ / ᚢ / ᚨ / ᚱ / ᚲ / ᚷ (and
+// can replace their Contour[0].Extremes.Bottom; ᚢ
+// qualifies although its left part stops at y = 280
+// because the right stem reaches y = 0, and ᚲ although
+// its middle stem descends to -420 because the side
+// stems end at y = 0), but is TH004 on the hanging ᚦ
+// (bottom 380) (measured).  CapHeight is accepted only
+// on ᚠ, whose top 1650 is head.yMax (and can replace
+// its Contour[0].Extremes.Top); the others at top 1500
+// are TH004, and OS/2 sCapHeight stays 0 either way
+// (measured).  XHeight is TH004 on all seven, and
+// Descender is TH004 on all seven too, including ᚲ at
+// y = -420 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ᚢ / ᚲ / ᚷ (and
+// can replace their Contour[0].Extremes.Bottom); ᚠ / ᚦ
+// are TH068 and ᚨ / ᚱ are TH004 (measured), ᚱ included
+// although its teeth sit on a base bar under a separate
+// top bar.  VerticalPair.Leftmost is accepted on all
+// seven and can replace Contour[0].Extremes.Left on all
+// seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are
+// treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni16A0', 'uni16A2', 'uni16A6', 'uni16A8',
+// 'uni16B1', 'uni16B2', 'uni16B7', 'space'], cmap
+// Format 4 and 12 both bind U+0020 and the seven runic
+// codepoints (8 entries), bboxes ᚠ (200, 0, 1000, 1650),
+// ᚢ (200, 0, 1000, 1500), ᚦ (200, 380, 1000, 1500),
+// ᚨ (200, 0, 1000, 1500), ᚱ (200, 0, 1000, 1500),
+// ᚲ (200, -420, 1000, 1500), ᚷ (200, 0, 920, 1500),
+// instruction lengths 26 / 26 / 14 / 14 / 26 / 14 / 14
+// bytes in glyph order, hmtx (1200, 200) for all seven
+// letters and space (512, 0), head bbox
+// (100, -420, 1000, 1650) -- xMin from .notdef, yMin
+// from ᚲ, xMax from the 1000-wide letters, yMax from
+// ᚠ -- hhea ascent/descent 1650/-420 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1650/-420, usWinAscent/usWinDescent 1650/420, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1592 bytes).
+// Shaping in a real text engine (bind-rune joining,
+// punctuation handling, variant selection, fallback) and
+// rendering in a rasterizer (including vertical writing)
+// were not verified.
+metrics("ᚠ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚢ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚦ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚨ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚱ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚲ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚷ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 280.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ᚠ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ᚢ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ᚦ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ᚨ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ᚱ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ᚲ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ᚷ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

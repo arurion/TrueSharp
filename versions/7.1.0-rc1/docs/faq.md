@@ -1735,6 +1735,118 @@ U+2191、`arrowdown` U+2193。輪郭は
   配置・単語間隔の扱い・フォールバックと、
   ラスタライザでの描画（縦書き含む）は未検証です。
 
+### ルーン文字（`ᚠ`／`ᚦ`／`᛫`）で詰まる
+
+実例は [`../examples/runic-letters.tsharp`](../examples/runic-letters.tsharp)
+（字面の `ᚠ`／`ᚢ`／`ᚦ`／`ᚨ`／`ᚱ`／`ᚲ`／`ᚷ`。輪郭は
+[`../examples/outline-runic.json`](../examples/outline-runic.json)）で、
+次を実測しています。
+
+- **結合ルーンの合成は行われません。** 7文字は
+  `ᚠ` U+16A0 から `ᚷ` U+16B7 まで各自のコード
+  ポイントへ入るだけで、出力に GSUB／GPOS／GDEF
+  テーブルはないため結合ルーンへの接続、単一約物
+  `᛫`（U+16EB）の代用、長枝・短枝の異体字間変換は
+  このフォントでは行われません。他の形は別々に入り、
+  `ᚠ`／`ᚡ`／`᛫`／`᛬`／`ᛮ` を並べて宣言すると
+  U+16A0／U+16A1／U+16EB／U+16EC／U+16EE へ
+  それぞれ入ります。文字列をグリフ名に書いても
+  入らず、`ᚠᚢ`／`ᚠᚢᚦ`／`ᚨᚱ`／単一約物付き `ᚠ᛫`
+  （U+16A0 U+16EB）／ZWJ 付き文字列
+  （U+16A0 U+200D U+16A2）は post 名 `_16A0_16A2`／
+  `_16A0_16A2_16A6`／`_16A8_16B1`／`_16A0_16EB`／
+  `_16A0_200D_16A2` の死にグリフです。部品は別々に
+  入ります。`ᚠᚢᚦ` を `ᚠ` と `ᚢ` と `ᚦ`、`ᚨᚱ` を
+  `ᚨ` と `ᚱ`、`ᚠ᛫` を `ᚠ` と `᛫`、ZWJ 文字列を
+  `ᚠ` と `ᚢ` の隣に宣言すると文字列名は死んだまま
+  共存し、部品がそれぞれのコードポイントへ入ります。
+- **名前の罠は両方向です。** ルーン名 `fehu`／
+  `feoh`／`uruz`／`thurisaz`／`thurs`／`ansuz`／
+  `raido`／`rad`／`reid`／`kauna`／`cen`／`kaun`／
+  `gebo`／`gyfu`／`wunjo`／`wynn`／`hagalaz`／
+  `haegl`／`naudiz`／`isaz`／`jeran`／`iwaz`／
+  `eoh`／`pertho`／`peorth`／`algiz`／`sowilo`／
+  `sigel`／`tiwaz`／`tir`／`tyr`／`berkanan`／
+  `beorc`／`ehwaz`／`mannaz`／`laukaz`／`lagu`／
+  `ingwaz`／`dagaz`／`daeg`／`othalan`／`ethel`／
+  `cweorth`／`calc`／`stan`／`arlaug`／`tvimadur`／
+  `belgthor`、書体名 `Fehu`／`FEHU`／`Uruz`／
+  `fehu-runic`／`runic-fehu`／`runicfehu`／
+  `fehurunic`／`runic`／`runes`／`rune`／`futhark`／
+  `elderfuthark`／`youngerfuthark`／`letterfehu`／
+  `fehu-letter`／`capitalfehu`／`fehu.capital`／
+  `smallfehu`／`longbranch`／`shorttwig`／
+  `long-branch-oss`／`short-twig-oss`／`dotted-n`／
+  `bindrune`／`bind-rune`、約物名
+  `singlepunctuation`／`multiplepunctuation`／
+  `crosspunctuation`／`runicsinglepunctuation`／
+  `runicmultiplepunctuation`／
+  `runiccrosspunctuation`／`runicpunctuation`／
+  `worddivider`／`word-divider`、`uni16A0`／`u16A0`／
+  `uni16A2`／`uni16EB`／`uni16EC`／`uni16EE`／
+  `uni16F1`／`uni00FE` は警告なしで生成されても
+  cmap に入りません。一方 `thorn`／`eth`／`ae`／
+  `oe` は入りますが行き先はラテン文字 þ（U+00FE）／
+  ð（U+00F0）／æ（U+00E6）／œ（U+0153）で、ルーン
+  ではありません。`thorn` と字面 `ᚦ` は共存し
+  cmap に U+00FE と U+16A6 が並びます。転写の単独
+  文字 `f`／`u`／`a`／`r`／`k`／`g`／`v`／`w`／
+  `y`／`q`／`x` も ASCII へ入ります。バインドされる
+  ルーンは字面だけです（cmap は Format 4／12 とも）。
+  post 名は `uni16A0` 等になりますが、
+  `glyph("uni16A0")` と字面 `ᚠ` の両宣言は post 名
+  衝突で `TH050` です。死に名前 `fehu` は字面 `ᚠ` の
+  隣で共存し、接尾辞付き字面 `ᚠ.alt`／
+  `ᚠ.capital`／`ᚠ.sc`／`ᚠ.smcp` は入らず post 名
+  `_16A0.alt`／`_16A0.capital`／`_16A0.sc`／
+  `_16A0.smcp` です。同じ字面の二重宣言は `TH050`
+  です。
+- ブロックの残りも字面で入ります。ルーン文字
+  ブロックの割り当て済み89件（U+16A0〜U+16F8、
+  約物・記号を含む）は入ります。送り幅は自動では
+  付きません。`ᚠ`／`ᚡ`／`᛫`／`᛬`／`ᛮ` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100になります。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、`ᚠ` 単独でどちらも0
+  （`ᚡ`・`᛫`・`ᛮ` 単独でも0／0）、`space` 単独で
+  範囲ビット 0x1 とコードページ0、ラテン `A` 単独で
+  0x1 とコードページ 0x20000001、`thorn` 単独で
+  範囲ビット 0x2 とコードページ 0x1 です。範囲
+  ビットは `space` 由来で、ルーン文字のコード
+  ページビットは立ちません。
+- **`metrics` 省略は非対称な `ᚷ` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されます
+  が、`ᚷ`（lsb／rsb 200／280）は1200から1120へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ᚦ` で止まります。** `Baseline` は
+  `ᚠ`／`ᚢ`／`ᚨ`／`ᚱ`／`ᚲ`／`ᚷ` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 280 止まりの `ᚢ` でも右縦棒が y = 0 に
+  届くため可、中央が −420 まで下りる `ᚲ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端380で
+  吊り下がる `ᚦ` では `TH004` です。`CapHeight` は
+  上端1650が `head.yMax` になる `ᚠ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1500
+  の他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −420 の `ᚲ` でも）。`HorizontalBar.Middle` は
+  `ᚢ`／`ᚲ`／`ᚷ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ᚠ`／`ᚦ` は `TH068`、`ᚨ`／`ᚱ` は `TH004` です
+  （歯が基部バーの上にあり上バーが分離している
+  `ᚱ` でも）。`VerticalPair.Leftmost` は7種全てで
+  受け付けられ、`Contour[0].Extremes.Left` の代替
+  にもなります。扱いを揃えるなら全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して
+  ください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの結合ルーン合成・約物の
+  扱い・異体字選択・フォールバックと、
+  ラスタライザでの描画（縦書き含む）は未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

@@ -2023,6 +2023,52 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Lydian / Old Italic letter selectors
+        # (compiler155 real-use: hinting Noto Sans Lydian
+        # a/b/g/d, Modify Noto Sans Old Italic a/be).
+        # All fell through to the raw_pt generic hint.
+        # Generic names (A/B/G/D, Italic, BE/KE/.../YE,
+        # Numeral) are gated on a glyph of that script on
+        # the same line, like Carian/Cypriot above; EN is
+        # a letter name in both scripts, so the glyph
+        # range decides.
+        m = re.search(r"\b(Lydian|SS|TT|AN|EN|LY|NN"
+                      r"|Triangular|A|B|G|D|E|V|I|K|L|M|N|O|R|T|U|Q|S|C)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Lydian"
+                or any("\U00010920" <= c <= "\U0001093f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("リュディア文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(OldItalic|Italic|BE|KE|DE|VE"
+                      r"|ZE|HE|THE|KA|EL|EM|EN|ESH|PE|SHE"
+                      r"|KU|ER|ES|TE|EKS|PHE|KHE|EF|ERS"
+                      r"|CHE|II|UU|ESS|YE|Numeral|A|E|I|O|U)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "OldItalic"
+                or any("\U00010300" <= c <= "\U0001032f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("古イタリック文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2136,7 +2182,8 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|private|cipher|message"
                           r"|state|random|deck|card|draw"
                           r"|shuffle|next|rng"
-                          r"|pivot|stack|sorted|swap|top)"
+                          r"|pivot|stack|sorted|swap|top"
+                          r"|heap|sift|extract)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2352,6 +2399,27 @@ def contextual_hint(code: str, line_text: str = "",
                             "持ち、交換は一時変数経由、並べ替え"
                             "済みかは走査ループで確かめて"
                             "ください。")
+                # Heapsort fields from a max-heap scan
+                # (compiler155): a.heap/.extract were bare
+                # TH059 and a.sift was did-you-meaned to
+                # the Shift selector method (.root/.child/
+                # .parent/.max/.min already explain
+                # themselves).  The heap is the tape
+                # itself; root/children are index
+                # arithmetic, sift-down is a while loop.
+                if meth in ("heap", "sift", "extract"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（ヒープ・レコード型は"
+                            "無く、要素はスカラだけです）。"
+                            "ヒープは tape の要素そのもので、"
+                            f"根は {name}[0]、添字 i の子は "
+                            f"{name}[2 * i + 1] / "
+                            f"{name}[2 * i + 2]、親は "
+                            f"{name}[(i - 1) / 2] です。"
+                            "sift-down は大きい方の子と"
+                            "比較して一時変数で交換する "
+                            "while ループ、最大値の取り出しは"
+                            f" {name}[0] と末尾の交換です。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -3055,6 +3123,26 @@ def contextual_hint(code: str, line_text: str = "",
                     "として st[sp] = lo; st[sp + 1] = hi; "
                     "sp += 2; と積み、sp -= 2; で降ろして "
                     "while (sp > 0) で回します。再帰は"
+                    "ありません）。")
+        # Heapsort declarations from a max-heap scan
+        # (compiler155): heapsort h; / sift s; /
+        # heapify h; / maxheap h; / priorityqueue q;
+        # were bare generic TH001 (heap h; already
+        # explains tape from the Huffman scan).
+        m = re.search(r"(?:^|[{;]\s*)(heapsort|heap_sort"
+                      r"|sift|siftdown|heapify|maxheap"
+                      r"|minheap|priorityqueue)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "ヒープ・ソート型自体が無く、対象列は "
+                    "tape の要素そのものです（例: "
+                    "tape<int, 10> a; として根は a[0]、"
+                    "添字 i の子は a[2 * i + 1] / "
+                    "a[2 * i + 2]、親は a[(i - 1) / 2]。"
+                    "構築は後ろの親から、取り出しは根と"
+                    "末尾を交換して、どちらも sift-down の "
+                    "while ループで沈めます。再帰は"
                     "ありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
@@ -4127,6 +4215,36 @@ def contextual_hint(code: str, line_text: str = "",
                     "交換する while ループで書いてください"
                     "（例: i = 0; j = a.length - 1; "
                     "while (i < j) { ... i += 1; j -= 1; }）。")
+        # Heapsort builtins assumed while writing a
+        # max-heap sift-down loop (compiler155):
+        # heapsort/heapify/sift/extract_max/make_heap/
+        # push_heap/pop_heap/sort_heap were bare TH057
+        # (priority_queue/heappush/heappop already
+        # explain themselves).
+        if word in ("heapsort", "heapify", "make_heap",
+                    "sort_heap"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "ヒープ構築・並べ替えは while ループで"
+                    "書いてください（対象列は tape の要素、"
+                    "根は a[0]、添字 i の子は "
+                    "a[2 * i + 1] / a[2 * i + 2]。後ろの"
+                    "親から順に sift-down し、根と末尾を"
+                    "交換して範囲を縮めます）。")
+        if word in ("sift", "sift_down", "siftdown"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "sift-down は while ループで書いて"
+                    "ください（大きい方の子と比べて、"
+                    "小さければ一時変数で交換して子へ"
+                    "降り、そうでなければ止めます。"
+                    "再帰はありません）。")
+        if word in ("extract_max", "extractmax",
+                    "push_heap", "pop_heap"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "最大値の取り出し・追加は tape の要素と"
+                    "添字変数で書いてください（取り出しは "
+                    "a[0] と末尾の交換の後 sift-down、"
+                    "追加は末尾へ置いて親 a[(i - 1) / 2] "
+                    "と比べながら浮かせます）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -4254,6 +4372,17 @@ def contextual_hint(code: str, line_text: str = "",
                     "持ちます（例: tape<int, 10> a; "
                     "tape<int, 20> st; var sp: int = 0;）。"
                     "再帰はありません。")
+        if w in ("heapsort", "heap_sort", "sift",
+                 "siftdown", "heapify", "maxheap",
+                 "minheap", "priorityqueue"):
+            return (f"`{w}` 型はありません。対象列は tape "
+                    "の要素そのもの、根・子・親は添字計算"
+                    "（a[0] / a[2 * i + 1] / "
+                    "a[2 * i + 2] / a[(i - 1) / 2]）、"
+                    "現在の節点と範囲の末尾は int 変数で"
+                    "持ちます（例: tape<int, 10> a; "
+                    "var root: int = 0;）。再帰は"
+                    "ありません。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -5079,7 +5208,54 @@ def contextual_hint(code: str, line_text: str = "",
                      "cypriot-pa": ("\U0001081e", "u1081E"),
                      "cypriot-ta": ("\U0001082d", "u1082D"),
                      "syllable-pa": ("\U0001081e",
-                                     "u1081E")}
+                                     "u1081E"),
+                     # Lydian / Old Italic letter
+                     # guesses (compiler155).  u10920
+                     # etc. resolve as post names in
+                     # Noto Sans Lydian, u10300 etc. in
+                     # Noto Sans Old Italic.  Bare
+                     # "italic-a" is left out (italic is
+                     # also a style name).
+                     "lydian-a": ("\U00010920", "u10920"),
+                     "lydian-b": ("\U00010921", "u10921"),
+                     "lydian-g": ("\U00010922", "u10922"),
+                     "lydian-d": ("\U00010923", "u10923"),
+                     "lydian-ss": ("\U0001092e",
+                                   "u1092E"),
+                     "lydian-tt": ("\U00010934",
+                                   "u10934"),
+                     "lydian-an": ("\U00010935",
+                                   "u10935"),
+                     "lydian-en": ("\U00010936",
+                                   "u10936"),
+                     "lydian-ly": ("\U00010937",
+                                   "u10937"),
+                     "lydian-nn": ("\U00010938",
+                                   "u10938"),
+                     "lydian-triangular-mark":
+                         ("\U0001093f", "u1093F"),
+                     "old-italic-a": ("\U00010300",
+                                      "u10300"),
+                     "old-italic-be": ("\U00010301",
+                                       "u10301"),
+                     "old-italic-ke": ("\U00010302",
+                                       "u10302"),
+                     "old-italic-de": ("\U00010303",
+                                       "u10303"),
+                     "old-italic-the": ("\U00010308",
+                                        "u10308"),
+                     "old-italic-ye": ("\U0001032d",
+                                       "u1032D"),
+                     "old-italic-numeral-one":
+                         ("\U00010320", "u10320"),
+                     "old-italic-numeral-five":
+                         ("\U00010321", "u10321"),
+                     "old-italic-numeral-ten":
+                         ("\U00010322", "u10322"),
+                     "old-italic-numeral-fifty":
+                         ("\U00010323", "u10323"),
+                     "olditalic-a": ("\U00010300",
+                                     "u10300")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

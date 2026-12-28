@@ -1782,6 +1782,101 @@ python3 truesharp.py examples/ethiopic-syllables.tsharp \
   扱い・フォールバックと、ラスタライザでの見え方
   （縦書き含む）は未検証です。
 
+### 2.29 ルーン文字: 結合ルーンの合成は行われない `runic-letters.tsharp`
+
+ルーン文字は結合ルーンの扱いと名前選びが罠です。
+[`examples/runic-letters.tsharp`](../examples/runic-letters.tsharp)
+は字面の `ᚠ`／`ᚢ`／`ᚦ`／`ᚨ`／`ᚱ`／`ᚲ`／`ᚷ`
+（fehu／uruz／thurisaz／ansuz／raido／kauna／gebo）を
+輪郭（[`examples/outline-runic.json`](../examples/outline-runic.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`ᚠ` は y = 1650 まで届き、`ᚦ` の下端は380、`ᚲ` の
+中央の縦棒は y = −420 まで下ります。
+
+```sh
+python3 truesharp.py examples/runic-letters.tsharp \
+  --outline-json examples/outline-runic.json \
+  -o runic-letters.ttf
+```
+
+- 結合ルーンの合成は行われません。7文字は
+  U+16A0／U+16A2／U+16A6／U+16A8／U+16B1／U+16B2／
+  U+16B7 へ入るだけで、出力に GSUB／GPOS／GDEF は
+  ないため結合ルーンへの接続、単一約物 `᛫`
+  （U+16EB）の代用、長枝・短枝の異体字間変換はこの
+  フォントでは行われません（実測）。他の形は
+  別々に入り、`ᚠ`／`ᚡ`／`᛫`／`᛬`／`ᛮ` を並べると
+  U+16A0／U+16A1／U+16EB／U+16EC／U+16EE へ
+  入ります。文字列をグリフ名に書いても入らず、
+  `ᚠᚢ`／`ᚠᚢᚦ`／`ᚨᚱ`／`ᚠ᛫`／ZWJ 付き文字列は
+  `_16A0_16A2`／`_16A8_16B1`／`_16A0_16EB`／
+  `_16A0_200D_16A2` 等の死にグリフです（実測）。
+  部品は別々に入り、`ᚠᚢᚦ` は `ᚠ`／`ᚢ`／`ᚦ` の隣で
+  死んだまま共存します（実測）。
+- 名前の罠は両方向です（実測）。`fehu`／`uruz` 等の
+  ルーン名、`runic`／`futhark` 等の書体名、
+  `singlepunctuation` 等の約物名、`uni16A0`／
+  `u16A0` は全て cmap に入らない死にグリフです。
+  一方 `thorn`／`eth`／`ae`／`oe` は入りますが
+  行き先はラテン文字 þ（U+00FE）／ð（U+00F0）／
+  æ（U+00E6）／œ（U+0153）で、ルーンではありません。
+  `thorn` と字面 `ᚦ` は共存し cmap に U+00FE と
+  U+16A6 が並びます。転写の単独文字 `f`／`u`／`a`／
+  `r`／`k`／`g` 等も ASCII へ入ります。字面の7文字は
+  上記のコードポイントへ入り（cmap は Format 4／12
+  とも8件、読み戻し実測）、post 名は `uni16A0` 等に
+  なります。`glyph("uni16A0")` と字面 `ᚠ` の両宣言は
+  post 名衝突で `TH050`、死に名前 `fehu` は `ᚠ` と
+  共存します（実測）。接尾辞付き字面 `ᚠ.alt`／
+  `ᚠ.capital`／`ᚠ.sc`／`ᚠ.smcp` も入らず
+  `_16A0.alt` 等になります（実測）。
+- ブロックの残りも字面で入ります。ルーン文字
+  ブロックの割り当て済み89件（U+16A0〜U+16F8、
+  約物・記号を含む）は入ります（実測）。送り幅は
+  自動では付かず、`ᚠ`／`ᚡ`／`᛫`／`᛬`／`ᛮ` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100です（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `ᚠ`
+  単独でどちらも0、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001、
+  `thorn` 単独で範囲ビット 0x2 とコードページ 0x1
+  です（実測）。範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、
+  非対称な `ᚷ`（lsb／rsb 200／280）だけ送り幅が
+  1200から1120へ落ちます（実測）。`ᚷ` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。`Baseline` は `ᚠ`／`ᚢ`／
+  `ᚨ`／`ᚱ`／`ᚲ`／`ᚷ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が280止まりの `ᚢ` でも、中央が −420 まで
+  下りる `ᚲ` でも可）、下端380の `ᚦ` では `TH004`
+  です（実測）。`CapHeight` は上端1650が
+  `head.yMax` の `ᚠ` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1500
+  の他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −420 の `ᚲ` でも）。
+  `HorizontalBar.Middle` は `ᚢ`／`ᚲ`／`ᚷ` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `ᚠ`／`ᚦ` は `TH068`、`ᚨ`／`ᚱ` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni16A0', 'uni16A2', 'uni16A6', 'uni16A8', 'uni16B1', 'uni16B2', 'uni16B7', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −420, 1000, 1650)、
+  `hhea` ascent／descent 1650／−420、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの結合ルーン合成・約物の扱い・異体字
+  選択・フォールバックと、ラスタライザでの見え方
+  （縦書き含む）は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

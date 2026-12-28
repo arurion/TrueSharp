@@ -423,7 +423,28 @@ def _vertex_detail(p: dict) -> str | None:
                       "punctuation", "direction", "writingMode",
                       "hyphens", "tabSize", "textAlign",
                       "verticalAlign", "overflowWrap", "wordBreak",
-                      "lineBreak", "rubyPosition"}:
+                      "lineBreak", "rubyPosition",
+                      # compiler155.
+                      "latn", "cyrl", "grek", "arab", "hebr", "hani",
+                      "hira", "hang", "deva", "beng", "taml", "telu",
+                      "knda", "mlym", "gujr", "guru", "armn", "geor",
+                      "cher", "ethi", "laoo", "khmr", "mymr", "sinh",
+                      "orya", "mong", "tibt", "yiii", "bopo", "zyyy",
+                      "zinh", "abvm", "blwm", "cswh", "curs", "dtls",
+                      "flac", "half", "isol", "medi", "fina", "med2",
+                      "fin2", "fin3", "rclt", "rlig", "rtla", "rtlm",
+                      "ssty", "stch", "titl", "trad", "rvrn",
+                      "textIndent", "textOverflow", "whiteSpace",
+                      "textDecoration", "textShadow", "textJustify",
+                      "textOrientation", "unicodeBidi",
+                      "initialLetter", "hangingPunctuation",
+                      "textSpacingTrim", "overflow", "basicLatin",
+                      "latin1", "latinExtended",
+                      "generalPunctuation", "currencySymbols",
+                      "mathematicalOperators", "arrows", "dingbats",
+                      "emoticons", "pictographs", "SOFT", "WONK",
+                      "CASL", "CRSV", "MONO", "soft", "wonk", "casl",
+                      "crsv", "mono"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -519,7 +540,30 @@ def _vertex_detail(p: dict) -> str | None:
                             "writingMode", "hyphens", "tabSize",
                             "textAlign", "verticalAlign",
                             "overflowWrap", "wordBreak", "lineBreak",
-                            "rubyPosition")
+                            "rubyPosition",
+                            "latn", "cyrl", "grek", "arab", "hebr",
+                            "hani", "hira", "hang", "deva", "beng",
+                            "taml", "telu", "knda", "mlym", "gujr",
+                            "guru", "armn", "geor", "cher", "ethi",
+                            "laoo", "khmr", "mymr", "sinh", "orya",
+                            "mong", "tibt", "yiii", "bopo", "zyyy",
+                            "zinh", "abvm", "blwm", "cswh", "curs",
+                            "dtls", "flac", "half", "isol", "medi",
+                            "fina", "med2", "fin2", "fin3", "rclt",
+                            "rlig", "rtla", "rtlm", "ssty", "stch",
+                            "titl", "trad", "rvrn", "textIndent",
+                            "textOverflow", "whiteSpace",
+                            "textDecoration", "textShadow",
+                            "textJustify", "textOrientation",
+                            "unicodeBidi", "initialLetter",
+                            "hangingPunctuation", "textSpacingTrim",
+                            "overflow", "basicLatin", "latin1",
+                            "latinExtended", "generalPunctuation",
+                            "currencySymbols",
+                            "mathematicalOperators", "arrows",
+                            "dingbats", "emoticons", "pictographs",
+                            "SOFT", "WONK", "CASL", "CRSV", "MONO",
+                            "soft", "wonk", "casl", "crsv", "mono")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -740,7 +784,14 @@ def _vertex_detail(p: dict) -> str | None:
                               "xtra", "ytuc", "hiragana",
                               "kanji", "cjk", "digits",
                               "punctuation", "direction",
-                              "hyphens"):
+                              "hyphens",
+                              # compiler155.
+                              "latn", "cher", "abvm",
+                              "rlig", "soft", "wonk",
+                              "arrows", "dingbats",
+                              "emoticons", "overflow",
+                              "textindent",
+                              "whitespace"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -822,7 +873,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # angle and typographic units, as
                 # on the CLI selector-band.
                 r"|pb|eb|pib|eib|kbit|mbit|gbit|gon"
-                r"|arcmin|arcsec|agate|ligne|en)",
+                r"|arcmin|arcsec|agate|ligne|en"
+                # compiler155: larger data sizes and
+                # ratio/length/volume/temperature/
+                # electrical units drew the bare
+                # message.
+                r"|zb|yb|zib|yib|tbit|pbit|ppb|ppt|nm|um|angstrom|micron|gal|pint|quart|celsius|kelvin|volt|amp|watt|joule|newton|pascal|hertz|cps|wpm|rev)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -921,7 +977,10 @@ def _vertex_detail(p: dict) -> str | None:
                     # unit, as on the CLI.
                     r"|cqi|cqw|cqh|cqb|cqmin|cqmax"
                     r"|rcap|rch|rex|ric|kib|mib|gib"
-                    r"|tib|svmin|svmax|deg|rad|s|ms)",
+                    r"|tib|svmin|svmax|deg|rad|s|ms"
+                    # compiler155: a decimal with one
+                    # of the units above likewise.
+                    r"|zb|yb|zib|yib|tbit|pbit|ppb|ppt|nm|um|angstrom|micron|gal|pint|quart|celsius|kelvin|volt|amp|watt|joule|newton|pascal|hertz|cps|wpm|rev)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1055,7 +1114,13 @@ def _vertex_detail(p: dict) -> str | None:
                     "aalt", "halt", "jp78", "xtra",
                     "ytuc", "hiragana", "kanji", "cjk",
                     "digits", "punctuation",
-                    "direction", "hyphens"):
+                    "direction", "hyphens",
+                    # compiler155.
+                    "latn", "cher", "abvm", "rlig",
+                    "soft", "wonk", "arrows",
+                    "dingbats", "emoticons",
+                    "overflow", "textindent",
+                    "whitespace"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -1765,7 +1830,27 @@ def load_outline_json(path) -> dict:
                      "cjk", "digits", "letters", "punctuation",
                      "direction", "writingMode", "hyphens", "tabSize",
                      "textAlign", "verticalAlign", "overflowWrap",
-                     "wordBreak", "lineBreak", "rubyPosition"}
+                     "wordBreak", "lineBreak", "rubyPosition",
+                     # compiler155.
+                     "latn", "cyrl", "grek", "arab", "hebr", "hani",
+                     "hira", "hang", "deva", "beng", "taml", "telu",
+                     "knda", "mlym", "gujr", "guru", "armn", "geor",
+                     "cher", "ethi", "laoo", "khmr", "mymr", "sinh",
+                     "orya", "mong", "tibt", "yiii", "bopo", "zyyy",
+                     "zinh", "abvm", "blwm", "cswh", "curs", "dtls",
+                     "flac", "half", "isol", "medi", "fina", "med2",
+                     "fin2", "fin3", "rclt", "rlig", "rtla", "rtlm",
+                     "ssty", "stch", "titl", "trad", "rvrn",
+                     "textIndent", "textOverflow", "whiteSpace",
+                     "textDecoration", "textShadow", "textJustify",
+                     "textOrientation", "unicodeBidi",
+                     "initialLetter", "hangingPunctuation",
+                     "textSpacingTrim", "overflow", "basicLatin",
+                     "latin1", "latinExtended", "generalPunctuation",
+                     "currencySymbols", "mathematicalOperators",
+                     "arrows", "dingbats", "emoticons",
+                     "pictographs", "SOFT", "WONK", "CASL", "CRSV",
+                     "MONO", "soft", "wonk", "casl", "crsv", "mono"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2140,7 +2225,31 @@ def load_outline_json(path) -> dict:
                             "writingMode", "hyphens", "tabSize",
                             "textAlign", "verticalAlign",
                             "overflowWrap", "wordBreak", "lineBreak",
-                            "rubyPosition"}
+                            "rubyPosition",
+                            # compiler155.
+                            "latn", "cyrl", "grek", "arab", "hebr",
+                            "hani", "hira", "hang", "deva", "beng",
+                            "taml", "telu", "knda", "mlym", "gujr",
+                            "guru", "armn", "geor", "cher", "ethi",
+                            "laoo", "khmr", "mymr", "sinh", "orya",
+                            "mong", "tibt", "yiii", "bopo", "zyyy",
+                            "zinh", "abvm", "blwm", "cswh", "curs",
+                            "dtls", "flac", "half", "isol", "medi",
+                            "fina", "med2", "fin2", "fin3", "rclt",
+                            "rlig", "rtla", "rtlm", "ssty", "stch",
+                            "titl", "trad", "rvrn", "textIndent",
+                            "textOverflow", "whiteSpace",
+                            "textDecoration", "textShadow",
+                            "textJustify", "textOrientation",
+                            "unicodeBidi", "initialLetter",
+                            "hangingPunctuation", "textSpacingTrim",
+                            "overflow", "basicLatin", "latin1",
+                            "latinExtended", "generalPunctuation",
+                            "currencySymbols",
+                            "mathematicalOperators", "arrows",
+                            "dingbats", "emoticons", "pictographs",
+                            "SOFT", "WONK", "CASL", "CRSV", "MONO",
+                            "soft", "wonk", "casl", "crsv", "mono"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -2505,7 +2614,14 @@ def load_outline_json(path) -> dict:
                             "xtra", "ytuc", "hiragana",
                             "kanji", "cjk", "digits",
                             "punctuation", "direction",
-                            "hyphens"):
+                            "hyphens",
+                            # compiler155, as above.
+                            "latn", "cher", "abvm",
+                            "rlig", "soft", "wonk",
+                            "arrows", "dingbats",
+                            "emoticons", "overflow",
+                            "textindent",
+                            "whitespace"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the
@@ -2876,20 +2992,34 @@ def prepare_outline(src: str, json_path=None, font_path=None):
     kind = "json" if json_path else "font"
     path = json_path or font_path
     ignored: list = []
+    missing_names = None
     try:
         if json_path:
             contours = load_outline_json(json_path)
             if declared is not None:
                 declared_names = {n for n, _c in declared}
+                # The missing-glyph list below used to
+                # re-scan declared after this loop
+                # (compiler155); collecting the simple
+                # declared names with no outline item
+                # here gives the same list, since the
+                # extra-item filter below removes only
+                # undeclared names.  The TH072 raise
+                # order is unchanged.
+                missing_names = []
                 for name, composite in declared:
-                    if composite and contours.get(name):
-                        raise OutlineError(
-                            "TH072", f"composite glyph {name!r} "
-                                     "given a non-empty outline "
-                                     "item (spec 1.1.2(4)); remove "
-                                     "the item (or make it "
-                                     '"contours": []), or drop the '
-                                     "compose from the declaration")
+                    if composite:
+                        if contours.get(name):
+                            raise OutlineError(
+                                "TH072",
+                                f"composite glyph {name!r} "
+                                "given a non-empty outline "
+                                "item (spec 1.1.2(4)); remove "
+                                "the item (or make it "
+                                '"contours": []), or drop the '
+                                "compose from the declaration")
+                    elif name not in contours:
+                        missing_names.append(name)
                 # Extra items are ignored (1.1.2(4)); in
                 # particular an undeclared .notdef item must not
                 # perturb the auto-synthesized .notdef metrics.
@@ -2897,8 +3027,14 @@ def prepare_outline(src: str, json_path=None, font_path=None):
                 # mistyped glyph name in the JSON is otherwise
                 # invisible until the declared glyph it meant
                 # fails as TH071, with no sign of the near miss.
-                ignored = sorted(n for n in contours
-                                 if n not in declared_names)
+                # The subset test is the same question
+                # in C (compiler155): with nothing
+                # extra, the generator scan and sort
+                # below only re-derive [].
+                ignored = [] if contours.keys() \
+                    <= declared_names else sorted(
+                        n for n in contours
+                        if n not in declared_names)
                 if ignored:
                     # With nothing extra the filter is the
                     # identity; skip copying a many-glyph dict
@@ -2921,8 +3057,10 @@ def prepare_outline(src: str, json_path=None, font_path=None):
         # compiler reports TH071 for them, and the JSON summary
         # (which carries this info even on that error) can name
         # them all at once instead of one compile per glyph.
-        missing = sorted({n for n, composite in declared
-                          if not composite and n not in contours})
+        missing = sorted(set(missing_names)) \
+            if missing_names is not None else sorted(
+                {n for n, composite in declared
+                 if not composite and n not in contours})
         if missing:
             info["missing_glyphs"] = missing
     return contours, info

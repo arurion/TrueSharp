@@ -72,4 +72,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-armenian.json` | `armenian-letters.tsharp` 用の輪郭 JSON（アルメニア7種／`space`） |
 | `ethiopic-syllables.tsharp` | エチオピア文字: 音節合成・分解は GSUB なしでは行われず、`ha`／`wordspace`／`birr` は入らない名前の罠 |
 | `outline-ethiopic.json` | `ethiopic-syllables.tsharp` 用の輪郭 JSON（エチオピア7種／`space`） |
+| `runic-letters.tsharp` | ルーン文字: 結合ルーン合成は GSUB なしでは行われず、`fehu` は入らず `thorn`／`eth` はラテン側へ入る名前の罠 |
+| `outline-runic.json` | `runic-letters.tsharp` 用の輪郭 JSON（ルーン7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |
