@@ -609,7 +609,38 @@ def _vertex_detail(p: dict) -> str | None:
                       "modifierToneLetters", "latinExtendedD",
                       "commonIndicNumberForms", "devanagariExtended",
                       "kayahLi", "hangulJamoExtendedA",
-                      "myanmarExtendedB", "myanmarExtendedA"}:
+                      "myanmarExtendedB", "myanmarExtendedA",
+                      # compiler163.
+                      "cv78", "cv79", "cv80", "cv81", "cv82", "cv83",
+                      "cv84", "cv85", "cv86", "cv87", "cv88", "cv89",
+                      "cv90", "cv91", "cv92", "cv93", "cv94", "cv95",
+                      "cv96", "cv97", "cv98", "cv99", "latinExtendedE",
+                      "cherokeeSupplement", "meeteiMayek",
+                      "hangulSyllables", "hangulJamoExtendedB",
+                      "highSurrogates", "highPrivateUseSurrogates",
+                      "lowSurrogates", "privateUseArea",
+                      "cjkCompatibilityIdeographs",
+                      "alphabeticPresentationForms",
+                      "arabicPresentationFormsA", "variationSelectors",
+                      "combiningHalfMarks", "cjkCompatibilityForms",
+                      "arabicPresentationFormsB",
+                      "halfwidthAndFullwidthForms", "specials",
+                      "copticEpactNumbers", "oldPermic", "osage",
+                      "vithkuqi", "latinExtendedF", "latinExtendedG",
+                      "sidetic", "arabicExtendedC", "oldSogdian",
+                      "sogdian", "elymaic", "mahajani",
+                      "sinhalaArchaicNumbers", "khojki", "multani",
+                      "khudawadi", "tirhuta", "siddham",
+                      "mongolianSupplement", "takri", "myanmarExtendedC",
+                      "dogra", "warangCiti", "divesAkuru", "nandinagari",
+                      "zanabazarSquare", "soyombo",
+                      "canadianAboriginalSyllabicsExtendedA",
+                      "masaramGondi", "gunjalaGondi", "makasar",
+                      "kaktovikNumerals", "lisuSupplement",
+                      "tamilSupplement", "cuneiformNumbersAndPunctuation",
+                      "earlyDynasticCuneiform", "bamumSupplement",
+                      "tangsa", "medefaidrin",
+                      "ideographicSymbolsAndPunctuation"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -915,7 +946,41 @@ def _vertex_detail(p: dict) -> str | None:
                             "latinExtendedD", "commonIndicNumberForms",
                             "devanagariExtended", "kayahLi",
                             "hangulJamoExtendedA", "myanmarExtendedB",
-                            "myanmarExtendedA")
+                            "myanmarExtendedA",
+                            # compiler163.
+                            "cv78", "cv79", "cv80", "cv81", "cv82", "cv83",
+                            "cv84", "cv85", "cv86", "cv87", "cv88", "cv89",
+                            "cv90", "cv91", "cv92", "cv93", "cv94", "cv95",
+                            "cv96", "cv97", "cv98", "cv99",
+                            "latinExtendedE", "cherokeeSupplement",
+                            "meeteiMayek", "hangulSyllables",
+                            "hangulJamoExtendedB", "highSurrogates",
+                            "highPrivateUseSurrogates", "lowSurrogates",
+                            "privateUseArea", "cjkCompatibilityIdeographs",
+                            "alphabeticPresentationForms",
+                            "arabicPresentationFormsA",
+                            "variationSelectors", "combiningHalfMarks",
+                            "cjkCompatibilityForms",
+                            "arabicPresentationFormsB",
+                            "halfwidthAndFullwidthForms", "specials",
+                            "copticEpactNumbers", "oldPermic", "osage",
+                            "vithkuqi", "latinExtendedF", "latinExtendedG",
+                            "sidetic", "arabicExtendedC", "oldSogdian",
+                            "sogdian", "elymaic", "mahajani",
+                            "sinhalaArchaicNumbers", "khojki", "multani",
+                            "khudawadi", "tirhuta", "siddham",
+                            "mongolianSupplement", "takri",
+                            "myanmarExtendedC", "dogra", "warangCiti",
+                            "divesAkuru", "nandinagari", "zanabazarSquare",
+                            "soyombo",
+                            "canadianAboriginalSyllabicsExtendedA",
+                            "masaramGondi", "gunjalaGondi", "makasar",
+                            "kaktovikNumerals", "lisuSupplement",
+                            "tamilSupplement",
+                            "cuneiformNumbersAndPunctuation",
+                            "earlyDynasticCuneiform", "bamumSupplement",
+                            "tangsa", "medefaidrin",
+                            "ideographicSymbolsAndPunctuation")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1180,7 +1245,9 @@ def _vertex_detail(p: dict) -> str | None:
                               "greekandcoptic", "hanguljamo",
                               "cjkstrokes", "yisyllables", "kayahli",
                               "myanmarextendeda",
-                              "devanagariextended"):
+                              "devanagariextended",
+                              # compiler163.
+                              "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1302,7 +1369,10 @@ def _vertex_detail(p: dict) -> str | None:
                 # energy, viscosity, magnetic, radiation,
                 # luminance, power, mass, area, and time
                 # units likewise.
-                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)",
+                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
+                # compiler163: further length, volume,
+                # mass, and area units likewise.
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1440,7 +1510,10 @@ def _vertex_detail(p: dict) -> str | None:
                 # energy, viscosity, magnetic, radiation,
                 # luminance, power, mass, area, and time
                 # units likewise.
-                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)",
+                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
+                # compiler163: further length, volume,
+                # mass, and area units likewise.
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1613,7 +1686,9 @@ def _vertex_detail(p: dict) -> str | None:
                     "latf", "latg", "cv62", "latin1supplement",
                     "ipaextensions", "greekandcoptic", "hanguljamo",
                     "cjkstrokes", "yisyllables", "kayahli",
-                    "myanmarextendeda", "devanagariextended"):
+                    "myanmarextendeda", "devanagariextended",
+                    # compiler163.
+                    "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2506,7 +2581,36 @@ def load_outline_json(path) -> dict:
                      "modifierToneLetters", "latinExtendedD",
                      "commonIndicNumberForms", "devanagariExtended",
                      "kayahLi", "hangulJamoExtendedA",
-                     "myanmarExtendedB", "myanmarExtendedA"}
+                     "myanmarExtendedB", "myanmarExtendedA",
+                     # compiler163.
+                     "cv78", "cv79", "cv80", "cv81", "cv82", "cv83",
+                     "cv84", "cv85", "cv86", "cv87", "cv88", "cv89",
+                     "cv90", "cv91", "cv92", "cv93", "cv94", "cv95",
+                     "cv96", "cv97", "cv98", "cv99", "latinExtendedE",
+                     "cherokeeSupplement", "meeteiMayek",
+                     "hangulSyllables", "hangulJamoExtendedB",
+                     "highSurrogates", "highPrivateUseSurrogates",
+                     "lowSurrogates", "privateUseArea",
+                     "cjkCompatibilityIdeographs",
+                     "alphabeticPresentationForms",
+                     "arabicPresentationFormsA", "variationSelectors",
+                     "combiningHalfMarks", "cjkCompatibilityForms",
+                     "arabicPresentationFormsB",
+                     "halfwidthAndFullwidthForms", "specials",
+                     "copticEpactNumbers", "oldPermic", "osage",
+                     "vithkuqi", "latinExtendedF", "latinExtendedG",
+                     "sidetic", "arabicExtendedC", "oldSogdian", "sogdian",
+                     "elymaic", "mahajani", "sinhalaArchaicNumbers",
+                     "khojki", "multani", "khudawadi", "tirhuta",
+                     "siddham", "mongolianSupplement", "takri",
+                     "myanmarExtendedC", "dogra", "warangCiti",
+                     "divesAkuru", "nandinagari", "zanabazarSquare",
+                     "soyombo", "canadianAboriginalSyllabicsExtendedA",
+                     "masaramGondi", "gunjalaGondi", "makasar",
+                     "kaktovikNumerals", "lisuSupplement",
+                     "tamilSupplement", "cuneiformNumbersAndPunctuation",
+                     "earlyDynasticCuneiform", "bamumSupplement", "tangsa",
+                     "medefaidrin", "ideographicSymbolsAndPunctuation"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -3095,7 +3199,41 @@ def load_outline_json(path) -> dict:
                             "latinExtendedD", "commonIndicNumberForms",
                             "devanagariExtended", "kayahLi",
                             "hangulJamoExtendedA", "myanmarExtendedB",
-                            "myanmarExtendedA"}
+                            "myanmarExtendedA",
+                            # compiler163.
+                            "cv78", "cv79", "cv80", "cv81", "cv82", "cv83",
+                            "cv84", "cv85", "cv86", "cv87", "cv88", "cv89",
+                            "cv90", "cv91", "cv92", "cv93", "cv94", "cv95",
+                            "cv96", "cv97", "cv98", "cv99",
+                            "latinExtendedE", "cherokeeSupplement",
+                            "meeteiMayek", "hangulSyllables",
+                            "hangulJamoExtendedB", "highSurrogates",
+                            "highPrivateUseSurrogates", "lowSurrogates",
+                            "privateUseArea", "cjkCompatibilityIdeographs",
+                            "alphabeticPresentationForms",
+                            "arabicPresentationFormsA",
+                            "variationSelectors", "combiningHalfMarks",
+                            "cjkCompatibilityForms",
+                            "arabicPresentationFormsB",
+                            "halfwidthAndFullwidthForms", "specials",
+                            "copticEpactNumbers", "oldPermic", "osage",
+                            "vithkuqi", "latinExtendedF", "latinExtendedG",
+                            "sidetic", "arabicExtendedC", "oldSogdian",
+                            "sogdian", "elymaic", "mahajani",
+                            "sinhalaArchaicNumbers", "khojki", "multani",
+                            "khudawadi", "tirhuta", "siddham",
+                            "mongolianSupplement", "takri",
+                            "myanmarExtendedC", "dogra", "warangCiti",
+                            "divesAkuru", "nandinagari", "zanabazarSquare",
+                            "soyombo",
+                            "canadianAboriginalSyllabicsExtendedA",
+                            "masaramGondi", "gunjalaGondi", "makasar",
+                            "kaktovikNumerals", "lisuSupplement",
+                            "tamilSupplement",
+                            "cuneiformNumbersAndPunctuation",
+                            "earlyDynasticCuneiform", "bamumSupplement",
+                            "tangsa", "medefaidrin",
+                            "ideographicSymbolsAndPunctuation"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -3501,7 +3639,9 @@ def load_outline_json(path) -> dict:
                             "ipaextensions", "greekandcoptic",
                             "hanguljamo", "cjkstrokes", "yisyllables",
                             "kayahli", "myanmarextendeda",
-                            "devanagariextended"):
+                            "devanagariextended",
+                            # compiler163.
+                            "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

@@ -1,0 +1,254 @@
+// Cherokee letters: Ꭰ / Ꭱ / Ꭲ / Ꭳ / Ꭴ / Ꭵ / Ꭶ (literal a / e /
+// i / o / u / v / ga glyph names) plus space.
+//   python3 truesharp.py examples/cherokee-letters.tsharp \
+//     --outline-json examples/outline-cherokee.json \
+//     -o cherokee-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Cherokee forms.  Ꭰ is a countered body on two legs reaching y =
+// 1740, Ꭱ a narrow counter with a right stem to the baseline (its
+// left part stops at y = 280) and top y = 1580, Ꭲ a hanging body
+// whose bottom is y = 380, Ꭳ a top bar, right stem and bottom bar,
+// Ꭴ teeth on a base bar (y = 0..680) with a separate top bar (y =
+// 1280..1580), Ꭵ three stems with the middle stem descending to y =
+// -400 while the side stems end at y = 0, and Ꭶ a top bar with a
+// diagonal to the baseline.  Advances are 1200 for all seven (Ꭶ is
+// deliberately asymmetric: lsb/rsb 200/230 over a 770-wide bbox,
+// the other six lsb/rsb 200/200 over 800), space 512.
+// Case conversion and syllable decomposition are not made here.
+// The seven letters bind only their own codepoints (U+13A0..U+13A6);
+// the output has no GSUB, GPOS or GDEF table (measured), so
+// declaring the uppercase letters does not bring the small letters
+// ꭰ / ꭱ / ꭲ / ꭳ / ꭴ / ꭵ / ꭶ (U+AB70..U+AB76) and declaring a small
+// letter alone does not bind its uppercase partner (measured in
+// single-declaration cmaps).  The small letters do not even live in
+// one block: a..ya small letters are in the Cherokee Supplement
+// U+AB70..U+ABBF, while ye..mv small letters ᏸ / ᏹ / ᏺ / ᏻ / ᏼ / ᏽ
+// are U+13F8..U+13FD in the same block as the uppercase letters.
+// Nor is Ꭶ (ga) decomposed into consonant + vowel, the vowel-less
+// Ꮝ (s, U+13CD) handled specially, a combining acute (U+0301)
+// placed, or anything joined at ZWJ / ZWNJ -- case conversion and
+// shaping belong to the text engine, which was not verified.
+// The other forms bind separately instead: Ꭰ, Ꭱ, small a ꭰ
+// (U+AB70), e ꭱ (U+AB71), i ꭲ (U+AB72), o ꭳ (U+AB73), u ꭴ
+// (U+AB74), v ꭵ (U+AB75), ga ꭶ (U+AB76), ka Ꭷ (U+13A7), ge Ꭸ
+// (U+13A8), gi Ꭹ (U+13A9), go Ꭺ (U+13AA), gu Ꭻ (U+13AB), gv Ꭼ
+// (U+13AC), s Ꮝ (U+13CD), small s ꮝ (U+AB9D), ye Ᏸ (U+13F0), yi Ᏹ
+// (U+13F1), yo Ᏺ (U+13F2), yu Ᏻ (U+13F3), yv Ᏼ (U+13F4), mv Ᏽ
+// (U+13F5), small ye ᏸ (U+13F8), yi ᏹ (U+13F9), yo ᏺ (U+13FA), yu ᏻ
+// (U+13FB), yv ᏼ (U+13FC) and mv ᏽ (U+13FD) declared together bind
+// their own codepoints respectively (measured).  Writing a
+// sequence as a glyph name binds nothing either: ᎠᎡ / ᎦᎠ / Ꭶꭰ /
+// ꭶꭰ, Ꭰ + combining acute (U+13A0 U+0301), Ꭶ + combining acute
+// (U+13A6 U+0301), Ꭰ + ZWJ + Ꭱ (U+13A0 U+200D U+13A1), ᎦᎦ / ꭰꭱ /
+// ᏍᎠ / ᎧᎠ, Ꭰ + ZWNJ + Ꭱ (U+13A0 U+200C U+13A1) read back as dead
+// post names _13A0_13A1 / _13A6_13A0 / _13A6_AB70 / _AB76_AB70 /
+// _13A0_0301 / _13A6_0301 / _13A0_200D_13A1 / _13A6_13A6 /
+// _AB70_AB71 / _13CD_13A0 / _13A7_13A0 / _13A0_200C_13A1
+// (measured).  The parts bind separately instead: ᎦᎠ next to Ꭶ
+// and Ꭰ, and Ꭰ + combining acute next to Ꭰ and the literal
+// combining acute, coexist dead while the parts bind their own
+// codepoints (measured).  Case pairs are separate too: small ꭶ
+// next to Ꭶ, small ꭰ next to Ꭰ and small ᏸ next to Ᏸ coexist with
+// U+AB76 + U+13A6, U+AB70 + U+13A0 and U+13F8 + U+13F0 in the cmap
+// (measured).
+// The names are the trap, in two directions.  The letter and
+// script names cherokeea / cherokeee / cherokeei / cherokeeo /
+// cherokeeu / cherokeev / cherokeega / cherokeeka /
+// cherokeesmallga / smallga / letterga / ga-cherokee /
+// cherokee-ga / gacherokee / cherokee / tsalagi /
+// cherokeeletterga / CherokeeGa / CHEROKEEGA / cherokeesyllabary /
+// sequoyah / cherokeesmallletterga / smallletterga, the bare
+// transliterations ga / ka / ge / gi / go / gu / gv / ha / he / hi
+// / ho / hu / hv / la / le / li / lo / lu / lv / ma / me / mi / mo
+// / na / hna / nah / ne / ni / no / nv / qua / que / qui / quo /
+// quu / quv / sa / se / si / so / su / sv / da / ta / de / te / di
+// / ti / do / du / dv / dla / tla / tle / tli / tlo / tlu / tlv / tsa /
+// tse / tsi / tso / tsu / tsv / wa / we / wi / wo / wu / wv / ya /
+// ye / yi / yo / yu / yv / mv, and the digit,
+// currency and uni names cherokeedigitzero / digitzero /
+// cherokeezero / numberten / numberhundred / rupee / rupees /
+// cents / dollars / apostrophe / uni13A0 / u13A0 / uni13A6 / uniAB70 / uniAB76
+// / uni13F8 / uni13CD / uni13F5 all compile warning-free as dead
+// glyphs with an empty cmap (measured).  The transliteration
+// exceptions are mu / nu, which bind elsewhere instead of dying:
+// mu binds U+00B5 and nu U+03BD, coexisting next to the literal Ꮍ
+// (mu, U+13BD) and Ꮔ (nu, U+13C4) with U+00B5 + U+13BD and U+03BD
+// + U+13C4 in the cmap (measured).  But the single letters a / e /
+// i / o / u / v / s do bind -- to their ASCII codepoints U+0061 /
+// U+0065 / U+0069 / U+006F / U+0075 / U+0076 / U+0073, not to
+// Cherokee letters (measured), and A / E / I / O / U / V / S bind
+// U+0041 / U+0045 / U+0049 / U+004F / U+0055 / U+0056 / U+0053
+// (measured); a next to ꭰ and next to Ꭰ, A next to Ꭰ, v next to Ꭵ
+// and next to ꭵ, and s next to Ꮝ and next to ꮝ coexist with
+// U+0061 + U+AB70, U+0061 + U+13A0, U+0041 + U+13A0, U+0076 +
+// U+13A5, U+0076 + U+AB75, U+0073 + U+13CD and U+0073 + U+AB9D in
+// the cmap (measured).  The digit names zero..nine likewise bind
+// U+0030..U+0039, and period / comma / hyphen / asterisk / bar /
+// slash / bracketleft / bracketright / parenleft / parenright /
+// backslash / ellipsis / colon / question / exclam / quotedbl /
+// quotesingle / semicolon bind U+002E / U+002C / U+002D / U+002A /
+// U+007C / U+002F / U+005B / U+005D / U+0028 / U+0029 / U+005C /
+// U+2026 / U+003A / U+003F / U+0021 / U+0022 / U+0027 / U+003B
+// (measured); period next to Ꭰ and zero next to Ꭰ coexist with
+// U+002E + U+13A0 and U+0030 + U+13A0 in the cmap (measured).
+// Currency names bind elsewhere instead of dying: dollar binds
+// U+0024 and cent U+00A2, both coexisting next to the literal Ꭰ
+// with U+0024 + U+13A0 and U+00A2 + U+13A0 in the cmap (measured).
+// Only the literal letters bind the Cherokee codepoints, reading
+// back with post names uni13A0 / uni13A1 / uni13A2 / uni13A3 /
+// uni13A4 / uni13A5 / uni13A6 (measured) -- so uni13A0 is what the
+// literal Ꭰ becomes, not a name you can declare to get there;
+// declaring glyph("uni13A0") next to the literal Ꭰ stops with
+// TH050 (duplicate declaration), because both want the post name
+// uni13A0 (measured), while the dead names cherokeega / ga coexist
+// next to Ꭶ warning-free (measured).  Suffixed literals Ꭰ.alt /
+// Ꭰ.smcp / Ꭰ.case / Ꭰ.sups / Ꭰ.init / Ꭶ.alt / ꭰ.alt also bind
+// nothing, reading back as _13A0.alt / _13A0.smcp / _13A0.case /
+// _13A0.sups / _13A0.init / _13A6.alt / _AB70.alt (measured), and
+// Ꭰ.alt coexists next to Ꭰ (measured).  Declaring the same literal
+// twice is TH050 (measured).
+// The rest of both blocks binds literally too: all 96 codepoints
+// of the Cherokee block U+13A0..U+13FF bind with uniXXXX post
+// names (measured in two runs, U+13A0..U+13CF and U+13D0..U+13FF;
+// the unassigned gaps U+13F6 / U+13F7 / U+13FE / U+13FF bind as
+// literals too), as do all 80 of the Cherokee Supplement
+// U+AB70..U+ABBF (U+AB70..U+AB97 and U+AB98..U+ABBF).  No advance
+// is attached automatically from the codepoint: Ꭰ, small ꭰ, Ꭶ,
+// small ꭶ, ye Ᏸ, small ye ᏸ, s Ꮝ and small s ꮝ declared without
+// metrics() over an 800-wide outline with lsb 150 all get advance
+// 1100 (measured) -- a small letter gets no smaller advance from
+// its case either, so a different advance for the small letters
+// has to be written in metrics() explicitly.  U+200B (ZWSP) binds
+// when declared as the literal character, as do U+200C / U+200D,
+// while zwsp / zwnj / zwj bind nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and ulCodePageRange is
+// 0/0.  Split measurements: Ꭰ alone gives 0 for both (small ꭰ, ye
+// Ᏸ, small ye ᏸ, s Ꮝ and small s ꮝ alone likewise 0/0), space
+// alone gives range bit 0x1 and codepage 0, and Latin A / a alone
+// give 0x1 and codepage 0x20000001 (measured).  The range bit
+// comes from space; no Cherokee codepage bit is set.
+// Omitting metrics() shifts only the asymmetric Ꭶ: with all metrics
+// omitted the font still builds warning-free and the other advances
+// are reproduced, but Ꭶ drops from 1200 to 1170 because its rsb 230
+// is not the mirror of its lsb 200 (measured).  Advance 4096 for Ꭶ
+// builds with warning TH202, and 700 with TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.  Baseline is
+// accepted on Ꭰ / Ꭱ / Ꭳ / Ꭴ / Ꭵ / Ꭶ (and can replace their
+// Contour[0].Extremes.Bottom; Ꭱ qualifies although its left part
+// stops at y = 280 because the right stem reaches y = 0, and Ꭵ
+// although its middle stem descends to -400 because the side stems
+// end at y = 0), but is TH004 on the hanging Ꭲ (bottom 380)
+// (measured).  CapHeight is accepted only on Ꭰ, whose top 1740 is
+// head.yMax (and can replace its Contour[0].Extremes.Top); the
+// others at top 1580 are TH004, and OS/2 sCapHeight stays 0 either
+// way (measured).  XHeight is TH004 on all seven, and Descender is
+// TH004 on all seven too, including Ꭵ at y = -400 = head.yMin
+// (measured).  HorizontalBar.Middle is accepted on Ꭵ / Ꭶ (and can
+// replace their Contour[0].Extremes.Bottom); Ꭰ / Ꭱ / Ꭲ are TH068
+// and Ꭳ / Ꭴ are TH004 (measured).  VerticalPair.Leftmost is
+// accepted on all seven and can replace Contour[0].Extremes.Left on
+// all seven (measured).  This example anchors every contour with
+// Extremes Left / Bottom / Top so all seven are treated
+// identically.
+// Verified by reading the output back: glyph order ['.notdef',
+// 'uni13A0', 'uni13A1', 'uni13A2', 'uni13A3', 'uni13A4', 'uni13A5',
+// 'uni13A6', 'space'], cmap Format 4 and 12 both bind U+0020 and
+// the seven Cherokee codepoints (8 entries), bboxes Ꭰ (200, 0,
+// 1000, 1740), Ꭱ (200, 0, 1000, 1580), Ꭲ (200, 380, 1000, 1580), Ꭳ
+// (200, 0, 1000, 1580), Ꭴ (200, 0, 1000, 1580), Ꭵ (200, -400, 1000,
+// 1580), Ꭶ (200, 0, 970, 1580), instruction lengths 26 / 26 / 14 /
+// 14 / 26 / 14 / 14 bytes in glyph order, hmtx (1200, 200) for all
+// seven letters and space (512, 0), head bbox (100, -400, 1000,
+// 1740) -- xMin from .notdef, yMin from Ꭵ, xMax from the 1000-wide
+// letters, yMax from Ꭰ -- hhea ascent/descent 1740/-400 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender 1740/-400,
+// usWinAscent/usWinDescent 1740/400, sxHeight and sCapHeight both
+// 0.  The output has no GSUB, GPOS, GDEF, COLR or CPAL table.
+// Overall checksum 0xB1B0AFBA (1488 bytes).
+// Case conversion and case folding, syllable decomposition or
+// joining, combining-acute placement, ZWJ / ZWNJ handling and
+// fallback in a real text engine, and rendering in a rasterizer,
+// were not verified.
+metrics("Ꭰ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ꭱ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ꭲ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ꭳ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ꭴ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ꭵ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ꭶ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 230.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("Ꭰ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Ꭱ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Ꭲ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("Ꭳ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("Ꭴ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Ꭵ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("Ꭶ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

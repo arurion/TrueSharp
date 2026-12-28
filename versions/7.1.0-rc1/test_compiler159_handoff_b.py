@@ -485,7 +485,7 @@ def main():
                   rc == 1 and code in err
                   and "Baseline と CapHeight だけ" in err,
                   err.strip()[:200])
-        for sel in ["Base", "Cap"]:
+        for sel in ["Base"]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} other concrete advice",
@@ -493,6 +493,17 @@ def main():
                   and "具体策" in err
                   and "Baseline と CapHeight だけ" not in err,
                   err.strip()[:200])
+        # compiler163 integration: Cap now gets the
+        # height-line guidance (wording follow-up of the
+        # former generic-advice pin, not a relaxation).
+        rc, stdout, err = check_src(
+            'glyph("A") { Cap.AlignToGrid(); }\n')
+        check("height Cap height guidance present",
+              rc == 1 and "TH004" in err
+              and "具体策" in err
+              and "Baseline と CapHeight だけ" in err
+              and "raw_pt" not in err,
+              err.strip()[:200])
         # Integrated from the system-B candidates: these now
         # get the existing height-line guidance (wording
         # follow-up of the former bare pin, not a relaxation).

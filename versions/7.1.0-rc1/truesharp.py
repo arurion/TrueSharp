@@ -1086,9 +1086,16 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
     # SequenceMatcher at all.  Scores, thresholds, and the
     # ratio() of surviving pairs are unchanged.
     def facts(name: str, norm: str):
+        counts = Counter(name)
+        # The counts ride as (items, counter) so the
+        # pair scan can walk the smaller side's items
+        # tuple directly (compiler163) instead of
+        # building an items view and a generator of
+        # min() calls per pair; the matches sum below
+        # is term for term the same.
         return (norm, re.sub(r"\d", "", name),
                 any(ch.isdigit() for ch in name),
-                Counter(name), len(name))
+                (tuple(counts.items()), counts), len(name))
 
     def score(extra: str, declared: str,
               extra_facts, declared_facts):
@@ -1107,12 +1114,16 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
         if 2 * min(extra_len, declared_len) < \
                 0.8 * (extra_len + declared_len):
             return None
-        if len(extra_counts) <= len(declared_counts):
-            small, big = extra_counts, declared_counts
+        if len(extra_counts[0]) <= len(declared_counts[0]):
+            small_items = extra_counts[0]
+            big_get = declared_counts[1].get
         else:
-            small, big = declared_counts, extra_counts
-        matches = sum(min(count, big.get(ch, 0))
-                      for ch, count in small.items())
+            small_items = declared_counts[0]
+            big_get = extra_counts[1].get
+        matches = 0
+        for ch, count in small_items:
+            other = big_get(ch, 0)
+            matches += count if count < other else other
         if 2.0 * matches / (extra_len + declared_len) < 0.8:
             return None
         ratio = difflib.SequenceMatcher(
@@ -2593,7 +2604,10 @@ def _selector_band(text: str):
                 # energy, viscosity, magnetic, radiation,
                 # luminance, power, mass, area, and time
                 # units likewise.
-                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)",
+                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
+                # compiler163: further length, volume,
+                # mass, and area units likewise.
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2690,7 +2704,10 @@ def _selector_band(text: str):
                 # energy, viscosity, magnetic, radiation,
                 # luminance, power, mass, area, and time
                 # units likewise.
-                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)", stripped,
+                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
+                # compiler163: further length, volume,
+                # mass, and area units likewise.
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -7229,6 +7246,218 @@ def _unknown_flag_hints():
         "--myanmar-extended-a": "there is no myanmar-extended-a "
                           "option; there is no coverage selection -- "
                           "glyphs are declared in the source",
+        # compiler163: further OpenType feature
+        # tags and Unicode-block coverage words
+        # drew the bare unrecognized text.
+        "--cv78": "there is no cv78 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv79": "there is no cv79 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv80": "there is no cv80 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv81": "there is no cv81 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv82": "there is no cv82 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv83": "there is no cv83 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv84": "there is no cv84 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv85": "there is no cv85 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv86": "there is no cv86 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv87": "there is no cv87 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv88": "there is no cv88 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv89": "there is no cv89 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv90": "there is no cv90 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv91": "there is no cv91 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv92": "there is no cv92 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv93": "there is no cv93 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv94": "there is no cv94 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv95": "there is no cv95 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv96": "there is no cv96 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv97": "there is no cv97 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv98": "there is no cv98 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv99": "there is no cv99 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--latin-extended-e": "there is no latin-extended-e option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--cherokee-supplement": "there is no cherokee-supplement option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--meetei-mayek": "there is no meetei-mayek option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--hangul-syllables": "there is no hangul-syllables option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--hangul-jamo-extended-b": "there is no hangul-jamo-extended-b "
+                          "option; there is no coverage selection -- glyphs "
+                          "are declared in the source",
+        "--high-surrogates": "there is no high-surrogates option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--high-private-use-surrogates": "there is no "
+                          "high-private-use-surrogates option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--low-surrogates": "there is no low-surrogates option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--private-use-area": "there is no private-use-area option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--cjk-compatibility-ideographs": "there is no "
+                          "cjk-compatibility-ideographs option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--alphabetic-presentation-forms": "there is no "
+                          "alphabetic-presentation-forms option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--arabic-presentation-forms-a": "there is no "
+                          "arabic-presentation-forms-a option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--variation-selectors": "there is no variation-selectors option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--combining-half-marks": "there is no combining-half-marks option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--cjk-compatibility-forms": "there is no cjk-compatibility-forms "
+                          "option; there is no coverage selection -- glyphs "
+                          "are declared in the source",
+        "--arabic-presentation-forms-b": "there is no "
+                          "arabic-presentation-forms-b option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--halfwidth-and-fullwidth-forms": "there is no "
+                          "halfwidth-and-fullwidth-forms option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--specials": "there is no specials option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--coptic-epact-numbers": "there is no coptic-epact-numbers option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--old-permic": "there is no old-permic option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--osage": "there is no osage option; there is no coverage selection "
+                          "-- glyphs are declared in the source",
+        "--vithkuqi": "there is no vithkuqi option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--latin-extended-f": "there is no latin-extended-f option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--latin-extended-g": "there is no latin-extended-g option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--sidetic": "there is no sidetic option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--arabic-extended-c": "there is no arabic-extended-c option; there "
+                          "is no coverage selection -- glyphs are declared "
+                          "in the source",
+        "--old-sogdian": "there is no old-sogdian option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--sogdian": "there is no sogdian option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--elymaic": "there is no elymaic option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--mahajani": "there is no mahajani option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--sinhala-archaic-numbers": "there is no sinhala-archaic-numbers "
+                          "option; there is no coverage selection -- glyphs "
+                          "are declared in the source",
+        "--khojki": "there is no khojki option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--multani": "there is no multani option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--khudawadi": "there is no khudawadi option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--tirhuta": "there is no tirhuta option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--siddham": "there is no siddham option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--mongolian-supplement": "there is no mongolian-supplement option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--takri": "there is no takri option; there is no coverage selection "
+                          "-- glyphs are declared in the source",
+        "--myanmar-extended-c": "there is no myanmar-extended-c option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--dogra": "there is no dogra option; there is no coverage selection "
+                          "-- glyphs are declared in the source",
+        "--warang-citi": "there is no warang-citi option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--dives-akuru": "there is no dives-akuru option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--nandinagari": "there is no nandinagari option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--zanabazar-square": "there is no zanabazar-square option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--soyombo": "there is no soyombo option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--canadian-aboriginal-syllabics-extended-a": "there is no "
+                          "canadian-aboriginal-syllabics-extended-a option; "
+                          "there is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--masaram-gondi": "there is no masaram-gondi option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--gunjala-gondi": "there is no gunjala-gondi option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--makasar": "there is no makasar option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--kaktovik-numerals": "there is no kaktovik-numerals option; there "
+                          "is no coverage selection -- glyphs are declared "
+                          "in the source",
+        "--lisu-supplement": "there is no lisu-supplement option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--tamil-supplement": "there is no tamil-supplement option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--cuneiform-numbers-and-punctuation": "there is no "
+                          "cuneiform-numbers-and-punctuation option; there "
+                          "is no coverage selection -- glyphs are declared "
+                          "in the source",
+        "--early-dynastic-cuneiform": "there is no early-dynastic-cuneiform "
+                          "option; there is no coverage selection -- glyphs "
+                          "are declared in the source",
+        "--bamum-supplement": "there is no bamum-supplement option; there is "
+                          "no coverage selection -- glyphs are declared in "
+                          "the source",
+        "--tangsa": "there is no tangsa option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--medefaidrin": "there is no medefaidrin option; there is no "
+                          "coverage selection -- glyphs are declared in the "
+                          "source",
+        "--ideographic-symbols-and-punctuation": "there is no "
+                          "ideographic-symbols-and-punctuation option; there "
+                          "is no coverage selection -- glyphs are declared "
+                          "in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -7781,6 +8010,46 @@ def _enum_value_hints():
         ("--stab-host-time", "offset-host-time"): "relocate",
         ("--stab-host-time", "reposition-host-time"): "relocate",
         ("--stab-host-time", "sidestep-host-time"): "relocate",
+        # compiler163: original/virgin/pristine-font
+        # is Standalone, enhance/better/strengthen-
+        # existing is Modify, choose/pick/resolve-
+        # mode is auto, the textual/readable/
+        # sentence-report and structured-report/
+        # encoded/serialized-json words name the
+        # format, preserve-and-append/keep-and-add/
+        # append-to-keep is keep-append, drop-and-
+        # replace/supplant-existing/purge-and-
+        # replace is replace, and outlaw/refuse/
+        # criminalize-host-time / transport/
+        # shuttle/ferry-host-time name the stab
+        # mode; all drew the bare listing.
+        ("--profile", "original-font"): "standalone",
+        ("--profile", "virgin-font"): "standalone",
+        ("--profile", "pristine-font"): "standalone",
+        ("--profile", "enhance-existing"): "modify",
+        ("--profile", "better-existing"): "modify",
+        ("--profile", "strengthen-existing"): "modify",
+        ("--profile", "choose-mode"): "auto",
+        ("--profile", "pick-mode"): "auto",
+        ("--profile", "resolve-mode"): "auto",
+        ("--format", "textual-report"): "text",
+        ("--format", "readable-report"): "text",
+        ("--format", "sentence-report"): "text",
+        ("--format", "structured-report"): "json",
+        ("--format", "encoded-json"): "json",
+        ("--format", "serialized-json"): "json",
+        ("--mode", "preserve-and-append"): "keep-append",
+        ("--mode", "keep-and-add"): "keep-append",
+        ("--mode", "append-to-keep"): "keep-append",
+        ("--mode", "drop-and-replace"): "replace",
+        ("--mode", "supplant-existing"): "replace",
+        ("--mode", "purge-and-replace"): "replace",
+        ("--stab-host-time", "outlaw-host-time"): "forbid",
+        ("--stab-host-time", "refuse-host-time"): "forbid",
+        ("--stab-host-time", "criminalize-host-time"): "forbid",
+        ("--stab-host-time", "transport-host-time"): "relocate",
+        ("--stab-host-time", "shuttle-host-time"): "relocate",
+        ("--stab-host-time", "ferry-host-time"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -8917,6 +9186,74 @@ class _Parser(argparse.ArgumentParser):
                          "record-host-time"):
                     # No warn/report/record-only
                     # coexistence mode (compiler162,
+                    # bare listing before;
+                    # ignore/tolerate stay unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("survey-font", "vet-font",
+                         "assess-font", "gauge-font"):
+                    # Surveying/vetting/assessing is not
+                    # a profile (compiler163, bare
+                    # listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("buffered-json",
+                         "windowed-json",
+                         "segmented-json"):
+                    # No buffered/windowed/segmented
+                    # framing (compiler163, bare
+                    # listing before); --format json
+                    # is one indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("homogenize-instructions",
+                         "intermix-instructions",
+                         "commingle-instructions",
+                         "intermingle-instructions"):
+                    # Homogenizing/intermixing does
+                    # not say whether existing
+                    # instructions are kept or
+                    # replaced (compiler163, bare
+                    # listing before; preserve/retain
+                    # stay unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("note-host-time",
+                         "trace-host-time",
+                         "audit-host-time"):
+                    # No note/trace/audit-only
+                    # coexistence mode (compiler163,
                     # bare listing before;
                     # ignore/tolerate stay unnamed).
                     message += (" (there is no "

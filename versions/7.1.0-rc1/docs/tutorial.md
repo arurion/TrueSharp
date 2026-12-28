@@ -2768,6 +2768,158 @@ chandrakkala の結合字、ZWJ 付き chillu 形成と原子 chillu、dot reph�
 visarga／candrabindu、フォールバックと、ラスタライザでの見え方は未検
 証です。
 
+### 2.37 チェロキー文字: 大小変換・音節分解は行われない `cherokee-letters.tsharp`
+
+チェロキー文字は大文字・小文字が別コードポイントで、小文字の置き場所が2
+ブロックに分かれることと名前選びが罠です。[`examples/cherokee-letters.tsharp`](../examples/cherokee-letters.tsharp)
+は字面の `Ꭰ`／`Ꭱ`／`Ꭲ`／`Ꭳ`／`Ꭴ`／`Ꭵ`／`Ꭶ`（a／e／i／o／u／v／ga）を輪郭
+（[`examples/outline-cherokee.json`](../examples/outline-cherokee.json)）
+と送り幅（7種とも1200、`space` 512）で宣言します。`Ꭰ` は y = 1740 まで届
+き、`Ꭲ` の下端は380、`Ꭵ` の中央の縦棒は y = −400 まで下ります。
+
+```sh
+python3 truesharp.py examples/cherokee-letters.tsharp \
+  --outline-json examples/outline-cherokee.json \
+  -o cherokee-letters.ttf
+```
+
+- **大文字・小文字の変換も音節の分解も行われません。** 7文字は U+13A0／
+  U+13A1／U+13A2／U+13A3／U+13A4／U+13A5／U+13A6 へ入るだけで、出力に
+  GSUB／GPOS／GDEF はないため、大文字を宣言しても小文字 `ꭰ`／`ꭱ`／`ꭲ`／
+  `ꭳ`／`ꭴ`／`ꭵ`／`ꭶ`（U+AB70〜U+AB76）は付いて来ず、逆に小文字だけを宣言
+  しても大文字は入りません（単独宣言の cmap で実測）。小文字の置き場所も
+  一様ではなく、a〜ya の小文字はチェロキー補助ブロック U+AB70〜U+ABBF、
+  ye〜mv の小文字 `ᏸ`／`ᏹ`／`ᏺ`／`ᏻ`／`ᏼ`／`ᏽ` は大文字と同じブロックの
+  U+13F8〜U+13FD です。音節文字 `Ꭶ`（ga）が子音と母音へ分解されることも、
+  母音なしの `Ꮝ`（s、U+13CD）や結合アクセント（U+0301）の配置、ZWJ／ZWNJ
+  での結合もこのフォントでは行われません（実測）。大小変換とシェーピング
+  はテキストエンジン側の仕事で、未検証です。他の形は別々に入ります。`Ꭰ`／
+  `Ꭱ`／小文字 a `ꭰ`（U+AB70）／e `ꭱ`（U+AB71）／i `ꭲ`（U+AB72）／o `ꭳ`（
+  U+AB73）／u `ꭴ`（U+AB74）／v `ꭵ`（U+AB75）／ga `ꭶ`（U+AB76）／ka `Ꭷ`（
+  U+13A7）／ge `Ꭸ`（U+13A8）／gi `Ꭹ`（U+13A9）／go `Ꭺ`（U+13AA）／gu `Ꭻ`
+  （U+13AB）／gv `Ꭼ`（U+13AC）／s `Ꮝ`（U+13CD）／小文字 s `ꮝ`（U+AB9D）／
+  ye `Ᏸ`（U+13F0）／yi `Ᏹ`（U+13F1）／yo `Ᏺ`（U+13F2）／yu `Ᏻ`（U+13F3）／
+  yv `Ᏼ`（U+13F4）／mv `Ᏽ`（U+13F5）／小文字 ye `ᏸ`（U+13F8）／yi `ᏹ`（
+  U+13F9）／yo `ᏺ`（U+13FA）／yu `ᏻ`（U+13FB）／yv `ᏼ`（U+13FC）／mv `ᏽ`
+  （U+13FD）を並べて宣言するとそれぞれのコードポイントへ入ります（実測）。
+  文字列をそのままグリフ名に書いても入らず、`ᎠᎡ`／`ᎦᎠ`／`Ꭶꭰ`／`ꭶꭰ`／`Ꭰ`+
+  結合アクセント（U+13A0 U+0301）／`Ꭶ`+結合アクセント（U+13A6 U+0301）／
+  `Ꭰ`+ZWJ+`Ꭱ`（U+13A0 U+200D U+13A1）／`ᎦᎦ`／`ꭰꭱ`／`ᏍᎠ`／`ᎧᎠ`／`Ꭰ`+ZWNJ+
+  `Ꭱ`（U+13A0 U+200C U+13A1）は post 名 `_13A0_13A1`／`_13A6_13A0`／
+  `_13A6_AB70`／`_AB76_AB70`／`_13A0_0301`／`_13A6_0301`／
+  `_13A0_200D_13A1`／`_13A6_13A6`／`_AB70_AB71`／`_13CD_13A0`／
+  `_13A7_13A0`／`_13A0_200C_13A1` の死にグリフです（実測）。部品は別々に
+  入ります。`ᎦᎠ` を `Ꭶ` と `Ꭰ`、`Ꭰ`+結合アクセントを `Ꭰ` と結合アクセン
+  ト字面の隣に宣言すると文字列名は死んだまま共存し、部品がそれぞれのコー
+  ドポイントへ入ります（実測）。大小の組も別々です。小文字 `ꭶ` と大文字
+  `Ꭶ`、小文字 `ꭰ` と大文字 `Ꭰ`、小文字 `ᏸ` と大文字 `Ᏸ` は共存して cmap
+  に U+AB76 と U+13A6、U+AB70 と U+13A0、U+13F8 と U+13F0 が並びます（実
+  測）。
+
+- **名前の罠は両方向です。** 文字・書体名 `cherokeea`／`cherokeee`／
+  `cherokeei`／`cherokeeo`／`cherokeeu`／`cherokeev`／`cherokeega`／
+  `cherokeeka`／`cherokeesmallga`／`smallga`／`letterga`／`ga-cherokee`／
+  `cherokee-ga`／`gacherokee`／`cherokee`／`tsalagi`／`cherokeeletterga`／
+  `CherokeeGa`／`CHEROKEEGA`／`cherokeesyllabary`／`sequoyah`／
+  `cherokeesmallletterga`／`smallletterga`、裸の転写 `ga`／`ka`／`ge`／
+  `gi`／`go`／`gu`／`gv`／`ha`／`he`／`hi`／`ho`／`hu`／`hv`／`la`／`le`／
+  `li`／`lo`／`lu`／`lv`／`ma`／`me`／`mi`／`mo`／`na`／`hna`／`nah`／
+  `ne`／`ni`／`no`／`nv`／`qua`／`que`／`qui`／`quo`／`quu`／`quv`／`sa`／
+  `se`／`si`／`so`／`su`／`sv`／`da`／`ta`／`de`／`te`／`di`／`ti`／`do`／
+  `du`／`dv`／`dla`／`tla`／`tle`／`tli`／`tlo`／`tlu`／`tlv`／`tsa`／
+  `tse`／`tsi`／`tso`／`tsu`／`tsv`／`wa`／`we`／`wi`／`wo`／`wu`／`wv`／
+  `ya`／`ye`／`yi`／`yo`／`yu`／`yv`／`mv`、数字・通貨・uni 名
+  `cherokeedigitzero`／`digitzero`／`cherokeezero`／`numberten`／
+  `numberhundred`／`rupee`／`rupees`／`cents`／`dollars`／`apostrophe`／`uni13A0`／
+  `u13A0`／`uni13A6`／`uniAB70`／`uniAB76`／`uni13F8`／`uni13CD`／
+  `uni13F5` は全て cmap に入らない死にグリフです（実測）。転写の例外は
+  `mu`／`nu` で、死なずに `mu` は U+00B5、`nu` は U+03BD へ入り、字面
+  `Ꮍ`（mu、U+13BD）／`Ꮔ`（nu、U+13C4）と共存してcmap に U+00B5 と U+13BD、
+  U+03BD と U+13C4 が並びます（実測）。一方単独の `a`／`e`／`i`／`o`／
+  `u`／`v`／`s` は入りますが、行き先はチェロキー文字ではなく ASCII の
+  U+0061／U+0065／U+0069／U+006F／U+0075／U+0076／U+0073 です（実測）。
+  大文字の `A`／`E`／`I`／`O`／`U`／`V`／`S` もASCII の U+0041／U+0045／
+  U+0049／U+004F／U+0055／U+0056／U+0053 へ入ります（実測）。`a` を字面
+  `ꭰ` とも `Ꭰ` とも、`A` を `Ꭰ`、`v` を `Ꭵ` とも `ꭵ` とも、`s` を `Ꮝ` と
+  も `ꮝ` とも隣に宣言すると共存し、cmap には U+0061 と U+AB70、U+0061 と
+  U+13A0、U+0041 と U+13A0、U+0076 と U+13A5、U+0076 と U+AB75、U+0073
+  と U+13CD、U+0073 と U+AB9D が並びます（実測）。数字名 `zero`〜`nine`
+  も U+0030〜U+0039 へ入ります。`period`／`comma`／`hyphen`／`asterisk`／
+  `bar`／`slash`／`bracketleft`／`bracketright`／`parenleft`／
+  `parenright`／`backslash`／`ellipsis`／`colon`／`question`／`exclam`／
+  `quotedbl`／`quotesingle`／`semicolon` は U+002E／U+002C／U+002D／
+  U+002A／U+007C／U+002F／U+005B／U+005D／U+0028／U+0029／U+005C／U+2026／
+  U+003A／U+003F／U+0021／U+0022／U+0027／U+003B へ入ります（実測）。
+  `period` と字面 `Ꭰ`、`zero` と字面 `Ꭰ` は共存して cmap に U+002E と
+  U+13A0、U+0030 と U+13A0 が並びます（実測）。通貨名も死なず他所へ入り
+  ます。`dollar` は U+0024、`cent` は U+00A2 へ入り、どちらも字面 `Ꭰ` と
+  共存して cmap に U+0024 と U+13A0、U+00A2 と U+13A0 が並びます（実測）。
+  チェロキー文字のコードポイントへ入るのは字面だけで、post 名は
+  `uni13A0`／`uni13A1`／`uni13A2`／`uni13A3`／`uni13A4`／`uni13A5`／
+  `uni13A6` になります（読み戻し実測）。つまり `uni13A0` は字面 `Ꭰ` の行
+  き先であって宣言して届く名前ではなく、`glyph("uni13A0")` と字面 `Ꭰ` の
+  両宣言は post 名の衝突で `TH050` です（実測）。死に名前 `cherokeega`／
+  `ga` は字面 `Ꭶ` の隣に警告なしで共存します（実測）。接尾辞付き字面
+  `Ꭰ.alt`／`Ꭰ.smcp`／`Ꭰ.case`／`Ꭰ.sups`／`Ꭰ.init`／`Ꭶ.alt`／`ꭰ.alt` も入
+  らず post 名は `_13A0.alt`／`_13A0.smcp`／`_13A0.case`／`_13A0.sups`／
+  `_13A0.init`／`_13A6.alt`／`_AB70.alt` です（実測）。`Ꭰ.alt` は字面
+  `Ꭰ` と共存します（実測）。同じ字面の二重宣言は `TH050` です（実測）。
+
+- **ブロックの残りも字面で入ります。** チェロキー文字ブロック U+13A0〜
+  U+13FF の96件全て（未割り当ての U+13F6／U+13F7／U+13FE／U+13FF も含む）
+  は `uniXXXX` の post 名で入ります（U+13A0〜U+13CF、U+13D0〜U+13FF の2
+  回に分けて実測）。チェロキー補助ブロック U+AB70〜U+ABBF の80件も同様で
+  す（U+AB70〜U+AB97、U+AB98〜U+ABBF の2回に分けて実測）。送り幅はコード
+  ポイントから自動では付きません。大文字 `Ꭰ`／小文字 `ꭰ`／大文字 `Ꭶ`／小
+  文字 `ꭶ`／ye `Ᏸ`／小文字 ye `ᏸ`／s `Ꮝ`／小文字 s `ꮝ` を `metrics` なし
+  で幅800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実測）。小文字
+  だからといって小さい送り幅が自動で付くことはなく、大小で送り幅を変える
+  なら `metrics` に明示する必要があります。U+200B（ZWSP）／U+200C／
+  U+200D は字面で入りますが `zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0／
+  0 について、分離実測では `Ꭰ` 単独でどちらも0（小文字 `ꭰ`・ye `Ᏸ`・小文
+  字 ye `ᏸ`・s `Ꮝ`・小文字 s `ꮝ` 単独でも0／0）、`space` 単独で範囲ビッ
+  ト 0x1、ラテン `A`／`a` 単独で 0x1 とコードページ 0x20000001 です（実
+  測）。範囲ビットは `space` 由来です。チェロキー文字のコードページビッ
+  トは立ちません。
+
+- **`metrics` 省略は非対称な `Ꭶ` だけずれます。** 全て省略しても警告なし
+  で生成され、他の送り幅は再現されますが、非対称な `Ꭶ`（lsb／rsb 200／
+  230）だけ送り幅が1200から1170へ落ちます（実測）。`Ꭶ` の送り幅4096は
+  `TH202`、700は `TH201`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `Ꭰ`／`Ꭱ`／
+  `Ꭳ`／`Ꭴ`／`Ꭵ`／`Ꭶ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が y = 280 止まりの `Ꭱ` で
+  も右縦棒が y = 0 に届くため可、中央が −400 まで下りる `Ꭵ` でも両側の縦
+  棒が y = 0 で終わるため可）、下端380で吊り下がる `Ꭲ` では `TH004` です
+  （実測）。`CapHeight` は上端1740が `head.yMax` になる `Ꭰ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1580の他は `TH004` で、
+  `sCapHeight` は0のままです。`XHeight`／`Descender` は7種全て `TH004`
+  です（`Descender` は −400 の `Ꭵ` でも）。`HorizontalBar.Middle` は `Ꭵ`／
+  `Ꭶ` で可（`Contour[0].Extremes.Bottom` の代替可）で、`Ꭰ`／`Ꭱ`／`Ꭲ` は
+  `TH068`、`Ꭳ`／`Ꭴ` は `TH004`、`VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります（実測）。例では全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して扱いを揃えています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni13A0', 'uni13A1', 'uni13A2', 'uni13A3', 'uni13A4', 'uni13A5', 'uni13A6', 'space']`、
+cmap は Format 4／12 とも U+0020 とチェロキー7件の8件、外接矩形は `Ꭰ` (
+200, 0, 1000, 1740)、`Ꭱ` (200, 0, 1000, 1580)、`Ꭲ` (200, 380, 1000, 1580
+)、`Ꭳ` (200, 0, 1000, 1580)、`Ꭴ` (200, 0, 1000, 1580)、`Ꭵ` (200, −400,
+1000, 1580)、`Ꭶ` (200, 0, 970, 1580)、命令長はグリフ順に26／26／14／14／
+26／14／14バイト、`hmtx` は7文字とも (1200, 200)、`space` (512, 0) です。
+`head` 矩形は (100, −400, 1000, 1740)（xMin は `.notdef`、yMin は `Ꭵ`、
+xMax は幅1000の文字、yMax は `Ꭰ` 由来）、`hhea` の ascent／descent 1740／
+−400、`advanceWidthMax` 1200、`OS/2` の `sTypoAscender`／
+`sTypoDescender` 1740／−400、`usWinAscent`／`usWinDescent` 1740／400で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に GSUB／GPOS／GDEF／
+COLR／CPAL テーブルはありません。全体チェックサムは `0xB1B0AFBA`（1488バ
+イト）です。実シェーパでの大小変換・ケースフォールディング、音節の分解・
+結合、結合アクセントの配置、ZWJ／ZWNJ の扱い、フォールバックと、ラスタラ
+イザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、
