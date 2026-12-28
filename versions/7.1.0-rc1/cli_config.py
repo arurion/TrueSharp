@@ -1693,6 +1693,130 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler162: the synthesize-new/draft/
+        # prototype-font, polish/refine/improve-
+        # existing, and determine/infer/guess-mode
+        # compounds, the textual-diagnostics/prose/
+        # narrative-report and machine-readable-
+        # json/structured-output/json-report format
+        # words, retain-and-append/add-to-existing/
+        # insert-into-existing and discard-and-
+        # replace/substitute/swap-existing mode
+        # words (gasp included where it applies),
+        # ban/block/stop-host-time and offset/
+        # reposition/sidestep-host-time stab words,
+        # and analyse/test/score/rank-font profile,
+        # incremental/framed/enveloped-json format,
+        # merge-all/combine-all/unite/coalesce mode,
+        # and warn/report/record-host-time stab
+        # words drew the bare listing, as on the
+        # CLI.  preserve/retain mode words and stab
+        # ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "synthesize-new-font", "draft-font",
+                "prototype-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "polish-existing", "refine-existing",
+                "improve-existing"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "determine-mode", "infer-mode",
+                "guess-mode"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "analyse-font", "test-font",
+                "score-font", "rank-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "textual-diagnostics", "prose-report",
+                "narrative-report"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "machine-readable-json",
+                "structured-output", "json-report"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "incremental-json", "framed-json",
+                "enveloped-json"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("retain-and-append",
+                      "add-to-existing",
+                      "insert-into-existing") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("retain-and-append",
+                         "add-to-existing",
+                         "insert-into-existing"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("discard-and-replace",
+                      "substitute-existing",
+                      "swap-existing") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("discard-and-replace",
+                         "substitute-existing",
+                         "swap-existing"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("merge-all-instructions",
+                      "combine-all-instructions",
+                      "unite-instructions",
+                      "coalesce-instructions") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("merge-all-instructions",
+                         "combine-all-instructions",
+                         "unite-instructions",
+                         "coalesce-instructions"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("ban-host-time",
+                         "block-host-time",
+                         "stop-host-time"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("offset-host-time",
+                         "reposition-host-time",
+                         "sidestep-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("warn-host-time",
+                         "report-host-time",
+                         "record-host-time"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -1852,7 +1976,12 @@ def _int_hint(value) -> str:
             # volume, energy, pressure, amount,
             # electrical, and speed units
             # likewise.
-            r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)",
+            r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot"
+            # compiler162: further length, volume,
+            # energy, viscosity, magnetic, radiation,
+            # luminance, power, mass, area, and time
+            # units likewise.
+            r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -1947,7 +2076,12 @@ def _int_hint(value) -> str:
             # volume, energy, pressure, amount,
             # electrical, and speed units
             # likewise.
-            r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)", text,
+            r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot"
+            # compiler162: further length, volume,
+            # energy, viscosity, magnetic, radiation,
+            # luminance, power, mass, area, and time
+            # units likewise.
+            r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -5634,6 +5768,258 @@ def _absent_setting_hints():
                           "declared in the source",
         "symbols_and_pictographs_extended_a": "there is no "
                           "symbols-and-pictographs-extended-a setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        # compiler162: the script-tag/feature-tag/
+        # coverage settings above at both levels
+        # drew the bare allowed list, although
+        # the CLI side now names them.
+        "latf": "there is no latf setting -- OpenType script tags are "
+                          "not selected in the config; glyphs are "
+                          "declared in the source",
+        "latg": "there is no latg setting -- OpenType script tags are "
+                          "not selected in the config; glyphs are "
+                          "declared in the source",
+        "cv62": "there is no cv62 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv63": "there is no cv63 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv64": "there is no cv64 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv65": "there is no cv65 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv66": "there is no cv66 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv67": "there is no cv67 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv68": "there is no cv68 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv69": "there is no cv69 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv70": "there is no cv70 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv71": "there is no cv71 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv72": "there is no cv72 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv73": "there is no cv73 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv74": "there is no cv74 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv75": "there is no cv75 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv76": "there is no cv76 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv77": "there is no cv77 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "latin_1_supplement": "there is no latin-1-supplement setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "latin_extended_a": "there is no latin-extended-a setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "latin_extended_b": "there is no latin-extended-b setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "ipa_extensions": "there is no ipa-extensions setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "spacing_modifier_letters": "there is no "
+                          "spacing-modifier-letters setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "combining_diacritical_marks": "there is no "
+                          "combining-diacritical-marks setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "greek_and_coptic": "there is no greek-and-coptic setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "cyrillic_supplement": "there is no cyrillic-supplement "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "arabic_supplement": "there is no arabic-supplement setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "syriac_supplement": "there is no syriac-supplement setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "arabic_extended_a": "there is no arabic-extended-a setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "hangul_jamo": "there is no hangul-jamo setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "ethiopic_supplement": "there is no ethiopic-supplement "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "canadian_aboriginal_syllabics": "there is no "
+                          "canadian-aboriginal-syllabics setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "new_tai_lue": "there is no new-tai-lue setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "combining_diacritical_marks_extended": "there is no "
+                          "combining-diacritical-marks-extended "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "cyrillic_extended_b": "there is no cyrillic-extended-b "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "georgian_extended": "there is no georgian-extended setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "sundanese_supplement": "there is no sundanese-supplement "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "vedic_extensions": "there is no vedic-extensions setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "phonetic_extensions": "there is no phonetic-extensions "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "phonetic_extensions_supplement": "there is no "
+                          "phonetic-extensions-supplement setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "combining_diacritical_marks_supplement": "there is no "
+                          "combining-diacritical-marks-supplement "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "latin_extended_additional": "there is no "
+                          "latin-extended-additional setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "greek_extended": "there is no greek-extended setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "superscripts_and_subscripts": "there is no "
+                          "superscripts-and-subscripts setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "combining_diacritical_marks_for_symbols": "there is no "
+                          "combining-diacritical-marks-for-symbols "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "optical_character_recognition": "there is no "
+                          "optical-character-recognition setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "miscellaneous_mathematical_symbols_a": "there is no "
+                          "miscellaneous-mathematical-symbols-a "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "supplemental_arrows_a": "there is no supplemental-arrows-a "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "supplemental_arrows_b": "there is no supplemental-arrows-b "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "miscellaneous_mathematical_symbols_b": "there is no "
+                          "miscellaneous-mathematical-symbols-b "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "supplemental_mathematical_operators": "there is no "
+                          "supplemental-mathematical-operators setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "miscellaneous_symbols_and_arrows": "there is no "
+                          "miscellaneous-symbols-and-arrows setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "latin_extended_c": "there is no latin-extended-c setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "georgian_supplement": "there is no georgian-supplement "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "ethiopic_extended": "there is no ethiopic-extended setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "cyrillic_extended_a": "there is no cyrillic-extended-a "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "supplemental_punctuation": "there is no "
+                          "supplemental-punctuation setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "cjk_radicals_supplement": "there is no "
+                          "cjk-radicals-supplement setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "kangxi_radicals": "there is no kangxi-radicals setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "ideographic_description_characters": "there is no "
+                          "ideographic-description-characters setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "cjk_symbols_and_punctuation": "there is no "
+                          "cjk-symbols-and-punctuation setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "hangul_compatibility_jamo": "there is no "
+                          "hangul-compatibility-jamo setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "bopomofo_extended": "there is no bopomofo-extended setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "cjk_strokes": "there is no cjk-strokes setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "katakana_phonetic_extensions": "there is no "
+                          "katakana-phonetic-extensions setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "enclosed_cjk_letters_and_months": "there is no "
+                          "enclosed-cjk-letters-and-months setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "cjk_compatibility": "there is no cjk-compatibility setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "cjk_unified_ideographs_extension_a": "there is no "
+                          "cjk-unified-ideographs-extension-a setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "yijing_hexagram_symbols": "there is no "
+                          "yijing-hexagram-symbols setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "cjk_unified_ideographs": "there is no cjk-unified-ideographs "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "yi_syllables": "there is no yi-syllables setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "yi_radicals": "there is no yi-radicals setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "modifier_tone_letters": "there is no modifier-tone-letters "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "latin_extended_d": "there is no latin-extended-d setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "common_indic_number_forms": "there is no "
+                          "common-indic-number-forms setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "devanagari_extended": "there is no devanagari-extended "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "kayah_li": "there is no kayah-li setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "hangul_jamo_extended_a": "there is no hangul-jamo-extended-a "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "myanmar_extended_b": "there is no myanmar-extended-b setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "myanmar_extended_a": "there is no myanmar-extended-a setting "
                           "-- there is no coverage selection; glyphs "
                           "are declared in the source",
     }

@@ -565,7 +565,51 @@ def _vertex_detail(p: dict) -> str | None:
                       "transportAndMapSymbols", "alchemicalSymbols",
                       "geometricShapesExtended", "supplementalArrowsC",
                       "supplementalSymbolsAndPictographs",
-                      "chessSymbols", "symbolsAndPictographsExtendedA"}:
+                      "chessSymbols", "symbolsAndPictographsExtendedA",
+                      # compiler162.
+                      "latf", "latg", "cv62", "cv63", "cv64", "cv65",
+                      "cv66", "cv67", "cv68", "cv69", "cv70", "cv71",
+                      "cv72", "cv73", "cv74", "cv75", "cv76", "cv77",
+                      "latin1Supplement", "latinExtendedA",
+                      "latinExtendedB", "ipaExtensions",
+                      "spacingModifierLetters",
+                      "combiningDiacriticalMarks", "greekAndCoptic",
+                      "cyrillicSupplement", "arabicSupplement",
+                      "syriacSupplement", "arabicExtendedA",
+                      "hangulJamo", "ethiopicSupplement",
+                      "canadianAboriginalSyllabics", "newTaiLue",
+                      "combiningDiacriticalMarksExtended",
+                      "cyrillicExtendedB", "georgianExtended",
+                      "sundaneseSupplement", "vedicExtensions",
+                      "phoneticExtensions",
+                      "phoneticExtensionsSupplement",
+                      "combiningDiacriticalMarksSupplement",
+                      "latinExtendedAdditional", "greekExtended",
+                      "superscriptsAndSubscripts",
+                      "combiningDiacriticalMarksForSymbols",
+                      "opticalCharacterRecognition",
+                      "miscellaneousMathematicalSymbolsA",
+                      "supplementalArrowsA", "supplementalArrowsB",
+                      "miscellaneousMathematicalSymbolsB",
+                      "supplementalMathematicalOperators",
+                      "miscellaneousSymbolsAndArrows",
+                      "latinExtendedC", "georgianSupplement",
+                      "ethiopicExtended", "cyrillicExtendedA",
+                      "supplementalPunctuation",
+                      "cjkRadicalsSupplement", "kangxiRadicals",
+                      "ideographicDescriptionCharacters",
+                      "cjkSymbolsAndPunctuation",
+                      "hangulCompatibilityJamo", "bopomofoExtended",
+                      "cjkStrokes", "katakanaPhoneticExtensions",
+                      "enclosedCjkLettersAndMonths",
+                      "cjkCompatibility",
+                      "cjkUnifiedIdeographsExtensionA",
+                      "yijingHexagramSymbols", "cjkUnifiedIdeographs",
+                      "yiSyllables", "yiRadicals",
+                      "modifierToneLetters", "latinExtendedD",
+                      "commonIndicNumberForms", "devanagariExtended",
+                      "kayahLi", "hangulJamoExtendedA",
+                      "myanmarExtendedB", "myanmarExtendedA"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -823,7 +867,55 @@ def _vertex_detail(p: dict) -> str | None:
                             "supplementalArrowsC",
                             "supplementalSymbolsAndPictographs",
                             "chessSymbols",
-                            "symbolsAndPictographsExtendedA")
+                            "symbolsAndPictographsExtendedA",
+                            # compiler162.
+                            "latf", "latg", "cv62", "cv63", "cv64",
+                            "cv65", "cv66", "cv67", "cv68", "cv69",
+                            "cv70", "cv71", "cv72", "cv73", "cv74",
+                            "cv75", "cv76", "cv77", "latin1Supplement",
+                            "latinExtendedA", "latinExtendedB",
+                            "ipaExtensions", "spacingModifierLetters",
+                            "combiningDiacriticalMarks",
+                            "greekAndCoptic", "cyrillicSupplement",
+                            "arabicSupplement", "syriacSupplement",
+                            "arabicExtendedA", "hangulJamo",
+                            "ethiopicSupplement",
+                            "canadianAboriginalSyllabics", "newTaiLue",
+                            "combiningDiacriticalMarksExtended",
+                            "cyrillicExtendedB", "georgianExtended",
+                            "sundaneseSupplement", "vedicExtensions",
+                            "phoneticExtensions",
+                            "phoneticExtensionsSupplement",
+                            "combiningDiacriticalMarksSupplement",
+                            "latinExtendedAdditional", "greekExtended",
+                            "superscriptsAndSubscripts",
+                            "combiningDiacriticalMarksForSymbols",
+                            "opticalCharacterRecognition",
+                            "miscellaneousMathematicalSymbolsA",
+                            "supplementalArrowsA",
+                            "supplementalArrowsB",
+                            "miscellaneousMathematicalSymbolsB",
+                            "supplementalMathematicalOperators",
+                            "miscellaneousSymbolsAndArrows",
+                            "latinExtendedC", "georgianSupplement",
+                            "ethiopicExtended", "cyrillicExtendedA",
+                            "supplementalPunctuation",
+                            "cjkRadicalsSupplement", "kangxiRadicals",
+                            "ideographicDescriptionCharacters",
+                            "cjkSymbolsAndPunctuation",
+                            "hangulCompatibilityJamo",
+                            "bopomofoExtended", "cjkStrokes",
+                            "katakanaPhoneticExtensions",
+                            "enclosedCjkLettersAndMonths",
+                            "cjkCompatibility",
+                            "cjkUnifiedIdeographsExtensionA",
+                            "yijingHexagramSymbols",
+                            "cjkUnifiedIdeographs", "yiSyllables",
+                            "yiRadicals", "modifierToneLetters",
+                            "latinExtendedD", "commonIndicNumberForms",
+                            "devanagariExtended", "kayahLi",
+                            "hangulJamoExtendedA", "myanmarExtendedB",
+                            "myanmarExtendedA")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1081,7 +1173,14 @@ def _vertex_detail(p: dict) -> str | None:
                               "fontvariantmath", "textanchor",
                               "linearbsyllabary", "musicalsymbols",
                               "chesssymbols", "tangut", "nushu",
-                              "lycian", "znamenny"):
+                              "lycian", "znamenny",
+                              # compiler162.
+                              "latf", "latg", "cv62",
+                              "latin1supplement", "ipaextensions",
+                              "greekandcoptic", "hanguljamo",
+                              "cjkstrokes", "yisyllables", "kayahli",
+                              "myanmarextendeda",
+                              "devanagariextended"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1198,7 +1297,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # volume, energy, pressure, amount,
                 # electrical, and speed units
                 # likewise.
-                r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)",
+                r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot"
+                # compiler162: further length, volume,
+                # energy, viscosity, magnetic, radiation,
+                # luminance, power, mass, area, and time
+                # units likewise.
+                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1331,7 +1435,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # volume, energy, pressure, amount,
                 # electrical, and speed units
                 # likewise.
-                r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)",
+                r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot"
+                # compiler162: further length, volume,
+                # energy, viscosity, magnetic, radiation,
+                # luminance, power, mass, area, and time
+                # units likewise.
+                r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1499,7 +1608,12 @@ def _vertex_detail(p: dict) -> str | None:
                     "bng2", "vai2", "cv46", "fontvariantmath",
                     "textanchor", "linearbsyllabary", "musicalsymbols",
                     "chesssymbols", "tangut", "nushu", "lycian",
-                    "znamenny"):
+                    "znamenny",
+                    # compiler162.
+                    "latf", "latg", "cv62", "latin1supplement",
+                    "ipaextensions", "greekandcoptic", "hanguljamo",
+                    "cjkstrokes", "yisyllables", "kayahli",
+                    "myanmarextendeda", "devanagariextended"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2350,7 +2464,49 @@ def load_outline_json(path) -> dict:
                      "transportAndMapSymbols", "alchemicalSymbols",
                      "geometricShapesExtended", "supplementalArrowsC",
                      "supplementalSymbolsAndPictographs",
-                     "chessSymbols", "symbolsAndPictographsExtendedA"}
+                     "chessSymbols", "symbolsAndPictographsExtendedA",
+                     # compiler162.
+                     "latf", "latg", "cv62", "cv63", "cv64", "cv65",
+                     "cv66", "cv67", "cv68", "cv69", "cv70", "cv71",
+                     "cv72", "cv73", "cv74", "cv75", "cv76", "cv77",
+                     "latin1Supplement", "latinExtendedA",
+                     "latinExtendedB", "ipaExtensions",
+                     "spacingModifierLetters",
+                     "combiningDiacriticalMarks", "greekAndCoptic",
+                     "cyrillicSupplement", "arabicSupplement",
+                     "syriacSupplement", "arabicExtendedA",
+                     "hangulJamo", "ethiopicSupplement",
+                     "canadianAboriginalSyllabics", "newTaiLue",
+                     "combiningDiacriticalMarksExtended",
+                     "cyrillicExtendedB", "georgianExtended",
+                     "sundaneseSupplement", "vedicExtensions",
+                     "phoneticExtensions",
+                     "phoneticExtensionsSupplement",
+                     "combiningDiacriticalMarksSupplement",
+                     "latinExtendedAdditional", "greekExtended",
+                     "superscriptsAndSubscripts",
+                     "combiningDiacriticalMarksForSymbols",
+                     "opticalCharacterRecognition",
+                     "miscellaneousMathematicalSymbolsA",
+                     "supplementalArrowsA", "supplementalArrowsB",
+                     "miscellaneousMathematicalSymbolsB",
+                     "supplementalMathematicalOperators",
+                     "miscellaneousSymbolsAndArrows", "latinExtendedC",
+                     "georgianSupplement", "ethiopicExtended",
+                     "cyrillicExtendedA", "supplementalPunctuation",
+                     "cjkRadicalsSupplement", "kangxiRadicals",
+                     "ideographicDescriptionCharacters",
+                     "cjkSymbolsAndPunctuation",
+                     "hangulCompatibilityJamo", "bopomofoExtended",
+                     "cjkStrokes", "katakanaPhoneticExtensions",
+                     "enclosedCjkLettersAndMonths", "cjkCompatibility",
+                     "cjkUnifiedIdeographsExtensionA",
+                     "yijingHexagramSymbols", "cjkUnifiedIdeographs",
+                     "yiSyllables", "yiRadicals",
+                     "modifierToneLetters", "latinExtendedD",
+                     "commonIndicNumberForms", "devanagariExtended",
+                     "kayahLi", "hangulJamoExtendedA",
+                     "myanmarExtendedB", "myanmarExtendedA"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2891,7 +3047,55 @@ def load_outline_json(path) -> dict:
                             "supplementalArrowsC",
                             "supplementalSymbolsAndPictographs",
                             "chessSymbols",
-                            "symbolsAndPictographsExtendedA"}
+                            "symbolsAndPictographsExtendedA",
+                            # compiler162.
+                            "latf", "latg", "cv62", "cv63", "cv64",
+                            "cv65", "cv66", "cv67", "cv68", "cv69",
+                            "cv70", "cv71", "cv72", "cv73", "cv74",
+                            "cv75", "cv76", "cv77", "latin1Supplement",
+                            "latinExtendedA", "latinExtendedB",
+                            "ipaExtensions", "spacingModifierLetters",
+                            "combiningDiacriticalMarks",
+                            "greekAndCoptic", "cyrillicSupplement",
+                            "arabicSupplement", "syriacSupplement",
+                            "arabicExtendedA", "hangulJamo",
+                            "ethiopicSupplement",
+                            "canadianAboriginalSyllabics", "newTaiLue",
+                            "combiningDiacriticalMarksExtended",
+                            "cyrillicExtendedB", "georgianExtended",
+                            "sundaneseSupplement", "vedicExtensions",
+                            "phoneticExtensions",
+                            "phoneticExtensionsSupplement",
+                            "combiningDiacriticalMarksSupplement",
+                            "latinExtendedAdditional", "greekExtended",
+                            "superscriptsAndSubscripts",
+                            "combiningDiacriticalMarksForSymbols",
+                            "opticalCharacterRecognition",
+                            "miscellaneousMathematicalSymbolsA",
+                            "supplementalArrowsA",
+                            "supplementalArrowsB",
+                            "miscellaneousMathematicalSymbolsB",
+                            "supplementalMathematicalOperators",
+                            "miscellaneousSymbolsAndArrows",
+                            "latinExtendedC", "georgianSupplement",
+                            "ethiopicExtended", "cyrillicExtendedA",
+                            "supplementalPunctuation",
+                            "cjkRadicalsSupplement", "kangxiRadicals",
+                            "ideographicDescriptionCharacters",
+                            "cjkSymbolsAndPunctuation",
+                            "hangulCompatibilityJamo",
+                            "bopomofoExtended", "cjkStrokes",
+                            "katakanaPhoneticExtensions",
+                            "enclosedCjkLettersAndMonths",
+                            "cjkCompatibility",
+                            "cjkUnifiedIdeographsExtensionA",
+                            "yijingHexagramSymbols",
+                            "cjkUnifiedIdeographs", "yiSyllables",
+                            "yiRadicals", "modifierToneLetters",
+                            "latinExtendedD", "commonIndicNumberForms",
+                            "devanagariExtended", "kayahLi",
+                            "hangulJamoExtendedA", "myanmarExtendedB",
+                            "myanmarExtendedA"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -3291,7 +3495,13 @@ def load_outline_json(path) -> dict:
                             "bng2", "vai2", "cv46", "fontvariantmath",
                             "textanchor", "linearbsyllabary",
                             "musicalsymbols", "chesssymbols", "tangut",
-                            "nushu", "lycian", "znamenny"):
+                            "nushu", "lycian", "znamenny",
+                            # compiler162.
+                            "latf", "latg", "cv62", "latin1supplement",
+                            "ipaextensions", "greekandcoptic",
+                            "hanguljamo", "cjkstrokes", "yisyllables",
+                            "kayahli", "myanmarextendeda",
+                            "devanagariextended"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

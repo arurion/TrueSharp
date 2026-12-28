@@ -146,7 +146,7 @@ def main():
                  "宣言を追加するか綴りを確認"),
                 ("empty name concrete hint",
                  'glyph("A") { compose(""); }\n',
-                 "宣言を追加するか綴りを確認"),
+                 "グリフ名が空です"),
                 ("space-only name concrete + space note",
                  H + 'glyph("B") { compose(" "); }\n',
                  "空白は取り除かれず別名")]:

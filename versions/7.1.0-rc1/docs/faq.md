@@ -2734,6 +2734,173 @@ U+2191、`arrowdown` U+2193。輪郭は
   音記号の配置、anusvaraya／visargaya／candrabindu、フォールバッ
   クと、ラスタライザでの見え方は未検証です。
 
+### マラヤーラム文字（`ക`／`ന്‍`／`കി`）で詰まる
+
+実例は
+[`../examples/malayalam-letters.tsharp`](../examples/malayalam-letters.tsharp)（字面の `ക`／`ഖ`／`ഗ`／`ങ`／
+`ച`／`ന`／`മ`。輪郭は
+[`../examples/outline-malayalam.json`](../examples/outline-malayalam.json)）で、次を実測しています。
+
+- **chandrakkala の結合字・chillu・dot reph・前置母音・母音記号の配
+  置は行われません。** 7文字は U+0D15／U+0D16／U+0D17／U+0D19／U+0D1A
+  ／U+0D28／U+0D2E へ入るだけで、出力に GSUB／GPOS／GDEF はないため
+  virama（chandrakkala）`്`（U+0D4D）での子音の結合、子音+virama+ZWJ
+  からの chillu 形成（`ന്‍`／`ര്‍`／`ല്‍`／`ള്‍`／`ണ്‍`／`ക്‍`）と原子
+  chillu 文字の扱い、dot reph `ൎ`（U+0D4E）の処理、前置母音記号 e `െ`
+  （U+0D46）／ee `േ`（U+0D47）／ai `ൈ`（U+0D48）と二部構成の o `ൊ`（
+  U+0D4A）／oo `ോ`（U+0D4B）／au `ൌ`（U+0D4C）の並べ替え、上下・周囲の
+  母音記号の配置、anusvara `ം`（U+0D02）／visarga `ഃ`（U+0D03）／
+  candrabindu `ഁ`（U+0D01）の適用はこのフォントでは行われません（実測
+  ）。シェーピングはテキストエンジン側の仕事で、未検証です。他の形は別
+  々に入ります。`ക`／`ഖ`／独立母音 a `അ`（U+0D05）／aa `ആ`（U+0D06）／
+  i `ഇ`（U+0D07）／u `ഉ`（U+0D09）／e `എ`（U+0D0E）／o `ഒ`（U+0D12）／
+  母音記号 aa `ാ`（U+0D3E）／i `ി`（U+0D3F）／ii `ീ`（U+0D40）／u `ു`
+  （U+0D41）／uu `ൂ`（U+0D42）／vocalic r `ൃ`（U+0D43）／e `െ`（U+0D46
+  ）／ee `േ`（U+0D47）／ai `ൈ`（U+0D48）／o `ൊ`（U+0D4A）／oo `ോ`（
+  U+0D4B）／au `ൌ`（U+0D4C）／au length mark `ൗ`（U+0D57）／anusvara
+  `ം`（U+0D02）／visarga `ഃ`（U+0D03）／candrabindu `ഁ`（U+0D01）／
+  virama（chandrakkala）`്`（U+0D4D）／dot reph `ൎ`（U+0D4E）／chillu
+  n `ൻ`（U+0D7B）／chillu rr `ർ`（U+0D7C）／chillu l `ൽ`（U+0D7D）／
+  chillu ll `ൾ`（U+0D7E）／chillu k `ൿ`（U+0D7F）／数字ゼロ `൦`（
+  U+0D66）／date mark `൹`（U+0D79）／fraction one half `൴`（U+0D74）／
+  para `൏`（U+0D4F） を並べて宣言するとそれぞれのコードポイントへ入り
+  ます（実測）。文字列をそのままグリフ名に書いても入らず、`കാ`／`കി`／
+  `കീ`／`കു`／`കൂ`／`കൃ`／`കെ`／`കേ`／`കൈ`／`കൊ`／`കോ`／`കൌ`／`ക`+au
+  length mark（U+0D15 U+0D57）／`കം`／`കഃ`／`ക്`／`ക്ക`／`ക്ഷ`／`ങ്ക`
+  ／`മ്പ`／`ന്റ`／ZWJ 付き chillu 文字列 `ന്‍`／`ര്‍`／`ല്‍`／`ള്‍`／
+  `ണ്‍`／`ക്‍`／`ര്‍ക`／dot reph+`ക` `ൎക`／`ക`+ZWJ+`ി`（U+0D15 U+200D
+  U+0D3F） は post 名 `_0D15_0D3E`／`_0D15_0D3F`／`_0D15_0D40`／
+  `_0D15_0D41`／`_0D15_0D42`／`_0D15_0D43`／`_0D15_0D46`／`_0D15_0D47`
+  ／`_0D15_0D48`／`_0D15_0D4A`／`_0D15_0D4B`／`_0D15_0D4C`／
+  `_0D15_0D57`／`_0D15_0D02`／`_0D15_0D03`／`_0D15_0D4D`／
+  `_0D15_0D4D_0D15`／`_0D15_0D4D_0D37`／`_0D19_0D4D_0D15`／
+  `_0D2E_0D4D_0D2A`／`_0D28_0D4D_0D31`／`_0D28_0D4D_200D`／
+  `_0D30_0D4D_200D`／`_0D32_0D4D_200D`／`_0D33_0D4D_200D`／
+  `_0D23_0D4D_200D`／`_0D15_0D4D_200D`／`_0D30_0D4D_200D_0D15`／
+  `_0D4E_0D15`／`_0D15_200D_0D3F` の死にグリフです（実測）。部品は別々
+  に入ります。`കാ` を `ക` と `ാ`、`കി` を `ക` と `ി`、`കെ` を `ക` と
+  `െ`、`കൊ` を `ക` と `ൊ`、`ക്` を `ക` と `്`、`ക്ക` を `ക` と `്`、
+  `ക്ഷ` を `ക` と `്` と `ഷ`、ZWJ 付き chillu 文字列 `ന്‍` を原子
+  chillu `ൻ`、`ൎക` を `ൎ` と `ക`、`കം` を `ക` と `ം` の隣に宣言すると
+  文字列名は死んだまま共存し、部品（と原子 chillu）がそれぞれのコード
+  ポイントへ入ります（実測）。
+
+- **名前の罠は両方向です。** 文字・書体名・裸の転写 `malayalamka`／
+  `malayalamkha`／`malayalamga`／`malayalamnga`／`malayalamca`／
+  `malayalamna`／`malayalamma`／`letterka`／`ka-malayalam`／
+  `malayalam-ka`／`kamalayalam`／`malayalam`／`malayalee`／
+  `malayalamletterka`／`MalayalamKa`／`MALAYALAMKA`／`ka`／`kha`／`ga`
+  ／`gha`／`nga`／`ca`／`cha`／`ja`／`jha`／`nya`／`tta`／`ttha`／
+  `dda`／`ddha`／`nna`／`ta`／`tha`／`da`／`dha`／`na`／`nnna`／`pa`／
+  `pha`／`ba`／`bha`／`ma`／`ya`／`ra`／`rra`／`la`／`lla`／`llla`／
+  `va`／`sha`／`ssa`／`sa`／`ha`／`ttta`、母音・記号・chillu 名
+  `aasign`／`isign`／`iisign`／`usign`／`uusign`／`vocalicrsign`／
+  `esign`／`eesign`／`aisign`／`osign`／`oosign`／`ausign`／
+  `aulengthmark`／`vowelsignaa`／`vowelsigni`／`vowelsigne`／
+  `vowelsigno`／`chandrakkala`／`virama`／`signvirama`／`anusvara`／
+  `visarga`／`candrabindu`／`combininganusvaraabove`／`signanusvara`／
+  `signvisarga`／`signcandrabindu`／`dotreph`／`reph`／`letterdotreph`
+  ／`chillu`／`chillunn`／`chillun`／`chillurr`／`chillul`／`chillull`
+  ／`chilluk`／`chillum`／`chilluy`／`chillulll`／`letterchillun`／
+  `avagraha`／`signavagraha`／`verticalbarvirama`／`circularvirama`／
+  `para`／`signpara`／`datemark`、数字・分数・通貨・uni 名
+  `malayalamdigitzero`／`digitzero`／`malayalamzero`／`numberten`／
+  `numberhundred`／`numberthousand`／`malayalamfractiononehalf`／
+  `fractiononehalf`／`fractiononequarter`／`rupee`／`rupees`／
+  `indianrupee`／`rupeesymbol`／`rs`／`cents`／`uni0D15`／`u0D15`／
+  `uni0D16`／`uni0D4D`／`uni0D3E`／`uni0D46`／`uni0D7B`／`uni0D4E`／
+  `uni0D66`／`uni0D79` は全て cmap に入らない死にグリフです（実測）。
+  `rupee` も入らず、死に名前 `rupee` は字面 `ക` の隣に共存します（実測
+  ）。一方単独の母音文字 `a`／`e`／`i`／`o`／`u` は入りますが、行き先
+  はマラヤーラムの独立母音ではなく ASCII のコードポイントです（実測）
+  。`a` を字面 `അ`、`e` を `എ`、`i` を `ഇ`、`o` を `ഒ`、`u` を `ഉ` の
+  隣に宣言すると共存し、cmap には U+0061 と U+0D05、U+0065 と U+0D0E、
+  U+0069 と U+0D07、U+006F と U+0D12、U+0075 と U+0D09 が並びます（実
+  測）。数字名 `zero`〜`nine` も U+0030〜U+0039 へ入り、マラヤーラム数
+  字 U+0D66〜U+0D6F ではありません。`period`／`comma`／`hyphen`／
+  `asterisk`／`bar`／`slash`／`bracketleft`／`bracketright`／
+  `parenleft`／`parenright`／`backslash`／`ellipsis`／`colon` は
+  U+002E／U+002C／U+002D／U+002A／U+007C／U+002F／U+005B／U+005D／
+  U+0028／U+0029／U+005C／U+2026／U+003A へ入り、date mark `൹`（U+0D79
+  ）ではありません（実測）。`period` と字面 `൹`、`zero` と字面 `൦` は
+  共存し、cmap に U+002E と U+0D79、U+0030 と U+0D66 が並びます（実測
+  ）。通貨名・分数名は死なず他所へ入ります。`cent` は U+00A2 へ入りマ
+  ラヤーラムのセントではなく、字面 `ക` と共存して cmap に U+00A2 と
+  U+0D15 が並びます（実測）。`onequarter`／`onehalf`／`threequarters`
+  ／`oneeighth`／`fraction` は U+00BC／U+00BD／U+00BE／U+215B／U+2044
+  へ入りマラヤーラムの分数ではなく、`onequarter` と字面 `൳`、`onehalf`
+  と字面 `൴`、`threequarters` と字面 `൵` は共存して cmap に U+00BC と
+  U+0D73、U+00BD と U+0D74、U+00BE と U+0D75 が並びます（実測）。マラ
+  ヤーラム文字のコードポイントへ入るのは字面だけで、post 名は
+  `uni0D15`／`uni0D16`／`uni0D17`／`uni0D19`／`uni0D1A`／`uni0D28`／
+  `uni0D2E` になります（読み戻し実測）。つまり `uni0D15` は字面 `ക` の
+  行き先であって宣言して届く名前ではなく、`glyph("uni0D15")` と字面
+  `ക` の両宣言は post 名の衝突で `TH050` です（実測）。死に名前
+  `malayalamka` は字面 `ക` の隣に警告なしで共存します（実測）。接尾辞
+  付き字面 `ക.alt`／`ക.mark`／`ക.half`／`ക.blws`／`ക.abvs`／`ക.pstf`／
+  `ക.pres`／`മ.alt` も入らず post 名は `_0D15.alt`／`_0D15.mark`／
+  `_0D15.half`／`_0D15.blws`／`_0D15.abvs`／`_0D15.pstf`／`_0D15.pres`
+  ／`_0D2E.alt` です（実測）。`ക.alt` は字面 `ക` と共存します（実測）
+  。同じ字面の二重宣言は `TH050` です（実測）。
+
+- **ブロックの残りも字面で入ります。** マラヤーラム文字ブロック
+  U+0D00〜U+0D7F の128件全て（未割り当ての隙間も含む）は `uniXXXX` の
+  post 名で入ります（U+0D00〜U+0D3F、U+0D40〜U+0D7F の2回に分けて実測
+  ）。送り幅はコードポイントから自動では付きません。`ക`／母音記号 i
+  `ി`／u `ു`／間隔のある aa `ാ`／前置母音 e `െ`／virama `്`／anusvara
+  `ം`／数字ゼロ `൦`／date mark `൹`／chillu n `ൻ` を `metrics` なしで幅
+  800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実測）。結合する
+  母音記号・virama・anusvara にもカテゴリ由来の送り幅0は付かず、送り幅
+  0は `metrics` に明示する必要があります。chillu は ZWJ の有無で形が変
+  わるため制御文字が問題になります。U+200B（ZWSP）／U+200C／U+200D は
+  字面で入りますが `zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `ക` 単独でどちらも0（
+  母音記号 i・virama・date mark・数字ゼロ・anusvara・chillu n・dot
+  reph 単独でも0／0）、`space` 単独で範囲ビット 0x1、ラテン `A` 単独で
+  0x1 とコードページ 0x20000001 です（実測）。範囲ビットは `space` 由
+  来です。マラヤーラム文字のコードページビットは立ちません。
+
+- **`metrics` 省略は非対称な `മ` だけずれます。** 全て省略しても警告
+  なしで生成され、他の送り幅は再現されますが、非対称な `മ`（lsb／rsb
+  200／230）だけ送り幅が1200から1170へ落ちます（実測）。`മ` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ക`／
+  `ഖ`／`ങ`／`ച`／`ന`／`മ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が y = 280 止まりの `ഖ`
+  でも右縦棒が y = 0 に届くため可、中央が −400 まで下りる `ന` でも両側
+  の縦棒が y = 0 で終わるため可）、下端380で吊り下がる `ഗ` では
+  `TH004` です（実測）。`CapHeight` は上端1740が `head.yMax` になる
+  `ക` だけ受け付け（`Contour[0].Extremes.Top` の代替可）、上端1580の他
+  は `TH004` で、`sCapHeight` は0のままです。`XHeight`／`Descender` は
+  7種全て `TH004` です（`Descender` は −400 の `ന` でも）。
+  `HorizontalBar.Middle` は `ന`／`മ` で可（
+  `Contour[0].Extremes.Bottom` の代替可）で、`ക`／`ഖ`／`ഗ` は `TH068`
+  、`ങ`／`ച` は `TH004`、`VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります（実測）。例では全輪郭
+  を `Extremes` の Left／Bottom／Top で拘束して扱いを揃えています。
+
+- 読み戻して確認した値: グリフ順は
+  `['.notdef', 'uni0D15', 'uni0D16', 'uni0D17', 'uni0D19', 'uni0D1A', 'uni0D28', 'uni0D2E', 'space']`
+  、cmap は Format 4／12 とも U+0020 とマラヤーラム7件の8件、外接矩形
+  は `ക` (200, 0, 1000, 1740)、`ഖ` (200, 0, 1000, 1580)、`ഗ` (200, 380
+  , 1000, 1580)、`ങ` (200, 0, 1000, 1580)、`ച` (200, 0, 1000, 1580)、
+  `ന` (200, −400, 1000, 1580)、`മ` (200, 0, 970, 1580)、命令長はグリフ
+  順に26／26／14／14／26／14／14バイト、`hmtx` は7文字とも (1200, 200)
+  、`space` (512, 0) です。`head` 矩形は (100, −400, 1000, 1740)（xMin
+  は `.notdef`、yMin は `ന`、xMax は幅1000の文字、yMax は `ക` 由来）、
+  `hhea` の ascent／descent 1740／−400、`advanceWidthMax` 1200、`OS/2`
+  の `sTypoAscender`／`sTypoDescender` 1740／−400、`usWinAscent`／
+  `usWinDescent` 1740／400で、`sxHeight` と `sCapHeight` はどちらも0で
+  す。出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。全体チ
+  ェックサムは `0xB1B0AFBA`（1548バイト）です。実シェーパでの
+  chandrakkala の結合字、ZWJ 付き chillu 形成と原子 chillu、dot reph、
+  前置母音記号の並べ替えと二部構成母音記号、母音記号の配置、anusvara／
+  visarga／candrabindu、フォールバックと、ラスタライザでの見え方は未検
+  証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

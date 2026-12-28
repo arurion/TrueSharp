@@ -1447,7 +1447,7 @@ def contextual_hint(code: str, line_text: str = "",
         # _SELECTOR_MEMBERS.  AlignLeft/Hint/CenterOnGrid are
         # the same family (compiler136: AlignLeft suggested
         # Left, Hint suggested Height).
-        m = re.search(r"\.(SnapToGrid|RoundToGrid|Snap|Align"
+        m = re.search(r"\.(MoveToGrid|SnapToGrid|RoundToGrid|Snap|Align"
                       r"|Round|AlignLeft|AlignRight|AlignTop"
                       r"|AlignBottom|AlignX|AlignY|CenterOnGrid"
                       r"|Hint|SnapX|SnapY|GridAlign)\s*\(", text)
@@ -2459,6 +2459,65 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Old North Arabian / Shavian letter selectors
+        # (compiler162 real-use: hinting Noto Sans Old
+        # North Arabian heh/lam/hah/meem, Modify Noto
+        # Sans Shavian peep/hung).  All fell through to
+        # the generic hint.  Generic names (Waw/Alef/
+        # Ain/NumberOne, Nun, So/If/On/Up/Or/Are/Ear
+        # etc.) are shared with other scripts or plain
+        # English, so they are gated on a glyph of that
+        # script on the same line, like the blocks
+        # above (the Old South Arabian block above
+        # still wins on its own glyph lines).
+        m = re.search(r"\b(OldNorthArabian"
+                      r"|NorthArabian|Heh|Lam|Hah|Meem"
+                      r"|Qaf|Waw|Es2|Reh|Beh|Teh|Es1|Kaf"
+                      r"|Noon|Khah|Sad|Es3|Feh|Alef|Ain"
+                      r"|Dad|Geem|Dal|Ghain|Tah|Zain|Thal"
+                      r"|Yeh|Theh|Zah|NumberOne|NumberTen"
+                      r"|NumberTwenty)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) in ("OldNorthArabian",
+                               "NorthArabian")
+                or any("\U00010a80" <= c <= "\U00010a9f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("古代北アラビア文字は文字名では"
+                   "選べず、字形は輪郭の集まりです"
+                   "（文字ごとに複数輪郭のことが"
+                   "あります）。Contour[i].Extremes."
+                   "Left / .Bottom 等（iは0始まりの"
+                   "輪郭番号、複数輪郭では各輪郭に"
+                   "両軸）。ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Shavian|Peep|Tot|Kick|Fee"
+                      r"|Thigh|So|Sure|Church|Yea|Hung"
+                      r"|Bib|Dead|Gag|Vow|They|Zoo"
+                      r"|Measure|Judge|Woe|HaHa|Loll"
+                      r"|Mime|If|Egg|Ash|Ado|On|Wool"
+                      r"|Out|Ah|Roar|Nun|Eat|Age|Ice|Up"
+                      r"|Oak|Ooze|Oil|Awe|Are|Or|Air|Err"
+                      r"|Array|Ear|Ian|Yew)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Shavian"
+                or any("\U00010450" <= c <= "\U0001047f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Shavian文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2588,7 +2647,11 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|grayscale"
                           r"|bytes|chars|text|encoded"
                           r"|decoded|alphabet|padding"
-                          r"|sextets|base64|ascii)"
+                          r"|sextets|base64|ascii"
+                          r"|runs|symbols|packed"
+                          r"|compressed|runlength|repeats"
+                          r"|pairs|run_count"
+                          r"|encoded_length)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2994,6 +3057,34 @@ def contextual_hint(code: str, line_text: str = "",
                             "62 は 43、63 は 47）、"
                             "パディング個数は int 変数、"
                             "長さは .length で持ちます。")
+                # Run-length fields from an RLE scan
+                # (compiler162): data.runs/.symbols/
+                # .packed/.compressed/.runlength/
+                # .repeats/.pairs/.run_count/
+                # .encoded_length were bare TH059
+                # (.counts already explains itself in
+                # the radix context, .count as tape
+                # length, .encoded/.decoded in the
+                # Base64 context).  Counts and symbols
+                # are separate tapes; the run count
+                # is an int variable.
+                if meth in ("runs", "symbols", "packed",
+                            "compressed", "runlength",
+                            "repeats", "pairs",
+                            "run_count",
+                            "encoded_length"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（圧縮・ラン・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。連続回数と記号は"
+                            "別の tape（例: tape<int, 4> "
+                            "counts; tape<int, 4> symbols; "
+                            f"として counts[r] / symbols[r]、"
+                            f"入力は {name}[i]）、ランの個数・"
+                            "符号化後の長さは数えた int "
+                            "変数そのもので持ち、同じ記号が"
+                            "続く間 cnt を増やす while "
+                            "ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -3293,6 +3384,96 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{word}` はありません。外部ファイルの"
                     "取り込み・公開の形はなく、定義は同じ"
                     "ファイルに書いてください。")
+        # compiler162 handoff: top-level block guesses
+        # (font/table/name/OS2/GPOS/axes/metadata etc.),
+        # fpgm keyword guesses (lambda/await/subroutine/
+        # macro/inline/extern/global), prep keyword guesses
+        # (declare/dim/set/assign, diagnostic on the name
+        # after the keyword), kerning-internal names
+        # misguided to the lambda advice, and // inside a
+        # glyph/compose name were bare or misguided TH001.
+        if word in ("font", "table", "tables") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。グリフは "
+                    "glyph(\"名前\") { ... }、寸法は tokens、"
+                    "関数は fpgm とトップレベルに書いて"
+                    "ください。")
+        if word in ("name", "OS2", "loca", "glyf") and \
+                re.match(word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "フォントのテーブルを直接宣言する形は"
+                    "なく、生成時に作られます。")
+        if word in ("GPOS", "GSUB", "layout", "features",
+                    "feature", "script", "language") and \
+                re.match(word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "レイアウト宣言はなく、カーニングだけが "
+                    "kerning { pair(\"H\", \"A\") => "
+                    "-40.funits; } から GPOS として生成"
+                    "されます（GSUB は生成されません）。")
+        if word in ("axes", "variation", "masters",
+                    "instances") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "可変フォントの軸・マスター宣言はなく、"
+                    "単一スタイルで生成されます。")
+        if word in ("anchors", "components") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "アンカー・成分の項目はなく、位置は "
+                    "glyph 内の拘束、成分は compose(...) で"
+                    "書いてください。")
+        if word in ("metadata", "info", "settings",
+                    "options", "globals") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "フォント情報・設定の宣言はなく、生成"
+                    "条件は [Render(...)] 属性と CLI／設定"
+                    "ファイルで指定します。")
+        if word == "lambda" and re.match(
+                r"lambda\s+[A-Za-z_]\w*\s*\(", at):
+            return ("`lambda` はありません。関数は fpgm 内に "
+                    "fn 名前(...) -> 型 { ... } と定義して"
+                    "ください（関数を値として渡す形も"
+                    "ありません）。")
+        if word == "await" and re.match(
+                r"await\s+[A-Za-z_]\w*\s*\(", at):
+            return ("`async` / `await` はありません。処理は"
+                    "同期的に順に実行されます。")
+        if word in ("subroutine", "macro", "inline",
+                    "extern", "global") and re.match(
+                word + r"\s+[A-Za-z_]\w*\s*\(", at):
+            return (f"`{word}` はありません。関数は fpgm 内に "
+                    "fn 名前(...) -> 型 { ... } と定義して"
+                    "ください。")
+        _prep_kw = re.search(
+            r"\b(declare|dim|set|assign)$", tail)
+        if _prep_kw and re.match(
+                r"[A-Za-z_]\w*\s*:", at) and \
+                _inside_named_block(source, line, column,
+                                    r"\bprep\b"):
+            return (f"`{_prep_kw.group(1)}` はありません。"
+                    "可変なら `var x: int = ...;`、不変なら "
+                    "`val x: int = ...;` と書いてください。")
+        if word in ("kern", "pair2", "left") and re.match(
+                word + r"\s*\(", at) and "=>" in text and \
+                _inside_named_block(source, line, column,
+                                    r"\bkerning\b"):
+            return ("kerning の項目は pair(\"H\", \"A\") => "
+                    "-40.funits; の形だけです。"
+                    f"`{word}` ではなく pair と書いて"
+                    "ください。")
+        _name_comment = (r'\b(?:glyph|compose)\s*\(\s*"[^"]*"'
+                         r'\s*//\s*"')
+        if re.search(_name_comment, text) or (
+                source and line and line > 1 and column == 1
+                and re.search(
+                    _name_comment,
+                    source.splitlines()[line - 2])):
+            return ("`//` は行コメントで、床除算・複合代入では"
+                    "ありません（行の残りがコメント化して"
+                    "います）。名前は1つの文字列リテラルで"
+                    "書いてください。")
         # String forms (compiler161 handoff): triple-quoted,
         # literal-newline / control-character and f-string
         # forms were bare TH001.  The diagnostic lands on the
@@ -4082,6 +4263,41 @@ def contextual_hint(code: str, line_text: str = "",
                     "& 63 で6ビットずつ取り出して"
                     "範囲分岐で文字コードへ直します。"
                     "再帰はありません）。")
+        # var x: pair = 0; (compiler162): pair is the
+        # kerning keyword, so this is TH001, not TH051.
+        if re.search(r":\s*pair\s*=", text):
+            return ("`pair` 型はありません（pair は"
+                    "カーニング指定の予約語です）。"
+                    "圧縮・ラン・組型自体が無く、"
+                    "連続回数と記号は別の tape の要素の "
+                    "int（counts[r] / symbols[r]）で"
+                    "持ちます。")
+        # Run-length declarations from an RLE scan
+        # (compiler162): rle r; / runs r; / runlength r; /
+        # compress c; / compression c; / packed p; /
+        # pair p; / pairs p; / symbol s; / symbols s; /
+        # count c; / counts c; / repeats r; /
+        # sequence s; were bare generic TH001 (run and
+        # repeat already explain themselves from the
+        # mergesort / loop scans).
+        m = re.search(r"(?:^|[{;]\s*)(compression"
+                      r"|runlength|compress|sequence"
+                      r"|symbols|symbol|repeats|packed"
+                      r"|counts|count|pairs|pair|runs|rle)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "圧縮・ラン・組・列型自体が無く、"
+                    "入力記号・連続回数・出力記号は "
+                    "tape の要素の int、ランの個数は "
+                    "int 変数で持ちます（例: "
+                    "tape<int, 10> data; "
+                    "tape<int, 4> counts; "
+                    "tape<int, 4> symbols; として"
+                    "同じ記号が続く間 cnt を増やし、"
+                    "counts[runs] = cnt; "
+                    "symbols[runs] = sym; と書きます。"
+                    "再帰はありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -4382,6 +4598,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "ん。輪郭の辺は glyph 内で "
                     "Contour[i].Extremes.Left / .Right / "
                     ".Top / .Bottom で拘束してください。")
+        # compiler162 handoff: bottomSideBearing / xOffset /
+        # yOffset inside metrics were bare TH001.
+        if word == "bottomSideBearing" and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return ("metricsに `bottomSideBearing` の項目は"
+                    "ありません。項目は advance / lsb / rsb "
+                    "だけです（縦書きの送り・ベアリングは"
+                    "宣言できません）。")
+        if word in ("xOffset", "yOffset") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありません。"
+                    "項目は advance / lsb / rsb だけです"
+                    "（配置オフセットは compose の @(...) "
+                    "で書きます）。")
         if word == "kerning" and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
@@ -4869,11 +5101,21 @@ def contextual_hint(code: str, line_text: str = "",
                     "medianLine", "descenderLine", "capLine",
                     "figureHeight", "liningHeight",
                     "oldstyleHeight", "blueZone",
-                    "alignmentZone"):
+                    "alignmentZone", "capTop"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
                     ".Bottom で拘束してください。")
+        # compiler162 handoff: blueValues / familyBlues /
+        # otherBlues / stemSnapH / stemSnapV / hStem / vStem
+        # were bare TH010 (capTop joins the height list above).
+        if word in ("blueValues", "familyBlues", "otherBlues",
+                    "stemSnapH", "stemSnapV", "hStem", "vStem"):
+            return ("ブルー値／ステムスナップの宣言はあり"
+                    "ません。寸法は tokens { val 名前 = "
+                    "80.funits; } で持ち、拘束は Baseline / "
+                    "CapHeight / Contour[i].Extremes.* で"
+                    "書いてください。")
         # compiler154 handoff: the snake_case height spellings
         # got no hint at all (cap_height did-you-meaned to
         # CapHeight, x_height did not), and width /
@@ -5011,6 +5253,63 @@ def contextual_hint(code: str, line_text: str = "",
             return ("`unitsPerEm` という変数は宣言されて"
                     "いません。unitsPerEm の項目はなく、"
                     "Standalone の輪郭入力は 2048 固定です。")
+        # compiler162 handoff: more glyph-internal field
+        # guesses (boundingBox / yMin / xMax / yMax /
+        # onCurve / offCurve / phantom / sideBearing /
+        # ligature / mark / origin / stemWidth / counter /
+        # serif) were bare TH010.
+        if word in ("boundingBox", "yMin", "xMax", "yMax") \
+                and _inside_named_block(
+                    source, line, column, r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。輪郭の外接矩形の項目はなく、辺は "
+                    "Contour[i].Extremes.Left / .Right / .Top / "
+                    ".Bottom で拘束してください。")
+        if word in ("onCurve", "offCurve") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。輪郭の点は輪郭JSON／入力フォント"
+                    "から来て、拘束は "
+                    "Contour[i].Extremes.* で書きます。")
+        if word == "phantom" and _inside_named_block(
+                source, line, column, r"\bglyph\s*\("):
+            return ("`phantom` という変数は宣言されていませ"
+                    "ん。ファントムポイントの項目はなく、"
+                    "送り幅・ベアリングは metrics(\"名前\") "
+                    "で宣言してください。")
+        if word == "sideBearing" and _inside_named_block(
+                source, line, column, r"\bglyph\s*\("):
+            return ("`sideBearing` は glyph ブロック内では"
+                    "宣言できません。送り幅・サイド"
+                    "ベアリングは metrics(\"名前\") { advance "
+                    "= 600.funits; lsb = 40.funits; } の"
+                    "ように別ブロックで宣言してください。")
+        if word in ("ligature", "mark") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。合字・マーク配置の宣言はなく、"
+                    "複合グリフは compose(\"A\", \"acute\"); "
+                    "と書いてください。")
+        if word == "origin" and _inside_named_block(
+                source, line, column, r"\bglyph\s*\("):
+            return ("`origin` という変数は宣言されていませ"
+                    "ん。原点の項目はなく、位置は Baseline / "
+                    "VerticalPair.Leftmost 等の拘束で"
+                    "決まります。")
+        if word == "stemWidth" and _inside_named_block(
+                source, line, column, r"\bglyph\s*\("):
+            return ("`stemWidth` という変数は宣言されていま"
+                    "せん。ステム幅は VerticalPair.Leftmost."
+                    "Width.ConstrainTo(Tokens.名前); で拘束"
+                    "してください。")
+        if word in ("counter", "serif") and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。その部位は Contour[i].Extremes.Left / "
+                    ".Bottom 等で拘束してください。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
         # ring): all bare TH010.
@@ -5611,6 +5910,28 @@ def contextual_hint(code: str, line_text: str = "",
                     ">> 18 / >> 12 / >> 6 / >> 0 と "
                     "& 63 で取り出し、範囲分岐で"
                     "文字コードへ直します）。")
+        # Run-length builtins assumed while writing an
+        # RLE loop (compiler162): rle_encode/encode_rle/
+        # run_length_encode/compress_rle/rle_decode/
+        # decode_rle/run_length_decode/decompress_rle/
+        # pack_runs/unpack_runs were bare TH057
+        # (encode/decode already explain themselves in
+        # the Huffman context).
+        if word in ("rle_encode", "encode_rle",
+                    "run_length_encode", "compress_rle",
+                    "rle_decode", "decode_rle",
+                    "run_length_decode",
+                    "decompress_rle", "pack_runs",
+                    "unpack_runs"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "ランレングス符号化は while ループで"
+                    "書いてください（入力記号・連続回数・"
+                    "出力記号は tape の要素の int "
+                    "data[i] / counts[r] / symbols[r]、"
+                    "ランの個数は int 変数。同じ記号が"
+                    "続く間 cnt を増やして組を記録し、"
+                    "復号は counts[r] 回 symbols[r] を"
+                    "書き戻します）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -5871,6 +6192,46 @@ def contextual_hint(code: str, line_text: str = "",
                     "tape<int, 8> data; として data[i]）。"
                     "文字列リテラルは glyph(\"...\") 等の"
                     "名前指定だけに使えます。")
+        # Run-length types (compiler162): var x: rle /
+        # runs / runlength / compress / compression /
+        # packed / pair / pairs / symbol / symbols /
+        # count / counts / repeats / sequence / repeat
+        # were bare TH051 (run already explains itself
+        # in the mergesort context above, repeat as a
+        # declaration; pair is a keyword and never
+        # reaches TH051).
+        if w in ("rle", "runs", "runlength", "compress",
+                 "compression", "packed",
+                 "pairs", "symbol", "symbols", "count",
+                 "counts", "repeats", "sequence",
+                 "repeat"):
+            return (f"`{w}` 型はありません。入力記号・"
+                    "連続回数・出力記号は tape の要素の "
+                    "int、ランの個数は int 変数で"
+                    "持ちます（例: tape<int, 10> data; "
+                    "tape<int, 4> counts; として "
+                    "counts[r]）。")
+        # compiler162 handoff: F2DOT14 / Fixed / Tag / dword /
+        # percent / f32 were bare TH051.
+        if w in ("F2DOT14", "Fixed"):
+            return (f"`{w}` 型はありません。計算は int"
+                    "（固定小数点として使う）、フォント単位は "
+                    "funits、変位は px で書いてください。")
+        if w == "Tag":
+            return ("`Tag` 型はありません。1文字は int の"
+                    "コードで持ち、名前は glyph(\"...\") 等の"
+                    "文字列リテラルで書いてください。")
+        if w == "dword":
+            return ("`dword` 型はありません。整数は符号付き"
+                    "32ビットの int だけです。")
+        if w == "percent":
+            return ("`percent` 型はありません。割合は int の"
+                    "固定小数点か px の変位量で書いて"
+                    "ください。")
+        if w == "f32":
+            return ("`f32` 型はありません。計算は int"
+                    "（固定小数点として使う）、変位は px、"
+                    "フォント単位は funits で書いてください。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -6102,6 +6463,11 @@ def contextual_hint(code: str, line_text: str = "",
         if not names:
             names = re.findall(r'"([^"]*)"', text)
         declared = _declared_glyphs(source) if source else []
+        if "" in names:
+            # compiler162 handoff: empty compose name was
+            # worded as not-found, not as empty.
+            return ("グリフ名が空です。文字そのものか post 名で"
+                    "書いてください（例: compose(\"H\")）。")
         for name in names:
             if name not in declared:
                 # compiler154 handoff: a case-only difference
@@ -6158,6 +6524,13 @@ def contextual_hint(code: str, line_text: str = "",
                 n not in declared for n in names):
             names = re.findall(r'\bmetrics\(\s*"([^"]*)"',
                                source)
+        if "" in names:
+            # compiler162 handoff: empty metrics/kerning name
+            # was worded as not-found, not as empty.
+            _ex = ('metrics("H")' if code == "TH042"
+                   else 'pair("H", "A")')
+            return ("グリフ名が空です。文字そのものか post 名で"
+                    f"書いてください（例: {_ex}）。")
         for name in names:
             if name not in declared:
                 # compiler157 handoff: metrics("hh") against
@@ -7810,7 +8183,167 @@ def contextual_hint(code: str, line_text: str = "",
                      "avestan-sshe":
                          ("\U00010b34", "u10B34"),
                      "avestan-he":
-                         ("\U00010b35", "u10B35")}
+                         ("\U00010b35", "u10B35"),
+                     "old-north-arabian-heh":
+                         ("\U00010a80", "u10A80"),
+                     "old-north-arabian-lam":
+                         ("\U00010a81", "u10A81"),
+                     "old-north-arabian-hah":
+                         ("\U00010a82", "u10A82"),
+                     "old-north-arabian-meem":
+                         ("\U00010a83", "u10A83"),
+                     "old-north-arabian-qaf":
+                         ("\U00010a84", "u10A84"),
+                     "old-north-arabian-waw":
+                         ("\U00010a85", "u10A85"),
+                     "old-north-arabian-es-2":
+                         ("\U00010a86", "u10A86"),
+                     "old-north-arabian-reh":
+                         ("\U00010a87", "u10A87"),
+                     "old-north-arabian-beh":
+                         ("\U00010a88", "u10A88"),
+                     "old-north-arabian-teh":
+                         ("\U00010a89", "u10A89"),
+                     "old-north-arabian-es-1":
+                         ("\U00010a8a", "u10A8A"),
+                     "old-north-arabian-kaf":
+                         ("\U00010a8b", "u10A8B"),
+                     "old-north-arabian-noon":
+                         ("\U00010a8c", "u10A8C"),
+                     "old-north-arabian-khah":
+                         ("\U00010a8d", "u10A8D"),
+                     "old-north-arabian-sad":
+                         ("\U00010a8e", "u10A8E"),
+                     "old-north-arabian-es-3":
+                         ("\U00010a8f", "u10A8F"),
+                     "old-north-arabian-feh":
+                         ("\U00010a90", "u10A90"),
+                     "old-north-arabian-alef":
+                         ("\U00010a91", "u10A91"),
+                     "old-north-arabian-ain":
+                         ("\U00010a92", "u10A92"),
+                     "old-north-arabian-dad":
+                         ("\U00010a93", "u10A93"),
+                     "old-north-arabian-geem":
+                         ("\U00010a94", "u10A94"),
+                     "old-north-arabian-dal":
+                         ("\U00010a95", "u10A95"),
+                     "old-north-arabian-ghain":
+                         ("\U00010a96", "u10A96"),
+                     "old-north-arabian-tah":
+                         ("\U00010a97", "u10A97"),
+                     "old-north-arabian-zain":
+                         ("\U00010a98", "u10A98"),
+                     "old-north-arabian-thal":
+                         ("\U00010a99", "u10A99"),
+                     "old-north-arabian-yeh":
+                         ("\U00010a9a", "u10A9A"),
+                     "old-north-arabian-theh":
+                         ("\U00010a9b", "u10A9B"),
+                     "old-north-arabian-zah":
+                         ("\U00010a9c", "u10A9C"),
+                     "old-north-arabian-number-one":
+                         ("\U00010a9d", "u10A9D"),
+                     "old-north-arabian-number-ten":
+                         ("\U00010a9e", "u10A9E"),
+                     "old-north-arabian-number-twenty":
+                         ("\U00010a9f", "u10A9F"),
+                     "shavian-peep":
+                         ("\U00010450", "u10450"),
+                     "shavian-tot":
+                         ("\U00010451", "u10451"),
+                     "shavian-kick":
+                         ("\U00010452", "u10452"),
+                     "shavian-fee":
+                         ("\U00010453", "u10453"),
+                     "shavian-thigh":
+                         ("\U00010454", "u10454"),
+                     "shavian-so":
+                         ("\U00010455", "u10455"),
+                     "shavian-sure":
+                         ("\U00010456", "u10456"),
+                     "shavian-church":
+                         ("\U00010457", "u10457"),
+                     "shavian-yea":
+                         ("\U00010458", "u10458"),
+                     "shavian-hung":
+                         ("\U00010459", "u10459"),
+                     "shavian-bib":
+                         ("\U0001045a", "u1045A"),
+                     "shavian-dead":
+                         ("\U0001045b", "u1045B"),
+                     "shavian-gag":
+                         ("\U0001045c", "u1045C"),
+                     "shavian-vow":
+                         ("\U0001045d", "u1045D"),
+                     "shavian-they":
+                         ("\U0001045e", "u1045E"),
+                     "shavian-zoo":
+                         ("\U0001045f", "u1045F"),
+                     "shavian-measure":
+                         ("\U00010460", "u10460"),
+                     "shavian-judge":
+                         ("\U00010461", "u10461"),
+                     "shavian-woe":
+                         ("\U00010462", "u10462"),
+                     "shavian-ha-ha":
+                         ("\U00010463", "u10463"),
+                     "shavian-loll":
+                         ("\U00010464", "u10464"),
+                     "shavian-mime":
+                         ("\U00010465", "u10465"),
+                     "shavian-if":
+                         ("\U00010466", "u10466"),
+                     "shavian-egg":
+                         ("\U00010467", "u10467"),
+                     "shavian-ash":
+                         ("\U00010468", "u10468"),
+                     "shavian-ado":
+                         ("\U00010469", "u10469"),
+                     "shavian-on":
+                         ("\U0001046a", "u1046A"),
+                     "shavian-wool":
+                         ("\U0001046b", "u1046B"),
+                     "shavian-out":
+                         ("\U0001046c", "u1046C"),
+                     "shavian-ah":
+                         ("\U0001046d", "u1046D"),
+                     "shavian-roar":
+                         ("\U0001046e", "u1046E"),
+                     "shavian-nun":
+                         ("\U0001046f", "u1046F"),
+                     "shavian-eat":
+                         ("\U00010470", "u10470"),
+                     "shavian-age":
+                         ("\U00010471", "u10471"),
+                     "shavian-ice":
+                         ("\U00010472", "u10472"),
+                     "shavian-up":
+                         ("\U00010473", "u10473"),
+                     "shavian-oak":
+                         ("\U00010474", "u10474"),
+                     "shavian-ooze":
+                         ("\U00010475", "u10475"),
+                     "shavian-oil":
+                         ("\U00010476", "u10476"),
+                     "shavian-awe":
+                         ("\U00010477", "u10477"),
+                     "shavian-are":
+                         ("\U00010478", "u10478"),
+                     "shavian-or":
+                         ("\U00010479", "u10479"),
+                     "shavian-air":
+                         ("\U0001047a", "u1047A"),
+                     "shavian-err":
+                         ("\U0001047b", "u1047B"),
+                     "shavian-array":
+                         ("\U0001047c", "u1047C"),
+                     "shavian-ear":
+                         ("\U0001047d", "u1047D"),
+                     "shavian-ian":
+                         ("\U0001047e", "u1047E"),
+                     "shavian-yew":
+                         ("\U0001047f", "u1047F")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
@@ -7841,7 +8374,51 @@ def contextual_hint(code: str, line_text: str = "",
             return ("[[modify.glyphs]] の unicode/name/gid 指定が"
                     "入力フォントと一致するか確認してください"
                     "（併記時は全指定が同一 gid 必須）。")
+    if code == "TH044":
+        # compiler162 handoff: tokens val cast<funits>(px)
+        # was bare TH044.
+        if re.search(r"\bval\s+[A-Za-z_]\w*\s*=\s*"
+                     r"cast\s*<\s*funits\s*>\s*\([^;]*\.px\b",
+                     text):
+            return ("tokens の val は CVTに登録される funits "
+                    "値だけです。px からの cast は置けない"
+                    "ため、260.funits のように直接書いて"
+                    "ください。")
+    if code == "TH036":
+        # compiler162 handoff: const px Width.ConstrainTo was
+        # bare TH036.
+        _m = re.search(r"\.Width\.ConstrainTo\s*\(\s*"
+                       r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m and source and re.search(
+                r"\bconst\s+" + re.escape(_m.group(1))
+                + r"\s*=\s*[^;]*\.px\b", source):
+            return ("Width.ConstrainTo には CVTに登録される "
+                    "tokens の val（funits）が要ります。px の "
+                    "const は渡せないため、val で宣言し直して"
+                    "ください。")
     if code == "TH104":
+        # compiler162 handoff: const px in metrics advance /
+        # lsb, var px = funits and var bool = 1 were bare
+        # TH104.
+        _m = re.search(r"\b(advance|lsb)\s*=\s*"
+                       r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m and source and re.search(
+                r"\bconst\s+" + re.escape(_m.group(2))
+                + r"\s*=\s*[^;]*\.px\b", source):
+            return (f"metrics の {_m.group(1)} は funits 型"
+                    "です。px の const は渡せないため、直接 "
+                    "600.funits と書くか tokens の val"
+                    "（funits）を参照してください。")
+        if re.search(r"\b(?:var|val)\s+[A-Za-z_]\w*\s*:\s*"
+                     r"px\s*=\s*[^;]*\.funits\b", text):
+            return ("px 型の変数に funits は代入できません。"
+                    "変位量は 0.5.px のように px で書くか、"
+                    "cast<px>(...) で明示変換してください。")
+        if re.search(r"\b(?:var|val)\s+[A-Za-z_]\w*\s*:\s*"
+                     r"bool\s*=\s*-?\d", text):
+            return ("bool 型には true / false だけが代入でき"
+                    "ます。数値で持つなら int で宣言して"
+                    "ください。")
         # Const px passed where funits is required
         # (compiler161 handoff): kerning value and compose
         # offset via a px const were bare TH104, unlike the
