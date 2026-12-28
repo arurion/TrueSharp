@@ -1,0 +1,267 @@
+// Tibetan letters: ཀ / ཁ / ག / གྷ / ང / ཅ / ཆ
+// (literal ka / kha / ga / gha / nga / ca / cha glyph
+// names) plus space.
+//   python3 truesharp.py examples/tibetan-letters.tsharp \
+//     --outline-json examples/outline-tibetan.json \
+//     -o tibetan-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Tibetan forms.  ཀ is a countered body on two legs
+// reaching y = 1700, ཁ a narrow counter with a right stem
+// to the baseline (its left part stops at y = 280) and top
+// y = 1550, ག a hanging body whose bottom is y = 350,
+// གྷ a top bar, right stem and bottom bar, ང teeth on a
+// base bar (y = 0..700) with a separate top bar
+// (y = 1280..1550), ཅ three stems with the middle stem
+// descending to y = -480 while the side stems end at
+// y = 0, and ཆ a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (ཆ is deliberately
+// asymmetric: lsb/rsb 200/250 over a 750-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512.
+// Stacking and vowel-sign placement are not made here.
+// The seven letters bind only their own codepoints
+// (U+0F40, U+0F41, U+0F42, U+0F43, U+0F44, U+0F45,
+// U+0F46); the output has no GSUB, GPOS or GDEF table
+// (measured), so nothing in this font stacks a subjoined
+// consonant under its base, places an above- or
+// below-base vowel sign, forms a conjunct, applies
+// halanta, or breaks a syllable at tsheg -- shaping
+// belongs to the text engine, which was not verified.
+// The other forms bind separately instead: ཀ, ཁ,
+// subjoined ka ྐ (U+0F90), subjoined kha ྑ (U+0F91),
+// subjoined ga ྒ (U+0F92), vowel sign aa ཱ (U+0F71),
+// i ི (U+0F72), u ུ (U+0F74), e ེ (U+0F7A), o ོ
+// (U+0F7C), halanta ྄ (U+0F84), tsheg ་ (U+0F0B),
+// shad ། (U+0F0D), om ༀ (U+0F00), digit zero ༠
+// (U+0F20), rjes su nga ro ཾ (U+0F7E) and letter a ཨ
+// (U+0F68) declared together bind U+0F40, U+0F41,
+// U+0F90, U+0F91, U+0F92, U+0F71, U+0F72, U+0F74,
+// U+0F7A, U+0F7C, U+0F84, U+0F0B, U+0F0D, U+0F00,
+// U+0F20, U+0F7E and U+0F68 respectively (measured).
+// Writing a sequence as a glyph name binds nothing either:
+// ཀྐ, ཀྒ, ཀི, ཀུ, ཀེ, ཀོ, ཀ྄, ཨོཾ, ཀ་ཀ,
+// ཀ with ZWJ and ྐ (U+0F40 U+200D U+0F90), བཀ, རྒྱ,
+// ཀྲ and ཀྱ read back as dead post names _0F40_0F90,
+// _0F40_0F92, _0F40_0F72, _0F40_0F74, _0F40_0F7A,
+// _0F40_0F7C, _0F40_0F84, _0F68_0F7C_0F7E,
+// _0F40_0F0B_0F40, _0F40_200D_0F90, _0F56_0F40,
+// _0F62_0F92_0FB1, _0F40_0FB2 and _0F40_0FB1
+// (measured).  The parts bind separately instead: the
+// stack name next to ཀ and ྐ, the vowel-sign name next
+// to ཀ and ི, the halanta name next to ཀ and ྄, the
+// tsheg name next to ཀ and ་, the ZWJ name next to ཀ
+// and ྐ, and the om sequence next to ཨ, ོ, ཾ and the
+// precomposed ༀ all coexist dead while the parts bind
+// their own codepoints (measured).
+// The names are the trap, in two directions.  The letter
+// and script names tibetanka / tibetankha / tibetanga /
+// tibetangha / tibetannga / tibetanca / tibetancha /
+// letterka / ka-tibetan / tibetan-ka / katibetan /
+// tibetan / tibet / TibetanKa / TIBETANKA and the bare
+// transliterations ka / kha / ga / gha / nga / ca / cha /
+// ja / nya / tta / ttha / dda / ddha / nna / ta / tha /
+// da / dha / na / pa / pha / ba / bha / ma / tsa / tsha /
+// dza / dzha / wa / zha / za / ya / ra / la / sha / ssa /
+// sa / ha / kssa / kka / rra, the subjoined and vowel
+// names subjoinedka / subjoinedkha / kasubjoined /
+// ka.sub / ka.subjoined / ka.stack / stackedka /
+// fixedformwa / vowelsignaa / vowelsigni / vowelsignu /
+// vowelsigne / vowelsigno / aasign / isign / usign /
+// esign / osign / aa-matra / i-matra / matra / halanta /
+// virama / tsheg / intersyllabictsheg / shad / nyisshad /
+// om / aum / anusvara / rjes / candrabindu / visarga /
+// nukta / danda / paluta / lce / mchu, the digit and
+// punctuation names tibetandigitzero / tibetanzero /
+// tibetandigitone / digitzero / halfone / tibetanhalfone /
+// fullstop / verticalbar, and uni0F40 / u0F40 / uni0F41 /
+// uni0F90 / uni0F72 / uni0F0B / uni0F84 / uni00F3 all
+// compile warning-free as dead glyphs with an empty cmap
+// (measured).  But the single vowel letters a / e / i /
+// o / u do bind -- to their ASCII codepoints, not to
+// Tibetan vowel signs (measured); a declared next to the
+// literal ཨ coexists with it and the cmap holds U+0061
+// and U+0F68 side by side (measured).  The digit names
+// zero..nine likewise bind U+0030..U+0039, not the
+// Tibetan digits U+0F20..U+0F29, and period / comma /
+// hyphen / asterisk / bar / slash / bracketleft /
+// bracketright / parenleft / parenright / backslash bind
+// U+002E / U+002C / U+002D / U+002A / U+007C / U+002F /
+// U+005B / U+005D / U+0028 / U+0029 / U+005C, not tsheg
+// ་ (U+0F0B), shad ། (U+0F0D), om ༀ (U+0F00) or the
+// Tibetan brackets (measured); period next to ་, bar
+// next to །, asterisk next to ༀ and zero next to ༠
+// coexist with U+002E + U+0F0B, U+007C + U+0F0D,
+// U+002A + U+0F00 and U+0030 + U+0F20 in the cmap
+// (measured).  Only the literal letters bind the Tibetan
+// codepoints, reading back with post names uni0F40 /
+// uni0F41 / uni0F42 / uni0F43 / uni0F44 / uni0F45 /
+// uni0F46 (measured) -- so uni0F40 is what the literal
+// ཀ becomes, not a name you can declare to get there;
+// declaring glyph("uni0F40") next to the literal ཀ stops
+// with TH050 (duplicate declaration), because both want
+// the post name uni0F40 (measured), while the dead name
+// tibetanka coexists next to ཀ warning-free (measured).
+// Suffixed literals ཀ.alt / ཀ.sub / ཀ.subjoined /
+// ཀ.stack / ཀ.init / ཀ.medi / ཀ.fina / ཀ.vert also
+// bind nothing, reading back as _0F40.alt / _0F40.sub /
+// _0F40.subjoined / _0F40.stack / _0F40.init /
+// _0F40.medi / _0F40.fina / _0F40.vert (measured).
+// Declaring the same literal twice is TH050 (measured).
+// The rest of the block binds literally too: all 211
+// assigned codepoints (U+0F00..U+0F47, U+0F49..U+0F6C,
+// U+0F71..U+0F97, U+0F99..U+0FBC, U+0FBE..U+0FCC and
+// U+0FCE..U+0FDA) bind with uniXXXX post names
+// (measured).  Assignment is not checked: the unassigned
+// gaps U+0F48, U+0F6D, U+0F98, U+0FBD, U+0FCD and
+// U+0FDB also bind literally (measured), so a bound
+// codepoint is not proof that the codepoint is assigned.
+// No advance is attached automatically from the
+// codepoint: ཀ, subjoined ka ྐ, vowel sign i ི,
+// halanta ྄, tsheg ་ and digit zero ༠ declared
+// without metrics() over an 800-wide outline with lsb 150
+// all get advance 1100 (measured) -- the combining
+// subjoined letter, vowel sign and halanta get no zero
+// advance from their category either.
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and
+// ulCodePageRange is 0/0.  Split measurements: ཀ alone
+// gives 0 for both (subjoined ka ྐ, vowel sign i ི,
+// tsheg ་, shad ། and om ༀ alone likewise 0/0), space
+// alone gives range bit 0x1 and codepage 0, and Latin A
+// alone gives 0x1 and codepage 0x20000001 (measured).
+// The range bit comes from space; no Tibetan codepage
+// bit is set.
+// Omitting metrics() shifts only the asymmetric ཆ:
+// with all metrics omitted the font still builds
+// warning-free and the other advances are reproduced,
+// but ཆ drops from 1200 to 1150 because its rsb 250 is
+// not the mirror of its lsb 200 (measured).  Advance
+// 4096 for ཆ builds with warning TH202, and 700 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on ཀ / ཁ / གྷ / ང / ཅ / ཆ (and
+// can replace their Contour[0].Extremes.Bottom; ཁ
+// qualifies although its left part stops at y = 280
+// because the right stem reaches y = 0, and ཅ although
+// its middle stem descends to -480 because the side
+// stems end at y = 0), but is TH004 on the hanging ག
+// (bottom 350) (measured).  CapHeight is accepted only
+// on ཀ, whose top 1700 is head.yMax (and can replace
+// its Contour[0].Extremes.Top); the others at top 1550
+// are TH004, and OS/2 sCapHeight stays 0 either way
+// (measured).  XHeight is TH004 on all seven, and
+// Descender is TH004 on all seven too, including ཅ at
+// y = -480 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ཁ / ཅ / ཆ (and
+// can replace their Contour[0].Extremes.Bottom); ཀ / ག
+// are TH068 and གྷ / ང are TH004 (measured), ང included
+// although its teeth sit on a base bar under a separate
+// top bar.  VerticalPair.Leftmost is accepted on all
+// seven and can replace Contour[0].Extremes.Left on all
+// seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are
+// treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni0F40', 'uni0F41', 'uni0F42', 'uni0F43',
+// 'uni0F44', 'uni0F45', 'uni0F46', 'space'], cmap
+// Format 4 and 12 both bind U+0020 and the seven
+// Tibetan codepoints (8 entries), bboxes ཀ
+// (200, 0, 1000, 1700), ཁ (200, 0, 1000, 1550), ག
+// (200, 350, 1000, 1550), གྷ (200, 0, 1000, 1550), ང
+// (200, 0, 1000, 1550), ཅ (200, -480, 1000, 1550), ཆ
+// (200, 0, 950, 1550), instruction lengths 26 / 26 / 14 /
+// 14 / 26 / 14 / 14 bytes in glyph order, hmtx (1200, 200)
+// for all seven letters and space (512, 0), head bbox
+// (100, -480, 1000, 1700) -- xMin from .notdef, yMin
+// from ཅ, xMax from the 1000-wide letters, yMax from
+// ཀ -- hhea ascent/descent 1700/-480 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1700/-480, usWinAscent/usWinDescent 1700/480, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1492 bytes).
+// Shaping in a real text engine (subjoined stacking,
+// vowel-sign placement, conjunct formation, halanta,
+// tsheg syllable breaking, fallback) and rendering in a
+// rasterizer were not verified.
+metrics("ཀ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ཁ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ག") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("གྷ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ང") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ཅ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ཆ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 250.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ཀ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ཁ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ག") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("གྷ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ང") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ཅ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ཆ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

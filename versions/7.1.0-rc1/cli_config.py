@@ -1115,6 +1115,104 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler157: the -font profile compounds,
+        # readable/console-text and single/indented-
+        # json format, append/supersede-instructions
+        # mode words (gasp included where it
+        # applies), reject/refuse-coexistence and
+        # move/shift-host-time-aside stab words, and
+        # inspect/audit/report profile, compact-json/
+        # json-array format, merge-instructions/pin/
+        # seal mode, and caution/log-only stab words
+        # drew the bare listing, as on the CLI.
+        # keep/preserve/retain mode words and stab
+        # ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "produce-font", "fresh-font",
+                "craft-font", "compose-new-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "fix-font", "tweak-font",
+                "adjust-font"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "choose-font", "decide-font",
+                "auto-font"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "inspect", "audit", "inspect-font",
+                "audit-font", "report-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "readable-text", "console-text"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "single-json", "indented-json"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "compact-json", "json-array"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm == "append-instructions" and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm == "append-instructions":
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm == "supersede-instructions" and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm == "supersede-instructions":
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("merge-instructions", "pin",
+                      "seal") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("merge-instructions", "pin",
+                         "seal"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("reject-coexistence",
+                         "refuse-coexistence"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("move-host-time-aside",
+                         "shift-host-time-aside"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("caution", "log-only"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -1249,7 +1347,12 @@ def _int_hint(value) -> str:
             # further data/ratio/length/area/
             # volume/temperature/electrical/
             # mass/time/angle units likewise.
-            r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)",
+            r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian"
+            # compiler157: binary-data,
+            # spelled-out data/rate/length/
+            # volume/mass/electrical/time/
+            # angle/frequency units likewise.
+            r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -1319,7 +1422,12 @@ def _int_hint(value) -> str:
                 # further data/ratio/length/area/
                 # volume/temperature/electrical/
                 # mass/time/angle units likewise.
-                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)", text,
+                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian"
+                # compiler157: binary-data,
+                # spelled-out data/rate/length/
+                # volume/mass/electrical/time/
+                # angle/frequency units likewise.
+                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -3898,6 +4006,233 @@ def _absent_setting_hints():
                           "the config",
         "spac": "there is no spac setting -- variation axes are not selected in "
                           "the config",
+        # compiler157: the script-tag/feature-tag/
+        # CSS/coverage/axis settings above at both
+        # levels drew the bare allowed list (modi
+        # in [modify] was mis-suggested as 'mode'),
+        # although the CLI side now names them.
+        "hluw": "there is no hluw setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "hmng": "there is no hmng setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "hmnp": "there is no hmnp setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "hrkt": "there is no hrkt setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "hung": "there is no hung setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "java": "there is no java setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "kali": "there is no kali setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "khar": "there is no khar setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "khoj": "there is no khoj setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "kits": "there is no kits setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "kthi": "there is no kthi setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "lana": "there is no lana setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "lepc": "there is no lepc setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "limb": "there is no limb setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "lina": "there is no lina setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "linb": "there is no linb setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "lisu": "there is no lisu setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "lyci": "there is no lyci setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "lydi": "there is no lydi setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mahj": "there is no mahj setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "maka": "there is no maka setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mand": "there is no mand setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mani": "there is no mani setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "marc": "there is no marc setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mend": "there is no mend setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "merc": "there is no merc setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mero": "there is no mero setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "modi": "there is no modi setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mroo": "there is no mroo setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mtei": "there is no mtei setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mult": "there is no mult setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "narb": "there is no narb setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "nbat": "there is no nbat setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "nkoo": "there is no nkoo setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "nshu": "there is no nshu setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "ogam": "there is no ogam setting -- OpenType script tags are not "
+                          "selected in the config; glyphs are declared in "
+                          "the source",
+        "mgrk": "there is no mgrk setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss02": "there is no ss02 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss03": "there is no ss03 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss04": "there is no ss04 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss05": "there is no ss05 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss06": "there is no ss06 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss07": "there is no ss07 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss08": "there is no ss08 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss09": "there is no ss09 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "ss10": "there is no ss10 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv02": "there is no cv02 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv03": "there is no cv03 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv04": "there is no cv04 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv05": "there is no cv05 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv06": "there is no cv06 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "cv07": "there is no cv07 setting -- OpenType feature tags are "
+                          "not enabled in the config",
+        "text_decoration_line": "there is no text-decoration-line setting "
+                          "-- CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "text_decoration_color": "there is no text-decoration-color "
+                          "setting -- CSS text-layout properties are not "
+                          "set in the config; this compiler does not lay "
+                          "out text",
+        "text_decoration_style": "there is no text-decoration-style "
+                          "setting -- CSS text-layout properties are not "
+                          "set in the config; this compiler does not lay "
+                          "out text",
+        "text_decoration_thickness": "there is no "
+                          "text-decoration-thickness setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "text_underline_position": "there is no text-underline-position "
+                          "setting -- CSS text-layout properties are not "
+                          "set in the config; this compiler does not lay "
+                          "out text",
+        "text_emphasis_position": "there is no text-emphasis-position "
+                          "setting -- CSS text-layout properties are not "
+                          "set in the config; this compiler does not lay "
+                          "out text",
+        "text_emphasis_color": "there is no text-emphasis-color setting "
+                          "-- CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "text_emphasis_style": "there is no text-emphasis-style setting "
+                          "-- CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "ruby_overhang": "there is no ruby-overhang setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "overflow_x": "there is no overflow-x setting -- CSS text-layout "
+                          "properties are not set in the config; this "
+                          "compiler does not lay out text",
+        "overflow_y": "there is no overflow-y setting -- CSS text-layout "
+                          "properties are not set in the config; this "
+                          "compiler does not lay out text",
+        "word_wrap": "there is no word-wrap setting -- CSS text-layout "
+                          "properties are not set in the config; this "
+                          "compiler does not lay out text",
+        "text_align_last": "there is no text-align-last setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out text",
+        "lao": "there is no lao setting -- there is no coverage "
+                          "selection; glyphs are declared in the source",
+        "tibetan": "there is no tibetan setting -- there is no coverage "
+                          "selection; glyphs are declared in the source",
+        "myanmar": "there is no myanmar setting -- there is no coverage "
+                          "selection; glyphs are declared in the source",
+        "bopomofo": "there is no bopomofo setting -- there is no coverage "
+                          "selection; glyphs are declared in the source",
+        "kanbun": "there is no kanbun setting -- there is no coverage "
+                          "selection; glyphs are declared in the source",
+        "enclosed_cjk": "there is no enclosed-cjk setting -- there is no "
+                          "coverage selection; glyphs are declared in the "
+                          "source",
+        "cjk_symbols": "there is no cjk-symbols setting -- there is no "
+                          "coverage selection; glyphs are declared in the "
+                          "source",
+        "halfwidth_forms": "there is no halfwidth-forms setting -- there "
+                          "is no coverage selection; glyphs are declared "
+                          "in the source",
+        "fullwidth_forms": "there is no fullwidth-forms setting -- there "
+                          "is no coverage selection; glyphs are declared "
+                          "in the source",
+        "vertical_forms": "there is no vertical-forms setting -- there is "
+                          "no coverage selection; glyphs are declared in "
+                          "the source",
+        "hexp": "there is no hexp setting -- variation axes are not "
+                          "selected in the config",
+        "sere": "there is no sere setting -- variation axes are not "
+                          "selected in the config",
+        "serf": "there is no serf setting -- variation axes are not "
+                          "selected in the config",
+        "srif": "there is no srif setting -- variation axes are not "
+                          "selected in the config",
+        "vrot": "there is no vrot setting -- variation axes are not "
+                          "selected in the config",
     }
     return _ABSENT_SETTING_HINTS
 

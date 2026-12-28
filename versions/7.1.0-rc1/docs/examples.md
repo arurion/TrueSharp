@@ -84,6 +84,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-runic.json`](../examples/outline-runic.json) | 輪郭 JSON | `runic-letters.tsharp` の実演輪郭（ルーン7種／`space`） |
 | [`../examples/mongolian-letters.tsharp`](../examples/mongolian-letters.tsharp) | Standalone ソース | モンゴル文字の字面バインド（文脈形・FVS・母音分離子は行われず縦書きメトリクスもなく、`mongoliana` は入らず `a`／`oe`／`zero` は他所へ入る） |
 | [`../examples/outline-mongolian.json`](../examples/outline-mongolian.json) | 輪郭 JSON | `mongolian-letters.tsharp` の実演輪郭（モンゴル7種／`space`） |
+| [`../examples/tibetan-letters.tsharp`](../examples/tibetan-letters.tsharp) | Standalone ソース | チベット文字の字面バインド（下接字の積み重ね・母音記号配置は行われず、`tibetanka`／`ka` は入らず `a`／`zero`／`period` は他所へ入る） |
+| [`../examples/outline-tibetan.json`](../examples/outline-tibetan.json) | 輪郭 JSON | `tibetan-letters.tsharp` の実演輪郭（チベット7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -2921,6 +2923,198 @@ GSUB／GPOS／GDEF／COLR／CPAL／`vhea`／`vmtx`／
 選択・自由異体字セレクタ・母音分離子・ニルグ接続・
 縦書き配置・フォールバックと、ラスタライザでの描画は
 未検証です。
+
+## tibetan-letters.tsharp と outline-tibetan.json
+
+```sh
+python3 truesharp.py examples/tibetan-letters.tsharp \
+  --outline-json examples/outline-tibetan.json \
+  -o tibetan-letters.ttf
+```
+
+チベット文字 `ཀ`／`ཁ`／`ག`／`གྷ`／`ང`／`ཅ`／`ཆ`
+（ka／kha／ga／gha／nga／ca／cha、字面名）の例です。
+輪郭は実演用多角形で、チベット文字の字形では
+ありません。`ཀ` はカウンター付きの胴が2本の脚で立ち
+上端1700、`ཁ` は細いカウンターとベースラインまで
+届く右縦棒（左部は y = 280 止まり）で上端1550、`ག` は
+下端350で吊り下がり、`གྷ` は上バー・右縦棒・下バー、
+`ང` は基部バーの上の歯（y = 0〜700）と分離した上バー
+（y = 1280〜1550）、`ཅ` は3本の縦棒で中央だけ
+y = −480 まで下り両側は y = 0 で終わり、`ཆ` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`ཆ` は幅750に対し lsb／rsb 200／250 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **下接字の積み重ね・母音記号配置は行われません。**
+  7文字はそれぞれ U+0F40／U+0F41／U+0F42／U+0F43／
+  U+0F44／U+0F45／U+0F46 へバインドされるだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため
+  （実測）、下接字を基字の下へ積むこと、上下の母音
+  記号の配置、結合字の形成、ハランタ（U+0F84）の
+  適用、ツェク（U+0F0B）での音節区切りはこの
+  フォントでは行われません。シェーピングはテキスト
+  エンジン側の仕事で、未検証です。他の形は別々に
+  入ります。`ཀ`／`ཁ`／下接 ka `ྐ`（U+0F90）／
+  下接 kha `ྑ`（U+0F91）／下接 ga `ྒ`（U+0F92）／
+  母音記号 aa `ཱ`（U+0F71）／i `ི`（U+0F72）／
+  u `ུ`（U+0F74）／e `ེ`（U+0F7A）／o `ོ`（U+0F7C）／
+  ハランタ `྄`（U+0F84）／ツェク `་`（U+0F0B）／
+  シャド `།`（U+0F0D）／オーム `ༀ`（U+0F00）／
+  数字ゼロ `༠`（U+0F20）／rjes su nga ro `ཾ`
+  （U+0F7E）／文字 a `ཨ`（U+0F68）を並べて宣言すると
+  U+0F40／U+0F41／U+0F90／U+0F91／U+0F92／U+0F71／
+  U+0F72／U+0F74／U+0F7A／U+0F7C／U+0F84／U+0F0B／
+  U+0F0D／U+0F00／U+0F20／U+0F7E／U+0F68 へそれぞれ
+  入ります（実測）。文字列をそのままグリフ名に書いても
+  入らず、`ཀྐ`／`ཀྒ`／`ཀི`／`ཀུ`／`ཀེ`／`ཀོ`／
+  `ཀ྄`／`ཨོཾ`／`ཀ་ཀ`／ZWJ 付きの `ཀ`＋U+200D＋`ྐ`／
+  `བཀ`／`རྒྱ`／`ཀྲ`／`ཀྱ` は post 名 `_0F40_0F90`／
+  `_0F40_0F92`／`_0F40_0F72`／`_0F40_0F74`／
+  `_0F40_0F7A`／`_0F40_0F7C`／`_0F40_0F84`／
+  `_0F68_0F7C_0F7E`／`_0F40_0F0B_0F40`／
+  `_0F40_200D_0F90`／`_0F56_0F40`／`_0F62_0F92_0FB1`／
+  `_0F40_0FB2`／`_0F40_0FB1` の死にグリフです
+  （実測）。部品は別々に入ります。積み重ね名を `ཀ` と
+  `ྐ`、母音記号名を `ཀ` と `ི`、ハランタ名を `ཀ` と
+  `྄`、ツェク名を `ཀ` と `་`、ZWJ 名を `ཀ` と `ྐ`、
+  オーム文字列を `ཨ` と `ོ` と `ཾ` と合成済み `ༀ` の
+  隣に宣言すると文字列名は死んだまま共存し、部品が
+  それぞれのコードポイントへ入ります（実測）。
+- **名前の罠は両方向です。** 文字・書体名
+  `tibetanka`／`tibetankha`／`tibetanga`／
+  `tibetangha`／`tibetannga`／`tibetanca`／
+  `tibetancha`／`letterka`／`ka-tibetan`／
+  `tibetan-ka`／`katibetan`／`tibetan`／`tibet`／
+  `TibetanKa`／`TIBETANKA` と裸の転写 `ka`／`kha`／
+  `ga`／`gha`／`nga`／`ca`／`cha`／`ja`／`nya`／
+  `tta`／`ttha`／`dda`／`ddha`／`nna`／`ta`／`tha`／
+  `da`／`dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／
+  `tsa`／`tsha`／`dza`／`dzha`／`wa`／`zha`／`za`／
+  `ya`／`ra`／`la`／`sha`／`ssa`／`sa`／`ha`／`kssa`／
+  `kka`／`rra`、下接字・母音記号名 `subjoinedka`／
+  `subjoinedkha`／`kasubjoined`／`ka.sub`／
+  `ka.subjoined`／`ka.stack`／`stackedka`／
+  `fixedformwa`／`vowelsignaa`／`vowelsigni`／
+  `vowelsignu`／`vowelsigne`／`vowelsigno`／`aasign`／
+  `isign`／`usign`／`esign`／`osign`／`aa-matra`／
+  `i-matra`／`matra`／`halanta`／`virama`／`tsheg`／
+  `intersyllabictsheg`／`shad`／`nyisshad`／`om`／
+  `aum`／`anusvara`／`rjes`／`candrabindu`／
+  `visarga`／`nukta`／`danda`／`paluta`／`lce`／
+  `mchu`、数字・約物名 `tibetandigitzero`／
+  `tibetanzero`／`tibetandigitone`／`digitzero`／
+  `halfone`／`tibetanhalfone`／`fullstop`／
+  `verticalbar`、`uni0F40`／`u0F40`／`uni0F41`／
+  `uni0F90`／`uni0F72`／`uni0F0B`／`uni0F84`／
+  `uni00F3` は全て cmap に入らない死にグリフです
+  （実測）。一方単独の母音文字 `a`／`e`／`i`／`o`／`u`
+  は入りますが、行き先はチベットの母音記号ではなく
+  ASCII のコードポイントです（実測）。`a` を字面 `ཨ` の
+  隣に宣言すると共存し、cmap には U+0061 と U+0F68 が
+  並びます（実測）。数字名 `zero`〜`nine` も
+  U+0030〜U+0039 へ入り、チベット数字
+  U+0F20〜U+0F29 ではありません。`period`／`comma`／
+  `hyphen`／`asterisk`／`bar`／`slash`／
+  `bracketleft`／`bracketright`／`parenleft`／
+  `parenright`／`backslash` は U+002E／U+002C／
+  U+002D／U+002A／U+007C／U+002F／U+005B／U+005D／
+  U+0028／U+0029／U+005C へ入り、ツェク `་`
+  （U+0F0B）／シャド `།`（U+0F0D）／オーム `ༀ`
+  （U+0F00）やチベットの括弧ではありません（実測）。
+  `period` と字面 `་`、`bar` と字面 `།`、`asterisk` と
+  字面 `ༀ`、`zero` と字面 `༠` は共存し、cmap に
+  U+002E と U+0F0B、U+007C と U+0F0D、U+002A と
+  U+0F00、U+0030 と U+0F20 が並びます（実測）。
+  チベット文字のコードポイントへ入るのは字面だけで、
+  post 名は `uni0F40`／`uni0F41`／`uni0F42`／
+  `uni0F43`／`uni0F44`／`uni0F45`／`uni0F46` になります
+  （読み戻し実測）。つまり `uni0F40` は字面 `ཀ` の
+  行き先であって宣言して届く名前ではなく、
+  `glyph("uni0F40")` と字面 `ཀ` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `tibetanka` は
+  字面 `ཀ` の隣に警告なしで共存します（実測）。
+  接尾辞付き字面 `ཀ.alt`／`ཀ.sub`／`ཀ.subjoined`／
+  `ཀ.stack`／`ཀ.init`／`ཀ.medi`／`ཀ.fina`／`ཀ.vert`
+  も入らず post 名は `_0F40.alt`／`_0F40.sub`／
+  `_0F40.subjoined`／`_0F40.stack`／`_0F40.init`／
+  `_0F40.medi`／`_0F40.fina`／`_0F40.vert` です
+  （実測）。同じ字面の二重宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。チベット文字
+  ブロックの割り当て済み211件（U+0F00〜U+0F47、
+  U+0F49〜U+0F6C、U+0F71〜U+0F97、U+0F99〜U+0FBC、
+  U+0FBE〜U+0FCC、U+0FCE〜U+0FDA）は `uniXXXX` の
+  post 名で入ります（実測）。割り当て有無は検査され
+  ません。未割り当ての隙間 U+0F48／U+0F6D／U+0F98／
+  U+0FBD／U+0FCD／U+0FDB も字面で入るため（実測）、
+  バインドされたことは割り当て済みの証拠にはなり
+  ません。送り幅はコードポイントから自動では付き
+  ません。`ཀ`／下接 ka `ྐ`／母音記号 i `ི`／
+  ハランタ `྄`／ツェク `་`／数字ゼロ `༠` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言すると
+  全て送り幅1100です（実測）。結合する下接字・母音
+  記号・ハランタにもカテゴリ由来の送り幅0は付き
+  ません。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `ཀ`
+  単独でどちらも0（下接 ka `ྐ`・母音記号 i `ི`・
+  ツェク `་`・シャド `།`・オーム `ༀ` 単独でも0／0）、
+  `space` 単独で範囲ビット 0x1 とコードページ0、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001
+  です（実測）。範囲ビットは `space` 由来で、チベット
+  文字のコードページビットは立ちません。
+- **`metrics` 省略は非対称な `ཆ` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`ཆ` は rsb 250 が lsb 200 の鏡像で
+  ないため1200から1150へ落ちます（実測）。`ཆ` の
+  送り幅4096は `TH202`、700は `TH201`＋`TH202` で
+  どちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `ཀ`／`ཁ`／`གྷ`／`ང`／`ཅ`／`ཆ` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 280 止まりの `ཁ` でも右縦棒が y = 0 に届く
+  ため可、中央が −480 まで下りる `ཅ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `ག` では `TH004` です（実測）。`CapHeight` は上端
+  1700が `head.yMax` になる `ཀ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端が1550の
+  他は `TH004`、それでも `OS/2` の `sCapHeight` は0の
+  ままです（実測）。`XHeight` は7種全て `TH004`、
+  `Descender` も y = −480（`head.yMin`）の `ཅ` を
+  含む7種全てで `TH004` です（実測）。
+  `HorizontalBar.Middle` は `ཁ`／`ཅ`／`ཆ` で受け
+  付けられ（`Contour[0].Extremes.Bottom` の代替可）、
+  `ཀ`／`ག` は `TH068`、`གྷ`／`ང` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離して
+  いる `ང` でも `TH004` です。`VerticalPair.Leftmost`
+  は7種全てで受け付けられ、7種全てで
+  `Contour[0].Extremes.Left` の代替になります
+  （実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0F40', 'uni0F41', 'uni0F42', 'uni0F43', 'uni0F44', 'uni0F45', 'uni0F46', 'space']`、
+cmap は Format 4／12 とも U+0020 とチベット7件の8件、
+外接矩形は `ཀ` (200, 0, 1000, 1700)、
+`ཁ` (200, 0, 1000, 1550)、`ག` (200, 350, 1000,
+1550)、`གྷ` (200, 0, 1000, 1550)、`ང` (200, 0,
+1000, 1550)、`ཅ` (200, −480, 1000, 1550)、`ཆ`
+(200, 0, 950, 1550)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −480, 1000, 1700)（xMin は
+`.notdef`、yMin は `ཅ`、xMax は幅1000の文字、yMax
+は `ཀ` 由来）、`hhea` の ascent／descent
+1700／−480、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1700／−480、
+`usWinAscent`／`usWinDescent` 1700／480で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1492バイト）です。
+実シェーパでの下接字の積み重ね・母音記号配置・
+結合字形成・ハランタ・ツェクでの音節区切り・
+フォールバックと、ラスタライザでの描画は未検証です。
 
 ## truesharp.toml.example
 

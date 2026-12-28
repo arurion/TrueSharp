@@ -1070,7 +1070,8 @@ def contextual_hint(code: str, line_text: str = "",
                       r"|MeanLine|BaselineShift|ASCENDER|DESCENDER"
                       r"|TypoDescender|WinDescent|HheaDescender"
                       r"|AscenderLine|DescenderLine|CapLine|XLine"
-                      r"|CapHeightLine)\b", text)
+                      r"|CapHeightLine|XHeightLine|XheightLine)\b",
+                      text)
         if m and code in ("TH004", "TH014"):
             alt = {"XHeight": "小文字の上端は Contour[i].Extremes.Top",
                    "Ascender": "アセンダーの上端は "
@@ -1123,6 +1124,10 @@ def contextual_hint(code: str, line_text: str = "",
                    "CapLine": "大文字の高さは CapHeight",
                    "CapHeightLine": "大文字の高さは CapHeight",
                    "XLine": "小文字の上端は Contour[i].Extremes.Top",
+                   "XHeightLine": "小文字の上端は "
+                                  "Contour[i].Extremes.Top",
+                   "XheightLine": "小文字の上端は "
+                                  "Contour[i].Extremes.Top",
                    }.get(m.group(1),
                          "その高さは Contour[i].Extremes.Top / "
                          ".Bottom")
@@ -2122,6 +2127,66 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Palmyrene / Nabataean letter selectors
+        # (compiler157 real-use: hinting Noto Sans
+        # Palmyrene aleph/beth/gimel/resh, Modify Noto
+        # Sans Nabataean final-aleph/aleph).  All fell
+        # through to the raw_pt generic hint.  Generic
+        # names (Aleph/Beth/He/Pe/Mem/Nun/Shin, ...) are
+        # shared with Imperial Aramaic/Ugaritic/Hebrew,
+        # so they are gated on a glyph of that script on
+        # the same line, like the blocks above.
+        m = re.search(r"\b(Palmyrene|Aleph|Beth|Gimel"
+                      r"|Daleth|He|Waw|Zayin|Heth|Teth|Yodh"
+                      r"|Kaph|Lamedh|Mem|FinalNun|Nun|Samekh"
+                      r"|Ayin|Pe|Sadhe|Qoph|Resh|Shin|Taw"
+                      r"|LeftPointingFleuron"
+                      r"|RightPointingFleuron|Fleuron"
+                      r"|NumberOne|NumberTwo|NumberThree"
+                      r"|NumberFour|NumberFive|NumberTen"
+                      r"|NumberTwenty)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) == "Palmyrene"
+                or any("\U00010860" <= c <= "\U0001087f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("パルミラ文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Nabataean|FinalAleph|Aleph"
+                      r"|FinalBeth|Beth|Gimel|Daleth"
+                      r"|FinalHe|He|Waw|Zayin|Heth|Teth"
+                      r"|FinalYodh|Yodh|FinalKaph|Kaph"
+                      r"|FinalLamedh|Lamedh|FinalMem|Mem"
+                      r"|FinalNun|Nun|Samekh|Ayin|Pe|Sadhe"
+                      r"|Qoph|Resh|FinalShin|Shin|Taw"
+                      r"|NumberOne|NumberTwo|NumberThree"
+                      r"|CruciformNumberFour|NumberFour"
+                      r"|NumberFive|NumberTen|NumberTwenty"
+                      r"|NumberOneHundred|NumberHundred)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Nabataean"
+                or any("\U00010880" <= c <= "\U000108af"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("ナバテア文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -2238,7 +2303,9 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|pivot|stack|sorted|swap|top"
                           r"|heap|sift|extract"
                           r"|merge|aux|buffer|run|mid"
-                          r"|left_half|right_half|merged)"
+                          r"|left_half|right_half|merged"
+                          r"|bucket|buckets|counts|digit"
+                          r"|pass|radix|histogram)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2497,6 +2564,29 @@ def contextual_hint(code: str, line_text: str = "",
                             f"と {name}[mid] .. {name}[hi - 1]）"
                             "で持ち、併合は小さい方を選ぶ "
                             "while ループで書いてください。")
+                # Radix-sort fields from an LSD scan
+                # (compiler157): a.bucket/.buckets/.counts/
+                # .pass/.radix/.histogram were bare TH059
+                # and a.digit was did-you-meaned to the
+                # Right selector (.count/.frequency/
+                # .exponent already explain themselves).
+                # Buckets/counts are a second tape; digit,
+                # pass and the exponent are int variables.
+                if meth in ("bucket", "buckets", "counts",
+                            "digit", "pass", "radix",
+                            "histogram"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（基数・バケット・"
+                            "レコード型は無く、要素はスカラ"
+                            "だけです）。バケット／度数表は"
+                            "別の tape（例: tape<int, 10> "
+                            "cnt; として cnt[dig]）、出力先も"
+                            "別の tape、桁・パス・指数は int "
+                            "変数そのもの（例: var exp: int "
+                            "= 1; として桁は "
+                            f"({name}[i] / exp) % 10）で持ち、"
+                            "数えて累積位置へ散らす "
+                            "while ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2628,14 +2718,21 @@ def contextual_hint(code: str, line_text: str = "",
         # own hint.
         _empty_compose = (r"\bcompose\s*\((?:\s|/\*.*?\*/"
                           r"|//[^\n]*(?:\n|$))*$")
+        # compiler157 handoff: a multi-line block comment
+        # between the parens lands on a line holding only
+        # "*/);", so `before` is "*/" rather than empty and
+        # the prefix-only search missed it.  Joining the
+        # prefix with `before` still requires nothing but
+        # whitespace/comments after compose(, so a component
+        # before the comment cannot match.
         if (at.startswith(")") or at.startswith(",")) and (
                 re.search(_empty_compose, before, re.DOTALL)
                 or (source and line and line > 1
-                    and not before.strip()
                     and re.search(
                         _empty_compose,
                         "\n".join(
-                            source.splitlines()[:line - 1]),
+                            source.splitlines()[:line - 1])
+                        + "\n" + before,
                         re.DOTALL))):
             return ("compose には成分グリフが1つ以上要ります"
                     "（例: compose(\"A\", \"acute\");。"
@@ -2956,6 +3053,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "post 名か文字そのもので書いてください"
                     "（例: glyph(\"Z\") / glyph(\"7\") / "
                     "glyph(\"seven\")）。")
+        # compiler157 handoff: other bad escapes in a glyph
+        # name (\\b \\f \\v \\a \\e \\r \\0 \\'
+        # \\q \\x, in glyph/metrics/compose/pair names alike)
+        # got only the generic TH001 text; enumerate the
+        # accepted escapes instead of leaving the user to
+        # guess which spellings exist.
+        m = re.match(r"\\([^tn\"\\])", at)
+        if m and re.search(
+                r'\b(?:glyph|metrics|compose|pair)\s*\('
+                r'[^)]*"[^"]*$', before):
+            return (f"グリフ名に `\\{m.group(1)}` エスケープは"
+                    "ありません。使えるエスケープは \\t・\\n・"
+                    "\\\"・\\\\ だけです。文字そのものか "
+                    "post 名で書いてください。")
         # Habits from other languages, batch 5 (compiler136
         # real-use: a two-counter Minsky machine in prep,
         # @/%/& hinting, Modify W+4).  Each was a bare generic
@@ -3243,6 +3354,27 @@ def contextual_hint(code: str, line_text: str = "",
                     "左右の半分を小さい方から tmp へ"
                     "併合して書き戻します。再帰は"
                     "ありません）。")
+        # Radix-sort declarations from an LSD scan
+        # (compiler157): radix r; / counting c; /
+        # bucket b; / digit d; / pass p; / histogram h;
+        # were bare generic TH001 (frequency already
+        # explains tape from the Huffman scan).
+        m = re.search(r"(?:^|[{;]\s*)(radix_sort"
+                      r"|counting_sort|bucket_sort|radix"
+                      r"|counting|bucket|digit|pass"
+                      r"|histogram)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "基数・バケット・度数型自体が無く、"
+                    "対象列・出力先・度数表は tape の要素、"
+                    "桁・パス・指数は int 変数で持ちます"
+                    "（例: tape<int, 8> a; tape<int, 8> "
+                    "out; tape<int, 10> cnt; var exp: int "
+                    "= 1; として桁 (a[i] / exp) % 10 を"
+                    "数え、累積位置へ out へ散らして"
+                    "書き戻し、exp を10倍して繰り返します）。"
+                    )
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3891,8 +4023,16 @@ def contextual_hint(code: str, line_text: str = "",
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
                     ".Bottom で拘束してください。")
+        # compiler157 handoff: the CamelCase / CAPS / snake
+        # spellings pinned by compiler156 system B
+        # (AdvanceWidth, advance_width, LSB, WIDTH, Advance,
+        # RSB, LeftSideBearing, Advance_Width, bearing) were
+        # likewise bare TH010 inside a glyph.
         if word in ("width", "advanceWidth", "leftSideBearing",
-                    "rightSideBearing") and \
+                    "rightSideBearing", "AdvanceWidth",
+                    "advance_width", "LSB", "WIDTH", "Advance",
+                    "RSB", "LeftSideBearing", "RightSideBearing",
+                    "Advance_Width", "bearing") and \
                 _inside_named_block(source, line, column,
                                     r"\bglyph\s*\("):
             return (f"`{word}` は glyph ブロック内では宣言"
@@ -4367,6 +4507,26 @@ def contextual_hint(code: str, line_text: str = "",
                     "a[mid] .. a[hi - 1] の範囲です。"
                     "部分列の複写は補助 tape への "
                     "while ループで書きます）。")
+        # Radix-sort builtins assumed while writing an
+        # LSD loop (compiler157): radix_sort/
+        # counting_sort/bucket_sort/radix/bucket/
+        # digit_of were bare TH057 (count already
+        # explains itself as tape aggregation).
+        if word in ("radix_sort", "counting_sort",
+                    "bucket_sort", "radix", "bucket"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "桁ごとの並べ替えは while ループで"
+                    "書いてください（対象列・出力先・"
+                    "度数表は tape の要素、桁・パス・"
+                    "指数は int 変数。桁を数えて累積位置"
+                    "へ散らし、書き戻して指数を10倍して"
+                    "繰り返します）。")
+        if word == "digit_of":
+            return ("組み込み関数 `digit_of` はありません。"
+                    "桁は整数演算で取り出してください"
+                    "（例: (a[i] / exp) % 10。exp は "
+                    "1 / 10 / 100 と10倍していく int "
+                    "変数です）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -4515,6 +4675,14 @@ def contextual_hint(code: str, line_text: str = "",
                     "tape<int, 10> tmp; "
                     "var width: int = 1;）。再帰は"
                     "ありません。")
+        if w in ("radix", "radix_sort", "counting",
+                 "counting_sort", "bucket", "bucket_sort",
+                 "digit", "pass", "histogram"):
+            return (f"`{w}` 型はありません。対象列・"
+                    "出力先・度数表は tape の要素、桁・"
+                    "パス・指数は int 変数で持ちます（例: "
+                    "tape<int, 8> a; tape<int, 10> cnt; "
+                    "var exp: int = 1;）。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -4804,9 +4972,18 @@ def contextual_hint(code: str, line_text: str = "",
                                source)
         for name in names:
             if name not in declared:
+                # compiler157 handoff: metrics("hh") against
+                # glyph("H") got no candidate although "HH" /
+                # "Hh" / "hH" did, because the case-sensitive
+                # close-match sees no shared letter.  A name
+                # that is one declared single letter repeated
+                # in lower case is the same typo shape.
                 fix = _close(name, declared) or next(
                     (d for d in declared
-                     if d.lower() == name.lower()), None)
+                     if d.lower() == name.lower()
+                     or (len(d) == 1 and len(name) > 1
+                         and name == d.lower() * len(name))),
+                    None)
                 if fix:
                     extra = ("グリフ名の大文字・小文字は"
                              "区別されます。"
@@ -5520,7 +5697,162 @@ def contextual_hint(code: str, line_text: str = "",
                      "aramaic-beth": ("\U00010841",
                                       "u10841"),
                      "aramaic-taw": ("\U00010855",
-                                     "u10855")}
+                                     "u10855"),
+                     # Palmyrene / Nabataean letter
+                     # guesses (compiler157).  u10860
+                     # etc. resolve as post names in
+                     # Noto Sans Palmyrene, u10880 etc.
+                     # in Noto Sans Nabataean.  Bare
+                     # letter names are shared with
+                     # Imperial Aramaic/Hebrew, so only
+                     # the script-prefixed forms are
+                     # decoded here.
+                     "palmyrene-aleph":
+                         ("\U00010860", "u10860"),
+                     "palmyrene-beth":
+                         ("\U00010861", "u10861"),
+                     "palmyrene-gimel":
+                         ("\U00010862", "u10862"),
+                     "palmyrene-daleth":
+                         ("\U00010863", "u10863"),
+                     "palmyrene-he":
+                         ("\U00010864", "u10864"),
+                     "palmyrene-waw":
+                         ("\U00010865", "u10865"),
+                     "palmyrene-zayin":
+                         ("\U00010866", "u10866"),
+                     "palmyrene-heth":
+                         ("\U00010867", "u10867"),
+                     "palmyrene-teth":
+                         ("\U00010868", "u10868"),
+                     "palmyrene-yodh":
+                         ("\U00010869", "u10869"),
+                     "palmyrene-kaph":
+                         ("\U0001086a", "u1086A"),
+                     "palmyrene-lamedh":
+                         ("\U0001086b", "u1086B"),
+                     "palmyrene-mem":
+                         ("\U0001086c", "u1086C"),
+                     "palmyrene-final-nun":
+                         ("\U0001086d", "u1086D"),
+                     "palmyrene-nun":
+                         ("\U0001086e", "u1086E"),
+                     "palmyrene-samekh":
+                         ("\U0001086f", "u1086F"),
+                     "palmyrene-ayin":
+                         ("\U00010870", "u10870"),
+                     "palmyrene-pe":
+                         ("\U00010871", "u10871"),
+                     "palmyrene-sadhe":
+                         ("\U00010872", "u10872"),
+                     "palmyrene-qoph":
+                         ("\U00010873", "u10873"),
+                     "palmyrene-resh":
+                         ("\U00010874", "u10874"),
+                     "palmyrene-shin":
+                         ("\U00010875", "u10875"),
+                     "palmyrene-taw":
+                         ("\U00010876", "u10876"),
+                     "palmyrene-left-pointing-fleuron":
+                         ("\U00010877", "u10877"),
+                     "palmyrene-right-pointing-fleuron":
+                         ("\U00010878", "u10878"),
+                     "palmyrene-number-one":
+                         ("\U00010879", "u10879"),
+                     "palmyrene-number-two":
+                         ("\U0001087a", "u1087A"),
+                     "palmyrene-number-three":
+                         ("\U0001087b", "u1087B"),
+                     "palmyrene-number-four":
+                         ("\U0001087c", "u1087C"),
+                     "palmyrene-number-five":
+                         ("\U0001087d", "u1087D"),
+                     "palmyrene-number-ten":
+                         ("\U0001087e", "u1087E"),
+                     "palmyrene-number-twenty":
+                         ("\U0001087f", "u1087F"),
+                     "nabataean-final-aleph":
+                         ("\U00010880", "u10880"),
+                     "nabataean-aleph":
+                         ("\U00010881", "u10881"),
+                     "nabataean-final-beth":
+                         ("\U00010882", "u10882"),
+                     "nabataean-beth":
+                         ("\U00010883", "u10883"),
+                     "nabataean-gimel":
+                         ("\U00010884", "u10884"),
+                     "nabataean-daleth":
+                         ("\U00010885", "u10885"),
+                     "nabataean-final-he":
+                         ("\U00010886", "u10886"),
+                     "nabataean-he":
+                         ("\U00010887", "u10887"),
+                     "nabataean-waw":
+                         ("\U00010888", "u10888"),
+                     "nabataean-zayin":
+                         ("\U00010889", "u10889"),
+                     "nabataean-heth":
+                         ("\U0001088a", "u1088A"),
+                     "nabataean-teth":
+                         ("\U0001088b", "u1088B"),
+                     "nabataean-final-yodh":
+                         ("\U0001088c", "u1088C"),
+                     "nabataean-yodh":
+                         ("\U0001088d", "u1088D"),
+                     "nabataean-final-kaph":
+                         ("\U0001088e", "u1088E"),
+                     "nabataean-kaph":
+                         ("\U0001088f", "u1088F"),
+                     "nabataean-final-lamedh":
+                         ("\U00010890", "u10890"),
+                     "nabataean-lamedh":
+                         ("\U00010891", "u10891"),
+                     "nabataean-final-mem":
+                         ("\U00010892", "u10892"),
+                     "nabataean-mem":
+                         ("\U00010893", "u10893"),
+                     "nabataean-final-nun":
+                         ("\U00010894", "u10894"),
+                     "nabataean-nun":
+                         ("\U00010895", "u10895"),
+                     "nabataean-samekh":
+                         ("\U00010896", "u10896"),
+                     "nabataean-ayin":
+                         ("\U00010897", "u10897"),
+                     "nabataean-pe":
+                         ("\U00010898", "u10898"),
+                     "nabataean-sadhe":
+                         ("\U00010899", "u10899"),
+                     "nabataean-qoph":
+                         ("\U0001089a", "u1089A"),
+                     "nabataean-resh":
+                         ("\U0001089b", "u1089B"),
+                     "nabataean-final-shin":
+                         ("\U0001089c", "u1089C"),
+                     "nabataean-shin":
+                         ("\U0001089d", "u1089D"),
+                     "nabataean-taw":
+                         ("\U0001089e", "u1089E"),
+                     "nabataean-number-one":
+                         ("\U000108a7", "u108A7"),
+                     "nabataean-number-two":
+                         ("\U000108a8", "u108A8"),
+                     "nabataean-number-three":
+                         ("\U000108a9", "u108A9"),
+                     "nabataean-number-four":
+                         ("\U000108aa", "u108AA"),
+                     "nabataean-cruciform-number-four":
+                         ("\U000108ab", "u108AB"),
+                     "nabataean-number-five":
+                         ("\U000108ac", "u108AC"),
+                     "nabataean-number-ten":
+                         ("\U000108ad", "u108AD"),
+                     "nabataean-number-twenty":
+                         ("\U000108ae", "u108AE"),
+                     "nabataean-number-one-hundred":
+                         ("\U000108af", "u108AF"),
+                     "nabataean-number-hundred":
+                         ("\U000108af", "u108AF")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

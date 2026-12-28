@@ -464,7 +464,27 @@ def _vertex_detail(p: dict) -> str | None:
                       "controlPictures", "enclosedAlphanumerics",
                       "boxDrawing", "blockElements", "geometricShapes",
                       "braillePatterns", "FILL", "ROND", "BNCE", "INFM",
-                      "SPAC", "rond", "bnce", "infm", "spac"}:
+                      "SPAC", "rond", "bnce", "infm", "spac",
+                      # compiler157.
+                      "hluw", "hmng", "hmnp", "hrkt", "hung", "java",
+                      "kali", "khar", "khoj", "kits", "kthi", "lana",
+                      "lepc", "limb", "lina", "linb", "lisu", "lyci",
+                      "lydi", "mahj", "maka", "mand", "mani", "marc",
+                      "mend", "merc", "mero", "modi", "mroo", "mtei",
+                      "mult", "narb", "nbat", "nkoo", "nshu", "ogam",
+                      "mgrk", "ss02", "ss03", "ss04", "ss05", "ss06",
+                      "ss07", "ss08", "ss09", "ss10", "cv02", "cv03",
+                      "cv04", "cv05", "cv06", "cv07",
+                      "textDecorationLine", "textDecorationColor",
+                      "textDecorationStyle", "textDecorationThickness",
+                      "textUnderlinePosition", "textEmphasisPosition",
+                      "textEmphasisColor", "textEmphasisStyle",
+                      "rubyOverhang", "overflowX", "overflowY",
+                      "wordWrap", "textAlignLast", "lao", "tibetan",
+                      "myanmar", "bopomofo", "kanbun", "enclosedCjk",
+                      "cjkSymbols", "halfwidthForms", "fullwidthForms",
+                      "verticalForms", "HEXP", "SERE", "SERF", "SRIF",
+                      "VROT", "hexp", "sere", "serf", "srif", "vrot"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -603,7 +623,32 @@ def _vertex_detail(p: dict) -> str | None:
                             "enclosedAlphanumerics", "boxDrawing",
                             "blockElements", "geometricShapes",
                             "braillePatterns", "FILL", "ROND", "BNCE",
-                            "INFM", "SPAC", "rond", "bnce", "infm", "spac")
+                            "INFM", "SPAC", "rond", "bnce", "infm", "spac",
+                            "hluw", "hmng", "hmnp", "hrkt", "hung",
+                            "java", "kali", "khar", "khoj", "kits",
+                            "kthi", "lana", "lepc", "limb", "lina",
+                            "linb", "lisu", "lyci", "lydi", "mahj",
+                            "maka", "mand", "mani", "marc", "mend",
+                            "merc", "mero", "modi", "mroo", "mtei",
+                            "mult", "narb", "nbat", "nkoo", "nshu",
+                            "ogam", "mgrk", "ss02", "ss03", "ss04",
+                            "ss05", "ss06", "ss07", "ss08", "ss09",
+                            "ss10", "cv02", "cv03", "cv04", "cv05",
+                            "cv06", "cv07", "textDecorationLine",
+                            "textDecorationColor",
+                            "textDecorationStyle",
+                            "textDecorationThickness",
+                            "textUnderlinePosition",
+                            "textEmphasisPosition",
+                            "textEmphasisColor", "textEmphasisStyle",
+                            "rubyOverhang", "overflowX", "overflowY",
+                            "wordWrap", "textAlignLast", "lao",
+                            "tibetan", "myanmar", "bopomofo", "kanbun",
+                            "enclosedCjk", "cjkSymbols",
+                            "halfwidthForms", "fullwidthForms",
+                            "verticalForms", "HEXP", "SERE", "SERF",
+                            "SRIF", "VROT", "hexp", "sere", "serf",
+                            "srif", "vrot")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -836,7 +881,12 @@ def _vertex_detail(p: dict) -> str | None:
                               "adlm", "gong", "falt", "rkrf", "ruby",
                               "rond", "bnce", "boxdrawing",
                               "braillepatterns", "lineclamp", "textwrap",
-                              "textspacing"):
+                              "textspacing",
+                              # compiler157.
+                              "hluw", "ogam", "mgrk", "ss02", "hexp",
+                              "sere", "enclosedcjk", "halfwidthforms",
+                              "textdecorationline", "overflowx",
+                              "tibetan", "kanbun"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -928,7 +978,12 @@ def _vertex_detail(p: dict) -> str | None:
                 # further data/ratio/length/area/
                 # volume/temperature/electrical/
                 # mass/time/angle units likewise.
-                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)",
+                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian"
+                # compiler157: binary-data,
+                # spelled-out data/rate/length/
+                # volume/mass/electrical/time/
+                # angle/frequency units likewise.
+                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1035,7 +1090,12 @@ def _vertex_detail(p: dict) -> str | None:
                     # further data/ratio/length/area/
                     # volume/temperature/electrical/
                     # mass/time/angle units likewise.
-                    r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)",
+                    r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian"
+                    # compiler157: binary-data,
+                    # spelled-out data/rate/length/
+                    # volume/mass/electrical/time/
+                    # angle/frequency units likewise.
+                    r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1179,7 +1239,12 @@ def _vertex_detail(p: dict) -> str | None:
                     # compiler156.
                     "adlm", "gong", "falt", "rkrf", "ruby", "rond", "bnce",
                     "boxdrawing", "braillepatterns", "lineclamp",
-                    "textwrap", "textspacing"):
+                    "textwrap", "textspacing",
+                    # compiler157.
+                    "hluw", "ogam", "mgrk", "ss02", "hexp", "sere",
+                    "enclosedcjk", "halfwidthforms",
+                    "textdecorationline", "overflowx", "tibetan",
+                    "kanbun"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -1929,7 +1994,27 @@ def load_outline_json(path) -> dict:
                      "controlPictures", "enclosedAlphanumerics",
                      "boxDrawing", "blockElements", "geometricShapes",
                      "braillePatterns", "FILL", "ROND", "BNCE", "INFM",
-                     "SPAC", "fill", "rond", "bnce", "infm", "spac"}
+                     "SPAC", "fill", "rond", "bnce", "infm", "spac",
+                     # compiler157.
+                     "hluw", "hmng", "hmnp", "hrkt", "hung", "java",
+                     "kali", "khar", "khoj", "kits", "kthi", "lana",
+                     "lepc", "limb", "lina", "linb", "lisu", "lyci",
+                     "lydi", "mahj", "maka", "mand", "mani", "marc",
+                     "mend", "merc", "mero", "modi", "mroo", "mtei",
+                     "mult", "narb", "nbat", "nkoo", "nshu", "ogam",
+                     "mgrk", "ss02", "ss03", "ss04", "ss05", "ss06",
+                     "ss07", "ss08", "ss09", "ss10", "cv02", "cv03",
+                     "cv04", "cv05", "cv06", "cv07",
+                     "textDecorationLine", "textDecorationColor",
+                     "textDecorationStyle", "textDecorationThickness",
+                     "textUnderlinePosition", "textEmphasisPosition",
+                     "textEmphasisColor", "textEmphasisStyle",
+                     "rubyOverhang", "overflowX", "overflowY",
+                     "wordWrap", "textAlignLast", "lao", "tibetan",
+                     "myanmar", "bopomofo", "kanbun", "enclosedCjk",
+                     "cjkSymbols", "halfwidthForms", "fullwidthForms",
+                     "verticalForms", "HEXP", "SERE", "SERF", "SRIF",
+                     "VROT", "hexp", "sere", "serf", "srif", "vrot"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2350,7 +2435,33 @@ def load_outline_json(path) -> dict:
                             "blockElements", "geometricShapes",
                             "braillePatterns", "FILL", "ROND", "BNCE",
                             "INFM", "SPAC", "fill", "rond", "bnce", "infm",
-                            "spac"}
+                            "spac",
+                            # compiler157.
+                            "hluw", "hmng", "hmnp", "hrkt", "hung",
+                            "java", "kali", "khar", "khoj", "kits",
+                            "kthi", "lana", "lepc", "limb", "lina",
+                            "linb", "lisu", "lyci", "lydi", "mahj",
+                            "maka", "mand", "mani", "marc", "mend",
+                            "merc", "mero", "modi", "mroo", "mtei",
+                            "mult", "narb", "nbat", "nkoo", "nshu",
+                            "ogam", "mgrk", "ss02", "ss03", "ss04",
+                            "ss05", "ss06", "ss07", "ss08", "ss09",
+                            "ss10", "cv02", "cv03", "cv04", "cv05",
+                            "cv06", "cv07", "textDecorationLine",
+                            "textDecorationColor",
+                            "textDecorationStyle",
+                            "textDecorationThickness",
+                            "textUnderlinePosition",
+                            "textEmphasisPosition",
+                            "textEmphasisColor", "textEmphasisStyle",
+                            "rubyOverhang", "overflowX", "overflowY",
+                            "wordWrap", "textAlignLast", "lao",
+                            "tibetan", "myanmar", "bopomofo", "kanbun",
+                            "enclosedCjk", "cjkSymbols",
+                            "halfwidthForms", "fullwidthForms",
+                            "verticalForms", "HEXP", "SERE", "SERF",
+                            "SRIF", "VROT", "hexp", "sere", "serf",
+                            "srif", "vrot"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -2726,7 +2837,12 @@ def load_outline_json(path) -> dict:
                             # compiler156.
                             "adlm", "gong", "falt", "rkrf", "ruby", "rond",
                             "bnce", "boxdrawing", "braillepatterns",
-                            "lineclamp", "textwrap", "textspacing"):
+                            "lineclamp", "textwrap", "textspacing",
+                            # compiler157.
+                            "hluw", "ogam", "mgrk", "ss02", "hexp",
+                            "sere", "enclosedcjk", "halfwidthforms",
+                            "textdecorationline", "overflowx",
+                            "tibetan", "kanbun"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

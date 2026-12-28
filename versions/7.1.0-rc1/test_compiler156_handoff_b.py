@@ -470,7 +470,14 @@ def main():
                   and f"もしかして `{sug}` ですか" in err
                   and "Baseline と CapHeight だけ" not in err,
                   err.strip()[:200])
-        for sel in ["XheightLine", "OS2Ascender"]:
+        rc, stdout, err = check_src(
+            'glyph("A") { XheightLine.AlignToGrid(); }\n')
+        check("height XheightLine height-line guidance",
+              rc == 1 and "TH004" in err
+              and "Baseline と CapHeight だけ" in err
+              and "もしかして" not in err,
+              err.strip()[:200])
+        for sel in ["OS2Ascender"]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} no height guidance",
@@ -537,9 +544,9 @@ def main():
                   and frag in (stdout + err),
                   (stdout + err).strip()[:200])
         rc, stdout, err = check_src(glyph_def(r'"H\b"'))
-        check("strings backspace escape has no specific hint",
+        check("strings backspace escape enumerates escapes",
               rc == 1 and "TH001" in err
-              and "具体策:" not in err,
+              and "使えるエスケープは" in err,
               err.strip()[:200])
 
         # --- judgment: tokens px forms, new ---
@@ -588,21 +595,20 @@ def main():
                   and frag in (stdout + err),
                   (stdout + err).strip()[:200])
 
-        # --- display candidates pinned unchanged ---
+        # --- display candidates (fixed in compiler157) ---
         rc, stdout, err = check_src(
             'glyph("A") { compose(/*\nx\n*/); }\n')
         check("display: empty compose multi-line comment "
-              "no component hint",
+              "now has component hint",
               rc == 1 and ":3:3: error: TH001" in err
-              and "成分グリフが1つ以上" not in err
-              and "具体策:" not in err,
+              and "成分グリフが1つ以上" in err,
               err.strip()[:200])
         rc, stdout, err = check_src(
             'glyph("A") { compose(/*x\ny*/); }\n')
         check("display: empty compose 2-line comment "
-              "no component hint",
+              "now has component hint",
               rc == 1 and ":2:4: error: TH001" in err
-              and "成分グリフが1つ以上" not in err,
+              and "成分グリフが1つ以上" in err,
               err.strip()[:200])
         rc, stdout, err = check_src(
             'glyph("A") { compose(//x\n); }\n')
@@ -619,15 +625,16 @@ def main():
                 'glyph("A") { VerticalPair.Leftmost.'
                 "AlignToGrid(); Baseline.AlignToGrid(); "
                 f"{word} = 600.funits; }}\n")
-            check(f"display: glyph {word} TH010 no guidance",
+            check(f"display: glyph {word} TH010 metrics guidance",
                   rc == 1 and "TH010" in err
-                  and "具体策:" not in err,
+                  and "metrics(" in err
+                  and "advance = 600.funits" in err,
                   err.strip()[:200])
         rc, stdout, err = check_src(
             H + 'metrics("hh") { advance = 1.funits; }\n')
-        check("display: metrics hh no did-you-mean H",
+        check("display: metrics hh did-you-mean H",
               rc == 1 and "TH042" in err
-              and "もしかして" not in err,
+              and "もしかして `H` ですか" in err,
               err.strip()[:200])
         for m in ["HH", "Hh", "hH"]:
             rc, stdout, err = check_src(
@@ -639,11 +646,10 @@ def main():
                   err.strip()[:200])
         rc, stdout, err = check_src(
             'glyph("A") { XHeightLine.AlignToGrid(); }\n')
-        check("display: XHeightLine did-you-mean CapHeight "
-              "only",
+        check("display: XHeightLine height-line guidance",
               rc == 1 and "TH004" in err
-              and "もしかして `CapHeight` ですか" in err
-              and "Baseline と CapHeight だけ" not in err,
+              and "Baseline と CapHeight だけ" in err
+              and "もしかして" not in err,
               err.strip()[:200])
 
         # --- normal-input bytes pinned ---

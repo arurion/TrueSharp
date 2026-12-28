@@ -193,9 +193,14 @@ def _reference_counts(references, target_gids) -> dict:
             cats = sorted(set(cats))
         for cat in cats:
             categories[cat] = categories.get(cat, 0) + 1
-    paste_gids = sorted(
+    # Only the count of the pasteable list is
+    # reported here, so it is not sorted
+    # (compiler157); the set union is the same
+    # and its size is unchanged.  Gids and
+    # targets are ints from the producer/config.
+    paste_count = len(
         set(target_gids or []) | set(removable)) \
-        if removable else []
+        if removable else 0
     return {
         "glyph_reference_count": sum(
             1 for r in references if r.get("kind") == "glyph"),
@@ -203,7 +208,7 @@ def _reference_counts(references, target_gids) -> dict:
         "not_removable_reference_count":
             len(references) - len(removable),
         "categories": categories,
-        "pasteable_glyph_count": len(paste_gids),
+        "pasteable_glyph_count": paste_count,
     }
 
 
@@ -2473,7 +2478,12 @@ def _selector_band(text: str):
                 # further data/ratio/length/area/
                 # volume/temperature/electrical/
                 # mass/time/angle units likewise.
-                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)",
+                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian"
+                # compiler157: binary-data,
+                # spelled-out data/rate/length/
+                # volume/mass/electrical/time/
+                # angle/frequency units likewise.
+                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2540,7 +2550,12 @@ def _selector_band(text: str):
                 # further data/ratio/length/area/
                 # volume/temperature/electrical/
                 # mass/time/angle units likewise.
-                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian)", stripped,
+                r"|ebit|zbit|ybit|permille|bps|fermi|parsec|lightyear|furlong|league|thou|acre|hectare|liter|fahrenheit|rankine|ohm|farad|tesla|lumen|lux|candela|tonne|fortnight|decade|radian|degree|kilogram|pound|ounce|microsecond|nanosecond|arcminute|arcsecond|steradian"
+                # compiler157: binary-data,
+                # spelled-out data/rate/length/
+                # volume/mass/electrical/time/
+                # angle/frequency units likewise.
+                r"|kibibit|mebibit|gibibit|tebibit|pebibit|exbibit|kilobyte|megabyte|gigabyte|terabyte|petabyte|exabyte|kbps|mbps|gbps|nanometer|micrometer|millimeter|centimeter|decimeter|kilometer|picometer|milliliter|centiliter|deciliter|kiloliter|milligram|microgram|millivolt|kilovolt|milliamp|kilowatt|megawatt|picosecond|femtosecond|milliradian|kilohertz)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -5675,6 +5690,237 @@ def _unknown_flag_hints():
                           "the command line",
         "--SPAC": "there is no SPAC option; variation axes are not selected on "
                           "the command line",
+        # compiler157: further OpenType script
+        # tags, feature tags, CSS text-layout
+        # properties, Unicode-block coverage
+        # words, and custom variation axes drew
+        # the bare unrecognized text (--modi was
+        # mis-suggested as --mode).
+        "--hluw": "there is no hluw option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--hmng": "there is no hmng option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--hmnp": "there is no hmnp option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--hrkt": "there is no hrkt option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--hung": "there is no hung option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--java": "there is no java option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--kali": "there is no kali option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--khar": "there is no khar option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--khoj": "there is no khoj option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--kits": "there is no kits option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--kthi": "there is no kthi option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--lana": "there is no lana option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--lepc": "there is no lepc option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--limb": "there is no limb option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--lina": "there is no lina option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--linb": "there is no linb option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--lisu": "there is no lisu option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--lyci": "there is no lyci option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--lydi": "there is no lydi option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mahj": "there is no mahj option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--maka": "there is no maka option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mand": "there is no mand option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mani": "there is no mani option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--marc": "there is no marc option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mend": "there is no mend option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--merc": "there is no merc option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mero": "there is no mero option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--modi": "there is no modi option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mroo": "there is no mroo option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mtei": "there is no mtei option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mult": "there is no mult option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--narb": "there is no narb option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--nbat": "there is no nbat option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--nkoo": "there is no nkoo option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--nshu": "there is no nshu option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--ogam": "there is no ogam option; OpenType script tags are not "
+                          "selected on the command line -- glyphs are "
+                          "declared in the source",
+        "--mgrk": "there is no mgrk option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss02": "there is no ss02 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss03": "there is no ss03 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss04": "there is no ss04 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss05": "there is no ss05 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss06": "there is no ss06 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss07": "there is no ss07 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss08": "there is no ss08 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss09": "there is no ss09 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--ss10": "there is no ss10 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv02": "there is no cv02 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv03": "there is no cv03 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv04": "there is no cv04 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv05": "there is no cv05 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv06": "there is no cv06 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--cv07": "there is no cv07 option; OpenType feature tags are not "
+                          "enabled on the command line",
+        "--text-decoration-line": "there is no text-decoration-line "
+                          "option; CSS text-layout properties are not set "
+                          "on the command line -- this compiler does not "
+                          "lay out text",
+        "--text-decoration-color": "there is no text-decoration-color "
+                          "option; CSS text-layout properties are not set "
+                          "on the command line -- this compiler does not "
+                          "lay out text",
+        "--text-decoration-style": "there is no text-decoration-style "
+                          "option; CSS text-layout properties are not set "
+                          "on the command line -- this compiler does not "
+                          "lay out text",
+        "--text-decoration-thickness": "there is no "
+                          "text-decoration-thickness option; CSS "
+                          "text-layout properties are not set on the "
+                          "command line -- this compiler does not lay out "
+                          "text",
+        "--text-underline-position": "there is no text-underline-position "
+                          "option; CSS text-layout properties are not set "
+                          "on the command line -- this compiler does not "
+                          "lay out text",
+        "--text-emphasis-position": "there is no text-emphasis-position "
+                          "option; CSS text-layout properties are not set "
+                          "on the command line -- this compiler does not "
+                          "lay out text",
+        "--text-emphasis-color": "there is no text-emphasis-color option; "
+                          "CSS text-layout properties are not set on the "
+                          "command line -- this compiler does not lay out "
+                          "text",
+        "--text-emphasis-style": "there is no text-emphasis-style option; "
+                          "CSS text-layout properties are not set on the "
+                          "command line -- this compiler does not lay out "
+                          "text",
+        "--ruby-overhang": "there is no ruby-overhang option; CSS "
+                          "text-layout properties are not set on the "
+                          "command line -- this compiler does not lay out "
+                          "text",
+        "--overflow-x": "there is no overflow-x option; CSS text-layout "
+                          "properties are not set on the command line -- "
+                          "this compiler does not lay out text",
+        "--overflow-y": "there is no overflow-y option; CSS text-layout "
+                          "properties are not set on the command line -- "
+                          "this compiler does not lay out text",
+        "--word-wrap": "there is no word-wrap option; CSS text-layout "
+                          "properties are not set on the command line -- "
+                          "this compiler does not lay out text",
+        "--text-align-last": "there is no text-align-last option; CSS "
+                          "text-layout properties are not set on the "
+                          "command line -- this compiler does not lay out "
+                          "text",
+        "--lao": "there is no lao option; there is no coverage selection "
+                          "-- glyphs are declared in the source",
+        "--tibetan": "there is no tibetan option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--myanmar": "there is no myanmar option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--bopomofo": "there is no bopomofo option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--kanbun": "there is no kanbun option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--enclosed-cjk": "there is no enclosed-cjk option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--cjk-symbols": "there is no cjk-symbols option; there is no "
+                          "coverage selection -- glyphs are declared in "
+                          "the source",
+        "--halfwidth-forms": "there is no halfwidth-forms option; there "
+                          "is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--fullwidth-forms": "there is no fullwidth-forms option; there "
+                          "is no coverage selection -- glyphs are "
+                          "declared in the source",
+        "--vertical-forms": "there is no vertical-forms option; there is "
+                          "no coverage selection -- glyphs are declared "
+                          "in the source",
+        "--HEXP": "there is no HEXP option; variation axes are not "
+                          "selected on the command line",
+        "--SERE": "there is no SERE option; variation axes are not "
+                          "selected on the command line",
+        "--SERF": "there is no SERF option; variation axes are not "
+                          "selected on the command line",
+        "--SRIF": "there is no SRIF option; variation axes are not "
+                          "selected on the command line",
+        "--VROT": "there is no VROT option; variation axes are not "
+                          "selected on the command line",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -5996,6 +6242,36 @@ def _enum_value_hints():
          "displace-host-time"): "relocate",
         ("--stab-host-time", "evict-host-time"):
             "relocate",
+        # compiler157: produce/fresh/craft/
+        # compose-new-font is Standalone, fix/
+        # tweak/adjust-font is Modify, choose/
+        # decide/auto-font is auto, readable/
+        # console-text and single/indented-json
+        # name the format, append-instructions is
+        # keep-append, supersede-instructions is
+        # replace, and reject/refuse-coexistence /
+        # move/shift-host-time-aside name the stab
+        # mode; all drew the bare listing.
+        ("--profile", "produce-font"): "standalone",
+        ("--profile", "fresh-font"): "standalone",
+        ("--profile", "craft-font"): "standalone",
+        ("--profile", "compose-new-font"): "standalone",
+        ("--profile", "fix-font"): "modify",
+        ("--profile", "tweak-font"): "modify",
+        ("--profile", "adjust-font"): "modify",
+        ("--profile", "choose-font"): "auto",
+        ("--profile", "decide-font"): "auto",
+        ("--profile", "auto-font"): "auto",
+        ("--format", "readable-text"): "text",
+        ("--format", "console-text"): "text",
+        ("--format", "single-json"): "json",
+        ("--format", "indented-json"): "json",
+        ("--mode", "append-instructions"): "keep-append",
+        ("--mode", "supersede-instructions"): "replace",
+        ("--stab-host-time", "reject-coexistence"): "forbid",
+        ("--stab-host-time", "refuse-coexistence"): "forbid",
+        ("--stab-host-time", "move-host-time-aside"): "relocate",
+        ("--stab-host-time", "shift-host-time-aside"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -6736,6 +7012,69 @@ class _Parser(argparse.ArgumentParser):
                     # unnamed).
                     message += (" (there is no "
                                 "warn-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("inspect", "audit",
+                         "inspect-font", "audit-font",
+                         "report-font"):
+                    # Inspecting/auditing/reporting is
+                    # not a profile (compiler157, bare
+                    # listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("compact-json", "json-array"):
+                    # No compact or array framing
+                    # (compiler157, bare listing
+                    # before); --format json is one
+                    # indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("merge-instructions", "pin",
+                         "seal"):
+                    # Merging/pinning/sealing does
+                    # not say whether existing
+                    # instructions are kept or
+                    # replaced (compiler157, bare
+                    # listing before; preserve/retain
+                    # stay unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("caution", "log-only"):
+                    # No caution/log-only coexistence
+                    # mode (compiler157, bare listing
+                    # before; ignore/tolerate stay
+                    # unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
                                 "--stab-host-time "
                                 "forbid rejects the "
                                 "coexistence, relocate "

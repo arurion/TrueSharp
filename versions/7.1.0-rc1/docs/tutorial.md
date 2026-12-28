@@ -1986,6 +1986,120 @@ python3 truesharp.py examples/mongolian-letters.tsharp \
   配置・フォールバックと、ラスタライザでの見え方は
   未検証です。
 
+### 2.31 チベット文字: 下接字の積み重ねは行われない `tibetan-letters.tsharp`
+
+チベット文字は下接字の積み重ね・母音記号配置と
+名前選びが罠です。
+[`examples/tibetan-letters.tsharp`](../examples/tibetan-letters.tsharp)
+は字面の `ཀ`／`ཁ`／`ག`／`གྷ`／`ང`／`ཅ`／`ཆ`
+（ka／kha／ga／gha／nga／ca／cha）を輪郭
+（[`examples/outline-tibetan.json`](../examples/outline-tibetan.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`ཀ` は y = 1700 まで届き、`ག` の下端は350、`ཅ` の
+中央の縦棒は y = −480 まで下ります。
+
+```sh
+python3 truesharp.py examples/tibetan-letters.tsharp \
+  --outline-json examples/outline-tibetan.json \
+  -o tibetan-letters.ttf
+```
+
+- 下接字の積み重ね・母音記号配置は行われません。
+  7文字は U+0F40／U+0F41／U+0F42／U+0F43／U+0F44／
+  U+0F45／U+0F46 へ入るだけで、出力に GSUB／GPOS／
+  GDEF はないため下接字を基字の下へ積むこと、上下の
+  母音記号の配置、結合字の形成、ハランタ
+  （U+0F84）の適用、ツェク（U+0F0B）での音節区切りは
+  このフォントでは行われません（実測）。他の形は
+  別々に入り、`ཀ`／`ཁ`／下接 ka `ྐ`／下接 kha `ྑ`／
+  下接 ga `ྒ`／母音記号 aa `ཱ`／i `ི`／u `ུ`／e `ེ`／
+  o `ོ`／ハランタ `྄`／ツェク `་`／シャド `།`／
+  オーム `ༀ`／数字ゼロ `༠`／`ཾ`／文字 a `ཨ` を
+  並べると U+0F40／U+0F41／U+0F90／U+0F91／U+0F92／
+  U+0F71／U+0F72／U+0F74／U+0F7A／U+0F7C／U+0F84／
+  U+0F0B／U+0F0D／U+0F00／U+0F20／U+0F7E／U+0F68 へ
+  入ります。文字列をグリフ名に書いても入らず、
+  `ཀྐ`／`ཀི`／`ཀ྄`／`ཨོཾ`／`ཀ་ཀ`／ZWJ 付き文字列／
+  `བཀ`／`རྒྱ` は `_0F40_0F90`／`_0F40_0F72`／
+  `_0F40_0F84`／`_0F68_0F7C_0F7E`／`_0F40_0F0B_0F40`／
+  `_0F40_200D_0F90` 等の死にグリフです（実測）。部品は
+  別々に入り、積み重ね名は `ཀ`／`ྐ` の隣で死んだ
+  まま共存します（実測）。
+- 名前の罠は両方向です（実測）。`tibetanka` 等の
+  文字・書体名、裸の転写 `ka`／`kha`／`ga` 等、
+  `subjoinedka`／`halanta`／`tsheg`／`om` 等の
+  下接字・母音記号名、`uni0F40`／`u0F40` は全て
+  cmap に入らない死にグリフです。一方単独の母音文字
+  `a`／`e`／`i`／`o`／`u` は ASCII へ入ります。`a` と
+  字面 `ཨ` は共存し cmap に U+0061 と U+0F68 が
+  並びます。数字名 `zero`〜`nine` は U+0030〜U+0039
+  へ入りチベット数字ではありません。`period`／
+  `comma`／`hyphen`／`asterisk`／`bar`／`slash` 等も
+  U+002E／U+002C／U+002D／U+002A／U+007C／U+002F へ
+  入ります。字面の7文字は上記のコードポイントへ
+  入り（cmap は Format 4／12 とも8件、読み戻し実測）、
+  post 名は `uni0F40` 等になります。
+  `glyph("uni0F40")` と字面 `ཀ` の両宣言は post 名
+  衝突で `TH050`、死に名前 `tibetanka` は `ཀ` と
+  共存します（実測）。接尾辞付き字面 `ཀ.alt`／
+  `ཀ.sub`／`ཀ.subjoined`／`ཀ.stack`／`ཀ.init`／
+  `ཀ.medi`／`ཀ.fina`／`ཀ.vert` も入らず
+  `_0F40.alt` 等になります（実測）。
+- ブロックの残りも字面で入ります。チベット文字
+  ブロックの割り当て済み211件（U+0F00〜U+0F47、
+  U+0F49〜U+0F6C、U+0F71〜U+0F97、U+0F99〜U+0FBC、
+  U+0FBE〜U+0FCC、U+0FCE〜U+0FDA）は入ります
+  （実測）。割り当て有無は検査されず、未割り当ての
+  隙間 U+0F48／U+0F6D／U+0F98／U+0FBD／U+0FCD／
+  U+0FDB も入ります（実測）。送り幅は自動では付かず、
+  `ཀ`／下接 ka `ྐ`／母音記号 i `ི`／ハランタ `྄`／
+  ツェク `་`／数字ゼロ `༠` を `metrics` なしで
+  幅800・lsb 150 の輪郭で宣言すると全て送り幅1100
+  です（実測）。結合する下接字・母音記号・ハランタ
+  にも送り幅0は付きません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `ཀ`
+  単独でどちらも0（下接 ka・母音記号 i・ツェク・
+  シャド・オーム単独でも0／0）、`space` 単独で範囲
+  ビット 0x1、ラテン `A` 単独で 0x1 とコードページ
+  0x20000001 です（実測）。範囲ビットは `space` 由来
+  です。
+- `metrics` を全て省略しても生成されますが、
+  非対称な `ཆ`（lsb／rsb 200／250）だけ送り幅が
+  1200から1150へ落ちます（実測）。`ཆ` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。`Baseline` は `ཀ`／`ཁ`／
+  `གྷ`／`ང`／`ཅ`／`ཆ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が280止まりの `ཁ` でも、中央が −480 まで
+  下りる `ཅ` でも可）、下端350の `ག` では `TH004`
+  です（実測）。`CapHeight` は上端1700が
+  `head.yMax` の `ཀ` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1550の
+  他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −480 の `ཅ` でも）。
+  `HorizontalBar.Middle` は `ཁ`／`ཅ`／`ཆ` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `ཀ`／`ག` は `TH068`、`གྷ`／`ང` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni0F40', 'uni0F41', 'uni0F42', 'uni0F43', 'uni0F44', 'uni0F45', 'uni0F46', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −480, 1000, 1700)、
+  `hhea` ascent／descent 1700／−480、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの下接字の積み重ね・母音記号配置・
+  結合字形成・ハランタ・ツェクでの音節区切り・
+  フォールバックと、ラスタライザでの見え方は
+  未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

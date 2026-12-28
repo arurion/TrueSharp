@@ -51,6 +51,7 @@ include examples/armenian-letters.tsharp examples/outline-armenian.json
 include examples/ethiopic-syllables.tsharp examples/outline-ethiopic.json
 include examples/runic-letters.tsharp examples/outline-runic.json
 include examples/mongolian-letters.tsharp examples/outline-mongolian.json
+include examples/tibetan-letters.tsharp examples/outline-tibetan.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

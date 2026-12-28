@@ -65,7 +65,7 @@ collecting decision material:
   with a multi-line block comment gets no component
   hint; glyph-internal AdvanceWidth / advance_width /
   LSB / WIDTH get TH010 with no guidance at all;
-  metrics("hh") against glyph("H") gets no did-you-mean.
+  metrics("hh") against glyph("H") now suggests H (compiler157).
 
 Normal-input bytes are pinned to the known SHA-256.
 Counts here are this suite only; do not add to acceptance
@@ -432,8 +432,7 @@ def main():
                          ("baseline", "Baseline"),
                          ("capHeight", "CapHeight"),
                          ("xheight", "CapHeight"),
-                         ("BaseLine", "Baseline"),
-                         ("XHeightLine", "CapHeight")]:
+                         ("BaseLine", "Baseline")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean {sug} only",
@@ -441,6 +440,14 @@ def main():
                   and f"もしかして `{sug}` ですか" in err
                   and "Baseline と CapHeight だけ" not in err,
                   err.strip()[:200])
+
+        rc, stdout, err = check_src(
+            'glyph("A") { XHeightLine.AlignToGrid(); }\n')
+        check("height XHeightLine height-line guidance",
+              rc == 1 and "TH004" in err
+              and "Baseline と CapHeight だけ" in err
+              and "もしかして" not in err,
+              err.strip()[:200])
 
         # --- judgment: glyph-name strings, new forms ---
         def glyph_def(name_src):
@@ -503,9 +510,9 @@ def main():
                   and frag in (stdout + err),
                   (stdout + err).strip()[:200])
         rc, stdout, err = check_src(glyph_def(r'"H\r"'))
-        check("strings CR escape has no specific hint",
+        check("strings CR escape enumerates accepted escapes",
               rc == 1 and "TH001" in err
-              and "具体策:" not in err,
+              and "使えるエスケープは" in err,
               err.strip()[:200])
 
         # --- judgment: tokens px forms, new ---
@@ -559,14 +566,13 @@ def main():
                   and frag in (stdout + err),
                   (stdout + err).strip()[:200])
 
-        # --- display candidates pinned unchanged ---
+        # --- display candidates (fixed in compiler157) ---
         rc, stdout, err = check_src(
             'glyph("A") { compose(/*\nx\n*/); }\n')
         check("display: empty compose multi-line comment "
-              "no component hint",
+              "now has component hint",
               rc == 1 and "TH001" in err
-              and "成分グリフが1つ以上" not in err
-              and "具体策:" not in err,
+              and "成分グリフが1つ以上" in err,
               err.strip()[:200])
         for word in ["AdvanceWidth", "advance_width",
                      "LSB", "WIDTH"]:
@@ -574,15 +580,16 @@ def main():
                 'glyph("A") { VerticalPair.Leftmost.'
                 "AlignToGrid(); Baseline.AlignToGrid(); "
                 f"{word} = 600.funits; }}\n")
-            check(f"display: glyph {word} TH010 no guidance",
+            check(f"display: glyph {word} TH010 metrics guidance",
                   rc == 1 and "TH010" in err
-                  and "具体策:" not in err,
+                  and "metrics(" in err
+                  and "advance = 600.funits" in err,
                   err.strip()[:200])
         rc, stdout, err = check_src(
             H + 'metrics("hh") { advance = 1.funits; }\n')
-        check("display: metrics hh no did-you-mean H",
+        check("display: metrics hh did-you-mean H",
               rc == 1 and "TH042" in err
-              and "もしかして" not in err,
+              and "もしかして `H` ですか" in err,
               err.strip()[:200])
 
         # --- normal-input bytes pinned ---

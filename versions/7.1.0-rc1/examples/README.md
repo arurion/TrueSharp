@@ -76,4 +76,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-runic.json` | `runic-letters.tsharp` 用の輪郭 JSON（ルーン7種／`space`） |
 | `mongolian-letters.tsharp` | モンゴル文字: 文脈形・FVS・母音分離子は GSUB なしでは行われず縦書きメトリクスもなく、`mongoliana` は入らず `a`／`oe`／`zero` は他所へ入る名前の罠 |
 | `outline-mongolian.json` | `mongolian-letters.tsharp` 用の輪郭 JSON（モンゴル7種／`space`） |
+| `tibetan-letters.tsharp` | チベット文字: 下接字の積み重ね・母音記号配置は GSUB／GPOS なしでは行われず、`tibetanka`／`ka` は入らず `a`／`zero`／`period` は他所へ入る名前の罠 |
+| `outline-tibetan.json` | `tibetan-letters.tsharp` 用の輪郭 JSON（チベット7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

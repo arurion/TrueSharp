@@ -1974,6 +1974,145 @@ U+2191、`arrowdown` U+2193。輪郭は
   接続・縦書き配置・フォールバックと、ラスタライザ
   での描画は未検証です。
 
+### チベット文字（`ཀ`／`ྐ`／`ི`）で詰まる
+
+実例は [`../examples/tibetan-letters.tsharp`](../examples/tibetan-letters.tsharp)
+（字面の `ཀ`／`ཁ`／`ག`／`གྷ`／`ང`／`ཅ`／`ཆ`。輪郭は
+[`../examples/outline-tibetan.json`](../examples/outline-tibetan.json)）で、
+次を実測しています。
+
+- **下接字の積み重ね・母音記号配置は行われません。**
+  7文字は `ཀ` U+0F40 から `ཆ` U+0F46 まで各自の
+  コードポイントへ入るだけで、出力に GSUB／GPOS／
+  GDEF テーブルはないため下接字を基字の下へ積む
+  こと、上下の母音記号の配置、結合字の形成、
+  ハランタ（U+0F84）の適用、ツェク（U+0F0B）での
+  音節区切りはこのフォントでは行われません。他の形は
+  別々に入り、`ཀ`／`ཁ`／下接 ka `ྐ`／下接 kha `ྑ`／
+  下接 ga `ྒ`／母音記号 aa `ཱ`／i `ི`／u `ུ`／e `ེ`／
+  o `ོ`／ハランタ `྄`／ツェク `་`／シャド `།`／
+  オーム `ༀ`／数字ゼロ `༠`／`ཾ`／文字 a `ཨ` を
+  並べて宣言すると U+0F40／U+0F41／U+0F90／U+0F91／
+  U+0F92／U+0F71／U+0F72／U+0F74／U+0F7A／U+0F7C／
+  U+0F84／U+0F0B／U+0F0D／U+0F00／U+0F20／U+0F7E／
+  U+0F68 へそれぞれ入ります。文字列をグリフ名に
+  書いても入らず、`ཀྐ`／`ཀྒ`／`ཀི`／`ཀུ`／`ཀེ`／
+  `ཀོ`／`ཀ྄`／`ཨོཾ`／`ཀ་ཀ`／ZWJ 付き文字列
+  （U+0F40 U+200D U+0F90）／`བཀ`／`རྒྱ`／`ཀྲ`／`ཀྱ`
+  は post 名 `_0F40_0F90`／`_0F40_0F92`／
+  `_0F40_0F72`／`_0F40_0F74`／`_0F40_0F7A`／
+  `_0F40_0F7C`／`_0F40_0F84`／`_0F68_0F7C_0F7E`／
+  `_0F40_0F0B_0F40`／`_0F40_200D_0F90`／`_0F56_0F40`／
+  `_0F62_0F92_0FB1`／`_0F40_0FB2`／`_0F40_0FB1` の
+  死にグリフです。部品は別々に入ります。積み重ね名を
+  `ཀ` と `ྐ`、母音記号名を `ཀ` と `ི`、ハランタ名を
+  `ཀ` と `྄`、ツェク名を `ཀ` と `་`、ZWJ 名を `ཀ` と
+  `ྐ`、オーム文字列を `ཨ` と `ོ` と `ཾ` と合成済み
+  `ༀ` の隣に宣言すると文字列名は死んだまま共存し、
+  部品がそれぞれのコードポイントへ入ります。
+- **名前の罠は両方向です。** 文字・書体名
+  `tibetanka`／`tibetankha`／`tibetanga`／
+  `tibetangha`／`tibetannga`／`tibetanca`／
+  `tibetancha`／`letterka`／`ka-tibetan`／
+  `tibetan-ka`／`katibetan`／`tibetan`／`tibet`／
+  `TibetanKa`／`TIBETANKA` と裸の転写 `ka`／`kha`／
+  `ga`／`gha`／`nga`／`ca`／`cha`／`ja`／`nya`／
+  `tta`／`ttha`／`dda`／`ddha`／`nna`／`ta`／`tha`／
+  `da`／`dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／
+  `tsa`／`tsha`／`dza`／`dzha`／`wa`／`zha`／`za`／
+  `ya`／`ra`／`la`／`sha`／`ssa`／`sa`／`ha`／`kssa`／
+  `kka`／`rra`、下接字・母音記号名 `subjoinedka`／
+  `subjoinedkha`／`kasubjoined`／`ka.sub`／
+  `ka.subjoined`／`ka.stack`／`stackedka`／
+  `fixedformwa`／`vowelsignaa`／`vowelsigni`／
+  `vowelsignu`／`vowelsigne`／`vowelsigno`／`aasign`／
+  `isign`／`usign`／`esign`／`osign`／`aa-matra`／
+  `i-matra`／`matra`／`halanta`／`virama`／`tsheg`／
+  `intersyllabictsheg`／`shad`／`nyisshad`／`om`／
+  `aum`／`anusvara`／`rjes`／`candrabindu`／
+  `visarga`／`nukta`／`danda`／`paluta`／`lce`／
+  `mchu`、数字・約物名 `tibetandigitzero`／
+  `tibetanzero`／`tibetandigitone`／`digitzero`／
+  `halfone`／`tibetanhalfone`／`fullstop`／
+  `verticalbar`、`uni0F40`／`u0F40`／`uni0F41`／
+  `uni0F90`／`uni0F72`／`uni0F0B`／`uni0F84`／
+  `uni00F3` は警告なしで生成されても cmap に入り
+  ません。一方単独の母音文字 `a`／`e`／`i`／`o`／`u`
+  は ASCII へ入ります。`a` と字面 `ཨ` は共存し cmap に
+  U+0061 と U+0F68 が並びます。数字名 `zero`〜`nine`
+  は U+0030〜U+0039 へ入りチベット数字ではなく、
+  `period`／`comma`／`hyphen`／`asterisk`／`bar`／
+  `slash`／`bracketleft`／`bracketright`／
+  `parenleft`／`parenright`／`backslash` は U+002E／
+  U+002C／U+002D／U+002A／U+007C／U+002F／U+005B／
+  U+005D／U+0028／U+0029／U+005C へ入ります。
+  `period` と字面 `་`、`bar` と字面 `།`、`asterisk` と
+  字面 `ༀ`、`zero` と字面 `༠` は共存します。
+  バインドされるチベット文字は字面だけです（cmap は
+  Format 4／12 とも）。post 名は `uni0F40` 等に
+  なりますが、`glyph("uni0F40")` と字面 `ཀ` の両宣言は
+  post 名衝突で `TH050` です。死に名前 `tibetanka` は
+  字面 `ཀ` の隣で共存し、接尾辞付き字面 `ཀ.alt`／
+  `ཀ.sub`／`ཀ.subjoined`／`ཀ.stack`／`ཀ.init`／
+  `ཀ.medi`／`ཀ.fina`／`ཀ.vert` は入らず post 名
+  `_0F40.alt`／`_0F40.sub`／`_0F40.subjoined`／
+  `_0F40.stack`／`_0F40.init`／`_0F40.medi`／
+  `_0F40.fina`／`_0F40.vert` です。同じ字面の二重
+  宣言は `TH050` です。
+- ブロックの残りも字面で入ります。チベット文字
+  ブロックの割り当て済み211件（U+0F00〜U+0F47、
+  U+0F49〜U+0F6C、U+0F71〜U+0F97、U+0F99〜U+0FBC、
+  U+0FBE〜U+0FCC、U+0FCE〜U+0FDA）は入ります。
+  割り当て有無は検査されず、未割り当ての隙間
+  U+0F48／U+0F6D／U+0F98／U+0FBD／U+0FCD／U+0FDB も
+  入るため、バインドは割り当て済みの証拠にはなり
+  ません。送り幅は自動では付きません。`ཀ`／下接 ka
+  `ྐ`／母音記号 i `ི`／ハランタ `྄`／ツェク `་`／
+  数字ゼロ `༠` を `metrics` なしで幅800・lsb 150 の
+  輪郭で宣言すると全て送り幅1100になり、結合する
+  下接字・母音記号・ハランタにも送り幅0は付き
+  ません。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 は、`ཀ` 単独でどちらも0
+  （下接 ka・母音記号 i・ツェク・シャド・オーム単独
+  でも0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です。範囲ビットは `space`
+  由来で、チベット文字のコードページビットは立ち
+  ません。
+- **`metrics` 省略は非対称な `ཆ` だけずれます。**
+  全省略でも生成され、対称な送り幅は再現されます
+  が、`ཆ`（lsb／rsb 200／250）は1200から1150へ
+  落ちます。送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます。
+- **`Baseline` は `ག` で止まります。** `Baseline` は
+  `ཀ`／`ཁ`／`གྷ`／`ང`／`ཅ`／`ཆ` で受け付けられ
+  （6種とも `Contour[0].Extremes.Bottom` の代替可。
+  左部が y = 280 止まりの `ཁ` でも右縦棒が y = 0 に
+  届くため可、中央が −480 まで下りる `ཅ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で吊り下がる
+  `ག` では `TH004` です。`CapHeight` は上端1700が
+  `head.yMax` になる `ཀ` だけ受け付け
+  （`Contour[0].Extremes.Top` の代替可）、上端1550の
+  他は `TH004` です。それでも `OS/2` の
+  `sCapHeight` は0のままです。`XHeight` と
+  `Descender` は7種全て `TH004` です（`Descender`
+  は −480 の `ཅ` でも）。`HorizontalBar.Middle` は
+  `ཁ`／`ཅ`／`ཆ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ཀ`／`ག` は `TH068`、`གྷ`／`ང` は `TH004` です
+  （歯が基部バーの上にあり上バーが分離している
+  `ང` でも）。`VerticalPair.Leftmost` は7種全てで
+  受け付けられ、`Contour[0].Extremes.Left` の代替
+  にもなります。扱いを揃えるなら全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束して
+  ください。
+- 出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+  ありません。実シェーパでの下接字の積み重ね・母音
+  記号配置・結合字形成・ハランタ・ツェクでの音節
+  区切り・フォールバックと、ラスタライザでの描画は
+  未検証です。
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを
