@@ -1,0 +1,275 @@
+// Sinhala letters: ක / ඛ / ග / ඞ / ච / න / ම (literal ka / kha /
+// ga / nga / ca / na / ma glyph names) plus space.
+//   python3 truesharp.py examples/sinhala-letters.tsharp \
+//     --outline-json examples/outline-sinhala.json \
+//     -o sinhala-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Sinhala forms.  ක is a countered body on two legs reaching y =
+// 1740, ඛ a narrow counter with a right stem to the baseline
+// (its left part stops at y = 280) and top y = 1580, ග a hanging
+// body whose bottom is y = 380, ඞ a top bar, right stem and
+// bottom bar, ච teeth on a base bar (y = 0..680) with a separate
+// top bar (y = 1280..1580), න three stems with the middle stem
+// descending to y = -400 while the side stems end at y = 0, and
+// ම a top bar with a diagonal to the baseline.  Advances are
+// 1200 for all seven (ම is deliberately asymmetric: lsb/rsb
+// 200/230 over a 770-wide bbox, the other six lsb/rsb 200/200
+// over 800), space 512.
+// Conjuncts, preposed vowels and vowel-sign placement are not
+// made here.  The seven letters bind only their own codepoints
+// (U+0D9A, U+0D9B, U+0D9C, U+0D9E, U+0DA0, U+0DB1, U+0DB8); the
+// output has no GSUB, GPOS or GDEF table (measured), so nothing
+// in this font joins a consonant to the next at al-lakuna (්,
+// U+0DCA), forms the ZWJ conjuncts ක්‍ෂ (kssa), ත්‍ර (tra,
+// rakaransaya), ක්‍ර (kra), ක්‍ය (kya, yansaya) or ර්‍ක (rka,
+// repaya), reorders the preposed vowel signs kombuva (ෙ,
+// U+0DD9), diga kombuva (ේ, U+0DDA), kombu deka (ෛ, U+0DDB) or
+// the two-part kombuva haa aela-pilla (ො, U+0DDC), places an
+// above-, below- or around-base vowel sign, or applies
+// anusvaraya (ං, U+0D82), visargaya (ඃ, U+0D83) or candrabindu
+// (ඁ, U+0D81) -- shaping belongs to the text engine, which was
+// not verified.
+// The other forms bind separately instead: ක, ඛ, letter ayanna අ
+// (U+0D85), aayanna ආ (U+0D86), aeyanna ඇ (U+0D87), iyanna ඉ
+// (U+0D89), uyanna උ (U+0D8B), eyanna එ (U+0D91), oyanna ඔ
+// (U+0D94), vowel sign aela-pilla ා (U+0DCF), ketti aeda-pilla ැ
+// (U+0DD0), ketti is-pilla ි (U+0DD2), diga is-pilla ී (U+0DD3),
+// ketti paa-pilla ු (U+0DD4), diga paa-pilla ූ (U+0DD6),
+// gaetta-pilla ෘ (U+0DD8), kombuva ෙ (U+0DD9), diga kombuva ේ
+// (U+0DDA), kombu deka ෛ (U+0DDB), kombuva haa aela-pilla ො
+// (U+0DDC), kombuva haa diga aela-pilla ෝ (U+0DDD), kombuva haa
+// gayanukitta ෞ (U+0DDE), gayanukitta ෟ (U+0DDF), anusvaraya ං
+// (U+0D82), visargaya ඃ (U+0D83), candrabindu ඁ (U+0D81),
+// al-lakuna ් (U+0DCA), lith digit zero ෦ (U+0DE6) and
+// kunddaliya ෴ (U+0DF4) declared together bind their own
+// codepoints respectively (measured).  Writing a sequence as a
+// glyph name binds nothing either: කා, කි, කී, කු, කූ, කෙ, කේ,
+// කෛ, කො, කෝ, කෞ, කැ, කෑ, කෘ, කං, කඃ, ක්, ක්ක, the ZWJ conjuncts
+// ක්‍ක, ක්‍ෂ, ත්‍ර, ක්‍ර, ක්‍ය, ර්‍ක and ර්‍ය, ක with ZWJ and ි
+// (U+0D9A U+200D U+0DD2), කෟ and කෲ read back as dead post names
+// _0D9A_0DCF, _0D9A_0DD2, _0D9A_0DD3, _0D9A_0DD4, _0D9A_0DD6,
+// _0D9A_0DD9, _0D9A_0DDA, _0D9A_0DDB, _0D9A_0DDC, _0D9A_0DDD,
+// _0D9A_0DDE, _0D9A_0DD0, _0D9A_0DD1, _0D9A_0DD8, _0D9A_0D82,
+// _0D9A_0D83, _0D9A_0DCA, _0D9A_0DCA_0D9A, _0D9A_0DCA_200D_0D9A,
+// _0D9A_0DCA_200D_0DC2, _0DAD_0DCA_200D_0DBB,
+// _0D9A_0DCA_200D_0DBB, _0D9A_0DCA_200D_0DBA,
+// _0DBB_0DCA_200D_0D9A, _0DBB_0DCA_200D_0DBA, _0D9A_200D_0DD2,
+// _0D9A_0DDF and _0D9A_0DF2 (measured).  The parts bind
+// separately instead: කා next to ක and ා, කි next to ක and ි, කෙ
+// next to ක and ෙ, කො next to ක and ො, ක් next to ක and ්, ක්ක
+// next to ක and ්, ක්‍ෂ next to ක, ් and ෂ, ත්‍ර next to ත, ්
+// and ර, ර්‍ක next to ර, ් and ක, and කං next to ක and ං all
+// coexist dead while the parts bind their own codepoints
+// (measured).
+// The names are the trap, in two directions.  The letter and
+// script names sinhalaka / sinhalakha / sinhalaga / sinhalanga /
+// sinhalaca / sinhalana / sinhalama / sinhaleseka / letterka /
+// ka-sinhala / sinhala-ka / kasinhala / sinhala / sinhalese /
+// sinhalaletterka / SinhalaKa / SINHALAKA / ka / kha / ga / gha
+// / nga / ca / cha / ja / jha / nya / tta / ttha / dda / ddha /
+// nna / ta / tha / da / dha / na / pa / pha / ba / bha / ma / ya
+// / ra / la / va / sa / ha / lla / fa / alpapraanakayanna /
+// kayanna / gayanna / mayanna / nayanna / cayanna / ayanna /
+// aayanna / aeyanna / iyanna / uyanna / eyanna / oyanna /
+// kantajanaasikyaya / sanyakagayanna / ambabayanna, the vowel
+// and mark names aelapilla / aedapilla / ketiaedapilla /
+// digaaedapilla / ispilla / ketiispilla / digaispilla / paapilla
+// / ketipaapilla / digapaapilla / kombuva / digakombuva /
+// kombudeka / kombuvahaaaelapilla / gayanukitta /
+// digagayanukitta / gaettapilla / digagaettapilla / allakuna /
+// al-lakuna / signallakuna / virama / anusvaraya / visargaya /
+// candrabindu / signanusvaraya / signvisargaya / signcandrabindu
+// / vowelsignaelapilla / vowelsignkombuva / vowelsignispilla /
+// vowelsignpaapilla / aasign / isign / usign / esign / osign /
+// anusvara / visarga / kunddaliya / punctuationkunddaliya /
+// repaya / yansaya / rakaransaya / bandi / touching / conjunct /
+// halant, the digit and currency names sinhaladigitzero /
+// sinhalalithdigitzero / lithdigitzero / lithzero / sinhalazero
+// / digitzero / rupee / rupees / srilankanrupee / rs / cents,
+// and uni0D9A / u0D9A / uni0D9B / uni0DCA / uni0DCF / uni0DD9 /
+// uni0DE6 / uni0DF4 all compile warning-free as dead glyphs with
+// an empty cmap (measured).  But the single vowel letters a / e
+// / i / o / u do bind -- to their ASCII codepoints, not to
+// Sinhala independent vowels (measured); a next to the literal
+// අ, e next to එ, i next to ඉ, o next to ඔ and u next to උ
+// coexist with U+0061 + U+0D85, U+0065 + U+0D91, U+0069 +
+// U+0D89, U+006F + U+0D94 and U+0075 + U+0D8B in the cmap
+// (measured).  The digit names zero..nine likewise bind
+// U+0030..U+0039, not the lith digits U+0DE6..U+0DEF, and period
+// / comma / hyphen / asterisk / bar / slash / bracketleft /
+// bracketright / parenleft / parenright / backslash / ellipsis /
+// colon bind U+002E / U+002C / U+002D / U+002A / U+007C / U+002F
+// / U+005B / U+005D / U+0028 / U+0029 / U+005C / U+2026 /
+// U+003A, not kunddaliya ෴ (U+0DF4) (measured); period next to ෴
+// and zero next to ෦ coexist with U+002E + U+0DF4 and U+0030 +
+// U+0DE6 in the cmap (measured).  One currency name binds
+// elsewhere instead of dying: cent binds U+00A2, not a Sinhala
+// cent, and coexists next to the literal ක with U+00A2 + U+0D9A
+// in the cmap, while the dead name rupee next to cent stays dead
+// (measured).  Only the literal letters bind the Sinhala
+// codepoints, reading back with post names uni0D9A / uni0D9B /
+// uni0D9C / uni0D9E / uni0DA0 / uni0DB1 / uni0DB8 (measured) --
+// so uni0D9A is what the literal ක becomes, not a name you can
+// declare to get there; declaring glyph("uni0D9A") next to the
+// literal ක stops with TH050 (duplicate declaration), because
+// both want the post name uni0D9A (measured), while the dead
+// name sinhalaka coexists next to ක warning-free (measured).
+// Suffixed literals ක.alt / ක.mark / ක.half / ක.blws / ක.abvs /
+// ක.pstf / ක.pres / ම.alt also bind nothing, reading back as
+// _0D9A.alt / _0D9A.mark / _0D9A.half / _0D9A.blws / _0D9A.abvs
+// / _0D9A.pstf / _0D9A.pres / _0DB8.alt (measured), and ක.alt
+// coexists next to ක (measured).  Declaring the same literal
+// twice is TH050 (measured).
+// The rest of the block binds literally too: all 128 codepoints
+// of the Sinhala block U+0D80..U+0DFF bind with uniXXXX post
+// names (measured in two runs, U+0D80..U+0DBF and
+// U+0DC0..U+0DFF; unassigned gaps in that range bind as literals
+// too).  No advance is attached automatically from the
+// codepoint: ක, vowel sign ketti is-pilla ි, ketti paa-pilla ු,
+// spacing aela-pilla ා, preposed kombuva ෙ, al-lakuna ්,
+// anusvaraya ං, lith digit zero ෦, kunddaliya ෴ and ketti
+// aeda-pilla ැ declared without metrics() over an 800-wide
+// outline with lsb 150 all get advance 1100 (measured) -- the
+// combining vowel signs, al-lakuna and anusvaraya get no zero
+// advance from their category either, so a zero advance has to
+// be written in metrics() explicitly.  U+200B (ZWSP) binds when
+// declared as the literal character, as do U+200C / U+200D (the
+// ZWJ the conjuncts are written with), while zwsp / zwnj / zwj
+// bind nothing (measured).
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and ulCodePageRange is
+// 0/0.  Split measurements: ක alone gives 0 for both (vowel sign
+// ketti is-pilla ි, al-lakuna ්, kunddaliya ෴, lith digit zero ෦
+// and anusvaraya ං alone likewise 0/0), space alone gives range
+// bit 0x1 and codepage 0, and Latin A alone gives 0x1 and
+// codepage 0x20000001 (measured).  The range bit comes from
+// space; no Sinhala codepage bit is set.
+// Omitting metrics() shifts only the asymmetric ම: with all
+// metrics omitted the font still builds warning-free and the
+// other advances are reproduced, but ම drops from 1200 to 1170
+// because its rsb 230 is not the mirror of its lsb 200
+// (measured).  Advance 4096 for ම builds with warning TH202, and
+// 700 with TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.  Baseline is
+// accepted on ක / ඛ / ඞ / ච / න / ම (and can replace their
+// Contour[0].Extremes.Bottom; ඛ qualifies although its left part
+// stops at y = 280 because the right stem reaches y = 0, and න
+// although its middle stem descends to -400 because the side
+// stems end at y = 0), but is TH004 on the hanging ග (bottom
+// 380) (measured).  CapHeight is accepted only on ක, whose top
+// 1740 is head.yMax (and can replace its
+// Contour[0].Extremes.Top); the others at top 1580 are TH004,
+// and OS/2 sCapHeight stays 0 either way (measured).  XHeight is
+// TH004 on all seven, and Descender is TH004 on all seven too,
+// including න at y = -400 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on න / ම (and can replace
+// their Contour[0].Extremes.Bottom); ක / ඛ / ග are TH068 and ඞ /
+// ච are TH004 (measured), ච included although its teeth sit on a
+// base bar under a separate top bar.  VerticalPair.Leftmost is
+// accepted on all seven and can replace Contour[0].Extremes.Left
+// on all seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are treated
+// identically.
+// Verified by reading the output back: glyph order ['.notdef',
+// 'uni0D9A', 'uni0D9B', 'uni0D9C', 'uni0D9E', 'uni0DA0',
+// 'uni0DB1', 'uni0DB8', 'space'], cmap Format 4 and 12 both bind
+// U+0020 and the seven Sinhala codepoints (8 entries), bboxes ක
+// (200, 0, 1000, 1740), ඛ (200, 0, 1000, 1580), ග (200, 380,
+// 1000, 1580), ඞ (200, 0, 1000, 1580), ච (200, 0, 1000, 1580), න
+// (200, -400, 1000, 1580), ම (200, 0, 970, 1580), instruction
+// lengths 26 / 26 / 14 / 14 / 26 / 14 / 14 bytes in glyph order,
+// hmtx (1200, 200) for all seven letters and space (512, 0),
+// head bbox (100, -400, 1000, 1740) -- xMin from .notdef, yMin
+// from න, xMax from the 1000-wide letters, yMax from ක -- hhea
+// ascent/descent 1740/-400 and advanceWidthMax 1200, OS/2
+// sTypoAscender/Descender 1740/-400, usWinAscent/usWinDescent
+// 1740/400, sxHeight and sCapHeight both 0.  The output has no
+// GSUB, GPOS, GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1568 bytes).
+// Shaping in a real text engine (al-lakuna conjuncts with and
+// without ZWJ, rakaransaya / yansaya / repaya, preposed-vowel
+// reordering and two-part vowel signs, vowel-sign placement,
+// anusvaraya / visargaya / candrabindu, fallback) and rendering
+// in a rasterizer were not verified.
+metrics("ක") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ඛ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ග") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ඞ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ච") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("න") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ම") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 230.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ක") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ඛ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ග") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ඞ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ච") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("න") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ම") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

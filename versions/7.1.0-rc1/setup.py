@@ -111,6 +111,7 @@ EXAMPLES = [
     "lao-letters.tsharp", "outline-lao.json",
     "khmer-letters.tsharp", "outline-khmer.json",
     "myanmar-letters.tsharp", "outline-myanmar.json",
+    "sinhala-letters.tsharp", "outline-sinhala.json",
 ]
 SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
 # CLI support modules imported by truesharp.py from its own

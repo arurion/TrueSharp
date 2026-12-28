@@ -92,6 +92,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-khmer.json`](../examples/outline-khmer.json) | 輪郭 JSON | `khmer-letters.tsharp` の実演輪郭（クメール7種／`space`） |
 | [`../examples/myanmar-letters.tsharp`](../examples/myanmar-letters.tsharp) | Standalone ソース | ミャンマー文字の字面バインド（kinzi・virama の重ね・medial の付着・母音記号の配置は行われず、`myanmarka`／`ka`／`kyat` は入らず `a`／`zero`／`section` は他所へ入る） |
 | [`../examples/outline-myanmar.json`](../examples/outline-myanmar.json) | 輪郭 JSON | `myanmar-letters.tsharp` の実演輪郭（ミャンマー7種／`space`） |
+| [`../examples/sinhala-letters.tsharp`](../examples/sinhala-letters.tsharp) | Standalone ソース | シンハラ文字の字面バインド（al-lakuna の結合字・前置母音記号の並べ替え・母音記号の配置は行われず、`sinhalaka`／`ka`／`rupee` は入らず `a`／`zero`／`cent` は他所へ入る） |
+| [`../examples/outline-sinhala.json`](../examples/outline-sinhala.json) | 輪郭 JSON | `sinhala-letters.tsharp` の実演輪郭（シンハラ7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -3775,6 +3777,200 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 medial の付着、母音記号の配置と前置母音の並べ替え、
 anusvara／dot below／visarga、ZWSP での単語区切り、
 フォールバックと、ラスタライザでの描画は未検証です。
+
+## sinhala-letters.tsharp と outline-sinhala.json
+
+```sh
+python3 truesharp.py examples/sinhala-letters.tsharp \
+  --outline-json examples/outline-sinhala.json \
+  -o sinhala-letters.ttf
+```
+
+シンハラ文字 `ක`／`ඛ`／`ග`／`ඞ`／`ච`／`න`／`ම`（ka／kha／ga／nga／
+ca／na／ma、字面名）の例です。輪郭は実演用多角形で、シンハラ文字
+の字形ではありません。`ක` はカウンター付きの胴が2本の脚で立ち上
+端1740、`ඛ` は細いカウンターとベースラインまで届く右縦棒（左部は
+y = 280 止まり）で上端1580、`ග` は下端380で吊り下がり、`ඞ` は上
+バー・右縦棒・下バー、`ච` は基部バーの上の歯（y = 0〜680）と分離
+した上バー（y = 1280〜1580）、`න` は3本の縦棒で中央だけ y = −400
+まで下り両側は y = 0 で終わり、`ම` は上バーとベースラインへの斜
+め画です。送り幅は7種とも1200（`ම` は幅770に対し lsb／rsb 200／
+230 と意図的に非対称、他は幅800に対し200／200）、`space` 512 で
+す。
+
+- **al-lakuna 結合字・前置母音・母音記号の配置は行われません。**
+  7文字は U+0D9A／U+0D9B／U+0D9C／U+0D9E／U+0DA0／U+0DB1／U+0DB8
+  へ入るだけで、出力に GSUB／GPOS／GDEF はないため al-lakuna `්`
+  （U+0DCA）での子音の結合、ZWJ 付き結合字 `ක්‍ෂ`（kssa）／
+  `ත්‍ර`（rakaransaya）／`ක්‍ර`／`ක්‍ය`（yansaya）／`ර්‍ක`（
+  repaya）の形成、前置母音記号 kombuva `ෙ`（U+0DD9）／diga 
+  kombuva `ේ`（U+0DDA）／kombu deka `ෛ`（U+0DDB）と二部構成の 
+  kombuva haa aela-pilla `ො`（U+0DDC）の並べ替え、上下・周囲の母
+  音記号の配置、anusvaraya `ං`（U+0D82）／visargaya `ඃ`（U+0D83）／
+  candrabindu `ඁ`（U+0D81）の適用はこのフォントでは行われません
+  （実測）。シェーピングはテキストエンジン側の仕事で、未検証です。
+  他の形は別々に入ります。`ක`／`ඛ`／独立母音 ayanna `අ`（U+0D85）／
+  aayanna `ආ`（U+0D86）／aeyanna `ඇ`（U+0D87）／iyanna `ඉ`（
+  U+0D89）／uyanna `උ`（U+0D8B）／eyanna `එ`（U+0D91）／oyanna 
+  `ඔ`（U+0D94）／母音記号 aela-pilla `ා`（U+0DCF）／ketti 
+  aeda-pilla `ැ`（U+0DD0）／ketti is-pilla `ි`（U+0DD2）／diga 
+  is-pilla `ී`（U+0DD3）／ketti paa-pilla `ු`（U+0DD4）／diga 
+  paa-pilla `ූ`（U+0DD6）／gaetta-pilla `ෘ`（U+0DD8）／kombuva 
+  `ෙ`（U+0DD9）／diga kombuva `ේ`（U+0DDA）／kombu deka `ෛ`（
+  U+0DDB）／kombuva haa aela-pilla `ො`（U+0DDC）／kombuva haa 
+  diga aela-pilla `ෝ`（U+0DDD）／kombuva haa gayanukitta `ෞ`（
+  U+0DDE）／gayanukitta `ෟ`（U+0DDF）／anusvaraya `ං`（U+0D82）／
+  visargaya `ඃ`（U+0D83）／candrabindu `ඁ`（U+0D81）／al-lakuna 
+  `්`（U+0DCA）／lith 数字ゼロ `෦`（U+0DE6）／kunddaliya `෴`（
+  U+0DF4） を並べて宣言するとそれぞれのコードポイントへ入ります
+  （実測）。文字列をそのままグリフ名に書いても入らず、`කා`／`කි`／
+  `කී`／`කු`／`කූ`／`කෙ`／`කේ`／`කෛ`／`කො`／`කෝ`／`කෞ`／`කැ`／
+  `කෑ`／`කෘ`／`කං`／`කඃ`／`ක්`／`ක්ක`／`ක්‍ක`／`ක්‍ෂ`／`ත්‍ර`／
+  `ක්‍ර`／`ක්‍ය`／`ර්‍ක`／`ර්‍ය`／`ක‍ි`／`කෟ`／`කෲ` は post 名 
+  `_0D9A_0DCF`／`_0D9A_0DD2`／`_0D9A_0DD3`／`_0D9A_0DD4`／
+  `_0D9A_0DD6`／`_0D9A_0DD9`／`_0D9A_0DDA`／`_0D9A_0DDB`／
+  `_0D9A_0DDC`／`_0D9A_0DDD`／`_0D9A_0DDE`／`_0D9A_0DD0`／
+  `_0D9A_0DD1`／`_0D9A_0DD8`／`_0D9A_0D82`／`_0D9A_0D83`／
+  `_0D9A_0DCA`／`_0D9A_0DCA_0D9A`／`_0D9A_0DCA_200D_0D9A`／
+  `_0D9A_0DCA_200D_0DC2`／`_0DAD_0DCA_200D_0DBB`／
+  `_0D9A_0DCA_200D_0DBB`／`_0D9A_0DCA_200D_0DBA`／
+  `_0DBB_0DCA_200D_0D9A`／`_0DBB_0DCA_200D_0DBA`／
+  `_0D9A_200D_0DD2`／`_0D9A_0DDF`／`_0D9A_0DF2` の死にグリフです
+  （実測）。部品は別々に入ります。`කා` を `ක` と `ා`、`කි` を 
+  `ක` と `ි`、`කෙ` を `ක` と `ෙ`、`කො` を `ක` と `ො`、`ක්` を 
+  `ක` と `්`、`ක්ක` を `ක` と `්`、`ක්‍ෂ` を `ක` と `්` と `ෂ`、
+  `ත්‍ර` を `ත` と `්` と `ර`、`ර්‍ක` を `ර` と `්` と `ක`、`කං`
+  を `ක` と `ං` の隣に宣言すると文字列名は死んだまま共存し、部品
+  がそれぞれのコードポイントへ入ります（実測）。
+
+- **名前の罠は両方向です。** 文字・書体名 `sinhalaka`／
+  `sinhalakha`／`sinhalaga`／`sinhalanga`／`sinhalaca`／
+  `sinhalana`／`sinhalama`／`sinhaleseka`／`letterka`／
+  `ka-sinhala`／`sinhala-ka`／`kasinhala`／`sinhala`／
+  `sinhalese`／`sinhalaletterka`／`SinhalaKa`／`SINHALAKA` と裸
+  の転写 `ka`／`kha`／`ga`／`gha`／`nga`／`ca`／`cha`／`ja`／
+  `jha`／`nya`／`tta`／`ttha`／`dda`／`ddha`／`nna`／`ta`／`tha`／
+  `da`／`dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／`ya`／`ra`／
+  `la`／`va`／`sa`／`ha`／`lla`、Unicode 名由来 `fa`／
+  `alpapraanakayanna`／`kayanna`／`gayanna`／`mayanna`／
+  `nayanna`／`cayanna`／`ayanna`／`aayanna`／`aeyanna`／`iyanna`／
+  `uyanna`／`eyanna`／`oyanna`／`kantajanaasikyaya`／
+  `sanyakagayanna`／`ambabayanna`、母音・記号名 `aelapilla`／
+  `aedapilla`／`ketiaedapilla`／`digaaedapilla`／`ispilla`／
+  `ketiispilla`／`digaispilla`／`paapilla`／`ketipaapilla`／
+  `digapaapilla`／`kombuva`／`digakombuva`／`kombudeka`／
+  `kombuvahaaaelapilla`／`gayanukitta`／`digagayanukitta`／
+  `gaettapilla`／`digagaettapilla`／`allakuna`／`al-lakuna`／
+  `signallakuna`／`virama`／`anusvaraya`／`visargaya`／
+  `candrabindu`／`signanusvaraya`／`signvisargaya`／
+  `signcandrabindu`／`vowelsignaelapilla`／`vowelsignkombuva`／
+  `vowelsignispilla`／`vowelsignpaapilla`／`aasign`／`isign`／
+  `usign`／`esign`／`osign`／`anusvara`／`visarga`／`kunddaliya`／
+  `punctuationkunddaliya`／`repaya`／`yansaya`／`rakaransaya`／
+  `bandi`／`touching`／`conjunct`／`halant`、数字・通貨名 
+  `sinhaladigitzero`／`sinhalalithdigitzero`／`lithdigitzero`／
+  `lithzero`／`sinhalazero`／`digitzero`／`rupee`／`rupees`／
+  `srilankanrupee`／`rs`／`cents`、`uni0D9A`／`u0D9A`／`uni0D9B`／
+  `uni0DCA`／`uni0DCF`／`uni0DD9`／`uni0DE6`／`uni0DF4` は全て 
+  cmap に入らない死にグリフです（実測）。`rupee` も入らず、死に
+  名前 `rupee` は字面 `ක` の隣に共存します（実測）。一方単独の母
+  音文字 `a`／`e`／`i`／`o`／`u` は入りますが、行き先はシンハラ
+  の独立母音ではなく ASCII のコードポイントです（実測）。`a` を
+  字面 `අ`、`e` を `එ`、`i` を `ඉ`、`o` を `ඔ`、`u` を `උ` の隣
+  に宣言すると共存し、cmap には U+0061 と U+0D85、U+0065 と 
+  U+0D91、U+0069 と U+0D89、U+006F と U+0D94、U+0075 と U+0D8B 
+  が並びます（実測）。数字名 `zero`〜`nine` も U+0030〜U+0039 へ
+  入り、lith 数字 U+0DE6〜U+0DEF ではありません。`period`／
+  `comma`／`hyphen`／`asterisk`／`bar`／`slash`／`bracketleft`／
+  `bracketright`／`parenleft`／`parenright`／`backslash`／
+  `ellipsis`／`colon` は U+002E／U+002C／U+002D／U+002A／U+007C／
+  U+002F／U+005B／U+005D／U+0028／U+0029／U+005C／U+2026／U+003A
+  へ入り、kunddaliya `෴`（U+0DF4）ではありません（実測）。
+  `period` と字面 `෴`、`zero` と字面 `෦` は共存し、cmap に 
+  U+002E と U+0DF4、U+0030 と U+0DE6 が並びます（実測）。通貨名
+  のうち `cent` だけは死なず他所へ入ります。`cent` は U+00A2 へ
+  入りシンハラのセントではなく、字面 `ක` と共存して cmap に 
+  U+00A2 と U+0D9A が並びます（実測）。シンハラ文字のコードポイ
+  ントへ入るのは字面だけで、post 名は `uni0D9A`／`uni0D9B`／
+  `uni0D9C`／`uni0D9E`／`uni0DA0`／`uni0DB1`／`uni0DB8` になりま
+  す（読み戻し実測）。つまり `uni0D9A` は字面 `ක` の行き先であっ
+  て宣言して届く名前ではなく、`glyph("uni0D9A")` と字面 `ක` の両
+  宣言は post 名の衝突で `TH050` です（実測）。死に名前 
+  `sinhalaka` は字面 `ක` の隣に警告なしで共存します（実測）。接
+  尾辞付き字面 `ක.alt`／`ක.mark`／`ක.half`／`ක.blws`／`ක.abvs`／
+  `ක.pstf`／`ක.pres`／`ම.alt` も入らず post 名は `_0D9A.alt`／
+  `_0D9A.mark`／`_0D9A.half`／`_0D9A.blws`／`_0D9A.abvs`／
+  `_0D9A.pstf`／`_0D9A.pres`／`_0DB8.alt` です（実測）。`ක.alt` 
+  は字面 `ක` と共存します（実測）。同じ字面の二重宣言は `TH050` 
+  です（実測）。
+
+- **ブロックの残りも字面で入ります。** シンハラ文字ブロック 
+  U+0D80〜U+0DFF の128件全て（未割り当ての隙間も含む）は 
+  `uniXXXX` の post 名で入ります（U+0D80〜U+0DBF、U+0DC0〜U+0DFF
+  の2回に分けて実測）。送り幅はコードポイントから自動では付きま
+  せん。`ක`／母音記号 ketti is-pilla `ි`／ketti paa-pilla `ු`／
+  間隔のある aela-pilla `ා`／前置母音 kombuva `ෙ`／al-lakuna `්`／
+  anusvaraya `ං`／lith 数字ゼロ `෦`／kunddaliya `෴`／ketti 
+  aeda-pilla `ැ` を `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100です（実測）。結合する母音記号・al-lakuna・
+  anusvaraya にも送り幅0は付きません。U+200B（ZWSP）／U+200C／
+  U+200D は字面で入りますが `zwsp`／`zwnj`／`zwj` は入りません（
+  実測）。結合する母音記号・al-lakuna・anusvaraya にもカテゴリ由
+  来の送り幅0は付かず、送り幅0は `metrics` に明示する必要があり
+  ます。結合字は ZWJ の有無で形が変わるため制御文字が問題になり
+  ます。U+200D は字面で宣言すれば入り、U+200B／U+200C も同様です
+  が、`zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と 
+  `ulCodePageRange` 0／0 について、分離実測では `ක` 単独でどちら
+  も0（母音記号 ketti is-pilla・al-lakuna・kunddaliya・lith 数字
+  ゼロ・anusvaraya 単独でも0／0）、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001 です（実測）。
+  範囲ビットは `space` 由来です。シンハラ文字のコードページビッ
+  トは立ちません。
+
+- **`metrics` 省略は非対称な `ම` だけずれます。** 全て省略しても
+  警告なしで生成され、他の送り幅は再現されますが、非対称な `ම`（
+  lsb／rsb 200／230）だけ送り幅が1200から1170へ落ちます（実測）。
+  `ම` の送り幅4096は `TH202`、700は `TH201`＋`TH202` で生成はさ
+  れます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ක`／
+  `ඛ`／`ඞ`／`ච`／`න`／`ම` で受け付けられ（6種とも 
+  `Contour[0].Extremes.Bottom` の代替可。左部が y = 280 止まりの
+  `ඛ` でも右縦棒が y = 0 に届くため可、中央が −400 まで下りる 
+  `න` でも両側の縦棒が y = 0 で終わるため可）、下端380で吊り下が
+  る `ග` では `TH004` です（実測）。`CapHeight` は上端1740が 
+  `head.yMax` になる `ක` だけ受け付け（`Contour[0].Extremes.Top`
+  の代替可）、上端1580の他は `TH004` で、`sCapHeight` は0のまま
+  です。`XHeight`／`Descender` は7種全て `TH004` です（
+  `Descender` は −400 の `න` でも）。`HorizontalBar.Middle` は 
+  `න`／`ම` で可（`Contour[0].Extremes.Bottom` の代替可）で、`ක`／
+  `ඛ`／`ග` は `TH068`、`ඞ`／`ච` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で 
+  `Contour[0].Extremes.Left` の代替にもなります（実測）。例では
+  全輪郭を `Extremes` の Left／Bottom／Top で拘束して扱いを揃え
+  ています。
+
+読み戻して確認した値: グリフ順は 
+`['.notdef', 'uni0D9A', 'uni0D9B', 'uni0D9C', 'uni0D9E', 'uni0DA0', 'uni0DB1', 'uni0DB8', 'space']`、
+cmap は Format 4／12 とも U+0020 とシンハラ7件の8件、外接矩形は 
+`ක` (200, 0, 1000, 1740)、`ඛ` (200, 0, 1000, 1580)、`ග` (200, 
+380, 1000, 1580)、`ඞ` (200, 0, 1000, 1580)、`ච` (200, 0, 1000, 
+1580)、`න` (200, −400, 1000, 1580)、`ම` (200, 0, 970, 1580)、命
+令長はグリフ順に26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head` 矩形は (100, −
+400, 1000, 1740)（xMin は `.notdef`、yMin は `න`、xMax は幅1000
+の文字、yMax は `ක` 由来）、`hhea` の ascent／descent 1740／−400、
+`advanceWidthMax` 1200、`OS/2` の `sTypoAscender`／
+`sTypoDescender` 1740／−400、`usWinAscent`／`usWinDescent` 1740／
+400で、`sxHeight` と `sCapHeight` はどちらも0です。出力に GSUB／
+GPOS／GDEF／COLR／CPAL テーブルはありません。全体チェックサムは 
+`0xB1B0AFBA`（1568バイト）です。実シェーパでの al-lakuna 結合字
+（ZWJ 有無とも）、rakaransaya／yansaya／repaya、前置母音記号の並
+べ替えと二部構成母音記号、母音記号の配置、anusvaraya／visargaya／
+candrabindu、フォールバックと、ラスタライザでの見え方は未検証で
+す。
 
 ## truesharp.toml.example
 

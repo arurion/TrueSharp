@@ -1572,6 +1572,127 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler161: the construct/fashion/devise,
+        # touch-up/fix/revamp-existing, and deduce/
+        # guess/sniff-profile compounds, the summary/
+        # report/display-diagnostics and summary/
+        # result/output-json format words, append-new/
+        # insert-new/add-extra and replace-all-
+        # instructions/swap-all/clear-and-replace mode
+        # words (gasp included where it applies),
+        # prevent/prohibit/veto-host-time and transfer/
+        # carry/haul-host-time stab words, and
+        # evaluate/rate/grade/judge-font profile,
+        # line-delimited/batched/paginated-json format,
+        # meld/join/knit/weave mode, and log-host-time/
+        # alert/notify-only stab words drew the bare
+        # listing, as on the CLI.  preserve/retain mode
+        # words and stab ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "construct-font", "fashion-font",
+                "devise-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "touch-up-existing", "fix-existing",
+                "revamp-existing"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "deduce-profile", "guess-profile",
+                "sniff-profile"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "evaluate-font", "rate-font",
+                "grade-font", "judge-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "summary-diagnostics",
+                "report-diagnostics",
+                "display-diagnostics"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "summary-json", "result-json",
+                "output-json"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "line-delimited-json", "batched-json",
+                "paginated-json"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("append-new-instructions",
+                      "insert-new-instructions",
+                      "add-extra-instructions") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("append-new-instructions",
+                         "insert-new-instructions",
+                         "add-extra-instructions"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("replace-all-instructions",
+                      "swap-all-instructions",
+                      "clear-and-replace") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("replace-all-instructions",
+                         "swap-all-instructions",
+                         "clear-and-replace"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("meld-instructions",
+                      "join-instructions",
+                      "knit-instructions",
+                      "weave-instructions") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("meld-instructions",
+                         "join-instructions",
+                         "knit-instructions",
+                         "weave-instructions"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("prevent-host-time",
+                         "prohibit-host-time",
+                         "veto-host-time"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("transfer-host-time",
+                         "carry-host-time",
+                         "haul-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("log-host-time", "alert-only",
+                         "notify-only"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -1725,7 +1846,13 @@ def _int_hint(value) -> str:
             # data, rate, length, volume, mass,
             # electrical, time, and frequency
             # units likewise.
-            r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)",
+            r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz"
+            # compiler161: further data, rate,
+            # mass, power, time, frequency,
+            # volume, energy, pressure, amount,
+            # electrical, and speed units
+            # likewise.
+            r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -1814,7 +1941,13 @@ def _int_hint(value) -> str:
             # data, rate, length, volume, mass,
             # electrical, time, and frequency
             # units likewise.
-            r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)", text,
+            r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz"
+            # compiler161: further data, rate,
+            # mass, power, time, frequency,
+            # volume, energy, pressure, amount,
+            # electrical, and speed units
+            # likewise.
+            r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -5262,6 +5395,247 @@ def _absent_setting_hints():
         "psalter_pahlavi": "there is no psalter-pahlavi setting -- "
                           "there is no coverage selection; glyphs are "
                           "declared in the source",
+        # compiler161: the script-tag/feature-tag/
+        # CSS/coverage settings above at both
+        # levels drew the bare allowed list,
+        # although the CLI side now names them.
+        "bng2": "there is no bng2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "diac": "there is no diac setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "gujr2": "there is no gujr2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "han2": "there is no han2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "lao2": "there is no lao2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "mcre": "there is no mcre setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "mly2": "there is no mly2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "mro2": "there is no mro2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "nko2": "there is no nko2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "shrd": "there is no shrd setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "vai2": "there is no vai2 setting -- OpenType "
+                          "script tags are not selected in the "
+                          "config; glyphs are declared in the source",
+        "cv46": "there is no cv46 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv47": "there is no cv47 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv48": "there is no cv48 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv49": "there is no cv49 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv50": "there is no cv50 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv51": "there is no cv51 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv52": "there is no cv52 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv53": "there is no cv53 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv54": "there is no cv54 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv55": "there is no cv55 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv56": "there is no cv56 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv57": "there is no cv57 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv58": "there is no cv58 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv59": "there is no cv59 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv60": "there is no cv60 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "cv61": "there is no cv61 setting -- OpenType "
+                          "feature tags are not enabled in the config",
+        "font_variant_math": "there is no font-variant-math setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "text_anchor": "there is no text-anchor setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out "
+                          "text",
+        "dominant_baseline": "there is no dominant-baseline setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "alignment_baseline": "there is no alignment-baseline setting -- "
+                          "CSS text-layout properties are not set in "
+                          "the config; this compiler does not lay out "
+                          "text",
+        "baseline_shift": "there is no baseline-shift setting -- CSS "
+                          "text-layout properties are not set in the "
+                          "config; this compiler does not lay out "
+                          "text",
+        "glyph_orientation_horizontal": "there is no glyph-orientation-horizontal "
+                          "setting -- CSS text-layout properties are "
+                          "not set in the config; this compiler does "
+                          "not lay out text",
+        "glyph_orientation_vertical": "there is no glyph-orientation-vertical "
+                          "setting -- CSS text-layout properties are "
+                          "not set in the config; this compiler does "
+                          "not lay out text",
+        "linear_b_syllabary": "there is no linear-b-syllabary setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "linear_b_ideograms": "there is no linear-b-ideograms setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "aegean_numbers": "there is no aegean-numbers setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "ancient_greek_numbers": "there is no ancient-greek-numbers setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "ancient_symbols": "there is no ancient-symbols setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "phaistos_disc": "there is no phaistos-disc setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "lycian": "there is no lycian setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "lydian": "there is no lydian setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "carian": "there is no carian setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "old_south_arabian": "there is no old-south-arabian setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "old_north_arabian": "there is no old-north-arabian setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "manichaean": "there is no manichaean setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "old_turkic": "there is no old-turkic setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "old_hungarian": "there is no old-hungarian setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "hanifi_rohingya": "there is no hanifi-rohingya setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "rumi_numeral_symbols": "there is no rumi-numeral-symbols setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "yezidi": "there is no yezidi setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "arabic_extended_b": "there is no arabic-extended-b setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "devanagari_extended_a": "there is no devanagari-extended-a setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "znamenny_musical_notation": "there is no znamenny-musical-notation "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "cypro_minoan": "there is no cypro-minoan setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "old_uyghur": "there is no old-uyghur setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "tangut": "there is no tangut setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "tangut_components": "there is no tangut-components setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "khitan_small_script": "there is no khitan-small-script setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "nushu": "there is no nushu setting -- there is no "
+                          "coverage selection; glyphs are declared in "
+                          "the source",
+        "shorthand_format_controls": "there is no shorthand-format-controls "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "znamenny": "there is no znamenny setting -- there is "
+                          "no coverage selection; glyphs are declared "
+                          "in the source",
+        "musical_symbols": "there is no musical-symbols setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "ancient_greek_musical_notation": "there is no ancient-greek-musical-notation "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "byzantine_musical_symbols": "there is no byzantine-musical-symbols "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "counting_rod_numerals": "there is no counting-rod-numerals setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "mathematical_alphanumeric_symbols": "there is no "
+                          "mathematical-alphanumeric-symbols setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "mahjong_tiles": "there is no mahjong-tiles setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "domino_tiles": "there is no domino-tiles setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "playing_cards": "there is no playing-cards setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "enclosed_alphanumeric_supplement": "there is no "
+                          "enclosed-alphanumeric-supplement setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "enclosed_ideographic_supplement": "there is no "
+                          "enclosed-ideographic-supplement setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "miscellaneous_symbols_and_pictographs": "there is no "
+                          "miscellaneous-symbols-and-pictographs "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "transport_and_map_symbols": "there is no transport-and-map-symbols "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "alchemical_symbols": "there is no alchemical-symbols setting -- "
+                          "there is no coverage selection; glyphs are "
+                          "declared in the source",
+        "geometric_shapes_extended": "there is no geometric-shapes-extended "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "supplemental_arrows_c": "there is no supplemental-arrows-c setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
+        "supplemental_symbols_and_pictographs": "there is no "
+                          "supplemental-symbols-and-pictographs "
+                          "setting -- there is no coverage selection; "
+                          "glyphs are declared in the source",
+        "chess_symbols": "there is no chess-symbols setting -- there "
+                          "is no coverage selection; glyphs are "
+                          "declared in the source",
+        "symbols_and_pictographs_extended_a": "there is no "
+                          "symbols-and-pictographs-extended-a setting "
+                          "-- there is no coverage selection; glyphs "
+                          "are declared in the source",
     }
     return _ABSENT_SETTING_HINTS
 

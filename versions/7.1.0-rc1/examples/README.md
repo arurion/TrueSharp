@@ -84,4 +84,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-khmer.json` | `khmer-letters.tsharp` 用の輪郭 JSON（クメール7種／`space`） |
 | `myanmar-letters.tsharp` | ミャンマー文字: kinzi・virama の重ね・medial の付着・母音記号の配置は GSUB／GPOS なしでは行われず、`myanmarka`／`ka`／`kyat` は入らず `a`／`zero`／`section` は他所へ入る名前の罠 |
 | `outline-myanmar.json` | `myanmar-letters.tsharp` 用の輪郭 JSON（ミャンマー7種／`space`） |
+| `sinhala-letters.tsharp` | シンハラ文字: al-lakuna の結合字（ZWJ 付き）・前置母音記号の並べ替え・母音記号の配置は GSUB／GPOS なしでは行われず、`sinhalaka`／`ka`／`rupee` は入らず `a`／`zero`／`cent` は他所へ入る名前の罠 |
+| `outline-sinhala.json` | `sinhala-letters.tsharp` 用の輪郭 JSON（シンハラ7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

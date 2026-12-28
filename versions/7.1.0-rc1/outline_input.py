@@ -533,7 +533,39 @@ def _vertex_detail(p: dict) -> str | None:
                       "chakma", "meroiticCursive", "meroiticHieroglyphs",
                       "miao", "sharada", "soraSompeng", "bamum", "bassaVah",
                       "caucasianAlbanian", "duployan", "elbasan", "grantha",
-                      "pahawHmong", "pauCinHau", "psalterPahlavi"}:
+                      "pahawHmong", "pauCinHau", "psalterPahlavi",
+                      # compiler161.
+                      "bng2", "diac", "gujr2", "han2", "lao2", "mcre",
+                      "mly2", "mro2", "nko2", "shrd", "vai2", "cv46",
+                      "cv47", "cv48", "cv49", "cv50", "cv51", "cv52",
+                      "cv53", "cv54", "cv55", "cv56", "cv57", "cv58",
+                      "cv59", "cv60", "cv61", "fontVariantMath",
+                      "textAnchor", "dominantBaseline",
+                      "alignmentBaseline", "baselineShift",
+                      "glyphOrientationHorizontal",
+                      "glyphOrientationVertical", "linearBSyllabary",
+                      "linearBIdeograms", "aegeanNumbers",
+                      "ancientGreekNumbers", "ancientSymbols",
+                      "phaistosDisc", "lycian", "lydian", "carian",
+                      "oldSouthArabian", "oldNorthArabian",
+                      "manichaean", "oldTurkic", "oldHungarian",
+                      "hanifiRohingya", "rumiNumeralSymbols", "yezidi",
+                      "arabicExtendedB", "devanagariExtendedA",
+                      "znamennyMusicalNotation", "cyproMinoan",
+                      "oldUyghur", "tangut", "tangutComponents",
+                      "khitanSmallScript", "nushu",
+                      "shorthandFormatControls", "znamenny",
+                      "musicalSymbols", "ancientGreekMusicalNotation",
+                      "byzantineMusicalSymbols", "countingRodNumerals",
+                      "mathematicalAlphanumericSymbols",
+                      "mahjongTiles", "dominoTiles", "playingCards",
+                      "enclosedAlphanumericSupplement",
+                      "enclosedIdeographicSupplement",
+                      "miscellaneousSymbolsAndPictographs",
+                      "transportAndMapSymbols", "alchemicalSymbols",
+                      "geometricShapesExtended", "supplementalArrowsC",
+                      "supplementalSymbolsAndPictographs",
+                      "chessSymbols", "symbolsAndPictographsExtendedA"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -750,7 +782,48 @@ def _vertex_detail(p: dict) -> str | None:
                             "soraSompeng", "bamum", "bassaVah",
                             "caucasianAlbanian", "duployan", "elbasan",
                             "grantha", "pahawHmong", "pauCinHau",
-                            "psalterPahlavi")
+                            "psalterPahlavi",
+                            # compiler161.
+                            "bng2", "diac", "gujr2", "han2", "lao2",
+                            "mcre", "mly2", "mro2", "nko2", "shrd",
+                            "vai2", "cv46", "cv47", "cv48", "cv49",
+                            "cv50", "cv51", "cv52", "cv53", "cv54",
+                            "cv55", "cv56", "cv57", "cv58", "cv59",
+                            "cv60", "cv61", "fontVariantMath",
+                            "textAnchor", "dominantBaseline",
+                            "alignmentBaseline", "baselineShift",
+                            "glyphOrientationHorizontal",
+                            "glyphOrientationVertical",
+                            "linearBSyllabary", "linearBIdeograms",
+                            "aegeanNumbers", "ancientGreekNumbers",
+                            "ancientSymbols", "phaistosDisc", "lycian",
+                            "lydian", "carian", "oldSouthArabian",
+                            "oldNorthArabian", "manichaean",
+                            "oldTurkic", "oldHungarian",
+                            "hanifiRohingya", "rumiNumeralSymbols",
+                            "yezidi", "arabicExtendedB",
+                            "devanagariExtendedA",
+                            "znamennyMusicalNotation", "cyproMinoan",
+                            "oldUyghur", "tangut", "tangutComponents",
+                            "khitanSmallScript", "nushu",
+                            "shorthandFormatControls", "znamenny",
+                            "musicalSymbols",
+                            "ancientGreekMusicalNotation",
+                            "byzantineMusicalSymbols",
+                            "countingRodNumerals",
+                            "mathematicalAlphanumericSymbols",
+                            "mahjongTiles", "dominoTiles",
+                            "playingCards",
+                            "enclosedAlphanumericSupplement",
+                            "enclosedIdeographicSupplement",
+                            "miscellaneousSymbolsAndPictographs",
+                            "transportAndMapSymbols",
+                            "alchemicalSymbols",
+                            "geometricShapesExtended",
+                            "supplementalArrowsC",
+                            "supplementalSymbolsAndPictographs",
+                            "chessSymbols",
+                            "symbolsAndPictographsExtendedA")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1002,7 +1075,13 @@ def _vertex_detail(p: dict) -> str | None:
                               # compiler160.
                               "aran", "zsym", "cv30", "hngl",
                               "vrtr", "hyphenatelimitzone", "fontsizeadjust", "samaritan",
-                              "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi"):
+                              "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi",
+                              # compiler161.
+                              "bng2", "vai2", "cv46",
+                              "fontvariantmath", "textanchor",
+                              "linearbsyllabary", "musicalsymbols",
+                              "chesssymbols", "tangut", "nushu",
+                              "lycian", "znamenny"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1113,7 +1192,13 @@ def _vertex_detail(p: dict) -> str | None:
                 # data, rate, length, volume, mass,
                 # electrical, time, and frequency
                 # units likewise.
-                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)",
+                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz"
+                # compiler161: further data, rate,
+                # mass, power, time, frequency,
+                # volume, energy, pressure, amount,
+                # electrical, and speed units
+                # likewise.
+                r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1240,7 +1325,13 @@ def _vertex_detail(p: dict) -> str | None:
                 # data, rate, length, volume, mass,
                 # electrical, time, and frequency
                 # units likewise.
-                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz)",
+                r"|zettabyte|yottabyte|ronnabyte|quettabyte|zettabit|yottabit|ronnabit|quettabit|ebps|zbps|exameter|zettameter|yottameter|decameter|hectometer|exaliter|zettaliter|yottaliter|exagram|zettagram|yottagram|exavolt|zettavolt|yottavolt|femtoamp|attoamp|gigaamp|teraamp|gigaohm|teraohm|exasecond|zettasecond|yottasecond|exahertz|zettahertz|yottahertz"
+                # compiler161: further data, rate,
+                # mass, power, time, frequency,
+                # volume, energy, pressure, amount,
+                # electrical, and speed units
+                # likewise.
+                r"|nibble|baud|ybps|qbps|rbps|gigagram|picowatt|nanowatt|terawatt|kilosecond|megasecond|gigasecond|femtohertz|femtoliter|gallon|stone|calorie|kilocalorie|kilojoule|kilopascal|mole|microfarad|nanofarad|picofarad|henry|millihenry|weber|siemens|becquerel|sievert|katal|ampere|decibel|diopter|kph|knot)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1403,7 +1494,12 @@ def _vertex_detail(p: dict) -> str | None:
                     # compiler160.
                     "aran", "zsym", "cv30", "hngl",
                     "vrtr", "hyphenatelimitzone", "fontsizeadjust", "samaritan",
-                    "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi"):
+                    "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi",
+                    # compiler161.
+                    "bng2", "vai2", "cv46", "fontvariantmath",
+                    "textanchor", "linearbsyllabary", "musicalsymbols",
+                    "chesssymbols", "tangut", "nushu", "lycian",
+                    "znamenny"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2222,7 +2318,39 @@ def load_outline_json(path) -> dict:
                      "meroiticCursive", "meroiticHieroglyphs", "miao",
                      "sharada", "soraSompeng", "bamum", "bassaVah",
                      "caucasianAlbanian", "duployan", "elbasan", "grantha",
-                     "pahawHmong", "pauCinHau", "psalterPahlavi"}
+                     "pahawHmong", "pauCinHau", "psalterPahlavi",
+                     # compiler161.
+                     "bng2", "diac", "gujr2", "han2", "lao2", "mcre",
+                     "mly2", "mro2", "nko2", "shrd", "vai2", "cv46",
+                     "cv47", "cv48", "cv49", "cv50", "cv51", "cv52",
+                     "cv53", "cv54", "cv55", "cv56", "cv57", "cv58",
+                     "cv59", "cv60", "cv61", "fontVariantMath",
+                     "textAnchor", "dominantBaseline",
+                     "alignmentBaseline", "baselineShift",
+                     "glyphOrientationHorizontal",
+                     "glyphOrientationVertical", "linearBSyllabary",
+                     "linearBIdeograms", "aegeanNumbers",
+                     "ancientGreekNumbers", "ancientSymbols",
+                     "phaistosDisc", "lycian", "lydian", "carian",
+                     "oldSouthArabian", "oldNorthArabian",
+                     "manichaean", "oldTurkic", "oldHungarian",
+                     "hanifiRohingya", "rumiNumeralSymbols", "yezidi",
+                     "arabicExtendedB", "devanagariExtendedA",
+                     "znamennyMusicalNotation", "cyproMinoan",
+                     "oldUyghur", "tangut", "tangutComponents",
+                     "khitanSmallScript", "nushu",
+                     "shorthandFormatControls", "znamenny",
+                     "musicalSymbols", "ancientGreekMusicalNotation",
+                     "byzantineMusicalSymbols", "countingRodNumerals",
+                     "mathematicalAlphanumericSymbols", "mahjongTiles",
+                     "dominoTiles", "playingCards",
+                     "enclosedAlphanumericSupplement",
+                     "enclosedIdeographicSupplement",
+                     "miscellaneousSymbolsAndPictographs",
+                     "transportAndMapSymbols", "alchemicalSymbols",
+                     "geometricShapesExtended", "supplementalArrowsC",
+                     "supplementalSymbolsAndPictographs",
+                     "chessSymbols", "symbolsAndPictographsExtendedA"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -2722,7 +2850,48 @@ def load_outline_json(path) -> dict:
                             "soraSompeng", "bamum", "bassaVah",
                             "caucasianAlbanian", "duployan", "elbasan",
                             "grantha", "pahawHmong", "pauCinHau",
-                            "psalterPahlavi"}
+                            "psalterPahlavi",
+                            # compiler161.
+                            "bng2", "diac", "gujr2", "han2", "lao2",
+                            "mcre", "mly2", "mro2", "nko2", "shrd",
+                            "vai2", "cv46", "cv47", "cv48", "cv49",
+                            "cv50", "cv51", "cv52", "cv53", "cv54",
+                            "cv55", "cv56", "cv57", "cv58", "cv59",
+                            "cv60", "cv61", "fontVariantMath",
+                            "textAnchor", "dominantBaseline",
+                            "alignmentBaseline", "baselineShift",
+                            "glyphOrientationHorizontal",
+                            "glyphOrientationVertical",
+                            "linearBSyllabary", "linearBIdeograms",
+                            "aegeanNumbers", "ancientGreekNumbers",
+                            "ancientSymbols", "phaistosDisc", "lycian",
+                            "lydian", "carian", "oldSouthArabian",
+                            "oldNorthArabian", "manichaean",
+                            "oldTurkic", "oldHungarian",
+                            "hanifiRohingya", "rumiNumeralSymbols",
+                            "yezidi", "arabicExtendedB",
+                            "devanagariExtendedA",
+                            "znamennyMusicalNotation", "cyproMinoan",
+                            "oldUyghur", "tangut", "tangutComponents",
+                            "khitanSmallScript", "nushu",
+                            "shorthandFormatControls", "znamenny",
+                            "musicalSymbols",
+                            "ancientGreekMusicalNotation",
+                            "byzantineMusicalSymbols",
+                            "countingRodNumerals",
+                            "mathematicalAlphanumericSymbols",
+                            "mahjongTiles", "dominoTiles",
+                            "playingCards",
+                            "enclosedAlphanumericSupplement",
+                            "enclosedIdeographicSupplement",
+                            "miscellaneousSymbolsAndPictographs",
+                            "transportAndMapSymbols",
+                            "alchemicalSymbols",
+                            "geometricShapesExtended",
+                            "supplementalArrowsC",
+                            "supplementalSymbolsAndPictographs",
+                            "chessSymbols",
+                            "symbolsAndPictographsExtendedA"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -3117,7 +3286,12 @@ def load_outline_json(path) -> dict:
                             # compiler160.
                             "aran", "zsym", "cv30", "hngl",
                             "vrtr", "hyphenatelimitzone", "fontsizeadjust", "samaritan",
-                            "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi"):
+                            "cypriotsyllabary", "olditalic", "inscriptionalpahlavi", "psalterpahlavi",
+                            # compiler161.
+                            "bng2", "vai2", "cv46", "fontvariantmath",
+                            "textanchor", "linearbsyllabary",
+                            "musicalsymbols", "chesssymbols", "tangut",
+                            "nushu", "lycian", "znamenny"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the
