@@ -1071,8 +1071,20 @@ def _glyph_name_suggestions(ignored, missing) -> list[dict]:
     import difflib
     from collections import Counter
 
+    # Separator deletion table for normalized()
+    # (compiler164): translate() with this table
+    # deletes exactly the [-_. ] characters the
+    # re.sub deleted, and a separator-free name
+    # (the common glyph name) skips even that;
+    # the normalized form, casefold included,
+    # is unchanged either way.
+    _separators = {45: None, 95: None, 46: None, 32: None}
+
     def normalized(name: str) -> str:
-        return re.sub(r"[-_. ]", "", name).casefold()
+        if "-" in name or "_" in name or \
+                "." in name or " " in name:
+            return name.translate(_separators).casefold()
+        return name.casefold()
 
     # Per-name facts the pair scan used to recompute for
     # every pair (compiler145): the digit-stripped form and
@@ -2607,7 +2619,10 @@ def _selector_band(text: str):
                 r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
                 # compiler163: further length, volume,
                 # mass, and area units likewise.
-                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)",
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu"
+                # compiler164: further length, volume,
+                # mass, area, and time units likewise.
+                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2707,7 +2722,10 @@ def _selector_band(text: str):
                 r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
                 # compiler163: further length, volume,
                 # mass, and area units likewise.
-                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)", stripped,
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu"
+                # compiler164: further length, volume,
+                # mass, area, and time units likewise.
+                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -7458,6 +7476,169 @@ def _unknown_flag_hints():
                           "ideographic-symbols-and-punctuation option; there "
                           "is no coverage selection -- glyphs are declared "
                           "in the source",
+        # compiler164: further OpenType script
+        # tags and Unicode-block coverage words
+        # drew the bare unrecognized text.
+        "--gara": "there is no gara option; OpenType script tags are not "
+                          "selected on the command line",
+        "--gukh": "there is no gukh option; OpenType script tags are not "
+                          "selected on the command line",
+        "--krai": "there is no krai option; OpenType script tags are not "
+                          "selected on the command line",
+        "--onao": "there is no onao option; OpenType script tags are not "
+                          "selected on the command line",
+        "--sunw": "there is no sunw option; OpenType script tags are not "
+                          "selected on the command line",
+        "--todr": "there is no todr option; OpenType script tags are not "
+                          "selected on the command line",
+        "--tutg": "there is no tutg option; OpenType script tags are not "
+                          "selected on the command line",
+        "--sidt": "there is no sidt option; OpenType script tags are not "
+                          "selected on the command line",
+        "--bhaiksuki": "there is no bhaiksuki option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--marchen": "there is no marchen option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--khmer-symbols": "there is no khmer-symbols option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--ethiopic-extended-a": "there is no ethiopic-extended-a option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--meetei-mayek-extensions": "there is no meetei-mayek-extensions option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-b": "there is no cjk-unified-ideographs-extension-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-c": "there is no cjk-unified-ideographs-extension-c option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-d": "there is no cjk-unified-ideographs-extension-d option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-e": "there is no cjk-unified-ideographs-extension-e option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-f": "there is no cjk-unified-ideographs-extension-f option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-g": "there is no cjk-unified-ideographs-extension-g option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-h": "there is no cjk-unified-ideographs-extension-h option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-i": "there is no cjk-unified-ideographs-extension-i option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-compatibility-ideographs-supplement": "there is no cjk-compatibility-ideographs-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--tags": "there is no tags option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--variation-selectors-supplement": "there is no variation-selectors-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--supplementary-private-use-area-a": "there is no supplementary-private-use-area-a option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--supplementary-private-use-area-b": "there is no supplementary-private-use-area-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--symbols-for-legacy-computing": "there is no symbols-for-legacy-computing option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--symbols-for-legacy-computing-supplement": "there is no symbols-for-legacy-computing-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--ornamental-dingbats": "there is no ornamental-dingbats option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--nag-mundari": "there is no nag-mundari option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--kirat-rai": "there is no kirat-rai option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--gurung-khema": "there is no gurung-khema option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--ol-onal": "there is no ol-onal option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--sunuwar": "there is no sunuwar option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--todhri": "there is no todhri option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--garay": "there is no garay option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--tulu-tigalari": "there is no tulu-tigalari option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--egyptian-hieroglyphs-format-controls": "there is no egyptian-hieroglyphs-format-controls option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--kana-supplement": "there is no kana-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--kana-extended-a": "there is no kana-extended-a option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--kana-extended-b": "there is no kana-extended-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--small-kana-extension": "there is no small-kana-extension option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cyrillic-extended-c": "there is no cyrillic-extended-c option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--arabic-mathematical-alphabetic-symbols": "there is no arabic-mathematical-alphabetic-symbols option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--wancho": "there is no wancho option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--mende-kikakui": "there is no mende-kikakui option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--adlam": "there is no adlam option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--chorasmian": "there is no chorasmian option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--signwriting": "there is no signwriting option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--latin-extended-h": "there is no latin-extended-h option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cyrillic-extended-d": "there is no cyrillic-extended-d option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--arabic-extended-d": "there is no arabic-extended-d option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--devanagari-extended-b": "there is no devanagari-extended-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--myanmar-extended-d": "there is no myanmar-extended-d option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cjk-unified-ideographs-extension-j": "there is no cjk-unified-ideographs-extension-j option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--tangut-supplement": "there is no tangut-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--nushu-supplement": "there is no nushu-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--miscellaneous-symbols-supplement": "there is no miscellaneous-symbols-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--geometric-shapes-supplement": "there is no geometric-shapes-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--supplemental-arrows-d": "there is no supplemental-arrows-d option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--miscellaneous-mathematical-symbols-c": "there is no miscellaneous-mathematical-symbols-c option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--combining-diacritical-marks-extended-b": "there is no combining-diacritical-marks-extended-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--canadian-aboriginal-syllabics-extended-b": "there is no canadian-aboriginal-syllabics-extended-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--runic-supplement": "there is no runic-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--ogham-supplement": "there is no ogham-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--tifinagh-supplement": "there is no tifinagh-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--coptic-supplement": "there is no coptic-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--glagolitic-supplement": "there is no glagolitic-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cuneiform-supplement": "there is no cuneiform-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--egyptian-hieroglyphs-supplement": "there is no egyptian-hieroglyphs-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--linear-a-supplement": "there is no linear-a-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--braille-patterns-supplement": "there is no braille-patterns-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--musical-symbols-supplement": "there is no musical-symbols-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--chess-supplement": "there is no chess-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--hiragana-extended": "there is no hiragana-extended option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--katakana-extended": "there is no katakana-extended option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--bopomofo-extended-b": "there is no bopomofo-extended-b option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--yi-syllables-supplement": "there is no yi-syllables-supplement option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--vai-extended": "there is no vai-extended option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
+        "--cham-extended": "there is no cham-extended option; there is no coverage "
+                          "selection -- glyphs are declared in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -8050,6 +8231,46 @@ def _enum_value_hints():
         ("--stab-host-time", "transport-host-time"): "relocate",
         ("--stab-host-time", "shuttle-host-time"): "relocate",
         ("--stab-host-time", "ferry-host-time"): "relocate",
+        # compiler164: untouched/raw/unmodified-font
+        # is Standalone, revise/retouch/amend-
+        # existing is Modify, elect/select/decide-
+        # mode is auto, the plain/human/human-
+        # readable-report and computer-readable-
+        # json/encoded-report/machine-readable-
+        # report words name the format, add-and-
+        # keep/append-keeping/hold-and-append is
+        # keep-append, erase/remove/delete-and-
+        # replace is replace, and proscribe/
+        # interdict/embargo-host-time / deport/
+        # exile/banish-host-time name the stab
+        # mode; all drew the bare listing.
+        ("--profile", "untouched-font"): "standalone",
+        ("--profile", "raw-font"): "standalone",
+        ("--profile", "unmodified-font"): "standalone",
+        ("--profile", "revise-existing"): "modify",
+        ("--profile", "retouch-existing"): "modify",
+        ("--profile", "amend-existing"): "modify",
+        ("--profile", "elect-mode"): "auto",
+        ("--profile", "select-mode"): "auto",
+        ("--profile", "decide-mode"): "auto",
+        ("--format", "plain-report"): "text",
+        ("--format", "human-report"): "text",
+        ("--format", "human-readable-report"): "text",
+        ("--format", "computer-readable-json"): "json",
+        ("--format", "encoded-report"): "json",
+        ("--format", "machine-readable-report"): "json",
+        ("--mode", "add-and-keep"): "keep-append",
+        ("--mode", "append-keeping"): "keep-append",
+        ("--mode", "hold-and-append"): "keep-append",
+        ("--mode", "erase-and-replace"): "replace",
+        ("--mode", "remove-and-replace"): "replace",
+        ("--mode", "delete-and-replace"): "replace",
+        ("--stab-host-time", "proscribe-host-time"): "forbid",
+        ("--stab-host-time", "interdict-host-time"): "forbid",
+        ("--stab-host-time", "embargo-host-time"): "forbid",
+        ("--stab-host-time", "deport-host-time"): "relocate",
+        ("--stab-host-time", "exile-host-time"): "relocate",
+        ("--stab-host-time", "banish-host-time"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -9254,6 +9475,74 @@ class _Parser(argparse.ArgumentParser):
                          "audit-host-time"):
                     # No note/trace/audit-only
                     # coexistence mode (compiler163,
+                    # bare listing before;
+                    # ignore/tolerate stay unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("probe-font", "scan-font",
+                         "study-font", "peruse-font"):
+                    # Probing/scanning/studying is not
+                    # a profile (compiler164, bare
+                    # listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("paged-json",
+                         "entry-json",
+                         "ndjson-json"):
+                    # No paged/entry/ndjson framing
+                    # (compiler164, bare listing
+                    # before); --format json is one
+                    # indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("harmonize-instructions",
+                         "synthesize-instructions",
+                         "interweave-instructions",
+                         "entwine-instructions"):
+                    # Harmonizing/synthesizing does
+                    # not say whether existing
+                    # instructions are kept or
+                    # replaced (compiler164, bare
+                    # listing before; preserve/retain
+                    # stay unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("flag-host-time",
+                         "mark-host-time",
+                         "annotate-host-time"):
+                    # No flag/mark/annotate-only
+                    # coexistence mode (compiler164,
                     # bare listing before;
                     # ignore/tolerate stay unnamed).
                     message += (" (there is no "

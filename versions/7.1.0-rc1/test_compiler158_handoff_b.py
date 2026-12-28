@@ -194,10 +194,10 @@ def main():
                 ("metrics binary tail not relocated",
                  'metrics("H") { advance = 600 // %= 2; }\n'
                  + H, ":2:1:", False),
-                ("ShiftX arg relocated without hint",
+                ("ShiftX arg hinted (compiler164)",
                  'glyph("A") { Baseline.ShiftX(1.px // 2); '
                  "VerticalPair.Leftmost.AlignToGrid(); }\n",
-                 ":1:30:", False),
+                 ":1:30:", True),
                 ("assignment stmt relocated",
                  "prep { var y: int = 2; var x: int = 0; "
                  "x = 7 // 2; }\n" + H, ":1:46:", True),

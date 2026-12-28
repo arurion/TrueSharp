@@ -90,4 +90,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-malayalam.json` | `malayalam-letters.tsharp` 用の輪郭 JSON（マラヤーラム7種／`space`） |
 | `cherokee-letters.tsharp` | チェロキー文字: 大小変換・音節分解は GSUB なしでは行われず小文字は2ブロックに分かれ、`cherokeega`／`ga` は入らず `a`／`A`／`mu`／`nu`／`dollar` は他所へ入る名前の罠 |
 | `outline-cherokee.json` | `cherokee-letters.tsharp` 用の輪郭 JSON（チェロキー7種／`space`） |
+| `bengali-letters.tsharp` | ベンガル文字: 結合字・repha・前置母音記号・二部構成母音記号・nukta 合成は GSUB なしでは行われず、`bengalika`／`ka`／`taka` は入らず `a`／`e`／`o`／`dollar` は他所へ入る名前の罠 |
+| `outline-bengali.json` | `bengali-letters.tsharp` 用の輪郭 JSON（ベンガル7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

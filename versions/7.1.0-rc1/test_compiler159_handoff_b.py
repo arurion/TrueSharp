@@ -212,10 +212,10 @@ def main():
                 ("metrics lsb relocated",
                  'metrics("H") { lsb = 600 // 2; }\n' + H,
                  ":1:26:", True),
-                ("ShiftY arg relocated without hint",
+                ("ShiftY arg hinted (compiler164)",
                  'glyph("A") { Baseline.ShiftY(1.px // 2); '
                  "VerticalPair.Leftmost.AlignToGrid(); }\n",
-                 ":1:30:", False)]:
+                 ":1:30:", True)]:
             rc, stdout, err = check_src(text)
             check(f"// {name}",
                   rc == 1 and pos + " error: TH001" in err

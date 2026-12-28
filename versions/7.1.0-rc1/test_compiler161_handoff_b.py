@@ -205,12 +205,12 @@ def main():
                 ("binary rhs relocated",
                  "prep { var x: int = 1 + 7 // 2; }\n"
                  + H, ":1:27:", True),
-                ("ShiftX arg no hint",
+                ("ShiftX arg hinted (compiler164)",
                  'glyph("A") { Baseline.AlignToGrid(); '
                  "CapHeight.ShiftX(1 // 2); "
                  "VerticalPair.Leftmost."
                  "AlignToGrid(); }\n",
-                 ":1:55:", False),
+                 ":1:55:", True),
                 ("kerning pair name no hint",
                  H + A + 'kerning { pair("H" // 2, "A") '
                          "=> -40.funits; }\n",

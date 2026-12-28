@@ -640,7 +640,52 @@ def _vertex_detail(p: dict) -> str | None:
                       "tamilSupplement", "cuneiformNumbersAndPunctuation",
                       "earlyDynasticCuneiform", "bamumSupplement",
                       "tangsa", "medefaidrin",
-                      "ideographicSymbolsAndPunctuation"}:
+                      "ideographicSymbolsAndPunctuation",
+                      # compiler164.
+                      "gara", "gukh", "krai", "onao", "sunw", "todr",
+                      "tutg", "sidt", "bhaiksuki", "marchen",
+                      "khmerSymbols", "ethiopicExtendedA",
+                      "meeteiMayekExtensions",
+                      "cjkUnifiedIdeographsExtensionB",
+                      "cjkUnifiedIdeographsExtensionC",
+                      "cjkUnifiedIdeographsExtensionD",
+                      "cjkUnifiedIdeographsExtensionE",
+                      "cjkUnifiedIdeographsExtensionF",
+                      "cjkUnifiedIdeographsExtensionG",
+                      "cjkUnifiedIdeographsExtensionH",
+                      "cjkUnifiedIdeographsExtensionI",
+                      "cjkCompatibilityIdeographsSupplement", "tags",
+                      "variationSelectorsSupplement",
+                      "supplementaryPrivateUseAreaA",
+                      "supplementaryPrivateUseAreaB",
+                      "symbolsForLegacyComputing",
+                      "symbolsForLegacyComputingSupplement",
+                      "ornamentalDingbats", "nagMundari", "kiratRai",
+                      "gurungKhema", "olOnal", "sunuwar", "todhri",
+                      "garay", "tuluTigalari",
+                      "egyptianHieroglyphsFormatControls",
+                      "kanaSupplement", "kanaExtendedA", "kanaExtendedB",
+                      "smallKanaExtension", "cyrillicExtendedC",
+                      "arabicMathematicalAlphabeticSymbols", "wancho",
+                      "mendeKikakui", "adlam", "chorasmian", "signwriting",
+                      "latinExtendedH", "cyrillicExtendedD",
+                      "arabicExtendedD", "devanagariExtendedB",
+                      "myanmarExtendedD", "cjkUnifiedIdeographsExtensionJ",
+                      "tangutSupplement", "nushuSupplement",
+                      "miscellaneousSymbolsSupplement",
+                      "geometricShapesSupplement", "supplementalArrowsD",
+                      "miscellaneousMathematicalSymbolsC",
+                      "combiningDiacriticalMarksExtendedB",
+                      "canadianAboriginalSyllabicsExtendedB",
+                      "runicSupplement", "oghamSupplement",
+                      "tifinaghSupplement", "copticSupplement",
+                      "glagoliticSupplement", "cuneiformSupplement",
+                      "egyptianHieroglyphsSupplement", "linearASupplement",
+                      "braillePatternsSupplement",
+                      "musicalSymbolsSupplement", "chessSupplement",
+                      "hiraganaExtended", "katakanaExtended",
+                      "bopomofoExtendedB", "yiSyllablesSupplement",
+                      "vaiExtended", "chamExtended"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -980,7 +1025,56 @@ def _vertex_detail(p: dict) -> str | None:
                             "cuneiformNumbersAndPunctuation",
                             "earlyDynasticCuneiform", "bamumSupplement",
                             "tangsa", "medefaidrin",
-                            "ideographicSymbolsAndPunctuation")
+                            "ideographicSymbolsAndPunctuation",
+                            # compiler164.
+                            "gara", "gukh", "krai", "onao", "sunw", "todr",
+                            "tutg", "sidt", "bhaiksuki", "marchen",
+                            "khmerSymbols", "ethiopicExtendedA",
+                            "meeteiMayekExtensions",
+                            "cjkUnifiedIdeographsExtensionB",
+                            "cjkUnifiedIdeographsExtensionC",
+                            "cjkUnifiedIdeographsExtensionD",
+                            "cjkUnifiedIdeographsExtensionE",
+                            "cjkUnifiedIdeographsExtensionF",
+                            "cjkUnifiedIdeographsExtensionG",
+                            "cjkUnifiedIdeographsExtensionH",
+                            "cjkUnifiedIdeographsExtensionI",
+                            "cjkCompatibilityIdeographsSupplement", "tags",
+                            "variationSelectorsSupplement",
+                            "supplementaryPrivateUseAreaA",
+                            "supplementaryPrivateUseAreaB",
+                            "symbolsForLegacyComputing",
+                            "symbolsForLegacyComputingSupplement",
+                            "ornamentalDingbats", "nagMundari", "kiratRai",
+                            "gurungKhema", "olOnal", "sunuwar", "todhri",
+                            "garay", "tuluTigalari",
+                            "egyptianHieroglyphsFormatControls",
+                            "kanaSupplement", "kanaExtendedA",
+                            "kanaExtendedB", "smallKanaExtension",
+                            "cyrillicExtendedC",
+                            "arabicMathematicalAlphabeticSymbols",
+                            "wancho", "mendeKikakui", "adlam",
+                            "chorasmian", "signwriting", "latinExtendedH",
+                            "cyrillicExtendedD", "arabicExtendedD",
+                            "devanagariExtendedB", "myanmarExtendedD",
+                            "cjkUnifiedIdeographsExtensionJ",
+                            "tangutSupplement", "nushuSupplement",
+                            "miscellaneousSymbolsSupplement",
+                            "geometricShapesSupplement",
+                            "supplementalArrowsD",
+                            "miscellaneousMathematicalSymbolsC",
+                            "combiningDiacriticalMarksExtendedB",
+                            "canadianAboriginalSyllabicsExtendedB",
+                            "runicSupplement", "oghamSupplement",
+                            "tifinaghSupplement", "copticSupplement",
+                            "glagoliticSupplement", "cuneiformSupplement",
+                            "egyptianHieroglyphsSupplement",
+                            "linearASupplement",
+                            "braillePatternsSupplement",
+                            "musicalSymbolsSupplement", "chessSupplement",
+                            "hiraganaExtended", "katakanaExtended",
+                            "bopomofoExtendedB", "yiSyllablesSupplement",
+                            "vaiExtended", "chamExtended")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1247,7 +1341,11 @@ def _vertex_detail(p: dict) -> str | None:
                               "myanmarextendeda",
                               "devanagariextended",
                               # compiler163.
-                              "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin"):
+                              "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin",
+                              # compiler164.
+                              "gara", "gukh", "krai", "onao", "sunw",
+                              "todr", "tutg", "sidt", "bhaiksuki",
+                              "marchen", "khmersymbols", "wancho", "adlam"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1372,7 +1470,10 @@ def _vertex_detail(p: dict) -> str | None:
                 r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
                 # compiler163: further length, volume,
                 # mass, and area units likewise.
-                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)",
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu"
+                # compiler164: further length, volume,
+                # mass, area, and time units likewise.
+                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1513,7 +1614,10 @@ def _vertex_detail(p: dict) -> str | None:
                 r"|fathom|chain|rod|cubit|barrel|bushel|peck|tablespoon|teaspoon|hogshead|erg|dyne|poise|stokes|gauss|maxwell|oersted|curie|roentgen|stilb|lambert|horsepower|therm|carat|grain|dram|scruple|slug|quintal|barn|dunam|rood|lustrum|millennium|century|shake"
                 # compiler163: further length, volume,
                 # mass, and area units likewise.
-                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu)",
+                r"|ell|span|hand|digit|palm|pace|verst|arshin|sazhen|firkin|kilderkin|puncheon|tierce|minim|drachm|pennyweight|pood|zolotnik|oka|tola|seer|maund|catty|tael|picul|momme|kwan|donum|feddan|jerib|stremma|plethron|tsubo|cho|tan|bu"
+                # compiler164: further length, volume,
+                # mass, area, and time units likewise.
+                r"|parasang|schoenus|stadion|orgyia|daktylos|amphora|metretes|choinix|cotyla|cyathus|sextarius|congius|modius|artaba|ephah|seah|omer|kor|lethek|talent|shekel|gerah|bekah|pim|obol|stater|aroura|iugerum|actus|clima|indiction|olympiad|saeculum|aeon|yuga|kalpa)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -1688,7 +1792,11 @@ def _vertex_detail(p: dict) -> str | None:
                     "cjkstrokes", "yisyllables", "kayahli",
                     "myanmarextendeda", "devanagariextended",
                     # compiler163.
-                    "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin"):
+                    "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin",
+                    # compiler164.
+                    "gara", "gukh", "krai", "onao", "sunw", "todr", "tutg",
+                    "sidt", "bhaiksuki", "marchen", "khmersymbols",
+                    "wancho", "adlam"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -2610,7 +2718,51 @@ def load_outline_json(path) -> dict:
                      "kaktovikNumerals", "lisuSupplement",
                      "tamilSupplement", "cuneiformNumbersAndPunctuation",
                      "earlyDynasticCuneiform", "bamumSupplement", "tangsa",
-                     "medefaidrin", "ideographicSymbolsAndPunctuation"}
+                     "medefaidrin", "ideographicSymbolsAndPunctuation",
+                     # compiler164.
+                     "gara", "gukh", "krai", "onao", "sunw", "todr",
+                     "tutg", "sidt", "bhaiksuki", "marchen",
+                     "khmerSymbols", "ethiopicExtendedA",
+                     "meeteiMayekExtensions",
+                     "cjkUnifiedIdeographsExtensionB",
+                     "cjkUnifiedIdeographsExtensionC",
+                     "cjkUnifiedIdeographsExtensionD",
+                     "cjkUnifiedIdeographsExtensionE",
+                     "cjkUnifiedIdeographsExtensionF",
+                     "cjkUnifiedIdeographsExtensionG",
+                     "cjkUnifiedIdeographsExtensionH",
+                     "cjkUnifiedIdeographsExtensionI",
+                     "cjkCompatibilityIdeographsSupplement", "tags",
+                     "variationSelectorsSupplement",
+                     "supplementaryPrivateUseAreaA",
+                     "supplementaryPrivateUseAreaB",
+                     "symbolsForLegacyComputing",
+                     "symbolsForLegacyComputingSupplement",
+                     "ornamentalDingbats", "nagMundari", "kiratRai",
+                     "gurungKhema", "olOnal", "sunuwar", "todhri", "garay",
+                     "tuluTigalari", "egyptianHieroglyphsFormatControls",
+                     "kanaSupplement", "kanaExtendedA", "kanaExtendedB",
+                     "smallKanaExtension", "cyrillicExtendedC",
+                     "arabicMathematicalAlphabeticSymbols", "wancho",
+                     "mendeKikakui", "adlam", "chorasmian", "signwriting",
+                     "latinExtendedH", "cyrillicExtendedD",
+                     "arabicExtendedD", "devanagariExtendedB",
+                     "myanmarExtendedD", "cjkUnifiedIdeographsExtensionJ",
+                     "tangutSupplement", "nushuSupplement",
+                     "miscellaneousSymbolsSupplement",
+                     "geometricShapesSupplement", "supplementalArrowsD",
+                     "miscellaneousMathematicalSymbolsC",
+                     "combiningDiacriticalMarksExtendedB",
+                     "canadianAboriginalSyllabicsExtendedB",
+                     "runicSupplement", "oghamSupplement",
+                     "tifinaghSupplement", "copticSupplement",
+                     "glagoliticSupplement", "cuneiformSupplement",
+                     "egyptianHieroglyphsSupplement", "linearASupplement",
+                     "braillePatternsSupplement",
+                     "musicalSymbolsSupplement", "chessSupplement",
+                     "hiraganaExtended", "katakanaExtended",
+                     "bopomofoExtendedB", "yiSyllablesSupplement",
+                     "vaiExtended", "chamExtended"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -3233,7 +3385,56 @@ def load_outline_json(path) -> dict:
                             "cuneiformNumbersAndPunctuation",
                             "earlyDynasticCuneiform", "bamumSupplement",
                             "tangsa", "medefaidrin",
-                            "ideographicSymbolsAndPunctuation"}
+                            "ideographicSymbolsAndPunctuation",
+                            # compiler164.
+                            "gara", "gukh", "krai", "onao", "sunw", "todr",
+                            "tutg", "sidt", "bhaiksuki", "marchen",
+                            "khmerSymbols", "ethiopicExtendedA",
+                            "meeteiMayekExtensions",
+                            "cjkUnifiedIdeographsExtensionB",
+                            "cjkUnifiedIdeographsExtensionC",
+                            "cjkUnifiedIdeographsExtensionD",
+                            "cjkUnifiedIdeographsExtensionE",
+                            "cjkUnifiedIdeographsExtensionF",
+                            "cjkUnifiedIdeographsExtensionG",
+                            "cjkUnifiedIdeographsExtensionH",
+                            "cjkUnifiedIdeographsExtensionI",
+                            "cjkCompatibilityIdeographsSupplement", "tags",
+                            "variationSelectorsSupplement",
+                            "supplementaryPrivateUseAreaA",
+                            "supplementaryPrivateUseAreaB",
+                            "symbolsForLegacyComputing",
+                            "symbolsForLegacyComputingSupplement",
+                            "ornamentalDingbats", "nagMundari", "kiratRai",
+                            "gurungKhema", "olOnal", "sunuwar", "todhri",
+                            "garay", "tuluTigalari",
+                            "egyptianHieroglyphsFormatControls",
+                            "kanaSupplement", "kanaExtendedA",
+                            "kanaExtendedB", "smallKanaExtension",
+                            "cyrillicExtendedC",
+                            "arabicMathematicalAlphabeticSymbols",
+                            "wancho", "mendeKikakui", "adlam",
+                            "chorasmian", "signwriting", "latinExtendedH",
+                            "cyrillicExtendedD", "arabicExtendedD",
+                            "devanagariExtendedB", "myanmarExtendedD",
+                            "cjkUnifiedIdeographsExtensionJ",
+                            "tangutSupplement", "nushuSupplement",
+                            "miscellaneousSymbolsSupplement",
+                            "geometricShapesSupplement",
+                            "supplementalArrowsD",
+                            "miscellaneousMathematicalSymbolsC",
+                            "combiningDiacriticalMarksExtendedB",
+                            "canadianAboriginalSyllabicsExtendedB",
+                            "runicSupplement", "oghamSupplement",
+                            "tifinaghSupplement", "copticSupplement",
+                            "glagoliticSupplement", "cuneiformSupplement",
+                            "egyptianHieroglyphsSupplement",
+                            "linearASupplement",
+                            "braillePatternsSupplement",
+                            "musicalSymbolsSupplement", "chessSupplement",
+                            "hiraganaExtended", "katakanaExtended",
+                            "bopomofoExtendedB", "yiSyllablesSupplement",
+                            "vaiExtended", "chamExtended"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -3641,7 +3842,11 @@ def load_outline_json(path) -> dict:
                             "kayahli", "myanmarextendeda",
                             "devanagariextended",
                             # compiler163.
-                            "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin"):
+                            "cv78", "latinextendede", "hangulsyllables", "privateusearea", "specials", "osage", "vithkuqi", "siddham", "takri", "soyombo", "makasar", "tangsa", "medefaidrin",
+                            # compiler164.
+                            "gara", "gukh", "krai", "onao", "sunw", "todr",
+                            "tutg", "sidt", "bhaiksuki", "marchen",
+                            "khmersymbols", "wancho", "adlam"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

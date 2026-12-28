@@ -364,14 +364,18 @@ def main():
             check(f"compose contrast {name}",
                   rc == 1 and frag in err,
                   err.strip()[:160])
-        # Display family: duplicate / self forms are bare.
-        bare("duplicate kerning pair bare TH050",
-             H + A + 'kerning { pair("H","A") '
-             "=> -40.funits; "
-             'pair("H","A") => -30.funits; }\n', "TH050")
-        bare("duplicate metrics item bare TH050",
-             H + 'metrics("H") { advance = 600.funits; '
-             "advance = 700.funits; }\n", "TH050")
+        # Display family: self compose is bare; duplicate
+        # pair / item guide since compiler164.
+        guided("duplicate kerning pair guided TH050",
+               H + A + 'kerning { pair("H","A") '
+               "=> -40.funits; "
+               'pair("H","A") => -30.funits; }\n', "TH050",
+               "kerning の pair の宣言が重複しています")
+        guided("duplicate metrics item guided TH050",
+               H + 'metrics("H") { advance = 600.funits; '
+               "advance = 700.funits; }\n", "TH050",
+               "metrics の `advance` 項目の宣言が重複して"
+               "います")
         bare("self compose in second split bare TH026",
              compose_head
              + 'glyph("Aacute") { compose("A"); '

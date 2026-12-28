@@ -3045,6 +3045,162 @@ COLR／CPAL テーブルはありません。全体チェックサムは `0xB1B0
 結合、結合アクセントの配置、ZWJ／ZWNJ の扱い、フォールバックと、ラスタラ
 イザでの見え方は未検証です。
 
+### ベンガル文字（`ক্ক`／`কি`／`ড়`）で詰まる
+
+実例は [`../examples/bengali-letters.tsharp`](
+../examples/bengali-letters.tsharp)（字面の `অ`／`আ`／`ক`／`র`／
+`ি`／`্`／`ড়`。輪郭は [`../examples/outline-bengali.json`](
+../examples/outline-bengali.json)）で、次を実測しています。
+
+- **結合字・repha・前置母音記号・二部構成母音記号・nukta 合成は行われ
+  ません。** 7グリフは U+0985／U+0986／U+0995／U+09B0／U+09BF／
+  U+09CD／U+09DC へ入るだけで、出力に GSUB／GPOS／GDEF はないため、
+  `ক` と `্` を宣言しても結合字 `ক্ক` は作られず、`র` と
+  `্` を宣言しても `র্ক` の repha は作られず、`কি` の前置
+  母音記号 `ি` の並べ替え・配置も、`কো` の二部構成母音記号が
+  `কো` へ分かれる（逆も）ことも、`ড়`（U+09DC）が `ড`＋nukta
+  `়` へ分解される（逆に組み立てられる）こともありません（実測）。
+  シェーピングはテキストエンジン側の仕事で、未検証です。他の形は別々に
+  入ります。`অ`／`আ`／`ই`（i、U+0987）／`এ`（e、U+098F）／
+  `ও`（o、U+0993）／`ক`／`খ`（kha、U+0996）／`গ`（ga、
+  U+0997）／`ড`（dda、U+09A1）／`ঢ`（ddha、U+09A2）／`ত`（ta、
+  U+09A4）／`প`（pa、U+09AA）／`ম`（ma、U+09AE）／`য`（ya、
+  U+09AF）／`র`／`ল`（la、U+09B2）／`স`（sa、U+09B8）／`হ`
+  （ha、U+09B9）／`়`（nukta、U+09BC）／`া`（母音記号 aa、
+  U+09BE）／`ি`／`ী`（母音記号 ii、U+09C0）／`ু`（母音記号
+  u、U+09C1）／`ে`（母音記号 e、U+09C7）／`ৈ`（母音記号 ai、
+  U+09C8）／`ো`（母音記号 o、U+09CB）／`ৌ`（母音記号 au、
+  U+09CC）／`্`／`ৎ`（khanda ta、U+09CE）／`ৗ`（au length
+  mark、U+09D7）／`ড়`／`ঢ়`（rha、U+09DD）／`য়`（yya、
+  U+09DF）／`০`（数字0、U+09E6）／`১`（数字1、U+09E7）／`৯`
+  （数字9、U+09EF）／`৲`（rupee mark、U+09F2）／`৳`（rupee
+  sign、U+09F3）／`ঁ`（candrabindu、U+0981）／`ং`（anusvara、
+  U+0982）／`ঃ`（visarga、U+0983）／`ঽ`（avagraha、U+09BD）を
+  並べて宣言するとそれぞれのコードポイントへ入ります（実測）。文字列を
+  そのままグリフ名に書いても入らず、`ক্ক`／`র্ক`／
+  `কি`／`কা`／`কো`／`কো`／`ড়`／`য়`／`ক্`+ZWJ
+  （U+0995 U+09CD U+200D）／`ক্`+ZWNJ+`ক`／`ক`+結合アクセント
+  （U+0995 U+0301）／`ক্র`／`ত্`+ZWJ／`কু`／`অআ` は post 名
+  `_0995_09CD_0995`／`_09B0_09CD_0995`／`_0995_09BF`／`_0995_09BE`／
+  `_0995_09CB`／`_0995_09C7_09BE`／`_09A1_09BC`／`_09AF_09BC`／
+  `_0995_09CD_200D`／`_0995_09CD_200C_0995`／`_0995_0301`／
+  `_0995_09CD_09B0`／`_09A4_09CD_200D`／`_0995_09C1`／`_0985_0986` の
+  死にグリフです（実測）。部品は別々に入ります。`ক্ক` を `ক`
+  と `্`、`কি` を `ক` と `ি` の隣に宣言すると文字列名は
+  死んだまま共存し、部品がそれぞれのコードポイントへ入ります（実測）。
+  nukta の組も別々です。`ড়` を `ড়`・`ড`・`়`、`য়` を
+  `য়`・`য`・`়` の隣に宣言すると共存し、cmap には U+09DC と
+  U+09A1 と U+09BC、U+09DF と U+09AF と U+09BC だけが並びます（実
+  測）。分解列の名前が合成済みコードポイントへ入ることはありません。
+
+- **名前の罠は両方向です。** 文字・書体名 `bengalia`／`bengalika`／
+  `bengalira`／`bengalii`／`bengalivirama`／`bengalinukta`／
+  `ka-bengali`／`bengali-ka`／`kabengali`／`bengali`／`bangla`／
+  `bengaliletterka`／`letterka`／`bengalisignvirama`／`signvirama`／
+  `virama`／`hasant`／`hasanta`／`nukta`／`candrabindu`／`anusvara`／
+  `visarga`／`avagraha`／`khandata`／`repha`／`raphalaphala`、裸の転写
+  `aa`／`ii`／`uu`／`vocalicr`／`ai`／`au`／`ka`／`kha`／`ga`／`gha`／
+  `nga`／`ca`／`cha`／`ja`／`jha`／`nya`／`tta`／`ttha`／`dda`／`ddha`／
+  `nna`／`ta`／`tha`／`da`／`dha`／`na`／`pa`／`pha`／`ba`／`bha`／`ma`／
+  `ya`／`ra`／`la`／`sha`／`ssa`／`sa`／`ha`／`rra`／`rha`／`yya`、母音記
+  号名 `vowelsignaa`／`vowelsigni`／`vowelsignii`／`vowelsignu`／
+  `vowelsignuu`／`vowelsigne`／`vowelsignai`／`vowelsigno`／
+  `vowelsignau`／`matra`／`ikar`／`aakar`、数字・通貨・uni 名
+  `bengalidigitzero`／`digitzero`／`bengalizero`／`taka`／`takas`／
+  `rupee`／`rupees`／`bengalirupee`／`bengalirupeesign`／`rupeesign`／
+  `rupeemark`／`paisa`／`poisha`／`cents`／`dollars`／`apostrophe`／
+  `uni0985`／`u0985`／`uni0995`／`uni09BF`／`uni09CD`／`uni09DC`／
+  `uni09E6`／`uni09F3` は全て cmap に入らない死にグリフです（実測）。転
+  写の例外は単独の `e`／`o` で、死なずに `e` は U+0065、`o` は U+006F
+  へ入ります。同様に `a`／`i`／`u` は U+0061／U+0069／U+0075 へ入り
+  （実測）、大文字の `A`／`E`／`I`／`O`／`U` も ASCII の U+0041／
+  U+0045／U+0049／U+004F／U+0055 へ入ります（実測）。行き先はベンガル
+  文字ではありません。`a` を字面 `অ`、`A` を `অ`、`i` を `ি` の隣
+  に宣言すると共存し、cmap には U+0061 と U+0985、U+0041 と U+0985、
+  U+0069 と U+09BF が並びます（実測）。数字名 `zero`〜`nine` も U+0030
+  〜U+0039 へ入ります。`period`／`comma`／`hyphen`／`asterisk`／`bar`／
+  `slash`／`bracketleft`／`bracketright`／`parenleft`／`parenright`／
+  `backslash`／`ellipsis`／`colon`／`question`／`exclam`／`quotedbl`／
+  `quotesingle`／`semicolon` は U+002E／U+002C／U+002D／U+002A／U+007C／
+  U+002F／U+005B／U+005D／U+0028／U+0029／U+005C／U+2026／U+003A／
+  U+003F／U+0021／U+0022／U+0027／U+003B へ入ります（実測）。`period`
+  と字面 `ক`、`zero` と字面 `০` は共存して cmap に U+002E と
+  U+0995、U+0030 と U+09E6 が並びます（実測）。通貨名も死なず他所へ入り
+  ます。`dollar` は U+0024、`cent` は U+00A2、`sterling` は U+00A3、
+  `Euro` は U+20AC、`yen` は U+00A5 へ入ります（実測）。`dollar`／
+  `cent` はどちらも字面 `ক` と共存して cmap に U+0024 と U+0995、
+  U+00A2 と U+0995 が並びます（実測）。ベンガル文字のコードポイントへ入
+  るのは字面だけで、post 名は `uni0985`／`uni0986`／`uni0995`／
+  `uni09B0`／`uni09BF`／`uni09CD`／`uni09DC` になります（読み戻し実
+  測）。つまり `uni0985` は字面 `অ` の行き先であって宣言して届く名前で
+  はなく、`glyph("uni0985")` と字面 `অ` の両宣言は post 名の衝突で
+  `TH050` です（実測）。死に名前 `bengalika`／`ka` は字面 `ক` の隣に
+  警告なしで共存します（実測）。接尾辞付き字面 `অ.alt`／`অ.half`／
+  `ক.half`／`ক.alt`／`ক.init`／`ি.alt`／`্.alt`／`ড়.alt`
+  も入らず post 名は `_0985.alt`／`_0985.half`／`_0995.half`／
+  `_0995.alt`／`_0995.init`／`_09BF.alt`／`_09CD.alt`／`_09DC.alt` です
+  （実測）。`ক.half` は字面 `ক` と共存します（実測）。同じ字面の二
+  重宣言は `TH050` です（実測）。
+
+- **ブロックの残りも字面で入ります。** ベンガル文字ブロック U+0980〜
+  U+09FF の128件全て（未割り当ての隙間も含む）は `uniXXXX` の post 名
+  で入ります（U+0980〜U+09BF、U+09C0〜U+09FF の2回に分けて実測）。送
+  り幅はコードポイントから自動では付きません。`অ`／`ক`／`ি`／
+  `্`／`ড়`／`০`／`৳` を `metrics` なしで幅800・lsb 150 の輪
+  郭で宣言すると全て送り幅1100です（実測）。母音記号・virama だからと
+  いって送り幅0が自動で付くことはなく、変えるなら `metrics` に明示する
+  必要があります。この例では `ি`／`্` にも他と同じ1200を明示して
+  います。U+200B（ZWSP）／U+200C／U+200D は字面で入りますが `zwsp`／
+  `zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0／
+  0 について、分離実測では `অ` 単独でどちらも0（`ক`・`ি`・
+  `্`・`ড়`・`০`・`৳` 単独でも0／0）、`space` 単独で範囲ビッ
+  ト 0x1、ラテン `A`／`a` 単独で 0x1 とコードページ 0x20000001 です（実
+  測）。範囲ビットは `space` 由来です。ベンガル文字のコードページビッ
+  トは立ちません。
+
+- **`metrics` 省略は非対称な `ড়` だけずれます。** 全て省略しても警告
+  なしで生成され、他の送り幅は再現されますが、非対称な `ড়`（lsb／
+  rsb 200／230）だけ送り幅が1200から1170へ落ちます（実測）。`ড়` の
+  送り幅4096は `TH202`、700は `TH201`＋`TH202` で生成はされます（実
+  測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `অ`／
+  `আ`／`র`／`ি`／`্`／`ড়` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が y = 280 止まりの `আ`
+  でも右縦棒が y = 0 に届くため可、中央が −400 まで下りる `্` でも
+  両側の縦棒が y = 0 で終わるため可）、下端380で吊り下がる `ক` では
+  `TH004` です（実測）。`CapHeight` は上端1740が `head.yMax` になる
+  `অ` だけ受け付け（`Contour[0].Extremes.Top` の代替可）、上端1580の
+  他は `TH004` で、`sCapHeight` は0のままです。`XHeight`／`Descender`
+  は7種全て `TH004` です（`Descender` は −400 の `্` でも）。
+  `HorizontalBar.Middle` は `্`／`ড়` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、`অ`／`আ`／`ক` は
+  `TH068`、`র`／`ি` は `TH004`、`VerticalPair.Leftmost` は7種全
+  てで可で `Contour[0].Extremes.Left` の代替にもなります（実測）。例では
+  全輪郭を `Extremes` の Left／Bottom／Top で拘束して扱いを揃えていま
+  す。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0985', 'uni0986', 'uni0995', 'uni09B0', 'uni09BF', 'uni09CD', 'uni09DC', 'space']`、
+cmap は Format 4／12 とも U+0020 とベンガル7件の8件、外接矩形は `অ` (
+200, 0, 1000, 1740)、`আ` (200, 0, 1000, 1580)、`ক` (200, 380, 1000,
+1580)、`র` (200, 0, 1000, 1580)、`ি` (200, 0, 1000, 1580)、`্`
+(200, −400, 1000, 1580)、`ড়` (200, 0, 970, 1580)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7グリフとも (1200, 200)、
+`space` (512, 0) です。`head` 矩形は (100, −400, 1000, 1740)（xMin は
+`.notdef`、yMin は `্`、xMax は幅1000のグリフ、yMax は `অ` 由来）、
+`hhea` の ascent／descent 1740／−400、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1740／−400、`usWinAscent`／
+`usWinDescent` 1740／400で、`sxHeight` と `sCapHeight` はどちらも0です。
+出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。全体チェック
+サムは `0xB1B0AFBA`（1588バイト）です。実シェーパでの結合字・repha 形
+成、前置母音記号の並べ替え、二部構成母音記号の分割、nukta 合成、virama
++ ZWJ／ZWNJ の扱い、結合アクセントの配置、フォールバックと、ラスタライ
+ザでの見え方は未検証です。
+
+
 ### 複合グリフ（`compose`）の書き方と止まり方
 
 Standalone では、成分グリフを参照する複合グリフを

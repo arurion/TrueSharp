@@ -178,12 +178,12 @@ def main():
                  "{ return a; } }\n"
                  "prep { var y: int = f(7 // 2); }\n" + H,
                  ":2:25:", True),
-                ("ConstrainTo arg no hint",
+                ("ConstrainTo arg hinted (compiler164)",
                  "tokens { val w = 80.funits; }\n"
                  'glyph("A") { VerticalPair.Leftmost.'
                  "Width.ConstrainTo(Tokens.w // 2); "
                  "Baseline.AlignToGrid(); }\n",
-                 ":2:61:", False),
+                 ":2:61:", True),
                 ("Contour index no hint",
                  'glyph("A") { Contour[7 // 2].Extremes.'
                  "Left.AlignToGrid(); "
