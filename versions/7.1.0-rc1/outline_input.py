@@ -383,7 +383,29 @@ def _vertex_detail(p: dict) -> str | None:
                       "kernFeature", "featureFile",
                       "fea", "glyphClasses",
                       "lookups", "markClasses",
-                      "frac"}:
+                      "frac",
+                      # compiler153: feature-tag/CSS/
+                      # axis/script fields.
+                      "liga", "dlig", "clig", "hlig", "smcp", "c2sc",
+                      "onum", "lnum", "tnum", "pnum", "salt", "ss01",
+                      "cv01", "zero", "ordn", "sups", "subs", "sinf",
+                      "numr", "dnom", "calt", "locl", "ccmp", "mark",
+                      "mkmk", "vert", "vrt2", "fwid", "hwid", "palt",
+                      "fontFeatureSettings", "fontVariationSettings",
+                      "fontOpticalSizing", "fontKerning",
+                      "fontVariant", "fontVariantLigatures",
+                      "fontVariantNumeric", "fontVariantCaps",
+                      "fontVariantPosition", "fontVariantEastAsian",
+                      "fontStretch", "fontWeight", "fontStyle",
+                      "fontDisplay", "fontSynthesis",
+                      "fontLanguageOverride", "fontPalette",
+                      "letterSpacing", "wordSpacing", "textTransform",
+                      "wght", "wdth", "opsz", "slnt", "ital", "GRAD",
+                      "grad", "greek", "cyrillic", "arabic", "hebrew",
+                      "devanagari", "thai", "hangul", "kana", "han",
+                      "latin", "armenian", "georgian", "ethiopic",
+                      "cherokee", "bengali", "tamil", "telugu",
+                      "kannada", "malayalam", "gujarati", "gurmukhi"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -435,7 +457,31 @@ def _vertex_detail(p: dict) -> str | None:
                             "gposKerning", "kernFeature",
                             "featureFile", "fea",
                             "glyphClasses", "lookups",
-                            "markClasses", "frac")
+                            "markClasses", "frac",
+                            "liga", "dlig", "clig", "hlig", "smcp",
+                            "c2sc", "onum", "lnum", "tnum", "pnum",
+                            "salt", "ss01", "cv01", "zero", "ordn",
+                            "sups", "subs", "sinf", "numr", "dnom",
+                            "calt", "locl", "ccmp", "mark", "mkmk",
+                            "vert", "vrt2", "fwid", "hwid", "palt",
+                            "fontFeatureSettings",
+                            "fontVariationSettings",
+                            "fontOpticalSizing", "fontKerning",
+                            "fontVariant", "fontVariantLigatures",
+                            "fontVariantNumeric", "fontVariantCaps",
+                            "fontVariantPosition",
+                            "fontVariantEastAsian", "fontStretch",
+                            "fontWeight", "fontStyle", "fontDisplay",
+                            "fontSynthesis", "fontLanguageOverride",
+                            "fontPalette", "letterSpacing",
+                            "wordSpacing", "textTransform", "wght",
+                            "wdth", "opsz", "slnt", "ital", "GRAD",
+                            "grad", "greek", "cyrillic", "arabic",
+                            "hebrew", "devanagari", "thai", "hangul",
+                            "kana", "han", "latin", "armenian",
+                            "georgian", "ethiopic", "cherokee",
+                            "bengali", "tamil", "telugu", "kannada",
+                            "malayalam", "gujarati", "gurmukhi")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -644,7 +690,13 @@ def _vertex_detail(p: dict) -> str | None:
                               "subset", "cmap",
                               "lookup", "metrics",
                               "feature-file",
-                              "kerning-pair"):
+                              "kerning-pair",
+                              # compiler153.
+                              "liga", "smcp", "onum",
+                              "wght", "wdth", "opsz",
+                              "greek", "cyrillic",
+                              "arabic", "layout", "css",
+                              "variation", "variable"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -717,7 +769,11 @@ def _vertex_detail(p: dict) -> str | None:
                 r"|ppem|dpcm|chars?|glyphs?|contours?"
                 r"|cqmin|cqmax|svb|svi|dvb|dvi|lvb|lvi"
                 r"|permil|ppm|pica|cicero|didot|twip"
-                r"|emu|upem|units-per-em)",
+                # compiler153: vb/vi, cqb, rcap/rch/
+                # rex/ric, and binary data sizes, as
+                # on the CLI selector-band.
+                r"|emu|upem|units-per-em|vb|vi|cqb"
+                r"|rcap|rch|rex|ric|kib|mib|gib|tib)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -808,9 +864,12 @@ def _vertex_detail(p: dict) -> str | None:
                         "funits, not a ratio")
             if re.fullmatch(
                     r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
-                    r"funits?|units?|fu)", text,
+                    r"funits?|units?|fu|vh|vw|vmin|vmax"
+                    r"|mm|cm|in|pc|ex|ch|q|cap|ic|lh"
+                    r"|rlh|svw|svh|vb|vi)", text,
                     re.IGNORECASE):
-                # A decimal with a unit (compiler152).
+                # A decimal with a unit (compiler152;
+                # 20.5vh and kin, compiler153).
                 return (f"{axis} must be an integer, got "
                         f"str {value!r}; coordinates are "
                         "whole funits, without a unit")
@@ -835,6 +894,22 @@ def _vertex_detail(p: dict) -> str | None:
                         f"str {value!r}; write "
                         f"{int(text.replace(' ', ''))} "
                         "without separators or quotes")
+            match = re.fullmatch(
+                r"[\(\[\{]\s*([+-]?\d+)\s*[\)\]\}]", text)
+            if match:
+                # A bracketed number (compiler153), as
+                # on the CLI selector-band.
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; write "
+                        f"{int(match.group(1))} without "
+                        "brackets or quotes")
+            match = re.fullmatch(
+                r"""['"]([+-]?\d+)['"]""", text)
+            if match:
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; write "
+                        f"{int(match.group(1))} without "
+                        "quotes")
             if text.lower() == "zero":
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write 0 without quotes")
@@ -913,7 +988,13 @@ def _vertex_detail(p: dict) -> str | None:
                     "hvline", "vhline", "implicit",
                     "explicit", "phantom",
                     "interpolated", "touch",
-                    "hinted", "unhinted"):
+                    "hinted", "unhinted",
+                    # compiler153: feature-tag/axis/
+                    # script/layout words.
+                    "liga", "smcp", "onum", "wght",
+                    "wdth", "opsz", "greek",
+                    "cyrillic", "arabic", "layout",
+                    "css", "variation", "variable"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -984,21 +1065,20 @@ def _fast_contour(contour):
     # its second field is onCurve, not y, so the
     # canonical scan filters the first vertex and its
     # result is short whatever follows (compiler152).
-    # A malformed first vertex (not a 3-field _Obj, or
-    # a non-pair entry) keeps the old path.
-    # The second-field access is guarded by try, not
-    # isinstance/len checks: a malformed second entry
-    # (not subscriptable by 0) keeps the old path, and
-    # a list entry naming onCurve skips exactly as a
-    # tuple entry does (both scans unpack it alike).
+    # The type/len/isinstance guards compiler152 put
+    # around that test are not needed (compiler153):
+    # whenever the two key accesses succeed and name a
+    # first field other than x or a second field of
+    # onCurve, the canonical filter drops the first
+    # vertex whatever its shape (a non-_Obj vertex, a
+    # wrong field count, and a list entry all drop
+    # alike), so its result is short and skipping it
+    # changes nothing; whenever an access fails, the
+    # old path runs.  Dropping the guards removes the
+    # small tax the test put on canonical contours.
     try:
-        skip_canonical = bool(contour) \
-            and type(contour[0]) is _Obj \
-            and len(contour[0]) == 3 \
-            and isinstance(contour[0][0], tuple) \
-            and len(contour[0][0]) == 2 \
-            and (contour[0][0][0] != "x"
-                 or contour[0][1][0] == "onCurve")
+        skip_canonical = contour[0][0][0] != "x" \
+            or contour[0][1][0] == "onCurve"
     except (TypeError, KeyError, IndexError):
         skip_canonical = False
     if not skip_canonical:
@@ -1556,6 +1636,33 @@ def load_outline_json(path) -> dict:
                      "stemDarkening", "embolden",
                      "hintingLevel"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
+                 else "; layout/CSS/variation/script "
+                 "fields are not part of outline JSON "
+                 "-- remove the field(s); only "
+                 "unitsPerEm and glyphs belong here"
+                 if top_extra and top_extra <= {
+                     # compiler153.
+                     "liga", "dlig", "clig", "hlig", "smcp", "c2sc",
+                     "onum", "lnum", "tnum", "pnum", "salt", "ss01",
+                     "cv01", "zero", "ordn", "sups", "subs", "sinf",
+                     "numr", "dnom", "calt", "locl", "ccmp", "mark",
+                     "mkmk", "vert", "vrt2", "fwid", "hwid", "palt",
+                     "fontFeatureSettings", "fontVariationSettings",
+                     "fontOpticalSizing", "fontKerning",
+                     "fontVariant", "fontVariantLigatures",
+                     "fontVariantNumeric", "fontVariantCaps",
+                     "fontVariantPosition", "fontVariantEastAsian",
+                     "fontStretch", "fontWeight", "fontStyle",
+                     "fontDisplay", "fontSynthesis",
+                     "fontLanguageOverride", "fontPalette",
+                     "letterSpacing", "wordSpacing", "textTransform",
+                     "wght", "wdth", "opsz", "slnt", "ital", "GRAD",
+                     "grad", "greek", "cyrillic", "arabic", "hebrew",
+                     "devanagari", "thai", "hangul", "kana", "han",
+                     "latin", "armenian", "georgian", "ethiopic",
+                     "cherokee", "bengali", "tamil", "telugu",
+                     "kannada", "malayalam", "gujarati", "gurmukhi"}
+                 and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
                  if top_extra
@@ -1878,6 +1985,37 @@ def load_outline_json(path) -> dict:
                             "grid", "snap", "rounding",
                             "tolerance", "threshold",
                             "level"}
+                        else "; layout/CSS/variation/"
+                        "script fields are not part of "
+                        "outline JSON -- remove the "
+                        "field; an item holds only "
+                        "contours"
+                        if extra and extra <= {
+                            # compiler153.
+                            "liga", "dlig", "clig", "hlig", "smcp",
+                            "c2sc", "onum", "lnum", "tnum", "pnum",
+                            "salt", "ss01", "cv01", "zero", "ordn",
+                            "sups", "subs", "sinf", "numr", "dnom",
+                            "calt", "locl", "ccmp", "mark", "mkmk",
+                            "vert", "vrt2", "fwid", "hwid", "palt",
+                            "fontFeatureSettings",
+                            "fontVariationSettings",
+                            "fontOpticalSizing", "fontKerning",
+                            "fontVariant", "fontVariantLigatures",
+                            "fontVariantNumeric", "fontVariantCaps",
+                            "fontVariantPosition",
+                            "fontVariantEastAsian", "fontStretch",
+                            "fontWeight", "fontStyle", "fontDisplay",
+                            "fontSynthesis", "fontLanguageOverride",
+                            "fontPalette", "letterSpacing",
+                            "wordSpacing", "textTransform", "wght",
+                            "wdth", "opsz", "slnt", "ital", "GRAD",
+                            "grad", "greek", "cyrillic", "arabic",
+                            "hebrew", "devanagari", "thai", "hangul",
+                            "kana", "han", "latin", "armenian",
+                            "georgian", "ethiopic", "cherokee",
+                            "bengali", "tamil", "telugu", "kannada",
+                            "malayalam", "gujarati", "gurmukhi"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -2230,7 +2368,13 @@ def load_outline_json(path) -> dict:
                             "rendering", "raster",
                             "subset", "cmap", "lookup",
                             "metrics", "feature-file",
-                            "kerning-pair"):
+                            "kerning-pair",
+                            # compiler153, as above.
+                            "liga", "smcp", "onum",
+                            "wght", "wdth", "opsz",
+                            "greek", "cyrillic",
+                            "arabic", "layout", "css",
+                            "variation", "variable"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

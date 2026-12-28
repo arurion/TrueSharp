@@ -2426,7 +2426,12 @@ def _selector_band(text: str):
                 # message.
                 r"|cqmin|cqmax|svb|svi|dvb|dvi|lvb|lvi"
                 r"|permil|ppm|pica|cicero|didot|twip|emu"
-                r"|upem|units-per-em)",
+                # compiler153: logical viewport vb/vi,
+                # container cqb, root-relative rcap/rch/
+                # rex/ric, and binary data sizes drew
+                # the bare message.
+                r"|upem|units-per-em|vb|vi|cqb|rcap|rch"
+                r"|rex|ric|kib|mib|gib|tib)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2477,11 +2482,14 @@ def _selector_band(text: str):
                     "percentage -- give an integer or 'none'")
         elif re.fullmatch(
                 r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
-                r"funits?|units?|fu)", stripped,
+                r"funits?|units?|fu|vh|vw|vmin|vmax|mm"
+                r"|cm|in|pc|ex|ch|q|cap|ic|lh|rlh|svw"
+                r"|svh|vb|vi)", stripped,
                 re.IGNORECASE):
-            # A decimal with a unit (20.5px, compiler152)
-            # drew the bare message; neither the fraction
-            # nor the unit is a funit count.
+            # A decimal with a unit (20.5px, compiler152;
+            # 20.5vh and kin, compiler153) drew the bare
+            # message; neither the fraction nor the
+            # unit is a funit count.
             hint = ("; it must be a whole number of "
                     "funits, without a unit")
         elif re.fullmatch(r"[+-]?\d+\.", stripped):
@@ -2517,6 +2525,20 @@ def _selector_band(text: str):
             # (100 and 1 are both plausible readings).
             hint = ("; it must be a whole number of "
                     "funits, without separators")
+        elif re.fullmatch(
+                r"[\(\[\{]\s*([+-]?\d+)\s*[\)\]\}]",
+                stripped):
+            # A bracketed number ((20), compiler153)
+            # drew the bare message.
+            number = re.search(r"[+-]?\d+", stripped).group(0)
+            hint = f"; write {number} without brackets"
+        elif re.fullmatch(r"""['"]([+-]?\d+)['"]""",
+                          stripped):
+            # A quoted number ('20' with the quotes
+            # typed, compiler153) drew the bare
+            # message.
+            number = re.search(r"[+-]?\d+", stripped).group(0)
+            hint = f"; write {number} without quotes"
         elif stripped.lower() == "none":
             # Only the surrounding spaces keep this from
             # being the clearing spelling (compiler145).
@@ -4777,6 +4799,189 @@ def _unknown_flag_hints():
                   "option; feature files are not an "
                   "input -- the source file is the "
                   "positional argument",
+        # compiler153: OpenType feature tags, CSS font
+        # properties, variation axes, and script names
+        # drew the bare unrecognized text (--clig was
+        # mis-suggested as --config, --cherokee as
+        # --check).
+        "--liga": "there is no liga option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--dlig": "there is no dlig option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--clig": "there is no clig option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--hlig": "there is no hlig option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--smcp": "there is no smcp option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--c2sc": "there is no c2sc option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--onum": "there is no onum option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--lnum": "there is no lnum option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--tnum": "there is no tnum option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--pnum": "there is no pnum option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--salt": "there is no salt option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--ss01": "there is no ss01 option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--cv01": "there is no cv01 option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--zero": "there is no zero option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--ordn": "there is no ordn option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--sups": "there is no sups option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--subs": "there is no subs option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--sinf": "there is no sinf option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--numr": "there is no numr option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--dnom": "there is no dnom option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--calt": "there is no calt option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--locl": "there is no locl option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--ccmp": "there is no ccmp option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--mark": "there is no mark option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--mkmk": "there is no mkmk option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--vert": "there is no vert option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--vrt2": "there is no vrt2 option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--fwid": "there is no fwid option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--hwid": "there is no hwid option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--palt": "there is no palt option; OpenType feature tags are "
+                  "not enabled on the command line",
+        "--font-feature-settings": "there is no font-feature-settings "
+                  "option; CSS font properties are not set on the "
+                  "command line -- this compiler does not lay out text",
+        "--font-variation-settings": "there is no "
+                  "font-variation-settings option; CSS font properties "
+                  "are not set on the command line -- this compiler "
+                  "does not lay out text",
+        "--font-optical-sizing": "there is no font-optical-sizing "
+                  "option; CSS font properties are not set on the "
+                  "command line -- this compiler does not lay out text",
+        "--font-kerning": "there is no font-kerning option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--font-variant": "there is no font-variant option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--font-variant-ligatures": "there is no font-variant-ligatures "
+                  "option; CSS font properties are not set on the "
+                  "command line -- this compiler does not lay out text",
+        "--font-variant-numeric": "there is no font-variant-numeric "
+                  "option; CSS font properties are not set on the "
+                  "command line -- this compiler does not lay out text",
+        "--font-variant-caps": "there is no font-variant-caps option; "
+                  "CSS font properties are not set on the command line "
+                  "-- this compiler does not lay out text",
+        "--font-variant-position": "there is no font-variant-position "
+                  "option; CSS font properties are not set on the "
+                  "command line -- this compiler does not lay out text",
+        "--font-variant-east-asian": "there is no "
+                  "font-variant-east-asian option; CSS font properties "
+                  "are not set on the command line -- this compiler "
+                  "does not lay out text",
+        "--font-stretch": "there is no font-stretch option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--font-weight": "there is no font-weight option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--font-style": "there is no font-style option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--font-display": "there is no font-display option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--font-synthesis": "there is no font-synthesis option; CSS "
+                  "font properties are not set on the command line -- "
+                  "this compiler does not lay out text",
+        "--font-language-override": "there is no font-language-override "
+                  "option; CSS font properties are not set on the "
+                  "command line -- this compiler does not lay out text",
+        "--font-palette": "there is no font-palette option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--letter-spacing": "there is no letter-spacing option; CSS "
+                  "font properties are not set on the command line -- "
+                  "this compiler does not lay out text",
+        "--word-spacing": "there is no word-spacing option; CSS font "
+                  "properties are not set on the command line -- this "
+                  "compiler does not lay out text",
+        "--text-transform": "there is no text-transform option; CSS "
+                  "font properties are not set on the command line -- "
+                  "this compiler does not lay out text",
+        "--wght": "there is no wght option; variation axes are not "
+                  "selected on the command line",
+        "--wdth": "there is no wdth option; variation axes are not "
+                  "selected on the command line",
+        "--opsz": "there is no opsz option; variation axes are not "
+                  "selected on the command line",
+        "--slnt": "there is no slnt option; variation axes are not "
+                  "selected on the command line",
+        "--ital": "there is no ital option; variation axes are not "
+                  "selected on the command line",
+        "--GRAD": "there is no GRAD option; variation axes are not "
+                  "selected on the command line",
+        "--greek": "there is no greek option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--cyrillic": "there is no cyrillic option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--arabic": "there is no arabic option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--hebrew": "there is no hebrew option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--devanagari": "there is no devanagari option; there is no "
+                  "script selection -- glyphs are declared in the "
+                  "source",
+        "--thai": "there is no thai option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--hangul": "there is no hangul option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--kana": "there is no kana option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--han": "there is no han option; there is no script selection "
+                  "-- glyphs are declared in the source",
+        "--latin": "there is no latin option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--armenian": "there is no armenian option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--georgian": "there is no georgian option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--ethiopic": "there is no ethiopic option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--cherokee": "there is no cherokee option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--bengali": "there is no bengali option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--tamil": "there is no tamil option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--telugu": "there is no telugu option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--kannada": "there is no kannada option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--malayalam": "there is no malayalam option; there is no "
+                  "script selection -- glyphs are declared in the "
+                  "source",
+        "--gujarati": "there is no gujarati option; there is no script "
+                  "selection -- glyphs are declared in the source",
+        "--gurmukhi": "there is no gurmukhi option; there is no script "
+                  "selection -- glyphs are declared in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -4995,6 +5200,16 @@ def _enum_value_hints():
         ("--profile", "scratch"): "standalone",
         ("--profile", "blank"): "standalone",
         ("--profile", "empty"): "standalone",
+        # compiler153: authoring/designing/drawing a
+        # font is Standalone (author was mis-suggested
+        # as 'auto'); updating/upgrading an existing
+        # one is Modify.  All drew the bare listing
+        # except author.
+        ("--profile", "author"): "standalone",
+        ("--profile", "design"): "standalone",
+        ("--profile", "draw"): "standalone",
+        ("--profile", "update"): "modify",
+        ("--profile", "upgrade"): "modify",
     }
     return _ENUM_VALUE_HINTS
 
@@ -5464,6 +5679,83 @@ class _Parser(argparse.ArgumentParser):
                                 "instructions and appends "
                                 "the new ones, --mode "
                                 "replace replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("fix", "repair"):
+                    # Fixing/repairing does not say
+                    # whether a new font is synthesized
+                    # or an existing one hinted
+                    # (compiler153, bare listing before;
+                    # as convert/rebuild).
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("ttf", "otf", "woff", "woff2",
+                         "font", "binary"):
+                    # A font/container format given as
+                    # the diagnostic format
+                    # (compiler153, bare listing
+                    # before); the output bytes are
+                    # always TrueType.
+                    message += (f" ({norm} is not a "
+                                "diagnostic format; "
+                                "--format text|json picks "
+                                "the diagnostic format "
+                                "and the output is always "
+                                "TrueType bytes)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("detailed", "summary", "full",
+                         "short", "long", "errors",
+                         "warnings"):
+                    # A verbosity/report-scope word,
+                    # not a format (compiler153, bare
+                    # listing before).
+                    message += (f" ({norm} is not a "
+                                "format; --format "
+                                "text|json picks the "
+                                "diagnostic format, "
+                                "--verbose/--quiet adjust "
+                                "how much is shown)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("insert", "add", "update",
+                         "patch", "edit"):
+                    # An insert/add/update word does
+                    # not say whether existing
+                    # instructions are kept or
+                    # replaced (compiler153, bare
+                    # listing before; as discard/wipe,
+                    # preserve/retain stay unnamed).
+                    message += (f" ({norm} does not pick "
+                                "a mode: --mode "
+                                "keep-append keeps existing "
+                                "instructions and appends "
+                                "the new ones, --mode "
+                                "replace replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("accept", "separate", "share"):
+                    # Accept/separate/share do not say
+                    # whether coexistence is rejected
+                    # or allowed by relocating
+                    # (compiler153, bare listing
+                    # before; ignore/tolerate stay
+                    # unnamed, compiler150/152).
+                    message += (f" ({norm} does not pick "
+                                "a stab host-time mode: "
+                                "--stab-host-time forbid "
+                                "rejects the coexistence, "
+                                "relocate allows it by "
+                                "moving the host time "
+                                "aside)")
                 elif suggestion is not None \
                         and suggestion != value:
                     message += f" (did you mean '{suggestion}'?)"

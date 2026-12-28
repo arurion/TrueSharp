@@ -76,6 +76,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-hangul.json`](../examples/outline-hangul.json) | 輪郭 JSON | `hangul-syllables.tsharp` の実演輪郭（ハングル7種／`space`） |
 | [`../examples/georgian-letters.tsharp`](../examples/georgian-letters.tsharp) | Standalone ソース | ジョージア文字の字面バインド（大文字・書体間変換は行われず、`fi` も入らない） |
 | [`../examples/outline-georgian.json`](../examples/outline-georgian.json) | 輪郭 JSON | `georgian-letters.tsharp` の実演輪郭（ジョージア7種／`space`） |
+| [`../examples/armenian-letters.tsharp`](../examples/armenian-letters.tsharp) | Standalone ソース | アルメニア文字の字面バインド（合字置換は行われず、`ayb`／`ev`／`dram` は入らない） |
+| [`../examples/outline-armenian.json`](../examples/outline-armenian.json) | 輪郭 JSON | `armenian-letters.tsharp` の実演輪郭（アルメニア7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -2265,6 +2267,157 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 スモールキャップ置換・結合記号の配置・
 フォールバックと、ラスタライザでの描画（縦書き
 含む）は未検証です。
+
+## armenian-letters.tsharp と outline-armenian.json
+
+```sh
+python3 truesharp.py examples/armenian-letters.tsharp \
+  --outline-json examples/outline-armenian.json \
+  -o armenian-letters.ttf
+```
+
+アルメニア文字（小文字）`ա`／`բ`／`գ`／`դ`／`ե`／
+`զ`／`է`（字面名）の例です。輪郭は実演用多角形で、
+アルメニア文字の字形ではありません。`ա` はカウンター
+付きの胴が2本の脚で立ち上端1700、`բ` は細い
+カウンターとベースラインまで届く右縦棒（左部は
+y = 300 止まり）で上端1550、`գ` は下端400で
+吊り下がり、`դ` は上バー・右縦棒・下バー、`ե` は
+基部バーの上の歯（y = 0〜700）と分離した上バー
+（y = 1330〜1550）、`զ` は3本の縦棒で中央だけ
+y = −450 まで下り両側は y = 0 で終わり、`է` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`է` は幅700に対し lsb／rsb 200／300 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **大文字変換・合字置換は行われません。** 7文字は
+  それぞれ U+0561〜U+0567 へバインドされるだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため
+  （実測）、`ա` から大文字 `Ա`（U+0531）への変換、
+  `ե`＋`ւ`（U+0565 U+0582）から合字 `և`（U+0587）
+  への置換・スモールキャップ置換・結合記号の配置は
+  このフォントでは行われません。大文字・小文字変換と
+  シェーピングはテキストエンジン側の仕事で、未検証
+  です。他の形は別々に入ります。`ա`／`Ա`／`և`／
+  ドラム記号 `֏`（U+058F）を並べて宣言すると
+  U+0561／U+0531／U+0587／U+058F へそれぞれ入ります
+  （実測）。文字列をそのままグリフ名に書いても
+  入らず、`աաբ`、`աբգ`、`եւ`（U+0565 U+0582）、
+  `Աա`（U+0531 U+0561）、結合ダイアレシス付きの
+  `ա̈`（U+0561 U+0308）は post 名
+  `_0561_0561_0562`／`_0561_0562_0563`／`_0565_0582`／
+  `_0531_0561`／`_0561_0308` の死にグリフです
+  （実測）。部品は別々に入ります。`եւ` を `ե` と
+  `ւ`、ダイアレシス付き文字列を `ա` の隣に宣言
+  すると文字列名は死んだまま共存し、部品がそれぞれの
+  コードポイントへ入ります（実測）。
+- **入る転写名がありません。** 文字名 `ayb`／`ben`／
+  `gim`／`da`／`ech`／`za`／`eh`／`et`／`to`／
+  `zhe`／`ini`／`liwn`／`xeh`／`ca`／`ken`／`ho`／
+  `ja`／`ghad`／`cheh`／`men`／`yi`／`now`／`sha`／
+  `vo`／`cha`／`peh`／`jheh`／`ra`／`seh`／`vew`／
+  `tiwn`／`reh`／`co`／`yiwn`／`piwr`／`keh`／`oh`／
+  `feh`、書体・大小名 `Ayb`／`Ben`／`AYB`／
+  `ayb-armenian`／`armenian-ayb`／`armenianayb`／
+  `armenian`／`aybarmenian`／`capitalayb`／
+  `ayb.capital`／`a-armenian`／`armenian-a`／
+  `letterayb`／`aybletter`／`smallayb`／`ayb.small`、
+  合字・ドラム名 `echyiwn`／`ech-yiwn`／`ech_yiwn`／
+  `ev`／`dram`／`Dram`／`dramsign`／`dram-sign`／
+  `amd`／`AMD`／`armeniandram`／`mennow`／`menech`／
+  `menini`／`vewnow`／`menxeh`、`uni0561`／`u0561`／
+  `uni0531`／`uni0587`／`uni058F`／`uniFB13` は全て
+  cmap に入らない死にグリフです（実測）。`dram` も
+  `ev` も入らないので、ドラム記号は字面 `֏`
+  （U+058F）、ech-yiwn 合字は字面 `և`（U+0587）で
+  しか届きません。入るのは字面だけで、post 名は
+  `uni0561`／`uni0562`／`uni0563`／`uni0564`／
+  `uni0565`／`uni0566`／`uni0567` になります
+  （読み戻し実測）。つまり `uni0561` は字面 `ա` の
+  行き先であって宣言して届く名前ではなく、
+  `glyph("uni0561")` と字面 `ա` の両宣言は post 名の
+  衝突で `TH050` です（実測）。死に名前 `ayb` は字面
+  `ա` の隣に警告なしで共存します（実測）。接尾辞付き
+  字面 `ա.alt`／`ա.capital`／`ա.sc`／`ա.smcp` も
+  入らず post 名は `_0561.alt`／`_0561.capital`／
+  `_0561.sc`／`_0561.smcp` です（実測）。同じ字面の
+  二重宣言は `TH050` です（実測）。
+- ブロックの残りも字面で入ります。大文字
+  U+0531〜U+0556 の38件、修飾文字・約物
+  U+0559〜U+055F の7件、転倒 ayb・小文字・
+  ech-yiwn 合字・yi with stroke U+0560〜U+0588 の
+  41件、句点 U+0589・ハイフン U+058A・永遠記号
+  U+058D／U+058E・ドラム記号 U+058F の5件、
+  提示形合字 U+FB13〜U+FB17 の5件も全て
+  `uniXXXX` の post 名で入ります（実測。未割り当ての
+  コードポイントは含めていません）。送り幅は
+  コードポイントから自動では付きません。`ՙ`
+  （U+0559）／`ա`／`Ա`／`և`／`֏`／`ե` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100です（実測）ので、修飾文字の
+  送り幅0等は `metrics` に明示してください。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `ա`
+  単独でどちらも0（`Ա`・`և`・`֏`・`ՙ` 単独でも
+  0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。範囲
+  ビットは `space` 由来で、アルメニア文字の
+  コードページビットは立ちません。
+- **`metrics` 省略は非対称な `է` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`է` は rsb 300 が lsb 200 の
+  鏡像でないため1200から1100へ落ちます（実測）。
+  `է` の送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `ա`／`բ`／`դ`／`ե`／`զ`／`է` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 300 止まりの `բ` でも右縦棒が y = 0 に届く
+  ため可、中央が −450 まで下りる `զ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端400で
+  吊り下がる `գ` では `TH004` です（実測）。
+  `CapHeight` は上端1700が `head.yMax` になる `ա`
+  だけ受け付け（`Contour[0].Extremes.Top` の代替
+  可）、上端が1550の他は `TH004`、それでも `OS/2`
+  の `sCapHeight` は0のままです（実測）。`XHeight`
+  は7種全て `TH004`、`Descender` も y = −450
+  （`head.yMin`）の `զ` を含む7種全てで `TH004`
+  です（実測）。`HorizontalBar.Middle` は `բ`／
+  `զ`／`է` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ա`／`գ` は `TH068`、`դ`／`ե` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離
+  している `ե` でも `TH004` です。
+  `VerticalPair.Leftmost` は7種全てで受け付けられ、
+  7種全てで `Contour[0].Extremes.Left` の代替に
+  なります（実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni0561', 'uni0562', 'uni0563', 'uni0564', 'uni0565', 'uni0566', 'uni0567', 'space']`、
+cmap は Format 4／12 とも U+0020 と U+0561〜U+0567
+の8件、外接矩形は `ա` (200, 0, 1000, 1700)、
+`բ` (200, 0, 1000, 1550)、`գ` (200, 400, 1000,
+1550)、`դ` (200, 0, 1000, 1550)、`ե` (200, 0,
+1000, 1550)、`զ` (200, −450, 1000, 1550)、
+`է` (200, 0, 900, 1550)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −450, 1000, 1700)（xMin は
+`.notdef`、yMin は `զ`、xMax は幅1000の文字、yMax
+は `ա` 由来）、`hhea` の ascent／descent
+1700／−450、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1700／−450、
+`usWinAscent`／`usWinDescent` 1700／450で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1488バイト）です。
+実シェーパでの大文字・小文字変換・合字置換
+（`ե`＋`ւ`→`և`）・スモールキャップ置換・結合
+記号の配置・フォールバックと、ラスタライザでの
+描画（縦書き含む）は未検証です。
 
 ## truesharp.toml.example
 
