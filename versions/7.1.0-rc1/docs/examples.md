@@ -74,6 +74,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-thai.json`](../examples/outline-thai.json) | 輪郭 JSON | `thai-letters.tsharp` の実演輪郭（タイ7種／`space`） |
 | [`../examples/hangul-syllables.tsharp`](../examples/hangul-syllables.tsharp) | Standalone ソース | ハングル音節の字面バインド（字母合成・分解は行われず、全角送り幅も強制されない） |
 | [`../examples/outline-hangul.json`](../examples/outline-hangul.json) | 輪郭 JSON | `hangul-syllables.tsharp` の実演輪郭（ハングル7種／`space`） |
+| [`../examples/georgian-letters.tsharp`](../examples/georgian-letters.tsharp) | Standalone ソース | ジョージア文字の字面バインド（大文字・書体間変換は行われず、`fi` も入らない） |
+| [`../examples/outline-georgian.json`](../examples/outline-georgian.json) | 輪郭 JSON | `georgian-letters.tsharp` の実演輪郭（ジョージア7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -2106,6 +2108,161 @@ GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
 全体チェックサムは `0xB1B0AFBA`（1608バイト）です。
 実シェーパでの字母合成・分解・NFC／NFD 正規化・
 互換字母の扱い・フィラー挿入・声調記号の配置・
+フォールバックと、ラスタライザでの描画（縦書き
+含む）は未検証です。
+
+## georgian-letters.tsharp と outline-georgian.json
+
+```sh
+python3 truesharp.py examples/georgian-letters.tsharp \
+  --outline-json examples/outline-georgian.json \
+  -o georgian-letters.ttf
+```
+
+ジョージア文字（ムヘドルリ）`ა`／`ბ`／`გ`／`დ`／`ე`／
+`ვ`／`ზ`（字面名）の例です。輪郭は実演用多角形で、
+ジョージア文字の字形ではありません。`ა` はカウンター
+付きの胴が2本の脚で立ち上端1750、`ბ` は細い
+カウンターとベースラインまで届く右縦棒（左部は
+y = 300 止まり）で上端1600、`გ` は下端350で
+吊り下がり、`დ` は上バー・右縦棒・下バー、`ე` は
+基部バーの上の歯（y = 0〜720）と分離した上バー
+（y = 1380〜1600）、`ვ` は3本の縦棒で中央だけ
+y = −500 まで下り両側は y = 0 で終わり、`ზ` は
+上バーとベースラインへの斜め画です。送り幅は7種とも
+1200（`ზ` は幅750に対し lsb／rsb 200／250 と意図的に
+非対称、他は幅800に対し200／200）、`space` 512 です。
+
+- **大文字・書体間の変換は行われません。** 7文字は
+  それぞれ U+10D0〜U+10D6 へバインドされるだけで、
+  出力に GSUB／GPOS／GDEF テーブルはないため
+  （実測）、ムヘドルリ `ა` からムタヴルリ大文字
+  `Ა`（U+1C90）、アソムタヴルリ `Ⴀ`（U+10A0）、
+  ヌスフリ `ⴀ`（U+2D00）への変換・スモールキャップ
+  置換・結合記号の配置はこのフォントでは行われ
+  ません。大文字・小文字変換とシェーピングは
+  テキストエンジン側の仕事で、未検証です。他の
+  書体は別々に入ります。`ა`／`Ა`／`Ⴀ`／`ⴀ` を
+  並べて宣言すると U+10D0／U+1C90／U+10A0／U+2D00
+  へそれぞれ入ります（実測）。文字列をそのまま
+  グリフ名に書いても入らず、`ააბ`、`აბგ`、
+  結合ダイアレシス付きの `ა̈`（U+10D0 U+0308）、
+  `Აა`（U+1C90 U+10D0）、`Ⴀⴀ`（U+10A0 U+2D00）は
+  post 名 `_10D0_10D0_10D1`／`_10D0_10D1_10D2`／
+  `_10D0_0308`／`_1C90_10D0`／`_10A0_2D00` の死に
+  グリフです（実測）。部品は別々に入ります。
+  `ააბ` を `ა` と `ბ`、`Აა` を `Ა` と `ა`、`Ⴀⴀ` を
+  `Ⴀ` と `ⴀ`、ダイアレシス付き文字列を `ა` の隣に
+  宣言すると文字列名は死んだまま共存し、部品が
+  それぞれのコードポイントへ入ります（実測）。
+- **入る転写名がありません。** 文字名 `an`／`ban`／
+  `gan`／`don`／`en`／`vin`／`zen`／`tan`／`in`／
+  `kan`／`las`／`man`／`nar`／`on`／`par`／`zhar`／
+  `rae`／`san`／`tar`／`un`／`phar`／`khar`／
+  `ghan`／`qar`／`shin`／`chin`／`can`／`jil`／
+  `cil`／`char`／`xan`／`jhan`／`hae`／`he`／`hie`／
+  `we`／`har`／`hoe`／`fi`／`yn`／`elifi`／`ain`／
+  `aen`（`fi` も入らず、fi 合字へも届きません）、
+  書体名 `georgianan`／`an-georgian`／
+  `georgian-an`／`angeorgian`／`georgian`／
+  `mkhedruli`／`mtavruli`／`asomtavruli`／
+  `nuskhuri`／`anmkhedruli`／`mkhedrulian`／
+  `capitalan`／`an.capital`／`An`／`AN`／`Ban`／
+  `a-georgian`／`georgian-a`／`letteran`／
+  `anletter`、ラリ記号名 `lari`／`Lari`／
+  `larisign`／`lari-sign`／`gel`／`GEL`／
+  `georgianlari`、`uni10D0`／`u10D0`／`uni1C90`／
+  `uni10A0`／`uni2D00`／`uni20BE` は全て cmap に
+  入らない死にグリフです（実測）。`lari` も入らない
+  ので、ラリ記号は字面 `₾`（U+20BE）でしか届き
+  ません。入るのは字面だけで、post 名は `uni10D0`／
+  `uni10D1`／`uni10D2`／`uni10D3`／`uni10D4`／
+  `uni10D5`／`uni10D6` になります（読み戻し実測）。
+  つまり `uni10D0` は字面 `ა` の行き先であって
+  宣言して届く名前ではなく、`glyph("uni10D0")` と
+  字面 `ა` の両宣言は post 名の衝突で `TH050` です
+  （実測）。死に名前 `an` は字面 `ა` の隣に警告なし
+  で共存します（実測）。接尾辞付き字面 `ა.alt`／
+  `ა.capital`／`ა.sc`／`ა.smcp` も入らず post 名は
+  `_10D0.alt`／`_10D0.capital`／`_10D0.sc`／
+  `_10D0.smcp` です（実測）。同じ字面の二重宣言は
+  `TH050` です（実測）。
+- ブロックの残りも字面で入ります。アソムタヴルリ
+  大文字 U+10A0〜U+10C5 と U+10C7・U+10CD の40件、
+  ムヘドルリ U+10D0〜U+10FA と段落区切り U+10FB・
+  修飾文字 U+10FC・U+10FD〜U+10FF の48件、
+  ムタヴルリ大文字 U+1C90〜U+1CBA と
+  U+1CBD〜U+1CBF の46件、ヌスフリ小文字
+  U+2D00〜U+2D25 と U+2D27・U+2D2D の40件、ラリ
+  記号 U+20BE も全て `uniXXXX` の post 名で入り
+  ます（実測。未割り当てのコードポイントは含めて
+  いません）。送り幅はコードポイントから自動では
+  付きません。`ჼ`（U+10FC）／`჻`（U+10FB）／`ა`／
+  `Ა`／`Ⴀ`／`ⴀ` を `metrics` なしで幅800・lsb 150
+  の輪郭で宣言すると全て送り幅1100です（実測）
+  ので、修飾文字の送り幅0等は `metrics` に明示
+  してください。
+- `OS/2` の `ulUnicodeRange` は 0x00000001／0／0／0、
+  `ulCodePageRange` は 0／0 です。分離実測では `ა`
+  単独でどちらも0（`Ა`・`Ⴀ`・`ⴀ`・`₾`・`ჼ`・`჻`
+  単独でも0／0）、`space` 単独で範囲ビット 0x1 と
+  コードページ0、ラテン `A` 単独で 0x1 と
+  コードページ 0x20000001 です（実測）。範囲
+  ビットは `space` 由来で、ジョージア文字の
+  コードページビットは立ちません。
+- **`metrics` 省略は非対称な `ზ` だけずれます。**
+  全て省略しても警告なしで生成され、他の送り幅は
+  再現されますが、`ზ` は rsb 250 が lsb 200 の
+  鏡像でないため1200から1150へ落ちます（実測）。
+  `ზ` の送り幅4096は `TH202`、700は
+  `TH201`＋`TH202` でどちらも生成されます（実測）。
+- アンカーは文字体系でなく形に合わせます。
+  `Baseline` は `ა`／`ბ`／`დ`／`ე`／`ვ`／`ზ` で
+  受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代替可。左部が
+  y = 300 止まりの `ბ` でも右縦棒が y = 0 に届く
+  ため可、中央が −500 まで下りる `ვ` でも両側の
+  縦棒が y = 0 で終わるため可）、下端350で
+  吊り下がる `გ` では `TH004` です（実測）。
+  `CapHeight` は上端1750が `head.yMax` になる `ა`
+  だけ受け付け（`Contour[0].Extremes.Top` の代替
+  可）、上端が1600の他は `TH004`、それでも `OS/2`
+  の `sCapHeight` は0のままです（実測）。`XHeight`
+  は7種全て `TH004`、`Descender` も y = −500
+  （`head.yMin`）の `ვ` を含む7種全てで `TH004`
+  です（実測）。`HorizontalBar.Middle` は `ბ`／
+  `ვ`／`ზ` で受け付けられ
+  （`Contour[0].Extremes.Bottom` の代替可）、
+  `ა`／`გ` は `TH068`、`დ`／`ე` は `TH004` です
+  （実測）。歯が基部バーの上にあり上バーが分離
+  している `ე` でも `TH004` です。
+  `VerticalPair.Leftmost` は7種全てで受け付けられ、
+  7種全てで `Contour[0].Extremes.Left` の代替に
+  なります（実測）。例では扱いを揃えるため全輪郭を
+  `Extremes` の Left／Bottom／Top で拘束しています。
+
+読み戻して確認した値: グリフ順は
+`['.notdef', 'uni10D0', 'uni10D1', 'uni10D2', 'uni10D3', 'uni10D4', 'uni10D5', 'uni10D6', 'space']`、
+cmap は Format 4／12 とも U+0020 と U+10D0〜U+10D6
+の8件、外接矩形は `ა` (200, 0, 1000, 1750)、
+`ბ` (200, 0, 1000, 1600)、`გ` (200, 350, 1000,
+1600)、`დ` (200, 0, 1000, 1600)、`ე` (200, 0,
+1000, 1600)、`ვ` (200, −500, 1000, 1600)、
+`ზ` (200, 0, 950, 1600)、命令長はグリフ順に
+26／26／14／14／26／14／14バイト、`hmtx` は7文字
+とも (1200, 200)、`space` (512, 0) です。`head`
+矩形は (100, −500, 1000, 1750)（xMin は
+`.notdef`、yMin は `ვ`、xMax は幅1000の文字、yMax
+は `ა` 由来）、`hhea` の ascent／descent
+1750／−500、`advanceWidthMax` 1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender` 1750／−500、
+`usWinAscent`／`usWinDescent` 1750／500で、
+`sxHeight` と `sCapHeight` はどちらも0です。出力に
+GSUB／GPOS／GDEF／COLR／CPAL テーブルはありません。
+全体チェックサムは `0xB1B0AFBA`（1488バイト）です。
+実シェーパでの大文字・小文字変換（ムヘドルリ／
+ムタヴルリ／アソムタヴルリ／ヌスフリ間）・
+スモールキャップ置換・結合記号の配置・
 フォールバックと、ラスタライザでの描画（縦書き
 含む）は未検証です。
 

@@ -730,6 +730,59 @@ def _str(path, where, value, choices=None) -> str:
                     "host-time mode -- 'forbid' rejects "
                     "the coexistence, 'relocate' allows "
                     "it by moving the host time aside")
+        # compiler152: synthesized/fresh/scratch/
+        # blank/empty profile, JSON5/JSONC and report/
+        # tabular/document format, convert/rebuild
+        # profile, and discard/wipe mode words drew the
+        # bare listing, as on the CLI.  keep/preserve/
+        # retain mode words and stab ignore stay unnamed
+        # (compiler150 plain pin).
+        elif where == "profile" and norm in (
+                "synthesized", "fresh", "scratch",
+                "blank", "empty"):
+            hint = ("; synthesizing a font is "
+                    "'standalone' (hinting an existing "
+                    "one is 'modify')")
+        elif where == "format" and norm in (
+                "json5", "jsonc"):
+            hint = ('; there is no JSON5/JSONC format '
+                    '-- format = "json" prints one '
+                    'strict-JSON object, format = '
+                    '"text" is the human-readable form')
+        elif where == "format" and norm in (
+                "sarif", "junit", "tap"):
+            hint = (f"; there is no {norm!r} report "
+                    'format -- format = "json" prints '
+                    'one JSON object, format = "text" '
+                    'is the human-readable form')
+        elif where == "format" and norm in (
+                "csv", "tsv", "html", "markdown",
+                "md", "xml", "toml", "ini"):
+            hint = (f"; there is no {norm!r} format "
+                    '-- format = "text" is the '
+                    'human-readable form, format = '
+                    '"json" prints one JSON object')
+        elif where == "profile" and norm in (
+                "convert", "transform", "rebuild",
+                "regenerate", "recompile", "make"):
+            hint = (f"; there is no {norm!r} profile "
+                    "-- 'standalone' synthesizes a new "
+                    "font, 'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given")
+        elif norm in ("discard", "wipe", "purge",
+                      "scrub") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick a mode "
+                    "-- 'keep-append' keeps existing "
+                    "instructions and appends the new "
+                    "ones, 'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("discard", "wipe", "purge",
+                         "scrub"):
+            hint = (f"; {norm!r} does not pick a mode "
+                    "-- gasp supports only 'keep' or "
+                    "'replace'")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -804,8 +857,12 @@ def _int_hint(value) -> str:
                 return "; it must not be negative"
             return f"; write {int(text)} without quotes"
         match = re.fullmatch(
-            r"(\d+)\s*(?:px|pt|funits?|units?|fu)", text)
+            r"(\d+)\s*(?:px|pt|funits?|units?|fu"
+            r"|font-units?|design-units?)", text,
+            re.IGNORECASE)
         if match:
+            # font-units/design-units are funits under
+            # another name (compiler152), as on the CLI.
             return (f"; write {int(match.group(1))} "
                     "without the unit or quotes")
         match = re.fullmatch(r"0[xX]([0-9A-Fa-f]+)", text)
@@ -828,7 +885,20 @@ def _int_hint(value) -> str:
             r"|vmin|vmax|svw|svh|q|cap|ic|lh|rlh"
             r"|deg|rad|grad|turn|s|ms|hz|dpi|dppx|fr"
             r"|khz|mhz|ghz|min|sec|msec|us|ns|kg|lb|oz"
-            r"|km|ft|yd|mi|ml|db|rpm|fps|h|g|m|l|x)",
+            r"|km|ft|yd|mi|ml|db|rpm|fps|h|g|m|l|x"
+            # compiler152: the container/viewport,
+            # spelled-out, data-size, and count-noun
+            # units the CLI selector-band names
+            # (compiler151), plus the logical-viewport,
+            # permil/ppm, typographic, and upem units,
+            # drew no hint here.
+            r"|cqi|cqw|cqh|dvh|dvw|lvh|lvw|svmin|svmax"
+            r"|lvmin|lvmax|dvmin|dvmax|pixels?|points?"
+            r"|seconds?|minutes?|hours?|bytes?|bits?"
+            r"|kb|mb|gb|tb|ppem|dpcm|chars?|glyphs?"
+            r"|contours?|cqmin|cqmax|svb|svi|dvb|dvi"
+            r"|lvb|lvi|permil|ppm|pica|cicero|didot"
+            r"|twip|emu|upem|units-per-em)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -880,6 +950,33 @@ def _int_hint(value) -> str:
             # "20.5": a fractional spelling is not rounded
             # to a suggested integer (compiler140).
             return "; it must be a whole number, without quotes"
+        if re.fullmatch(
+                r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
+                r"funits?|units?|fu)", text,
+                re.IGNORECASE):
+            # A decimal with a unit (compiler152), as
+            # on the CLI selector-band.
+            return ("; it must be a whole number, "
+                    "without a unit or quotes")
+        match = re.fullmatch(r"(\d+)\.", text)
+        if match:
+            return (f"; write {int(match.group(1))} "
+                    "without a decimal point or quotes")
+        if re.fullmatch(r"\d+\s*[‰‱°′″]", text):
+            return ("; give a plain integer count of "
+                    "funits, not a symbol unit")
+        if re.fullmatch(r"\d+\s*~\s*\d+", text):
+            return ("; give one plain integer, not a "
+                    "range")
+        if re.fullmatch(r"\d{1,3}(?: \d{3})+", text):
+            return (f"; write "
+                    f"{int(text.replace(' ', ''))} "
+                    "without separators or quotes")
+        if re.fullmatch(r"\d+,\d{1,2}", text):
+            # Misplaced comma: neither separator nor
+            # whole number; digits not suggested back.
+            return ("; it must be a whole number, "
+                    "without separators or quotes")
     if isinstance(value, float):
         if value.is_integer() and abs(value) < 1e15:
             if value < 0:
@@ -2466,6 +2563,170 @@ def _absent_setting_hints():
         "layers": "there is no layers setting",
         "masters": "there is no masters setting",
         "memory": "there is no memory setting",
+        # compiler152: the rendering/subset/metadata/feature-file settings above at both
+        # levels drew the bare allowed list, although the CLI side now names them.
+        "gamma": "there is no gamma setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "contrast": "there is no contrast setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "lcd": "there is no lcd setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "subpixel_rendering": "there is no subpixel-rendering setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "grayscale_rendering": "there is no grayscale-rendering setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "cleartype_rendering": "there is no cleartype-rendering setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "font_smoothing": "there is no font-smoothing setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "text_rendering": "there is no text-rendering setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "stem_darkening": "there is no stem-darkening setting -- "
+                 "rendering is the rasterizer's job -- "
+                 "this compiler does not render",
+        "retain_gids": "there is no retain-gids setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "legacy_cmap": "there is no legacy-cmap setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "symbol_cmap": "there is no symbol-cmap setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "unicode_cmap": "there is no unicode-cmap setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "name_ids": "there is no name-ids setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "name_legacy": "there is no name-legacy setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "name_languages": "there is no name-languages setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "layout_scripts": "there is no layout-scripts setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "notdef_glyph": "there is no notdef-glyph setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "recommended_glyphs": "there is no recommended-glyphs setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "no_layout_closure": "there is no no-layout-closure setting -- "
+                 "there is no subsetting -- target glyphs "
+                 "are [[modify.glyphs]] entries",
+        "passthrough_tables": "there is no passthrough-tables setting -- "
+                 "tables are not selectable in the config",
+        "drop_tables": "there is no drop-tables setting -- "
+                 "tables are not selectable in the config",
+        "head_flags": "there is no head-flags setting -- "
+                 "font metadata is not set in the config",
+        "mac_style": "there is no mac-style setting -- "
+                 "font metadata is not set in the config",
+        "fs_selection": "there is no fs-selection setting -- "
+                 "font metadata is not set in the config",
+        "italic_angle": "there is no italic-angle setting -- "
+                 "font metadata is not set in the config",
+        "underline_position": "there is no underline-position setting -- "
+                 "font metadata is not set in the config",
+        "underline_thickness": "there is no underline-thickness setting -- "
+                 "font metadata is not set in the config",
+        "strikeout_position": "there is no strikeout-position setting -- "
+                 "font metadata is not set in the config",
+        "strikeout_size": "there is no strikeout-size setting -- "
+                 "font metadata is not set in the config",
+        "typo_metrics": "there is no typo-metrics setting -- "
+                 "metrics are set in the source "
+                 "(metrics()), not in the config",
+        "use_typo_metrics": "there is no use-typo-metrics setting -- "
+                 "metrics are set in the source "
+                 "(metrics()), not in the config",
+        "win_metrics": "there is no win-metrics setting -- "
+                 "metrics are set in the source "
+                 "(metrics()), not in the config",
+        "average_width": "there is no average-width setting -- "
+                 "metrics are set in the source "
+                 "(metrics()), not in the config",
+        "avg_width": "there is no avg-width setting -- "
+                 "metrics are set in the source "
+                 "(metrics()), not in the config",
+        "kerning_pairs": "there is no kerning-pairs setting -- "
+                 "kerning is not set in the config",
+        "kerning_table": "there is no kerning-table setting -- "
+                 "kerning is not set in the config",
+        "gpos_kerning": "there is no gpos-kerning setting -- "
+                 "kerning is not set in the config",
+        "feature_file": "there is no feature-file setting -- "
+                 "feature files are not an input -- the "
+                 "source file is the CLI positional "
+                 "argument",
+        "fea": "there is no fea setting -- "
+                 "feature files are not an input -- the "
+                 "source file is the CLI positional "
+                 "argument",
+        "fea_file": "there is no fea-file setting -- "
+                 "feature files are not an input -- the "
+                 "source file is the CLI positional "
+                 "argument",
+        "features_file": "there is no features-file setting -- "
+                 "feature files are not an input -- the "
+                 "source file is the CLI positional "
+                 "argument",
+        "lookups": "there is no lookups setting -- "
+                 "feature files are not an input -- the "
+                 "source file is the CLI positional "
+                 "argument",
+        "mark_classes": "there is no mark-classes setting -- "
+                 "feature files are not an input -- the "
+                 "source file is the CLI positional "
+                 "argument",
+        "embolden": "there is no embolden setting -- "
+                 "glyph shapes are not emboldened -- "
+                 "modify.mode picks how existing "
+                 "instructions are treated",
+        "hinting_level": "there is no hinting-level setting -- "
+                 "instructions come from the source",
+        "desubroutinize": "there is no desubroutinize setting -- "
+                 "the output is always TrueType bytes (no "
+                 "CFF subroutines)",
+        "notdef_outline": "there is no notdef-outline setting -- "
+                 "outlines come from "
+                 "'outline_json'/'outline_font'",
+        "cmap_format": "there is no cmap-format setting -- "
+                 "'format' is the diagnostic format, not "
+                 "a table format",
+        "post_format": "there is no post-format setting -- "
+                 "'format' is the diagnostic format, not "
+                 "a table format",
+        "recalc_bounds": "there is no recalc-bounds setting -- "
+                 "glyph bounds come from the outlines",
+        "recalc_timestamp": "there is no recalc-timestamp setting -- "
+                 "head timestamps are not set in the "
+                 "config",
+        "no_recalc_timestamp": "there is no no-recalc-timestamp setting -- "
+                 "head timestamps are not set in the "
+                 "config",
+        "kern_feature": "there is no kern-feature setting -- "
+                 "OpenType features are not enabled in "
+                 "the config",
+        "frac": "there is no frac setting -- "
+                 "OpenType feature tags are not enabled "
+                 "in the config ('format' is the "
+                 "diagnostic format)",
+        "glyph_classes": "there is no glyph-classes setting -- "
+                 "feature files are not an input -- "
+                 "target glyphs are [[modify.glyphs]] "
+                 "entries",
     }
     return _ABSENT_SETTING_HINTS
 

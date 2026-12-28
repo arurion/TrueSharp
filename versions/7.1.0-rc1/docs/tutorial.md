@@ -1493,6 +1493,104 @@ python3 truesharp.py examples/hangul-syllables.tsharp \
   フォールバックと、ラスタライザでの見え方（縦書き
   含む）は未検証です。
 
+### 2.26 ジョージア文字: 大文字変換は行われない `georgian-letters.tsharp`
+
+ジョージア文字は書体間の変換と名前選びが罠です。
+[`examples/georgian-letters.tsharp`](../examples/georgian-letters.tsharp)
+は字面の `ა`／`ბ`／`გ`／`დ`／`ე`／`ვ`／`ზ` を輪郭
+（[`examples/outline-georgian.json`](../examples/outline-georgian.json)）と
+送り幅（7種とも1200、`space` 512）で宣言します。
+`ა` は y = 1750 まで届き、`გ` の下端は350、`ვ` の
+中央の縦棒は y = −500 まで下ります。
+
+```sh
+python3 truesharp.py examples/georgian-letters.tsharp \
+  --outline-json examples/outline-georgian.json \
+  -o georgian-letters.ttf
+```
+
+- 大文字・書体間の変換は行われません。7文字は
+  U+10D0〜U+10D6 へ入るだけで、出力に
+  GSUB／GPOS／GDEF はないためムヘドルリ `ა` から
+  ムタヴルリ `Ა`（U+1C90）・アソムタヴルリ
+  `Ⴀ`（U+10A0）・ヌスフリ `ⴀ`（U+2D00）への変換や
+  スモールキャップ置換・結合記号の配置はこの
+  フォントでは行われません（実測）。他の書体は
+  別々に入り、`ა`／`Ა`／`Ⴀ`／`ⴀ` を並べると
+  U+10D0／U+1C90／U+10A0／U+2D00 へ入ります。
+  文字列をグリフ名に書いても入らず、`ააბ`／`აბგ`／
+  結合ダイアレシス付き `ა̈`／`Აა`／`Ⴀⴀ` は
+  `_10D0_10D0_10D1`／`_10D0_0308`／`_1C90_10D0`／
+  `_10A0_2D00` 等の死にグリフです（実測）。部品は
+  別々に入り、`ააბ` は `ა` と `ბ`、`Აა` は `Ა` と
+  `ა`、`Ⴀⴀ` は `Ⴀ` と `ⴀ` の隣で死んだまま
+  共存します（実測）。
+- 入る転写名はありません（実測）。`an`／`ban` 等の
+  文字名（`fi` も入らず fi 合字へも届きません）、
+  `georgianan`／`mkhedruli`／`mtavruli` 等の書体名、
+  `lari` 等のラリ記号名、`uni10D0`／`u10D0` は全て
+  cmap に入らない死にグリフです。`lari` も入らない
+  のでラリ記号は字面 `₾`（U+20BE）でしか届き
+  ません。字面の7文字は上記のコードポイントへ
+  入り（cmap は Format 4／12 とも8件、読み戻し
+  実測）、post 名は `uni10D0` 等になります。
+  `glyph("uni10D0")` と字面 `ა` の両宣言は post 名
+  衝突で `TH050`、死に名前 `an` は `ა` と共存します
+  （実測）。接尾辞付き字面 `ა.alt`／`ა.capital`／
+  `ა.sc`／`ა.smcp` も入らず `_10D0.alt` 等に
+  なります（実測）。
+- ブロックの残りも字面で入ります。アソムタヴルリ
+  40件（U+10A0〜U+10C5・U+10C7・U+10CD）、
+  ムヘドルリ48件（U+10D0〜U+10FA・段落区切り
+  U+10FB・修飾文字 U+10FC・U+10FD〜U+10FF）、
+  ムタヴルリ46件（U+1C90〜U+1CBA・
+  U+1CBD〜U+1CBF）、ヌスフリ40件
+  （U+2D00〜U+2D25・U+2D27・U+2D2D）、ラリ記号
+  U+20BE は `uniXXXX` の post 名で入ります（実測。
+  未割り当ては含めていません）。送り幅は自動では
+  付かず、`ჼ`／`჻`／`ა`／`Ა`／`Ⴀ`／`ⴀ` を
+  `metrics` なしで幅800・lsb 150 の輪郭で宣言
+  すると全て送り幅1100です（実測）。
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と
+  `ulCodePageRange` 0／0 について、分離実測では `ა`
+  単独でどちらも0、`space` 単独で範囲ビット 0x1、
+  ラテン `A` 単独で 0x1 とコードページ 0x20000001
+  です（実測）。範囲ビットは `space` 由来です。
+- `metrics` を全て省略しても生成されますが、
+  非対称な `ზ`（lsb／rsb 200／250）だけ送り幅が
+  1200から1150へ落ちます（実測）。`ზ` の送り幅
+  4096は `TH202`、700は `TH201`＋`TH202` で生成は
+  されます（実測）。
+- アンカーは形で選びます。`Baseline` は `ა`／`ბ`／
+  `დ`／`ე`／`ვ`／`ზ` で受け付けられ（6種とも
+  `Contour[0].Extremes.Bottom` の代わりに使えます。
+  左部が300止まりの `ბ` でも、中央が −500 まで
+  下りる `ვ` でも可）、下端350の `გ` では `TH004`
+  です（実測）。`CapHeight` は上端1750が
+  `head.yMax` の `ა` だけ可で、
+  `Contour[0].Extremes.Top` の代替可です。上端1600
+  の他は `TH004` で、`sCapHeight` は0のままです。
+  `XHeight`／`Descender` は7種全て `TH004` です
+  （`Descender` は −500 の `ვ` でも）。
+  `HorizontalBar.Middle` は `ბ`／`ვ`／`ზ` で可
+  （`Contour[0].Extremes.Bottom` の代替可）で、
+  `ა`／`გ` は `TH068`、`დ`／`ე` は `TH004`、
+  `VerticalPair.Leftmost` は7種全てで可で
+  `Contour[0].Extremes.Left` の代替にもなります
+  （実測）。例では全輪郭を `Extremes` の
+  Left／Bottom／Top で拘束して扱いを揃えています。
+- 読み戻し確認済み: グリフ順
+  `['.notdef', 'uni10D0', 'uni10D1', 'uni10D2', 'uni10D3', 'uni10D4', 'uni10D5', 'uni10D6', 'space']`、
+  `hmtx` は7文字とも (1200, 200)、`space` (512, 0)、
+  命令長はグリフ順に26／26／14／14／26／14／14
+  バイト、`head` 矩形 (100, −500, 1000, 1750)、
+  `hhea` ascent／descent 1750／−500、
+  `advanceWidthMax` 1200、出力に
+  GSUB／GPOS／GDEF／COLR／CPAL はありません。
+  実シェーパでの大文字・小文字変換・スモール
+  キャップ置換・結合記号の配置・フォールバックと、
+  ラスタライザでの見え方（縦書き含む）は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

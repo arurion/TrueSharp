@@ -357,11 +357,39 @@ def _vertex_detail(p: dict) -> str | None:
                       "level", "hintingEngine",
                       "interpreter", "antialias",
                       "rasterize", "proof", "preset",
-                      "template", "layers", "masters"}:
+                      "template", "layers", "masters",
+                      # compiler152: rendering/subset/
+                      # metadata/feature fields.
+                      "gamma", "contrast", "lcd",
+                      "subpixelRendering",
+                      "grayscaleRendering",
+                      "cleartypeRendering",
+                      "fontSmoothing", "textRendering",
+                      "stemDarkening", "embolden",
+                      "hintingLevel", "desubroutinize",
+                      "retainGids", "legacyCmap",
+                      "symbolCmap", "unicodeCmap",
+                      "cmapFormat", "postFormat",
+                      "nameIds", "layoutScripts",
+                      "notdefGlyph", "dropTables",
+                      "passthroughTables",
+                      "recalcBounds", "italicAngle",
+                      "underlinePosition",
+                      "underlineThickness",
+                      "strikeoutPosition",
+                      "typoMetrics", "winMetrics",
+                      "averageWidth", "kerningPairs",
+                      "kerningTable", "gposKerning",
+                      "kernFeature", "featureFile",
+                      "fea", "glyphClasses",
+                      "lookups", "markClasses",
+                      "frac"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
             # (compiler151), as at the item level.
+            # compiler152: the rendering/subset/
+            # metadata/feature-file fields likewise.
             field = next(
                 f for f in ("color", "opacity", "fill",
                             "stroke", "visible", "locked",
@@ -378,7 +406,36 @@ def _vertex_detail(p: dict) -> str | None:
                             "interpreter", "antialias",
                             "rasterize", "proof",
                             "preset", "template",
-                            "layers", "masters")
+                            "layers", "masters",
+                            "gamma",
+                            "contrast", "lcd",
+                            "subpixelRendering",
+                            "grayscaleRendering",
+                            "cleartypeRendering",
+                            "fontSmoothing",
+                            "textRendering",
+                            "stemDarkening", "embolden",
+                            "hintingLevel",
+                            "desubroutinize",
+                            "retainGids", "legacyCmap",
+                            "symbolCmap", "unicodeCmap",
+                            "cmapFormat", "postFormat",
+                            "nameIds", "layoutScripts",
+                            "notdefGlyph", "dropTables",
+                            "passthroughTables",
+                            "recalcBounds",
+                            "italicAngle",
+                            "underlinePosition",
+                            "underlineThickness",
+                            "strikeoutPosition",
+                            "typoMetrics", "winMetrics",
+                            "averageWidth",
+                            "kerningPairs",
+                            "kerningTable",
+                            "gposKerning", "kernFeature",
+                            "featureFile", "fea",
+                            "glyphClasses", "lookups",
+                            "markClasses", "frac")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -581,7 +638,13 @@ def _vertex_detail(p: dict) -> str | None:
                               "matrix", "scale",
                               "rotate", "flip",
                               "mirror", "reverse",
-                              "winding", "open"):
+                              "winding", "open",
+                              # compiler152.
+                              "rendering", "raster",
+                              "subset", "cmap",
+                              "lookup", "metrics",
+                              "feature-file",
+                              "kerning-pair"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -627,8 +690,9 @@ def _vertex_detail(p: dict) -> str | None:
             # hex prefix, or a decimal point in a string.
             text = value.strip()
             match = re.fullmatch(
-                r"([+-]?\d+)\s*(?:px|pt|funits?|units?|fu)",
-                text)
+                r"([+-]?\d+)\s*(?:px|pt|funits?|units?|fu"
+                r"|font-units?|design-units?)",
+                text, re.IGNORECASE)
             if match:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write {int(match.group(1))} "
@@ -639,7 +703,22 @@ def _vertex_detail(p: dict) -> str | None:
                 r"|rlh|deg|rad|grad|turn|s|ms|hz|dpi"
                 r"|dppx|fr|khz|mhz|ghz|min|sec|msec|us"
                 r"|ns|kg|lb|oz|km|ft|yd|mi|ml|db|rpm"
-                r"|fps|h|g|m|l|x)", text)
+                r"|fps|h|g|m|l|x"
+                # compiler152: the container/viewport,
+                # spelled-out, data-size, count-noun,
+                # logical-viewport, permil/ppm,
+                # typographic, and upem units the CLI
+                # selector-band names drew the bare
+                # type text here.
+                r"|cqi|cqw|cqh|dvh|dvw|lvh|lvw|svmin"
+                r"|svmax|lvmin|lvmax|dvmin|dvmax"
+                r"|pixels?|points?|seconds?|minutes?"
+                r"|hours?|bytes?|bits?|kb|mb|gb|tb"
+                r"|ppem|dpcm|chars?|glyphs?|contours?"
+                r"|cqmin|cqmax|svb|svi|dvb|dvi|lvb|lvi"
+                r"|permil|ppm|pica|cicero|didot|twip"
+                r"|emu|upem|units-per-em)",
+                text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
                 # a funit count, so name the unit instead
@@ -727,6 +806,35 @@ def _vertex_detail(p: dict) -> str | None:
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; coordinates are whole "
                         "funits, not a ratio")
+            if re.fullmatch(
+                    r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
+                    r"funits?|units?|fu)", text,
+                    re.IGNORECASE):
+                # A decimal with a unit (compiler152).
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; coordinates are "
+                        "whole funits, without a unit")
+            match = re.fullmatch(r"([+-]?\d+)\.", text)
+            if match:
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; write "
+                        f"{int(match.group(1))} without a "
+                        "decimal point or quotes")
+            if re.fullmatch(r"[+-]?\d+\s*[‰‱°′″]",
+                            text):
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; coordinates are "
+                        "whole funits, not a symbol unit")
+            if re.fullmatch(r"\d+\s*~\s*\d+", text):
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; coordinates are "
+                        "whole funits, not a range")
+            if re.fullmatch(r"\d{1,3}(?: \d{3})+",
+                            text):
+                return (f"{axis} must be an integer, got "
+                        f"str {value!r}; write "
+                        f"{int(text.replace(' ', ''))} "
+                        "without separators or quotes")
             if text.lower() == "zero":
                 return (f"{axis} must be an integer, got str "
                         f"{value!r}; write 0 without quotes")
@@ -872,16 +980,27 @@ def _fast_contour(contour):
     # be canonical order, so the canonical scan would
     # filter out every vertex before the permuted-order
     # scan below re-walked the contour (compiler151);
-    # skip it then.  The x-first permuted orders still
-    # take the canonical scan first, exactly as before,
-    # and a malformed first vertex (not a 3-field _Obj,
-    # or a non-pair entry) likewise keeps the old path.
-    skip_canonical = bool(contour) \
-        and type(contour[0]) is _Obj \
-        and len(contour[0]) == 3 \
-        and isinstance(contour[0][0], tuple) \
-        and len(contour[0][0]) == 2 \
-        and contour[0][0][0] != "x"
+    # skip it then.  The x/onCurve/y order is the same:
+    # its second field is onCurve, not y, so the
+    # canonical scan filters the first vertex and its
+    # result is short whatever follows (compiler152).
+    # A malformed first vertex (not a 3-field _Obj, or
+    # a non-pair entry) keeps the old path.
+    # The second-field access is guarded by try, not
+    # isinstance/len checks: a malformed second entry
+    # (not subscriptable by 0) keeps the old path, and
+    # a list entry naming onCurve skips exactly as a
+    # tuple entry does (both scans unpack it alike).
+    try:
+        skip_canonical = bool(contour) \
+            and type(contour[0]) is _Obj \
+            and len(contour[0]) == 3 \
+            and isinstance(contour[0][0], tuple) \
+            and len(contour[0][0]) == 2 \
+            and (contour[0][0][0] != "x"
+                 or contour[0][1][0] == "onCurve")
+    except (TypeError, KeyError, IndexError):
+        skip_canonical = False
     if not skip_canonical:
         try:
             fast = [(x, y, 1 if on else 0) for p in contour
@@ -1335,7 +1454,14 @@ def load_outline_json(path) -> dict:
                      "designerName",
                      "manufacturerName",
                      "previewText", "pangram",
-                     "corpus", "preset", "template"}
+                     "corpus", "preset", "template",
+                     # compiler152.
+                     "italicAngle",
+                     "underlinePosition",
+                     "underlineThickness",
+                     "strikeoutPosition",
+                     "strikeoutSize", "macStyle",
+                     "fsSelection", "headFlags"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; kerning/anchors/layers/tables "
                  "are not part of outline JSON -- "
@@ -1354,7 +1480,24 @@ def load_outline_json(path) -> dict:
                      "masters", "onlyGlyphs",
                      "retainGlyphs", "pruneGlyphs",
                      "stripNames", "brotli",
-                     "zopfli"}
+                     "zopfli",
+                     # compiler152.
+                     "kerningTable", "gposKerning",
+                     "kernFeature", "legacyCmap",
+                     "symbolCmap", "unicodeCmap",
+                     "cmapFormat", "postFormat",
+                     "nameIds", "nameLegacy",
+                     "nameLanguages", "layoutScripts",
+                     "notdefGlyph", "notdefOutline",
+                     "recommendedGlyphs",
+                     "noLayoutClosure",
+                     "passthroughTables", "dropTables",
+                     "desubroutinize", "retainGids",
+                     "recalcBounds", "recalcTimestamp",
+                     "featureFile", "fea", "feaFile",
+                     "featuresFile", "glyphClasses",
+                     "lookups", "markClasses",
+                     "frac"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; metrics are not part of "
                  "outline JSON -- set them in the "
@@ -1366,7 +1509,11 @@ def load_outline_json(path) -> dict:
                      # compiler150.
                      "advanceWidths", "ascender",
                      "descender", "capHeight",
-                     "xHeight", "metrics"}
+                     "xHeight", "metrics",
+                     # compiler152.
+                     "typoMetrics", "useTypoMetrics",
+                     "winMetrics", "averageWidth",
+                     "avgWidth"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; counts are derived from the "
                  "glyphs and are not part of outline "
@@ -1398,7 +1545,16 @@ def load_outline_json(path) -> dict:
                      # compiler151.
                      "hintingEngine", "interpreter",
                      "antialias", "rasterize",
-                     "proof"}
+                     "proof",
+                     # compiler152: rendering fields.
+                     "gamma", "contrast", "lcd",
+                     "subpixelRendering",
+                     "grayscaleRendering",
+                     "cleartypeRendering",
+                     "fontSmoothing",
+                     "textRendering",
+                     "stemDarkening", "embolden",
+                     "hintingLevel"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -1528,7 +1684,18 @@ def load_outline_json(path) -> dict:
                             "advanceHeight",
                             "verticalAdvance",
                             "ascender", "descender",
-                            "capHeight", "xHeight"}
+                            "capHeight", "xHeight",
+                            # compiler152.
+                            "typoMetrics",
+                            "useTypoMetrics",
+                            "winMetrics",
+                            "averageWidth", "avgWidth",
+                            "italicAngle",
+                            "underlinePosition",
+                            "underlineThickness",
+                            "strikeoutPosition",
+                            "strikeoutSize", "macStyle",
+                            "fsSelection", "headFlags"}
                         else "; the glyph name is the "
                         "item's key in \"glyphs\", not a "
                         "field inside the item -- remove "
@@ -1545,7 +1712,30 @@ def load_outline_json(path) -> dict:
                             "anchors", "kerning",
                             # compiler150.
                             "codePoint", "char",
-                            "character"}
+                            "character",
+                            # compiler152.
+                            "kerningPairs",
+                            "kerningTable",
+                            "gposKerning", "kernFeature",
+                            "legacyCmap", "symbolCmap",
+                            "unicodeCmap", "cmapFormat",
+                            "postFormat", "nameIds",
+                            "nameLegacy",
+                            "nameLanguages",
+                            "layoutScripts",
+                            "notdefGlyph",
+                            "notdefOutline",
+                            "recommendedGlyphs",
+                            "noLayoutClosure",
+                            "passthroughTables",
+                            "dropTables",
+                            "desubroutinize",
+                            "retainGids", "recalcBounds",
+                            "recalcTimestamp",
+                            "featureFile", "fea",
+                            "feaFile", "featuresFile",
+                            "glyphClasses", "lookups",
+                            "markClasses", "frac"}
                         # compiler148: bbox/bounds/gid/
                         # layer fields drew only the
                         # generic remove-the-extra text
@@ -1650,7 +1840,16 @@ def load_outline_json(path) -> dict:
                             # compiler151.
                             "hintingEngine",
                             "interpreter", "antialias",
-                            "rasterize", "proof"}
+                            "rasterize", "proof",
+                            # compiler152: rendering.
+                            "gamma", "contrast", "lcd",
+                            "subpixelRendering",
+                            "grayscaleRendering",
+                            "cleartypeRendering",
+                            "fontSmoothing",
+                            "textRendering",
+                            "stemDarkening", "embolden",
+                            "hintingLevel"}
                         # compiler150: composite/
                         # transform/winding fields drew
                         # only the generic text.
@@ -2026,7 +2225,12 @@ def load_outline_json(path) -> dict:
                             "grid", "snap", "transform",
                             "matrix", "scale", "rotate",
                             "flip", "mirror", "reverse",
-                            "winding", "open"):
+                            "winding", "open",
+                            # compiler152, as above.
+                            "rendering", "raster",
+                            "subset", "cmap", "lookup",
+                            "metrics", "feature-file",
+                            "kerning-pair"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

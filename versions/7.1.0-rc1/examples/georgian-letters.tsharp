@@ -1,0 +1,227 @@
+// Georgian letters: ა / ბ / გ / დ / ე / ვ / ზ
+// (literal Mkhedruli glyph names) plus space.
+//   python3 truesharp.py examples/georgian-letters.tsharp \
+//     --outline-json examples/outline-georgian.json \
+//     -o georgian-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Georgian forms.  ა is a countered body on two legs
+// reaching y = 1750, ბ a narrow counter with a right stem
+// to the baseline (its left part stops at y = 300) and top
+// y = 1600, გ a hanging body whose bottom is y = 350,
+// დ a top bar, right stem and bottom bar, ე teeth on a
+// base bar (y = 0..720) with a separate top bar
+// (y = 1380..1600), ვ three stems with the middle stem
+// descending to y = -500 while the side stems end at
+// y = 0, and ზ a top bar with a diagonal to the baseline.
+// Advances are 1200 for all seven (ზ is deliberately
+// asymmetric: lsb/rsb 200/250 over a 750-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512.
+// Case and script forms are not converted here.  The seven
+// letters bind only their own codepoints (U+10D0..U+10D6);
+// the output has no GSUB, GPOS or GDEF table (measured),
+// so nothing in this font turns Mkhedruli ა into its
+// Mtavruli capital Ა (U+1C90), Asomtavruli Ⴀ (U+10A0) or
+// Nuskhuri ⴀ (U+2D00), applies small-cap substitution, or
+// positions a combining mark -- case conversion and
+// shaping belong to the text engine, which was not
+// verified.  The other forms bind separately instead:
+// ა, Ა, Ⴀ and ⴀ declared together bind U+10D0, U+1C90,
+// U+10A0 and U+2D00 respectively (measured).  Writing a
+// sequence as a glyph name binds nothing either: ააბ,
+// აბგ, ა with combining diaeresis (U+10D0 U+0308), Აა
+// (U+1C90 U+10D0) and Ⴀⴀ (U+10A0 U+2D00) read back as
+// dead post names _10D0_10D0_10D1, _10D0_10D1_10D2,
+// _10D0_0308, _1C90_10D0 and _10A0_2D00 (measured).
+// The parts bind separately instead: ააბ declared next
+// to ა and ბ, Აა next to Ა and ა, Ⴀⴀ next to Ⴀ and ⴀ,
+// and the diaeresis sequence next to ა all coexist dead
+// while the parts bind their own codepoints (measured).
+// The names are the trap.  The letter names an / ban /
+// gan / don / en / vin / zen / tan / in / kan / las /
+// man / nar / on / par / zhar / rae / san / tar / un /
+// phar / khar / ghan / qar / shin / chin / can / jil /
+// cil / char / xan / jhan / hae / he / hie / we / har /
+// hoe / fi / yn / elifi / ain / aen (fi included, so it
+// does not reach the fi ligature either), the script
+// names georgianan / an-georgian / georgian-an /
+// angeorgian / georgian / mkhedruli / mtavruli /
+// asomtavruli / nuskhuri / anmkhedruli / mkhedrulian /
+// capitalan / an.capital / An / AN / Ban / a-georgian /
+// georgian-a / letteran / anletter, lari-sign names
+// lari / Lari / larisign / lari-sign / gel / GEL /
+// georgianlari, and uni10D0 / u10D0 / uni1C90 / uni10A0 /
+// uni2D00 / uni20BE all compile warning-free as dead
+// glyphs with an empty cmap (measured) -- lari included,
+// so the lari sign is reachable only as the literal ₾
+// (U+20BE).  Only the literal characters bind, reading
+// back with post names uni10D0 / uni10D1 / uni10D2 /
+// uni10D3 / uni10D4 / uni10D5 / uni10D6 (measured) -- so
+// uni10D0 is what the literal ა becomes, not a name you
+// can declare to get there; declaring glyph("uni10D0")
+// next to the literal ა stops with TH050 (duplicate
+// declaration), because both want the post name uni10D0
+// (measured), while the dead name an coexists next to ა
+// warning-free (measured).  Suffixed literals ა.alt /
+// ა.capital / ა.sc / ა.smcp also bind nothing, reading
+// back as _10D0.alt / _10D0.capital / _10D0.sc /
+// _10D0.smcp (measured).  Declaring the same literal
+// twice is TH050 (measured).
+// The rest of the script binds literally too: the
+// Asomtavruli capitals U+10A0..U+10C5 plus U+10C7 and
+// U+10CD (40), the Mkhedruli letters U+10D0..U+10FA
+// plus the paragraph separator U+10FB, the modifier
+// letter U+10FC and U+10FD..U+10FF (48), the Mtavruli
+// capitals U+1C90..U+1CBA plus U+1CBD..U+1CBF (46),
+// the Nuskhuri small letters U+2D00..U+2D25 plus
+// U+2D27 and U+2D2D (40), and the lari sign U+20BE all
+// bind with uniXXXX post names (measured; unassigned
+// codepoints are not included).  No advance is attached
+// automatically from the codepoint: ჼ (U+10FC), ჻
+// (U+10FB), ა, Ა, Ⴀ and ⴀ declared without metrics()
+// over an 800-wide outline with lsb 150 all get advance
+// 1100 (measured), so a zero or any other advance for
+// the modifier letter must be written in metrics().
+// OS/2 ulUnicodeRange is 0x00000001/0/0/0 and
+// ulCodePageRange is 0/0.  Split measurements: ა alone
+// gives 0 for both (Ა, Ⴀ, ⴀ, ₾, ჼ and ჻ alone likewise
+// 0/0), space alone gives range bit 0x1 and codepage 0,
+// and Latin A alone gives 0x1 and codepage 0x20000001
+// (measured).  The range bit comes from space; no
+// Georgian codepage bit is set.
+// Omitting metrics() shifts only the asymmetric ზ:
+// with all metrics omitted the font still builds
+// warning-free and the other advances are reproduced,
+// but ზ drops from 1200 to 1150 because its rsb 250 is
+// not the mirror of its lsb 200 (measured).  Advance
+// 4096 for ზ builds with warning TH202, and 700 with
+// TH201 + TH202 (measured).
+// Anchors follow the geometry, not the script.
+// Baseline is accepted on ა / ბ / დ / ე / ვ / ზ (and
+// can replace their Contour[0].Extremes.Bottom; ბ
+// qualifies although its left part stops at y = 300
+// because the right stem reaches y = 0, and ვ although
+// its middle stem descends to -500 because the side
+// stems end at y = 0), but is TH004 on the hanging გ
+// (bottom 350) (measured).  CapHeight is accepted only
+// on ა, whose top 1750 is head.yMax (and can replace
+// its Contour[0].Extremes.Top); the others at top 1600
+// are TH004, and OS/2 sCapHeight stays 0 either way
+// (measured).  XHeight is TH004 on all seven, and
+// Descender is TH004 on all seven too, including ვ at
+// y = -500 = head.yMin (measured).
+// HorizontalBar.Middle is accepted on ბ / ვ / ზ (and
+// can replace their Contour[0].Extremes.Bottom); ა / გ
+// are TH068 and დ / ე are TH004 (measured), ე included
+// although its teeth sit on a base bar under a separate
+// top bar.  VerticalPair.Leftmost is accepted on all
+// seven and can replace Contour[0].Extremes.Left on all
+// seven (measured).  This example anchors every contour
+// with Extremes Left / Bottom / Top so all seven are
+// treated identically.
+// Verified by reading the output back: glyph order
+// ['.notdef', 'uni10D0', 'uni10D1', 'uni10D2', 'uni10D3',
+// 'uni10D4', 'uni10D5', 'uni10D6', 'space'], cmap
+// Format 4 and 12 both bind U+0020 and U+10D0..U+10D6
+// (8 entries), bboxes ა (200, 0, 1000, 1750),
+// ბ (200, 0, 1000, 1600), გ (200, 350, 1000, 1600),
+// დ (200, 0, 1000, 1600), ე (200, 0, 1000, 1600),
+// ვ (200, -500, 1000, 1600), ზ (200, 0, 950, 1600),
+// instruction lengths 26 / 26 / 14 / 14 / 26 / 14 / 14
+// bytes in glyph order, hmtx (1200, 200) for all seven
+// letters and space (512, 0), head bbox
+// (100, -500, 1000, 1750) -- xMin from .notdef, yMin
+// from ვ, xMax from the 1000-wide letters, yMax from
+// ა -- hhea ascent/descent 1750/-500 and
+// advanceWidthMax 1200, OS/2 sTypoAscender/Descender
+// 1750/-500, usWinAscent/usWinDescent 1750/500, sxHeight
+// and sCapHeight both 0.  The output has no GSUB, GPOS,
+// GDEF, COLR or CPAL table.  Overall checksum
+// 0xB1B0AFBA (1488 bytes).
+// Shaping in a real text engine (case conversion
+// between Mkhedruli, Mtavruli, Asomtavruli and
+// Nuskhuri, small-cap substitution, combining-mark
+// placement, fallback) and rendering in a rasterizer
+// (including vertical writing) were not verified.
+metrics("ა") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ბ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("გ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("დ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ე") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ვ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ზ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 250.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ა") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ბ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("გ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("დ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ე") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ვ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ზ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

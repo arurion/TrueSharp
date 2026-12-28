@@ -66,4 +66,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-thai.json` | `thai-letters.tsharp` 用の輪郭 JSON（タイ7種／`space`） |
 | `hangul-syllables.tsharp` | ハングル音節: 字母合成は GSUB なしでは行われず、`ga`／`kiyeok`／`won` は入らない名前の罠 |
 | `outline-hangul.json` | `hangul-syllables.tsharp` 用の輪郭 JSON（ハングル7種／`space`） |
+| `georgian-letters.tsharp` | ジョージア文字: 大文字・書体間変換は GSUB なしでは行われず、`an`／`fi`／`lari` は入らない名前の罠 |
+| `outline-georgian.json` | `georgian-letters.tsharp` 用の輪郭 JSON（ジョージア7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

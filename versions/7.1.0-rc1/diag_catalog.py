@@ -1834,6 +1834,52 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Phoenician / Tifinagh letter selectors
+        # (compiler152 real-use: Modify Noto Sans
+        # Phoenician alf/bet/gaml/delt, Modify Noto Sans
+        # Tifinagh ya/yab).  All fell through to the
+        # raw_pt generic hint (Circle/Dot already explain
+        # themselves).  Generic part names (Bet/Ox/House/
+        # Camel/Door, Ya/Triangle/Amazigh) are gated on a
+        # glyph of that script on the same line, like
+        # Notch/Feather above; Bet is also a Hebrew letter
+        # name, so it is not claimed ungated.
+        m = re.search(r"\b(Alf|Bet|Gaml|Delt|Phoenician"
+                      r"|Ox|House|Camel|Door)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) in ("Alf", "Gaml", "Delt",
+                               "Phoenician")
+                or any("\U00010900" <= c <= "\U0001091f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("フェニキア文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごとに"
+                   "複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Ya|Yab|Yag|Yad|Yaz|Tifinagh"
+                      r"|Triangle|Amazigh)\b", text)
+        if m and code == "TH004" and (
+                m.group(1) in ("Yab", "Yag", "Yad", "Yaz",
+                               "Tifinagh")
+                or any("\u2d30" <= c <= "\u2d7f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("ティフィナグ文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（円・点・線も"
+                   "独立した輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / .Bottom "
+                   "等（iは0始まりの輪郭番号、複数輪郭"
+                   "では各輪郭に両軸）。ステムの太さ"
+                   "なら VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         if code == "TH014":
             # Centring methods guessed for @ (compiler142):
             # all bare TH014, although there is no centring
@@ -1922,7 +1968,10 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|symbol"
                           r"|crc|checksum|polynomial|digest"
                           r"|register|remainder|table|byte"
-                          r"|octet|poly|init|seed)"
+                          r"|octet|poly|init|seed"
+                          r"|ciphertext|plaintext|modulus"
+                          r"|exponent|key|prime|public"
+                          r"|private|cipher|message)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -2076,6 +2125,27 @@ def contextual_hint(code: str, line_text: str = "",
                             f"（{name}[i]）、参照表は別の "
                             "tape の区画へ while ループで"
                             "生成してください。")
+                # RSA fields from a toy-RSA scan
+                # (compiler152): stats.ciphertext/
+                # .plaintext/.modulus/.exponent/.key etc.
+                # were all bare TH059.  There is no RSA/
+                # key/record type; primes, modulus,
+                # exponents and the two texts are int
+                # variables or tape elements, and modular
+                # exponentiation is an fpgm fn.
+                if meth in ("ciphertext", "plaintext",
+                            "modulus", "exponent", "key",
+                            "prime", "public", "private",
+                            "cipher", "message"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（RSA・鍵・レコード型は"
+                            "無く、要素はスカラだけです）。"
+                            "平文・暗号文・法・指数・鍵は int "
+                            "変数そのものか要素"
+                            f"（例: {name}[0] が暗号文、"
+                            f"{name}[1] が復号結果）、"
+                            "冪剰余は fpgm 内 fn の二乗・"
+                            "乗算ループで計算してください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -2693,6 +2763,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "(data[i] << 8); の後、8回 "
                     "crc = ((crc << 1) ^ 4129) & 65535; "
                     "等と回します）。")
+        # RSA / key / bigint declarations from a toy-RSA
+        # scan (compiler152): rsa k; / prime p; /
+        # keypair k; / bigint x; / modulus n; /
+        # ciphertext c; / public_key k; etc. were bare
+        # generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(rsa|prime|keypair"
+                      r"|bigint|bignum|modulus|ciphertext"
+                      r"|plaintext|public_key|private_key"
+                      r"|key)"
+                      r"(?:\s*<|\s+[A-Za-z_]\w*)", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "RSA・鍵・多倍長整数型自体が無く、"
+                    "素数・法・指数・平文・暗号文は int "
+                    "定数／変数、冪剰余は fpgm 内 fn の"
+                    "二乗・乗算ループで持ちます（例: "
+                    "var n: int = 3233; var c: int = "
+                    "modpow(65, 17, n); として fn 内で "
+                    "result = (result * b) % mod; "
+                    "b = (b * b) % mod; e = e / 2; と"
+                    "回します）。int は符号付き32ビット"
+                    "なので、積が収まる小さい法でだけ"
+                    "書けます。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -3659,6 +3752,36 @@ def contextual_hint(code: str, line_text: str = "",
                     "（例: 4129）、参照表は tape の区画へ "
                     "while ループで生成して要素を引いて"
                     "ください。")
+        # RSA builtins assumed while writing a toy-RSA
+        # modpow fn (compiler152): all bare TH057 (pow
+        # and gcd already explain themselves).  Modular
+        # exponentiation is a square-and-multiply loop in
+        # an fpgm fn; the same fn encrypts and decrypts.
+        if word in ("rsa", "encrypt", "decrypt",
+                    "modpow", "powmod"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "冪剰余は fpgm 内 fn として定義して"
+                    "ください（例: fn modpow(base: int, "
+                    "exp: int, mod: int) -> int { ... "
+                    "while (e > 0) { if ((e % 2) == 1) "
+                    "{ result = (result * b) % mod; } "
+                    "b = (b * b) % mod; e = e / 2; } "
+                    "... }。暗号化は公開指数、復号は秘密"
+                    "指数で同じ fn を呼びます）。")
+        if word in ("mod_inverse", "inverse_mod"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "法逆元は拡張ユークリッド互除法を "
+                    "while ループで書いてください"
+                    "（剰余と係数を int 変数で持ち、"
+                    "最後に % mod で正へ寄せます）。")
+        if word in ("keygen", "generate_key", "is_prime",
+                    "prime"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "鍵生成・素数判定は無く、素数・法・"
+                    "指数は int 定数で置いてください"
+                    "（素数判定が要るなら試し割り、"
+                    "d * d <= n の while ループで"
+                    "書きます）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -3760,6 +3883,15 @@ def contextual_hint(code: str, line_text: str = "",
                     "定数、入力バイトは tape の要素の int "
                     "コードで持ちます（例: var crc: int = "
                     "65535;）。")
+        if w in ("rsa", "prime", "keypair", "bigint",
+                 "bignum", "modulus", "ciphertext",
+                 "plaintext", "public_key", "private_key",
+                 "key"):
+            return (f"`{w}` 型はありません。素数・法・"
+                    "指数・鍵・平文・暗号文は int 定数／"
+                    "変数で持ちます（例: var n: int = "
+                    "3233;）。多倍長整数型は無く int は"
+                    "符号付き32ビットです。")
         if w and w not in _TYPE_NAMES:
             fix = _close(w, _TYPE_NAMES)
             if fix:
@@ -4416,7 +4548,32 @@ def contextual_hint(code: str, line_text: str = "",
                      "small-vida": ("ⲃ", "uni2C83"),
                      "coptic-vida": ("Ⲃ", "uni2C82"),
                      "dalda": ("Ⲇ", "uni2C86"),
-                     "small-dalda": ("ⲇ", "uni2C87")}
+                     "small-dalda": ("ⲇ", "uni2C87"),
+                     # Phoenician / Tifinagh letter
+                     # guesses (compiler152).  u10900
+                     # etc. resolve as post names in
+                     # Noto Sans Phoenician, uni2D30 etc.
+                     # in Noto Sans Tifinagh.  Bare "bet"
+                     # is left out (also a Hebrew letter
+                     # name); phoenician-bet is decoded.
+                     "alf": ("\U00010900", "u10900"),
+                     "gaml": ("\U00010902", "u10902"),
+                     "delt": ("\U00010903", "u10903"),
+                     "phoenician-alf": ("\U00010900",
+                                        "u10900"),
+                     "phoenician-bet": ("\U00010901",
+                                        "u10901"),
+                     "phoenician-gaml": ("\U00010902",
+                                         "u10902"),
+                     "phoenician-delt": ("\U00010903",
+                                         "u10903"),
+                     "ya": ("ⴰ", "uni2D30"),
+                     "yab": ("ⴱ", "uni2D31"),
+                     "yag": ("ⴳ", "uni2D33"),
+                     "yad": ("ⴷ", "uni2D37"),
+                     "yaz": ("ⵣ", "uni2D63"),
+                     "tifinagh-ya": ("ⴰ", "uni2D30"),
+                     "tifinagh-yaz": ("ⵣ", "uni2D63")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "

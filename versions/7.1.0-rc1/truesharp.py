@@ -2378,6 +2378,14 @@ def _selector_band(text: str):
             number = re.match(r"[+-]?\d+", stripped).group(0)
             hint = f"; write {number} without the unit"
         elif re.fullmatch(
+                r"[+-]?\d+\s*(?:font-units?|design-units?)",
+                stripped, re.IGNORECASE):
+            # font-units/design-units are funits under
+            # another name (compiler152), so the number
+            # is suggested back, as for funits itself.
+            number = re.match(r"[+-]?\d+", stripped).group(0)
+            hint = f"; write {number} without the unit"
+        elif re.fullmatch(
                 r"[+-]?\d+\s*(?:em|rem|ex|ch|mm|cm|in|pc"
                 r"|vh|vw|vmin|vmax|svw|svh|q|cap|ic|lh|rlh)",
                 stripped, re.IGNORECASE):
@@ -2411,7 +2419,14 @@ def _selector_band(text: str):
                 r"|lvmin|lvmax|dvmin|dvmax|pixels?|points?"
                 r"|seconds?|minutes?|hours?|bytes?|bits?"
                 r"|kb|mb|gb|tb|ppem|dpcm|chars?|glyphs?"
-                r"|contours?)",
+                r"|contours?"
+                # compiler152: logical viewport/container
+                # units, permil/ppm, typographic units,
+                # and upem/units-per-em drew the bare
+                # message.
+                r"|cqmin|cqmax|svb|svi|dvb|dvi|lvb|lvi"
+                r"|permil|ppm|pica|cicero|didot|twip|emu"
+                r"|upem|units-per-em)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2420,7 +2435,10 @@ def _selector_band(text: str):
             # (khz/min/sec/msec/us/ns), mass/length/volume
             # units, db/rpm/fps, the one-letter h/g/m/l,
             # and a multiplier x drew the bare message.
-            unit = re.search(r"[A-Za-z]+$", stripped).group(0)
+            # The unit is what follows the number, not
+            # the trailing letters: units-per-em would
+            # otherwise be named as em (compiler152).
+            unit = re.sub(r"^[+-]?\d+\s*", "", stripped)
             hint = (f"; it is a count of funits, not {unit} "
                     "-- give an integer or 'none'")
         elif re.fullmatch(r"[+-]?\d+\s*/\s*\d+", stripped):
@@ -2457,6 +2475,48 @@ def _selector_band(text: str):
             # (compiler145).
             hint = ("; it is a count of funits, not a "
                     "percentage -- give an integer or 'none'")
+        elif re.fullmatch(
+                r"[+-]?\d+\.\d+\s*(?:px|pt|em|rem|%|"
+                r"funits?|units?|fu)", stripped,
+                re.IGNORECASE):
+            # A decimal with a unit (20.5px, compiler152)
+            # drew the bare message; neither the fraction
+            # nor the unit is a funit count.
+            hint = ("; it must be a whole number of "
+                    "funits, without a unit")
+        elif re.fullmatch(r"[+-]?\d+\.", stripped):
+            # A trailing decimal point (5., compiler152)
+            # drew the bare message.
+            hint = (f"; write {int(stripped[:-1])} "
+                    "without a decimal point")
+        elif re.fullmatch(r"[+-]?\d+\s*[‰‱°′″]",
+                          stripped):
+            # Symbol units (permil/degree/prime,
+            # compiler152) drew the bare message; the
+            # number is not suggested back.
+            hint = ("; it is a count of funits, not a "
+                    "symbol unit -- give an integer or "
+                    "'none'")
+        elif re.fullmatch(r"\d+\s*~\s*\d+", stripped):
+            # A tilde range (20~30, compiler152), like
+            # the hyphen range above.
+            hint = ("; it is one integer width in funits, "
+                    "not a range -- give an integer or "
+                    "'none'")
+        elif re.fullmatch(r"\d{1,3}(?: \d{3})+",
+                          stripped):
+            # A space thousands separator (1 000,
+            # compiler152), like the comma form above.
+            hint = (f"; write "
+                    f"{int(stripped.replace(' ', ''))} "
+                    "without separators")
+        elif re.fullmatch(r"\d+,\d{1,2}", stripped):
+            # A misplaced comma (1,00, compiler152) is
+            # neither a thousands separator nor a whole
+            # number; the digits are not suggested back
+            # (100 and 1 are both plausible readings).
+            hint = ("; it must be a whole number of "
+                    "funits, without separators")
         elif stripped.lower() == "none":
             # Only the surrounding spaces keep this from
             # being the clearing spelling (compiler145).
@@ -4502,6 +4562,221 @@ def _unknown_flag_hints():
         "--corpus": "there is no corpus option; target "
                   "glyphs are [[modify.glyphs]] "
                   "entries in the config file",
+        # compiler152: rendering/rasterizer settings,
+        # fontTools-subset spellings, table/metadata
+        # fields, and feature-file inputs drew the bare
+        # unrecognized text (--embolden/--cmap-format/
+        # --post-format/--frac were mis-suggested as
+        # --mode/--format).
+        "--gamma": "there is no gamma option; rendering "
+                  "is the rasterizer's job -- this "
+                  "compiler does not render",
+        "--contrast": "there is no contrast option; "
+                  "rendering is the rasterizer's job -- "
+                  "this compiler does not render",
+        "--lcd": "there is no lcd option; subpixel "
+                  "rendering is the rasterizer's job -- "
+                  "this compiler does not render",
+        "--subpixel-rendering": "there is no "
+                  "subpixel-rendering option; rendering "
+                  "is the rasterizer's job -- this "
+                  "compiler does not render",
+        "--grayscale-rendering": "there is no "
+                  "grayscale-rendering option; rendering "
+                  "is the rasterizer's job -- this "
+                  "compiler does not render",
+        "--cleartype-rendering": "there is no "
+                  "cleartype-rendering option; rendering "
+                  "is the rasterizer's job -- this "
+                  "compiler does not render",
+        "--font-smoothing": "there is no font-smoothing "
+                  "option; rendering is the rasterizer's "
+                  "job -- this compiler does not render",
+        "--text-rendering": "there is no text-rendering "
+                  "option; rendering is the rasterizer's "
+                  "job -- this compiler does not render",
+        "--stem-darkening": "there is no stem-darkening "
+                  "option; rendering is the rasterizer's "
+                  "job -- this compiler does not render",
+        "--embolden": "there is no embolden option; "
+                  "glyph shapes are not emboldened -- "
+                  "--mode picks how existing instructions "
+                  "are treated",
+        "--hinting-level": "there is no hinting-level "
+                  "option; instructions come from the "
+                  "source",
+        "--desubroutinize": "there is no desubroutinize "
+                  "option; the output is always TrueType "
+                  "bytes (no CFF subroutines)",
+        "--retain-gids": "there is no retain-gids "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--legacy-cmap": "there is no legacy-cmap "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--symbol-cmap": "there is no symbol-cmap "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--unicode-cmap": "there is no unicode-cmap "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--name-ids": "there is no name-ids option; "
+                  "there is no subsetting -- target "
+                  "glyphs are [[modify.glyphs]] entries "
+                  "in the config file",
+        "--name-legacy": "there is no name-legacy "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--name-languages": "there is no name-languages "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--layout-scripts": "there is no layout-scripts "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--notdef-glyph": "there is no notdef-glyph "
+                  "option; there is no subsetting -- "
+                  "target glyphs are [[modify.glyphs]] "
+                  "entries in the config file",
+        "--notdef-outline": "there is no notdef-outline "
+                  "option; outlines come from "
+                  "--outline-json or --outline-font "
+                  "(Standalone)",
+        "--recommended-glyphs": "there is no "
+                  "recommended-glyphs option; there is "
+                  "no subsetting -- target glyphs are "
+                  "[[modify.glyphs]] entries in the "
+                  "config file",
+        "--no-layout-closure": "there is no "
+                  "no-layout-closure option; there is "
+                  "no subsetting -- target glyphs are "
+                  "[[modify.glyphs]] entries in the "
+                  "config file",
+        "--passthrough-tables": "there is no "
+                  "passthrough-tables option; tables "
+                  "are not selectable on the command "
+                  "line",
+        "--drop-tables": "there is no drop-tables "
+                  "option; tables are not selectable "
+                  "on the command line",
+        "--cmap-format": "there is no cmap-format "
+                  "option; --format text|json is the "
+                  "diagnostic format, not a table format",
+        "--post-format": "there is no post-format "
+                  "option; --format text|json is the "
+                  "diagnostic format, not a table format",
+        "--recalc-bounds": "there is no recalc-bounds "
+                  "option; glyph bounds come from the "
+                  "outlines",
+        "--recalc-timestamp": "there is no "
+                  "recalc-timestamp option; head "
+                  "timestamps are not set from the "
+                  "command line",
+        "--no-recalc-timestamp": "there is no "
+                  "no-recalc-timestamp option; head "
+                  "timestamps are not set from the "
+                  "command line",
+        "--head-flags": "there is no head-flags option; "
+                  "font metadata is not set on the "
+                  "command line",
+        "--mac-style": "there is no mac-style option; "
+                  "font metadata is not set on the "
+                  "command line",
+        "--fs-selection": "there is no fs-selection "
+                  "option; font metadata is not set on "
+                  "the command line",
+        "--italic-angle": "there is no italic-angle "
+                  "option; font metadata is not set on "
+                  "the command line",
+        "--underline-position": "there is no "
+                  "underline-position option; font "
+                  "metadata is not set on the command "
+                  "line",
+        "--underline-thickness": "there is no "
+                  "underline-thickness option; font "
+                  "metadata is not set on the command "
+                  "line",
+        "--strikeout-position": "there is no "
+                  "strikeout-position option; font "
+                  "metadata is not set on the command "
+                  "line",
+        "--strikeout-size": "there is no strikeout-size "
+                  "option; font metadata is not set on "
+                  "the command line",
+        "--typo-metrics": "there is no typo-metrics "
+                  "option; metrics are set in the "
+                  "source (metrics()), not on the "
+                  "command line",
+        "--use-typo-metrics": "there is no "
+                  "use-typo-metrics option; metrics "
+                  "are set in the source (metrics()), "
+                  "not on the command line",
+        "--win-metrics": "there is no win-metrics "
+                  "option; metrics are set in the "
+                  "source (metrics()), not on the "
+                  "command line",
+        "--average-width": "there is no average-width "
+                  "option; metrics are set in the "
+                  "source (metrics()), not on the "
+                  "command line",
+        "--avg-width": "there is no avg-width option; "
+                  "metrics are set in the source "
+                  "(metrics()), not on the command line",
+        "--kerning-pairs": "there is no kerning-pairs "
+                  "option; kerning is not set on the "
+                  "command line",
+        "--kerning-table": "there is no kerning-table "
+                  "option; kerning is not set on the "
+                  "command line",
+        "--gpos-kerning": "there is no gpos-kerning "
+                  "option; kerning is not set on the "
+                  "command line",
+        "--kern-feature": "there is no kern-feature "
+                  "option; OpenType features are not "
+                  "enabled on the command line",
+        "--frac": "there is no frac option; OpenType "
+                  "feature tags are not enabled on the "
+                  "command line (--format is the "
+                  "diagnostic format)",
+        "--feature-file": "there is no feature-file "
+                  "option; feature files are not an "
+                  "input -- the source file is the "
+                  "positional argument, outlines come "
+                  "from --outline-json/--outline-font",
+        "--fea": "there is no fea option; feature files "
+                  "are not an input -- the source file "
+                  "is the positional argument, outlines "
+                  "come from --outline-json/"
+                  "--outline-font",
+        "--fea-file": "there is no fea-file option; "
+                  "feature files are not an input -- "
+                  "the source file is the positional "
+                  "argument, outlines come from "
+                  "--outline-json/--outline-font",
+        "--features-file": "there is no features-file "
+                  "option; feature files are not an "
+                  "input -- the source file is the "
+                  "positional argument, outlines come "
+                  "from --outline-json/--outline-font",
+        "--glyph-classes": "there is no glyph-classes "
+                  "option; feature files are not an "
+                  "input -- target glyphs are "
+                  "[[modify.glyphs]] entries in the "
+                  "config file",
+        "--lookups": "there is no lookups option; "
+                  "feature files are not an input -- "
+                  "the source file is the positional "
+                  "argument",
+        "--mark-classes": "there is no mark-classes "
+                  "option; feature files are not an "
+                  "input -- the source file is the "
+                  "positional argument",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -4711,8 +4986,15 @@ def _enum_value_hints():
         ("--profile", "guess"): "auto",
         ("--profile", "infer"): "auto",
         ("--profile", "smart"): "auto",
-        ("--stab-host-time",
-         "relocate-host-time"): "relocate",
+        ("--stab-host-time", "relocate-host-time"): "relocate",
+        # compiler152: a synthesized/fresh/blank font is
+        # Standalone (synthesis/synthesize/new already
+        # named it; these drew the bare listing).
+        ("--profile", "synthesized"): "standalone",
+        ("--profile", "fresh"): "standalone",
+        ("--profile", "scratch"): "standalone",
+        ("--profile", "blank"): "standalone",
+        ("--profile", "empty"): "standalone",
     }
     return _ENUM_VALUE_HINTS
 
@@ -5116,6 +5398,72 @@ class _Parser(argparse.ArgumentParser):
                                 "rejects the coexistence, "
                                 "relocate allows it by "
                                 "moving the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("json5", "jsonc"):
+                    # Edit distance suggested 'json'
+                    # (compiler152); JSON5/JSONC allow
+                    # comments/trailing commas, the json
+                    # format is strict JSON, one object.
+                    message += (" (there is no JSON5/JSONC "
+                                "format; --format json "
+                                "prints one strict-JSON "
+                                "object, --format text is "
+                                "the human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("sarif", "junit", "tap"):
+                    # Diagnostic-report formats other
+                    # tools emit (compiler152, bare
+                    # listing before).
+                    message += (f" (there is no {norm} "
+                                "report format; --format "
+                                "json prints one JSON "
+                                "object, --format text is "
+                                "the human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("csv", "tsv", "html", "markdown",
+                         "md", "xml", "toml", "ini"):
+                    # Tabular/document/config formats
+                    # (compiler152, bare listing before);
+                    # toml/ini are the config file's
+                    # formats, not diagnostics.
+                    message += (f" (there is no {norm} "
+                                "format; --format text is "
+                                "the human-readable form, "
+                                "--format json prints one "
+                                "JSON object)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("convert", "transform", "rebuild",
+                         "regenerate", "recompile", "make"):
+                    # Both profiles convert/rebuild a
+                    # font; the word does not pick one
+                    # (compiler152, as build/compile).
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("discard", "wipe", "purge",
+                         "scrub"):
+                    # A discard/wipe word does not by
+                    # itself say whether existing
+                    # instructions are kept or replaced
+                    # (compiler152, as fresh/clean/drop;
+                    # preserve/retain stay unnamed).
+                    message += (f" ({norm} does not pick "
+                                "a mode: --mode "
+                                "keep-append keeps existing "
+                                "instructions and appends "
+                                "the new ones, --mode "
+                                "replace replaces them)")
                 elif suggestion is not None \
                         and suggestion != value:
                     message += f" (did you mean '{suggestion}'?)"

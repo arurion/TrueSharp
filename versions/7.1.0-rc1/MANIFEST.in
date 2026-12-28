@@ -46,6 +46,7 @@ include examples/arabic-letters.tsharp examples/outline-arabic.json
 include examples/devanagari-letters.tsharp examples/outline-devanagari.json
 include examples/thai-letters.tsharp examples/outline-thai.json
 include examples/hangul-syllables.tsharp examples/outline-hangul.json
+include examples/georgian-letters.tsharp examples/outline-georgian.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py
