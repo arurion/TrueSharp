@@ -442,8 +442,7 @@ def main():
                   and "Contour[i].Extremes.Top" in err,
                   err.strip()[:200])
         for sel, sug in [("baseline", "Baseline"),
-                         ("capHeight", "CapHeight"),
-                         ("BaseLine", "Baseline")]:
+                         ("capHeight", "CapHeight")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean {sug} only",
@@ -452,6 +451,15 @@ def main():
                   and "Baseline と CapHeight だけ" not in err,
                   err.strip()[:200])
 
+        # compiler175: BaseLine now gets the height-line
+        # guidance (was: did-you-mean only).
+        rc, stdout, err = check_src(
+            'glyph("A") { BaseLine.AlignToGrid(); }\n')
+        check("height BaseLine guidance present",
+              rc == 1 and "TH004" in err
+              and "`BaseLine` セレクタはありません" in err
+              and "Baseline と CapHeight だけ" in err,
+              err.strip()[:200])
         rc, stdout, err = check_src(
             'glyph("A") { XHeightLine.AlignToGrid(); }\n')
         check("height XHeightLine height-line guidance",

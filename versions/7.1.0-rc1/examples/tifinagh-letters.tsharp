@@ -1,0 +1,149 @@
+// Tifinagh letters: ⴰ / ⴱ / ⴳ / ⴻ / ⵉ / ⵰ / ⵿ (letter ya /
+// letter yab / letter yag / letter yey / letter yi /
+// separator mark / consonant joiner glyph names) plus
+// space.
+//   python3 truesharp.py examples/tifinagh-letters.tsharp \
+//     --outline-json examples/outline-tifinagh.json \
+//     -o tifinagh-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Tifinagh forms (the separator mark and the consonant
+// joiner are drawn here only so their binding is visible).
+// ⴰ is a hanging body whose bottom is y = 320, ⴱ a
+// countered body on two legs reaching y = 1720, ⴳ a narrow
+// counter with a right stem to the baseline (its left part
+// stops at y = 300) and top y = 1560, ⴻ a top bar with a
+// diagonal to the baseline, ⵉ teeth on a base bar (y =
+// 0..600) with a separate top bar (y = 1240..1560), ⵰ a top
+// bar, right stem and bottom bar, and ⵿ three stems with
+// the middle stem descending to y = -340 while the side
+// stems end at y = 0. Advances are 1200 for all seven (ⴻ is
+// deliberately asymmetric: lsb/rsb 200/240 over a 760-wide
+// bbox, the other six lsb/rsb 200/200 over 800), space 512.
+// The separator mark ⵰ and the consonant joiner ⵿ get the
+// same 1200 advance as the letters here: no space-like or
+// zero advance is attached from the codepoint (measured
+// below), so a real font must write the advance it wants in
+// metrics() explicitly; the name "space" binds U+0020, not
+// the separator mark, and "colon"/"plus" bind
+// U+003A/U+002B, not the separator mark either.
+// Consonant joining, separator handling, labialization-mark
+// placement and any ligature shaping are not made here. The
+// seven glyphs bind only their own codepoints (U+2D30 /
+// U+2D31 / U+2D33 / U+2D3B / U+2D49 / U+2D70 / U+2D7F); the
+// output has no GSUB, GPOS or GDEF table (measured), so ⴱ⵿ⴳ
+// is not joined as one consonant cluster and ⴱⴳ is not
+// merged -- shaping and layout belong to the text engine,
+// which was not verified. The other letters bind separately
+// instead (measured; see docs/examples.md for the full
+// list), sequence names read back as dead post names such
+// as _2D31_2D7F_2D33 (measured), and the parts bind
+// separately next to a dead sequence name (measured).
+// Name traps run both ways (all measured): no ya / yab /
+// yag / yey / yi / separatormark / consonantjoiner / joiner
+// / separator / tifinagh / gh / kh / zh / sh /
+// uni2D30-style name binds, but
+// a/b/g/d/e/f/k/h/q/i/l/m/n/p/r/s/t/v/w/y/z and the other
+// single transliteration letters bind ASCII, zero..nine
+// bind U+0030..U+0039, alpha/beta/lambda/nu/pi/omega bind
+// Greek, mu binds U+00B5 (not letter yam), aleph binds
+// U+2135, space binds U+0020 (not U+2D70), colon/plus bind
+// U+003A/U+002B (not the separator mark), and
+// dollar/cent/sterling/Euro/yen/franc bind elsewhere
+// (pound/dirham/dinar bind nothing). The whole Tifinagh
+// block U+2D30..U+2D7F (80, unassigned gaps included) binds
+// literally (measured).
+// Anchors follow the geometry, not the script: Baseline is
+// accepted on all but ⴰ (bottom 320, TH004), CapHeight only
+// on ⴱ (top 1720), XHeight / Descender on none,
+// HorizontalBar.Middle only on ⴻ / ⵿, and
+// VerticalPair.Leftmost on all seven (measured; details in
+// docs/examples.md). Read back: glyph order .notdef,
+// uni2D30, uni2D31, uni2D33, uni2D3B, uni2D49, uni2D70,
+// uni2D7F, space; cmap Format 4 and 12 both bind the 8
+// codepoints; 1592 bytes, overall checksum 0xB1B0AFBA; no
+// GSUB/GPOS/GDEF/COLR/CPAL table.
+// Shaper behaviour and rasterizer rendering are not
+// verified.
+metrics("ⴰ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ⴱ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ⴳ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ⴻ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("ⵉ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("⵰") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("⵿") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ⴰ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ⴱ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ⴳ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ⴻ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ⵉ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("⵰") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("⵿") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

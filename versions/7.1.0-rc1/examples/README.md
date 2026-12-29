@@ -112,4 +112,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-nko.json` | `nko-letters.tsharp` 用の輪郭 JSON（ンンコ7種／`space`） |
 | `ogham-letters.tsharp` | オガム文字: 幹線への接続・羽根印による囲み・縦書き配置は GSUB／GPOS なしでは行われず、`beith`／`spacemark`／`feathermark`／`stemline` は入らず `b`／`space`／`bracketleft`／`bar` は他所へ入る名前の罠 |
 | `outline-ogham.json` | `ogham-letters.tsharp` 用の輪郭 JSON（オガム7種／`space`） |
+| `tifinagh-letters.tsharp` | ティフィナグ文字: 子音結合子による結合・区切り印の扱い・唇音化記号の配置は GSUB／GPOS なしでは行われず、`ya`／`separatormark`／`consonantjoiner` は入らず `a`／`space`／`colon`／`plus` は他所へ入る名前の罠 |
+| `outline-tifinagh.json` | `tifinagh-letters.tsharp` 用の輪郭 JSON（ティフィナグ7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

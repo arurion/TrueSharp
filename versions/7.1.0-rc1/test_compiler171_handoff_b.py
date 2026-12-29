@@ -706,7 +706,7 @@ def main():
                "Contour[i].Extremes.Top")
         for sel in ["cap_height", "base_line",
                     "sCapheight", "cap_line",
-                    "baselineHeight", "capheightLine",
+                    "baselineHeight",
                     "ascender_line"]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
@@ -715,6 +715,12 @@ def main():
                   and "もしかして" in err
                   and "名前のある水平線は" not in err,
                   err.strip()[:160])
+
+        # compiler175: capheightLine now gets the
+        # height-line guidance (was: did-you-mean only).
+        guided("height capheightLine guidance present",
+               'glyph("A") { capheightLine.AlignToGrid(); }\n',
+               "TH010", HEIGHT)
 
         # --- judgment: glyph-name strings, new forms ---
         def glyph_def(name_src):

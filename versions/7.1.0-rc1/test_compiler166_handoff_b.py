@@ -536,7 +536,6 @@ def main():
                          ("baseLine", "Baseline"),
                          ("stemHeight", "CapHeight"),
                          ("blueHeight", "CapHeight"),
-                         ("stemLine", "Baseline"),
                          ("barHeight", "CapHeight"),
                          ("armHeight", "CapHeight"),
                          ("halfHeight", "CapHeight"),
@@ -548,11 +547,20 @@ def main():
                   and f"もしかして `{sug}` ですか" in err
                   and "Baseline と CapHeight だけ"
                   not in err, err.strip()[:160])
+        # compiler175: stemLine / BaseLine now get the
+        # height-line guidance (was: did-you-mean only).
+        guided("height stemLine guidance present",
+               'glyph("A") { stemLine.AlignToGrid(); }\n',
+               "TH010",
+               "`stemLine` セレクタはありません。"
+               "名前のある水平線は Baseline と "
+               "CapHeight だけです")
         rc, stdout, err = check_src(
             'glyph("A") { BaseLine.AlignToGrid(); }\n')
-        check("height BaseLine did-you-mean TH004",
+        check("height BaseLine guidance TH004",
               rc == 1 and "TH004" in err
-              and "もしかして `Baseline` ですか" in err,
+              and "`BaseLine` セレクタはありません" in err
+              and "Baseline と CapHeight だけ" in err,
               err.strip()[:160])
 
         # --- judgment: glyph-name strings, new forms ---

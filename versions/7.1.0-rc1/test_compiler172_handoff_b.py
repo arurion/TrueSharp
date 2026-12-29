@@ -575,13 +575,18 @@ def main():
                    "Contour[i].Extremes.Top")
         for sel in ["capHt2", "typoAscender2", "winAscent2",
                     "hheaAscent2", "os2Ascent",
-                    "meanLine2", "descLine2"]:
+                    "descLine2"]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} bare TH010",
                   rc == 1 and "TH010" in err
                   and "具体策" not in err,
                   err.strip()[:160])
+        # compiler175: meanLine2 now gets the height-line
+        # guidance (was: bare TH010).
+        guided("height meanLine2 guidance present",
+               'glyph("A") { meanLine2.AlignToGrid(); }\n',
+               "TH010", HEIGHT)
         for sel in ["CAPHT2", "XHT2", "BASEHT2", "CapHt2",
                     "XHt2", "AscHt2", "DescHt2", "BaseHt2",
                     "MeanHt2"]:

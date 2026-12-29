@@ -69,6 +69,7 @@ include examples/syriac-letters.tsharp examples/outline-syriac.json
 include examples/thaana-letters.tsharp examples/outline-thaana.json
 include examples/nko-letters.tsharp examples/outline-nko.json
 include examples/ogham-letters.tsharp examples/outline-ogham.json
+include examples/tifinagh-letters.tsharp examples/outline-tifinagh.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

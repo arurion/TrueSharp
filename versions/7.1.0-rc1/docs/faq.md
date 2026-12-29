@@ -4994,6 +4994,163 @@ ascent／descent
 のシェーピング、ZWJ／ZWNJ による制御、結合アクセントの配置、フォール
 バックと、ラスタライザでの見え方は未検証です。
 
+### ティフィナグ文字（`ⴱ⵿ⴳ`／`⵰ⴱ`）で詰まる
+
+実例は [`../examples/tifinagh-letters.tsharp`](../examples/tifinagh-lett
+ers.tsharp)（字面の `ⴰ`／`ⴱ`／`ⴳ`／`ⴻ`／`ⵉ`／`⵰`／`⵿`。輪郭は [`../examp
+les/outline-tifinagh.json`](../examples/outline-tifinagh.json)）で、次を
+実測しています。
+
+- **子音結合子による結合、区切り印の扱い、唇音化記号の配置、合字のシェー
+ピングは行われません。** 7グリフは U+2D30／U+2D31／U+2D33／U+2D3B／U+2D4
+9／U+2D70／U+2D7F へ入るだけで、出力に GSUB／GPOS／GDEF はないため、`ⴱ⵿ⴳ
+` が結合子で1つに結合したり、`ⴱⴳ` が合字になったり、唇音化記号 `ⵯ` が前
+の子音へ配置されたりすることはありません（実測）。シェーピングと配置はテ
+キストエンジン側の仕事で、未検証です。他の文字は別々に入ります。`ⴲ`（let
+ter yabh、U+2D32）／`ⴴ`（letter yaghh、U+2D34）／`ⴵ`（letter berber acad
+emy yaj、U+2D35）／`ⴶ`（letter yaj、U+2D36）／`ⴷ`（letter yad、U+2D37）
+／`ⴸ`（letter yadh、U+2D38）／`ⴹ`（letter yadd、U+2D39）／`ⴺ`（letter ya
+ddh、U+2D3A）／`ⴼ`（letter yaf、U+2D3C）／`ⴽ`（letter yak、U+2D3D）／`ⴾ`
+（letter tuareg yak、U+2D3E）／`ⴿ`（letter yakhh、U+2D3F）／`ⵀ`（letter 
+yah、U+2D40）／`ⵁ`（letter berber academy yah、U+2D41）／`ⵂ`（letter tua
+reg yah、U+2D42）／`ⵃ`（letter yahh、U+2D43）／`ⵄ`（letter yaa、U+2D44）
+／`ⵅ`（letter yakh、U+2D45）／`ⵆ`（letter tuareg yakh、U+2D46）／`ⵇ`（le
+tter yaq、U+2D47）／`ⵈ`（letter tuareg yaq、U+2D48）／`ⵊ`（letter yazh、
+U+2D4A）／`ⵋ`（letter ahaggar yazh、U+2D4B）／`ⵌ`（letter tuareg yazh、U
++2D4C）／`ⵍ`（letter yal、U+2D4D）／`ⵎ`（letter yam、U+2D4E）／`ⵏ`（lett
+er yan、U+2D4F）／`ⵐ`（letter tuareg yagn、U+2D50）／`ⵑ`（letter tuareg 
+yang、U+2D51）／`ⵒ`（letter yap、U+2D52）／`ⵓ`（letter yu、U+2D53）／`ⵔ`
+（letter yar、U+2D54）／`ⵕ`（letter yarr、U+2D55）／`ⵖ`（letter yagh、U+
+2D56）／`ⵗ`（letter tuareg yagh、U+2D57）／`ⵘ`（letter ayer yagh、U+2D58
+）／`ⵙ`（letter yas、U+2D59）／`ⵚ`（letter yass、U+2D5A）／`ⵛ`（letter y
+ash、U+2D5B）／`ⵜ`（letter yat、U+2D5C）／`ⵝ`（letter yath、U+2D5D）／`ⵞ
+`（letter yach、U+2D5E）／`ⵟ`（letter yatt、U+2D5F）／`ⵠ`（letter yav、U
++2D60）／`ⵡ`（letter yaw、U+2D61）／`ⵢ`（letter yay、U+2D62）／`ⵣ`（lett
+er yaz、U+2D63）／`ⵤ`（letter tawellemet yaz、U+2D64）／`ⵥ`（letter yazz
+、U+2D65）／`ⵦ`（letter ye、U+2D66）／`ⵧ`（letter yo、U+2D67）／`ⵯ`（mod
+ifier letter labialization mark、U+2D6F） を並べて宣言するとそれぞれのコ
+ードポイントへ入ります（実測）。文字列をそのままグリフ名に書いても入らず
+、`ⴱ⵿ⴳ`／`ⴱⴳ`／`ⴰⴱ`／`ⴱⴰ`／`ⵉⵓ`／`ⴱⴱ`／`ⴱ⵿`／`ⴱ‍`／`ⴱ‌ⴳ`／`ⴱ́`／`⵰ⴱ`／`ⴱ
+⵰`／`ⴻⵉ`／`ⴰⵦ`／`ⴱⵎ`／`ⵉⵧ`／`⵰⵿`／`⵿ⴱ`／`ⴱⵯ`／`ⵯⴱ`／`ⴰⴰ`／`ⴱⵣ`／`ⴱ⵿ⴳ⵰`／
+`ⵉⵓⵔ` は post 名 `_2D31_2D7F_2D33`／`_2D31_2D33`／`_2D30_2D31`／`_2D31_2
+D30`／`_2D49_2D53`／`_2D31_2D31`／`_2D31_2D7F`／`_2D31_200D`／`_2D31_200
+C_2D33`／`_2D31_0301`／`_2D70_2D31`／`_2D31_2D70`／`_2D3B_2D49`／`_2D30_
+2D66`／`_2D31_2D4E`／`_2D49_2D67`／`_2D70_2D7F`／`_2D7F_2D31`／`_2D31_2D
+6F`／`_2D6F_2D31`／`_2D30_2D30`／`_2D31_2D63`／`_2D31_2D7F_2D33_2D70`／`
+_2D49_2D53_2D54` の死にグリフです（実測）。部品は別々に入ります。`ⴱ⵿ⴳ` 
+を `ⴱ`・`⵿`・`ⴳ`、`⵰ⴱ` を `⵰` と `ⴱ`、`ⴱ⵰` を `ⴱ` と `⵰`、`ⴱⴳ` を `ⴱ` と
+`ⴳ`、`ⵉⵓ` を `ⵉ` と `ⵓ`、`ⴱ‍` を `ⴱ` と ZWJ の隣に宣言すると文字列名は死
+んだまま共存し、部品がそれぞれのコードポイントへ入ります（実測）。
+
+- **名前の罠は両方向です。** 文字名 `tifinaghya`／`ya`／`yab`／`yabh`／`
+yag`／`yaghh`／`yaj`／`yad`／`yadh`／`yadd`／`yaddh`／`yey`／`yaf`／`yak
+`／`yakhh`／`yah`／`yahh`／`yaa`／`yakh`／`yaq`／`yi`／`yazh`／`yal`／`y
+am`／`yan`／`yap`／`yu`／`yar`／`yarr`／`yagh`／`yas`／`yass`／`yash`／`
+yat`／`yath`／`yach`／`yatt`／`yav`／`yaw`／`yay`／`yaz`／`yazz`／`ye`／
+`yo`、書体・印・結合子名 `tifinagh`／`tifinaghletterya`／`letterya`／`se
+paratormark`／`consonantjoiner`／`joiner`／`separator`／`labializationma
+rk`／`modifierletterlabializationmark`／`berber`／`amazigh`／`tuareg`／`
+ahaggar`／`ayer`／`tawellemet`／`berberacademy`／`academy`／`labializati
+on`／`modifier`／`punctuation`／`ligature`／`joining`、複数文字の転写 `g
+h`／`kh`／`zh`／`sh`／`ch`／`tt`／`ss`／`rr`／`dd`／`tifinaghletters`、
+数字・通貨・uni 名 `uni2D30`／`uni2D31`／`uni2D33`／`uni2D3B`／`uni2D49`
+／`uni2D70`／`uni2D7F`／`u2d30`／`digitone`／`onetifinagh`／`pound`／`po
+unds`／`cents`／`dollars`／`dirham`／`dinar` は全て cmap に入らない死に
+グリフです（実測）。一方、1文字の転写 `a`／`b`／`g`／`d`／`e`／`f`／`k`
+／`h`／`q`／`i`／`l`／`m`／`n`／`p`／`r`／`s`／`t`／`v`／`w`／`y`／`z` 
+は ASCII の U+0061／U+0062／U+0067／U+0064／U+0065／U+0066／U+006B／U+00
+68／U+0071／U+0069／U+006C／U+006D／U+006E／U+0070／U+0072／U+0073／U+00
+74／U+0076／U+0077／U+0079／U+007A へ入り（実測）、大文字の `A`／`B`／`G
+`／`D`／`E`／`I`／`K`／`L`／`M`／`N`／`P`／`R`／`S`／`T`／`V`／`Y`／`Z` 
+も ASCII へ入ります（実測）。行き先はティフィナグ文字ではありません。`sp
+ace` を字面 `⵰`、`a` を `ⴰ`、`b` を `ⴱ`、`g` を `ⴳ`、`e` を `ⴻ`、`i` を 
+`ⵉ`、`colon` を `⵰`、`plus` を `⵰`、`mu` を `ⵎ`、`alpha` を `ⴰ`、`dollar
+` を `ⴱ` の隣に宣言すると共存し、cmap には U+0020 と U+2D70、U+0061 と U
++2D30、U+0062 と U+2D31、U+0067 と U+2D33、U+0065 と U+2D3B、U+0069 と U
++2D49、U+003A と U+2D70、U+002B と U+2D70、U+00B5 と U+2D4E、U+03B1 と U
++2D30、U+0024 と U+2D31 が並びます（実測）。ギリシャ名 `alpha`／`beta`／
+`lambda`／`nu`／`pi`／`omega` は U+03B1／U+03B2／U+03BB／U+03BD／U+03C0
+／U+03C9 へ入り、`mu` は U+00B5（MICRO SIGN。letter yam の行き先ではあり
+ません）、`aleph` は U+2135（ALEF SYMBOL）へ入ります（実測）。数字名 `ze
+ro`〜`nine` も U+0030〜U+0039 へ入ります。`space`／`period`／`comma`／`h
+yphen`／`asterisk`／`bar`／`slash`／`bracketleft`／`bracketright`／`pare
+nleft`／`parenright`／`backslash`／`ellipsis`／`colon`／`question`／`exc
+lam`／`quotedbl`／`quotesingle`／`quoteleft`／`quoteright`／`semicolon`
+／`underscore`／`plus`／`equal`／`numbersign`／`percent`／`ampersand`／`
+at` は U+0020／U+002E／U+002C／U+002D／U+002A／U+007C／U+002F／U+005B／U
++005D／U+0028／U+0029／U+005C／U+2026／U+003A／U+003F／U+0021／U+0022／U
++0027／U+2018／U+2019／U+003B／U+005F／U+002B／U+003D／U+0023／U+0025／U
++0026／U+0040 へ入ります（実測）。`space`／`colon`／`plus` は区切り印（U
++2D70）の行き先ではありません。通貨名も死なず他所へ入ります。`dollar` は
+U+0024、`cent` は U+00A2、`sterling` は U+00A3、`Euro` は U+20AC、`yen` 
+は U+00A5、`franc` は U+20A3（FRENCH FRANC SIGN）へ入ります（実測。`poun
+d`／`dirham`／`dinar` は入りません）。ティフィナグ文字のコードポイントへ
+入るのは字面だけで、post 名は `uni2D30`／`uni2D31`／`uni2D33`／`uni2D3B`
+／`uni2D49`／`uni2D70`／`uni2D7F` になります（読み戻し実測）。つまり `un
+i2D30` は字面 `ⴰ` の行き先であって宣言して届く名前ではなく、`glyph("uni2
+D30")` と字面 `ⴰ` の両宣言は post 名の衝突で `TH050` です（実測）。死に
+名前 `ya`／`separatormark`／`consonantjoiner` は字面 `ⴰ`／`⵰`／`⵿` の隣
+に警告なしで共存します（実測）。接尾辞付き字面 `ⴰ.alt`／`ⴰ.init`／`ⴱ.alt
+`／`ⴳ.alt`／`ⴻ.alt`／`ⵉ.alt`／`⵰.alt`／`⵿.alt`／`ⴱ.vert` も入らず post 
+名は `_2D30.alt`／`_2D30.init`／`_2D31.alt`／`_2D33.alt`／`_2D3B.alt`／`
+_2D49.alt`／`_2D70.alt`／`_2D7F.alt`／`_2D31.vert` です（実測）。`ⴱ.vert
+` は字面 `ⴱ` と共存します（実測）。同じ字面の二重宣言は `TH050` です（実
+測）。
+
+- **ブロックの残りも字面で入ります。** ティフィナグ文字ブロック U+2D30〜
+U+2D7F の80件全て（未割り当ての U+2D68〜U+2D6E、U+2D71〜U+2D7E も含む）
+は `uniXXXX` の post 名で入ります（1回で実測）。送り幅はコードポイントか
+ら自動では付きません。`ⴰ`／`ⴱ`／`ⴳ`／`ⴻ`／`ⵉ`／`⵰`／`⵿` を `metrics` な
+しで幅800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実測）。区切り
+印・子音結合子だからといって空白らしい送り幅や送り幅0が自動で付くことは
+なく、変えるなら `metrics` に明示する必要があります。この例では `⵰`／`⵿`
+にも他と同じ1200を明示しています。結合の制御に使う U+200B（ZWSP）／U+200
+C（ZWNJ）／U+200D（ZWJ）は字面で入りますが `zwsp`／`zwnj`／`zwj` は入り
+ません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0
+／0 について、分離実測では `ⴰ` 単独でどちらも0（`ⴱ`・`ⴳ`・`ⴻ`・`ⵉ`・`⵰`
+・`⵿` 単独でも0／0、`alpha` 単独でも0／0）、`space` 単独で範囲ビット 0x1
+、ラテン `A`／`a` 単独で 0x1 とコードページ 0x20000001 です（実測）。範
+囲ビットは `space` 由来です。ティフィナグ文字のコードページビットは立ち
+ません。
+
+- **`metrics` 省略は非対称な `ⴻ` だけずれます。** 全て省略しても警告なし
+で生成され、他の送り幅は再現されますが、非対称な `ⴻ`（lsb／rsb 200／240
+）だけ送り幅が1200から1160へ落ちます（実測）。`ⴻ` の送り幅4096は `TH202`
+、700は `TH201`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ⴱ`／`ⴳ`／`
+ⴻ`／`ⵉ`／`⵰`／`⵿` で受け付けられ（6種とも `Contour[0].Extremes.Bottom` 
+の代替可。左部が y = 300 止まりの `ⴳ` でも右縦棒が y = 0 に届くため可、
+中央が −340 まで下りる `⵿` でも両側の縦棒が y = 0 で終わるため可）、下端
+320で吊り下がる `ⴰ` では `TH004` です（実測）。`CapHeight` は上端1720が 
+`head.yMax` になる `ⴱ` だけ受け付け（`Contour[0].Extremes.Top` の代替可
+）、上端1560の他は `TH004` で、`sCapHeight` は0のままです。`XHeight`／`D
+escender` は7種全て `TH004` です（`Descender` は −340 の `⵿` でも）。`Ho
+rizontalBar.Middle` は `ⴻ`／`⵿` で可（`Contour[0].Extremes.Bottom` の代
+替可）で、`ⴰ`／`ⴱ`／`ⴳ` は `TH068`、`ⵉ`／`⵰` は `TH004`、`VerticalPair.L
+eftmost` は7種全てで可で `Contour[0].Extremes.Left` の代替にもなります（
+実測）。例では全輪郭を `Extremes` の Left／Bottom／Top で拘束して扱いを
+揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef', 'uni2D30', 'uni2D31', 'uni
+2D33', 'uni2D3B', 'uni2D49', 'uni2D70', 'uni2D7F', 'space']`、cmap は Fo
+rmat 4／12 とも U+0020 とティフィナグ7件の8件、外接矩形は `ⴰ` (200, 320,
+1000, 1560)、`ⴱ` (200, 0, 1000, 1720)、`ⴳ` (200, 0, 1000, 1560)、`ⴻ` (20
+0, 0, 960, 1560)、`ⵉ` (200, 0, 1000, 1560)、`⵰` (200, 0, 1000, 1560)、`⵿
+` (200, −340, 1000, 1560)、命令長はグリフ順に14／26／26／14／26／14／14
+バイト、`hmtx` は7グリフとも (1200, 200)、`space` (512, 0) です。`head` 
+矩形は (100, −340, 1000, 1720)（xMin は `.notdef`、yMin は `⵿`、xMax は
+幅1000のグリフ、yMax は `ⴱ` 由来）、`hhea` の ascent／descent 1720／−340
+、`advanceWidthMax` 1200、`OS/2` の `sTypoAscender`／`sTypoDescender` 17
+20／−340、`usWinAscent`／`usWinDescent` 1720／340で、`sxHeight` と `sCap
+Height` はどちらも0です。出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルは
+ありません。全体チェックサムは `0xB1B0AFBA`（1592バイト）です。実シェー
+パでの子音結合子による結合、区切り印の扱い、唇音化記号の配置、合字のシェ
+ーピング、ZWJ／ZWNJ による制御、結合アクセントの配置、フォールバックと、
+ラスタライザでの見え方は未検証です。
+
 ## 対応範囲の早見
 
 | 入力・操作 | 結果 |

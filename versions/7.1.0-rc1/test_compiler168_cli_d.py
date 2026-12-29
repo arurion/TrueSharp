@@ -155,7 +155,7 @@ def main():
         check("flag hints all present",
               all(f in hints for f in NEW_FLAGS)
               and len(NEW_FLAGS) == 80
-              and len(hints) == 2485)
+              and len(hints) == 2565)
         enum_hints = truesharp._enum_value_hints()
         check("enum hints present",
               all(enum_hints.get(("--profile", w))
@@ -185,7 +185,7 @@ def main():
               and all(enum_hints.get(("--stab-host-time", w))
                       == "relocate"
                       for w in ("budge-host-time", "drag-host-time", "lift-host-time"))
-              and len(enum_hints) == 652)
+              and len(enum_hints) == 679)
 
         # Stock messages stay stock.
         for args, want in (
@@ -233,7 +233,7 @@ def main():
                     check(f"config {where} {key}", False,
                           msg)
         check("config absent hints both levels",
-              len(cli_config._absent_setting_hints()) == 2374)
+              len(cli_config._absent_setting_hints()) == 2454)
         for text, want in (
                 ('profile = "inaugural-font"\n',
                  "'standalone'"),

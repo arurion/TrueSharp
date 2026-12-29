@@ -541,8 +541,7 @@ def main():
                    f"`{sel}` セレクタはありません。"
                    "名前のある水平線は Baseline と "
                    "CapHeight だけです")
-        for sel, sug in [("xHeightTop", "CapHeight"),
-                         ("baseline", "Baseline")]:
+        for sel, sug in [("baseline", "Baseline")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean only",
@@ -551,6 +550,14 @@ def main():
                   and "Baseline と CapHeight だけ"
                   not in err,
                   err.strip()[:160])
+        # compiler175: xHeightTop now gets the height-line
+        # guidance (was: did-you-mean only).
+        guided("height xHeightTop guidance present",
+               'glyph("A") { xHeightTop.AlignToGrid(); }\n',
+               "TH010",
+               "`xHeightTop` セレクタはありません。"
+               "名前のある水平線は Baseline と "
+               "CapHeight だけです")
         for sel in ["capLine", "ascender", "descender",
                     "sTypoAscender", "usWinAscent",
                     "blueZone", "meanLine"]:

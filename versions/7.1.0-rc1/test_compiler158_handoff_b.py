@@ -491,11 +491,9 @@ def main():
                   and "Contour[i].Extremes.Top" in err,
                   err.strip()[:200])
         for sel, code, sug in [
-                ("sXHeight", "TH010", "CapHeight"),
                 ("cap_height", "TH010", "CapHeight"),
                 ("base_line", "TH010", "Baseline"),
                 ("BaselineLine", "TH004", "Baseline"),
-                ("BaseLine", "TH004", "Baseline"),
                 ("CapHeightPx", "TH004", "CapHeight"),
                 ("MidHeight", "TH004", "CapHeight"),
                 ("HalfHeight", "TH004", "CapHeight"),
@@ -506,6 +504,17 @@ def main():
                   rc == 1 and code in err
                   and f"もしかして `{sug}` ですか" in err
                   and "Baseline と CapHeight だけ" not in err,
+                  err.strip()[:200])
+        # compiler175: sXHeight / BaseLine now get the
+        # height-line guidance (was: did-you-mean only).
+        for sel, code in [("sXHeight", "TH010"),
+                          ("BaseLine", "TH004")]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} guidance present",
+                  rc == 1 and code in err
+                  and f"`{sel}` セレクタはありません" in err
+                  and "Baseline と CapHeight だけ" in err,
                   err.strip()[:200])
         for sel in ["OS2TypoAscender", "WinAscender",
                     "WinDescender", "HheaAscent",

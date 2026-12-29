@@ -353,7 +353,7 @@ def main():
              " Contour[2].Extremes.Bottom.AlignToGrid();"
              " when (size) { in 9..12 =>"
              " Contour[0].Extremes.Left.ShiftX(0.5.px); } }\n",
-             "when の条件は ppem だけです", args=outline)
+             "when の条件は ppem の帯だけです", args=outline)
         diag("TH057 println explained",
              "prep { println(64); }\n" + H,
              "組み込み関数 `println` はありません")
