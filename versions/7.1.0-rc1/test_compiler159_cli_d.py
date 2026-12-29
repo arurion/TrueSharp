@@ -232,7 +232,7 @@ def main():
         check("flag hints all present",
               all(f in hints for f in NEW_FLAGS)
               and len(NEW_FLAGS) == 80
-              and len(hints) == 2325)
+              and len(hints) == 2405)
         enum_hints = truesharp._enum_value_hints()
         check("enum hints present",
               all(enum_hints.get(("--profile", w))
@@ -283,7 +283,7 @@ def main():
                                 "pull-host-time"))
               and ("--mode", "replace-all")
                   not in enum_hints
-              and len(enum_hints) == 598)
+              and len(enum_hints) == 625)
 
         # Stock messages stay stock.
         for args, want in (
@@ -332,7 +332,7 @@ def main():
                     check(f"config {where} {key}", False,
                           msg)
         check("config absent hints both levels",
-              len(cli_config._absent_setting_hints()) == 2214)
+              len(cli_config._absent_setting_hints()) == 2294)
         for text, want in (
                 ('profile = "make-fresh-font"\n',
                  "'standalone'"),

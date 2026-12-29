@@ -36,6 +36,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import functools
 import errno
 import json
 import os
@@ -2512,7 +2513,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
         raise
 
 
-def _selector_band(text: str):
+def _selector_band_uncached(text: str):
     """int, or False for 'none' (explicitly clear a config value)."""
     if text.lower() == "none":
         return False
@@ -2674,7 +2675,7 @@ def _selector_band(text: str):
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
                 # compiler167/168/169/170/171/172: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres|groats|farthings|halfpennies|sovereigns|guineas|crowns|nobles|testons|kreuzers|hellers|pfennigs|batzen|millibits|microbits|finneys|lovelaces|stroops|plancks|solanas|cardanos|ripples|algos|drops|motes|shannons|szabos|gweis|satoshi|bitcoin|ether|litecoin|dogecoin|kopeck|angels|ducatoons|moidores)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2786,7 +2787,7 @@ def _selector_band(text: str):
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
                 # compiler167/168/169/170/171/172: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres)", stripped,
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres|groats|farthings|halfpennies|sovereigns|guineas|crowns|nobles|testons|kreuzers|hellers|pfennigs|batzen|millibits|microbits|finneys|lovelaces|stroops|plancks|solanas|cardanos|ripples|algos|drops|motes|shannons|szabos|gweis|satoshi|bitcoin|ether|litecoin|dogecoin|kopeck|angels|ducatoons|moidores)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -2866,6 +2867,36 @@ def _selector_band(text: str):
         raise argparse.ArgumentTypeError(
             f"selector-band must be an integer or 'none', "
             f"got {text!r}{hint}")
+
+
+@functools.lru_cache(maxsize=512)
+def _selector_band_cached(text: str):
+    try:
+        return (True, _selector_band_uncached(text))
+    except argparse.ArgumentTypeError as e:
+        return (False, str(e))
+
+
+def _selector_band(text: str):
+    """_selector_band_uncached, memoized for strings.
+
+    Memoized (compiler173) through a bounded cache:
+    the computation is pure, the same band spelling
+    repeats across parses, and the unit-alternation
+    regexes are the expensive part.  A non-string
+    value keeps the plain computation without
+    touching the cache, and the cache is bounded so
+    arbitrary user values cannot grow it without
+    limit; the returned value and the error message
+    are the same computation as before (a fresh
+    ArgumentTypeError is raised each time).
+    """
+    if not isinstance(text, str):
+        return _selector_band_uncached(text)
+    ok, value = _selector_band_cached(text)
+    if ok:
+        return value
+    raise argparse.ArgumentTypeError(value)
 
 
 _NEGATIVE_NUMBER = re.compile(r"^-\d+$|^-\d*\.\d+$")
@@ -9015,6 +9046,171 @@ def _unknown_flag_hints():
                           "-- glyphs are declared in the source",
         "--snx": "there is no snx option; there is no currency selection "
                           "-- glyphs are declared in the source",
+        # compiler173: further cryptocurrency
+        # tickers drew the bare unrecognized text;
+        # the suggestion-drawing --slp --lpt --rose
+        # --eosio --zora --mog --mew --goat
+        # --moodeng are not added.
+        "--bnb": "there is no bnb option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--usdt": "there is no usdt option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--usdc": "there is no usdc option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--dai": "there is no dai option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--busd": "there is no busd option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--wbtc": "there is no wbtc option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--steth": "there is no steth option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ton": "there is no ton option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--sui": "there is no sui option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--apt": "there is no apt option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--arb": "there is no arb option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--op": "there is no op option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--inj": "there is no inj option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--sei": "there is no sei option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--tia": "there is no tia option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--jup": "there is no jup option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--pyth": "there is no pyth option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--wld": "there is no wld option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--pepe": "there is no pepe option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--floki": "there is no floki option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--bonk": "there is no bonk option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--wif": "there is no wif option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--rndr": "there is no rndr option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--fet": "there is no fet option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--agix": "there is no agix option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ocean": "there is no ocean option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--gmx": "there is no gmx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--dydx": "there is no dydx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ldo": "there is no ldo option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--rpl": "there is no rpl option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--crv": "there is no crv option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--cvx": "there is no cvx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--bal": "there is no bal option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--sushi": "there is no sushi option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--yfi": "there is no yfi option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--zrx": "there is no zrx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--bat": "there is no bat option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--enj": "there is no enj option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--chz": "there is no chz option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--hot": "there is no hot option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--zil": "there is no zil option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--icx": "there is no icx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ont": "there is no ont option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--qtum": "there is no qtum option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--waves": "there is no waves option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--dash": "there is no dash option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--zec": "there is no zec option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--dcr": "there is no dcr option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ksm": "there is no ksm option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--mina": "there is no mina option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--flow": "there is no flow option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--egld": "there is no egld option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--klay": "there is no klay option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--kaia": "there is no kaia option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--hnt": "there is no hnt option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--stx": "there is no stx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--imx": "there is no imx option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--axs": "there is no axs option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--gmt": "there is no gmt option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--blur": "there is no blur option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--lrc": "there is no lrc option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--omg": "there is no omg option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--knc": "there is no knc option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ren": "there is no ren option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--uma": "there is no uma option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--storj": "there is no storj option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--audio": "there is no audio option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--tfuel": "there is no tfuel option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--iota": "there is no iota option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--miota": "there is no miota option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--nano": "there is no nano option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--xno": "there is no xno option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--ban": "there is no ban option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--iost": "there is no iost option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--harmony": "there is no harmony option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--celo": "there is no celo option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--kava": "there is no kava option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--scrt": "there is no scrt option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--secret": "there is no secret option; there is no currency selection "
+                          "-- glyphs are declared in the source",
+        "--osmo": "there is no osmo option; there is no currency selection "
+                          "-- glyphs are declared in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -9967,6 +10163,45 @@ def _enum_value_hints():
         ("--stab-host-time", "hoist-host-time"): "relocate",
         ("--stab-host-time", "winch-host-time"): "relocate",
         ("--stab-host-time", "crane-host-time"): "relocate",
+        # compiler173: birthing/spawning/minting-
+        # font is Standalone, refit/revive/
+        # reanimate-existing is Modify, derived/
+        # divined/intuited-mode is auto, the
+        # booklet/brochure/circular-report and
+        # cartoned/bagged/sacked-json words name
+        # the format, append-and-seal/append-and-
+        # weld/append-and-clamp is keep-append,
+        # purge/raze/demolish-instructions is
+        # replace, and rebuff/repulse/ward-host-
+        # time / barge/raft/sled-host-time name
+        # the stab mode; all drew the bare listing.
+        ("--profile", "birthing-font"): "standalone",
+        ("--profile", "spawning-font"): "standalone",
+        ("--profile", "minting-font"): "standalone",
+        ("--profile", "refit-existing"): "modify",
+        ("--profile", "revive-existing"): "modify",
+        ("--profile", "reanimate-existing"): "modify",
+        ("--profile", "derived-mode"): "auto",
+        ("--profile", "divined-mode"): "auto",
+        ("--profile", "intuited-mode"): "auto",
+        ("--format", "booklet-report"): "text",
+        ("--format", "brochure-report"): "text",
+        ("--format", "circular-report"): "text",
+        ("--format", "cartoned-json"): "json",
+        ("--format", "bagged-json"): "json",
+        ("--format", "sacked-json"): "json",
+        ("--mode", "append-and-seal"): "keep-append",
+        ("--mode", "append-and-weld"): "keep-append",
+        ("--mode", "append-and-clamp"): "keep-append",
+        ("--mode", "purge-instructions"): "replace",
+        ("--mode", "raze-instructions"): "replace",
+        ("--mode", "demolish-instructions"): "replace",
+        ("--stab-host-time", "rebuff-host-time"): "forbid",
+        ("--stab-host-time", "repulse-host-time"): "forbid",
+        ("--stab-host-time", "ward-host-time"): "forbid",
+        ("--stab-host-time", "barge-host-time"): "relocate",
+        ("--stab-host-time", "raft-host-time"): "relocate",
+        ("--stab-host-time", "sled-host-time"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -11789,6 +12024,77 @@ class _Parser(argparse.ArgumentParser):
                     # No logbook/catalogue/index-
                     # only coexistence mode
                     # (compiler172, bare listing
+                    # before; ignore/tolerate
+                    # stay unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("touch-font", "grip-font",
+                         "sniff-font", "lick-font"):
+                    # Touching/gripping is not a
+                    # profile (compiler173, bare
+                    # listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("backpack-json",
+                         "knapsack-json",
+                         "haversack-json"):
+                    # No backpack/knapsack/
+                    # haversack framing
+                    # (compiler173, bare listing
+                    # before); --format json is
+                    # one indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("clamp-instructions",
+                         "seal-instructions",
+                         "braze-instructions",
+                         "wax-instructions"):
+                    # Clamping/sealing does not
+                    # say whether existing
+                    # instructions are kept or
+                    # replaced (compiler173, bare
+                    # listing before;
+                    # preserve/retain stay
+                    # unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("annals-host-time",
+                         "memoir-host-time",
+                         "scrapbook-host-time"):
+                    # No annals/memoir/scrapbook-
+                    # only coexistence mode
+                    # (compiler173, bare listing
                     # before; ignore/tolerate
                     # stay unnamed).
                     message += (" (there is no "

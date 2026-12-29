@@ -67,6 +67,7 @@ include examples/kannada-letters.tsharp examples/outline-kannada.json
 include examples/telugu-letters.tsharp examples/outline-telugu.json
 include examples/syriac-letters.tsharp examples/outline-syriac.json
 include examples/thaana-letters.tsharp examples/outline-thaana.json
+include examples/nko-letters.tsharp examples/outline-nko.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py

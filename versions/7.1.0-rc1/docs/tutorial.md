@@ -4351,6 +4351,276 @@ OLR／CPAL テーブルはありません。全体チェックサムは `0xB1B0A
 え、結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未検証で
 す。
 
+### 2.47 ンンコ文字: 結合形の選択・声調記号の配置は行われない `nko-letters.tsharp`
+
+ンンコ文字は結合形の選択、声調記号・鼻音化記号の配置、右から左への並べ替えが
+シェーピング側の仕事であることと、名前選びが罠です。[`examples/n
+ko-letters.tsharp`](../examples/nko-le
+tters.tsharp) は字面の
+`ߊ`／`ߓ`／`ߞ`／`ߟ`／`߫`／`߲`／`ߴ`（letter
+a／ba／ka／la／combining short high
+tone／combining nasalization mark／high
+tone apostrophe）を輪郭（[`examples/outline
+-nko.json`](../examples/outline-nko.js
+on)）と送り幅（7種とも1200、`space`
+512）で宣言します。`ߊ` は y = 1720 まで届き、`ߞ`
+の下端は320、`ߴ` の中央の縦棒は y = −340 まで下ります。
+
+```sh
+python3 truesharp.py examples/nko-letters.tsharp \
+  --outline-json examples/outline-nko.json \
+  -o nko-letters.ttf
+```
+
+- **結合形の選択、声調記号・鼻音化記号の配置、合字のシェーピングは行われ
+ません。** 7グリフは U+07CA／U+07D3／U+07DE／U+07
+DF／U+07EB／U+07F2／U+07F4 へ入るだけで、出力に
+GSUB／GPOS／GDEF はないため、`ߓߊ`／`ߓߞ`
+の文字が前後とつながる形へ選ばれたり、`ߊ߫` の声調記号や `ߊ߲` の鼻
+音化記号が基字の上・下へ配置されたり1グリフへ合成されたりすることはなく、`
+ߊߴ` の声調アポストロフィも合字になりません（実測）。右から左への並べ替え
+もこの出力の仕事ではありません。シェーピングはテキストエンジン側の仕事で、未
+検証です。他の文字・記号は別々に入ります。`߀`（digit
+zero、U+07C0）／`߁`（digit
+one、U+07C1）／`߂`（digit
+two、U+07C2）／`߃`（digit
+three、U+07C3）／`߄`（digit
+four、U+07C4）／`߅`（digit
+five、U+07C5）／`߆`（digit
+six、U+07C6）／`߇`（digit
+seven、U+07C7）／`߈`（digit
+eight、U+07C8）／`߉`（digit
+nine、U+07C9）／`ߊ`／`ߋ`（letter
+ee、U+07CB）／`ߌ`（letter
+i、U+07CC）／`ߍ`（letter
+e、U+07CD）／`ߎ`（letter
+u、U+07CE）／`ߏ`（letter
+oo、U+07CF）／`ߐ`（letter
+o、U+07D0）／`ߑ`（letter
+dagbasinna、U+07D1）／`ߒ`（letter
+n、U+07D2）／`ߓ`／`ߔ`（letter
+pa、U+07D4）／`ߕ`（letter
+ta、U+07D5）／`ߖ`（letter
+ja、U+07D6）／`ߗ`（letter
+cha、U+07D7）／`ߘ`（letter
+da、U+07D8）／`ߙ`（letter
+ra、U+07D9）／`ߚ`（letter
+rra、U+07DA）／`ߛ`（letter
+sa、U+07DB）／`ߜ`（letter
+gba、U+07DC）／`ߝ`（letter
+fa、U+07DD）／`ߞ`／`ߟ`／`ߠ`（letter na
+woloso、U+07E0）／`ߡ`（letter
+ma、U+07E1）／`ߢ`（letter
+nya、U+07E2）／`ߣ`（letter
+na、U+07E3）／`ߤ`（letter
+ha、U+07E4）／`ߥ`（letter
+wa、U+07E5）／`ߦ`（letter
+ya、U+07E6）／`ߧ`（letter nya
+woloso、U+07E7）／`ߨ`（letter jona
+ja、U+07E8）／`ߩ`（letter jona
+cha、U+07E9）／`ߪ`（letter jona
+ra、U+07EA）／`߫`／`߬`（combining short low
+tone、U+07EC）／`߭`（combining short
+rising tone、U+07ED）／`߮`（combining long
+descending tone、U+07EE）／`߯`（combining
+long high tone、U+07EF）／`߰`（combining
+long low tone、U+07F0）／`߱`（combining
+long rising
+tone、U+07F1）／`߲`／`߳`（combining double
+dot above、U+07F3）／`ߴ`／`ߵ`（low tone
+apostrophe、U+07F5）／`߶`（symbol oo
+dennen、U+07F6）／`߷`（symbol gbakurunen、U
++07F7）／`߸`（comma、U+07F8）／`߹`（exclamati
+on mark、U+07F9）／`ߺ`（lajanyalan、U+07FA）
+／`߽`（dantayalan、U+07FD）／`߾`（dorome
+sign、U+07FE）／`߿`（taman sign、U+07FF） を並
+べて宣言するとそれぞれのコードポイントへ入ります（実測）。文字列をそのままグ
+リフ名に書いても入らず、`ߊ߫`／`ߊ߲`／`ߓߊ`／`ߓߞ`／`ߞߟ`／`
+ߊߊ`／`ߊߴ`／`ߊߵ`／`ߊߺ`／`ߊ߽`／`ߒߞߐ`／`ߓ߫ߟߌ`／`
+ߊ‍`／`ߓ‌ߓ`／`ߊ́`／`߫ߊ`／`ߊ߲߫`／`ߊ߬`／`ߊ߳`／`ߞ
+߫ߞ`／`߁߂`／`ߊ߸`／`ߊ߹`／`߾߿` は post 名 `_07C
+A_07EB`／`_07CA_07F2`／`_07D3_07CA`／`_07
+D3_07DE`／`_07DE_07DF`／`_07CA_07CA`／`_0
+7CA_07F4`／`_07CA_07F5`／`_07CA_07FA`／`_
+07CA_07FD`／`_07D2_07DE_07D0`／`_07D3_07
+EB_07DF_07CC`／`_07CA_200D`／`_07D3_200C
+_07D3`／`_07CA_0301`／`_07EB_07CA`／`_07C
+A_07EB_07F2`／`_07CA_07EC`／`_07CA_07F3`
+／`_07DE_07EB_07DE`／`_07C1_07C2`／`_07CA
+_07F8`／`_07CA_07F9`／`_07FE_07FF`
+の死にグリフです（実測）。部品は別々に入ります。`ߊ߫` を `ߊ` と
+`߫`、`ߊ߲` を `ߊ` と `߲`、`ߓߊ` を `ߓ` と
+`ߊ`、`ߓߞ` を `ߓ` と `ߞ`、`ߊߴ` を `ߊ` と
+`ߴ`、`ߊ‍` を `ߊ` と ZWJ の隣に宣言すると文字列名は死んだま
+ま共存し、部品がそれぞれのコードポイントへ入ります（実測）。`ߒߞߐ` を
+`ߒ`・`ߞ`・`ߐ` の隣に宣言した場合も同様に共存し、cmap には
+U+07D2 と U+07DE と U+07D0 だけが並びます（実測）。
+
+- **名前の罠は両方向です。** 文字・書体名 `nkoa`／`nkoee
+`／`nkoi`／`nkoe`／`nkou`／`nkooo`／`nkoo`／
+`nkoba`／`nkoka`／`nkola`／`nko-a`／`a-nko
+`／`nko`／`maninka`／`manding`／`mandingo`
+／`bambara`／`dyula`／`guinea`／`mali`、声調・
+鼻音化・シェーピング名 `shorthightone`／`shortlowt
+one`／`shortrisingtone`／`longdescending
+tone`／`longhightone`／`longlowtone`／`lo
+ngrisingtone`／`nasalization`／`nasalisa
+tion`／`nasalizationmark`／`doubledotabo
+ve`／`hightoneapostrophe`／`lowtoneapost
+rophe`／`lajanyalan`／`dantayalan`／`oode
+nnen`／`gbakurunen`／`joining`／`initial`
+／`medial`／`final`／`isolated`／`cursive`
+／`ligature`／`rtl`／`righttoleft`／`vowel
+mark`／`tonemark`／`lengthmark`／`tone`／`
+high`／`low`／`rising`／`descending`／`apo
+strophe`、裸の転写 `ee`／`oo`／`dagbasinna`／`
+ba`／`pa`／`ta`／`ja`／`cha`／`da`／`ra`／`rr
+a`／`sa`／`gba`／`fa`／`ka`／`la`／`nawoloso
+`／`ma`／`nya`／`na`／`ha`／`wa`／`ya`／`nyaw
+oloso`／`jonaja`／`jonacha`／`jonara`、数字・
+通貨・uni 名 `nkodigitone`／`digitone`／`nko
+one`／`dorome`／`taman`／`francs`／`cfa`／`
+cents`／`dollars`／`uni07CA`／`u07CA`／`un
+i07D3`／`uni07DE`／`uni07DF`／`uni07EB`／`
+uni07F2`／`uni07F4` は全て cmap
+に入らない死にグリフです（実測）。一方
+`a`／`e`／`i`／`o`／`u` は
+U+0061／U+0065／U+0069／U+006F／U+0075
+へ入り（実測）、大文字の `A`／`E`／`I`／`O`／`U` も
+ASCII の
+U+0041／U+0045／U+0049／U+004F／U+0055
+へ入ります（実測）。`n`／`N` も U+006E／U+004E
+へ入ります。行き先はンンコ文字ではありません。`a` を字面 `ߊ`、`A`
+を `ߊ`、`n` を `ߒ`、`alpha` を `ߊ`
+の隣に宣言すると共存し、cmap には U+0061 と
+U+07CA、U+0041 と U+07CA、U+006E と
+U+07D2、U+03B1 と U+07CA が並びます（実測）。ギリシャ名
+`alpha`／`nu`／`pi`／`omega` は
+U+03B1／U+03BD／U+03C0／U+03C9 へ入り、`mu` は
+U+00B5（MICRO SIGN）、`aleph` は
+U+2135（ALEF SYMBOL）へ入ります（実測）。`mu` と字面
+`߫` は共存して cmap に U+00B5 と U+07EB
+が並びます（実測）。数字名 `zero`〜`nine` も
+U+0030〜U+0039 へ入ります。`period`／`comma`／`
+hyphen`／`asterisk`／`bar`／`slash`／`brac
+ketleft`／`bracketright`／`parenleft`／`p
+arenright`／`backslash`／`ellipsis`／`col
+on`／`question`／`exclam`／`quotedbl`／`qu
+otesingle`／`quoteleft`／`quoteright`／`s
+emicolon` は U+002E／U+002C／U+002D／U+002
+A／U+007C／U+002F／U+005B／U+005D／U+0028／U
++0029／U+005C／U+2026／U+003A／U+003F／U+00
+21／U+0022／U+0027／U+2018／U+2019／U+003B 
+へ入ります（実測）。ンンコ文字の読点・感嘆符の行き先ではありません。`com
+ma` と字面 `߸`、`exclam` と字面 `߹`、`period`
+と字面 `ߓ`、`zero` と字面 `߁` は共存して cmap に
+U+002C と U+07F8、U+0021 と U+07F9、U+002E
+と U+07D3、U+0030 と U+07C1
+が並びます（実測）。通貨名も死なず他所へ入ります。`dollar` は
+U+0024、`cent` は U+00A2、`sterling` は
+U+00A3、`Euro` は U+20AC、`yen` は
+U+00A5、`franc` は U+20A3（FRENCH FRANC
+SIGN）へ入ります（実測）。`franc` と字面 `߾`（dorome
+sign）、`dollar`／`cent` と字面 `ߓ` は共存して
+cmap に U+20A3 と U+07FE、U+0024 と
+U+07D3、U+00A2 と U+07D3
+が並びます（実測）。ンンコ文字のコードポイントへ入るのは字面だけで、post
+名は `uni07CA`／`uni07D3`／`uni07DE`／`uni0
+7DF`／`uni07EB`／`uni07F2`／`uni07F4`
+になります（読み戻し実測）。つまり `uni07CA` は字面 `ߊ` の行
+き先であって宣言して届く名前ではなく、`glyph("uni07CA")`
+と字面 `ߊ` の両宣言は post 名の衝突で `TH050`
+です（実測）。死に名前
+`nkoa`／`ba`／`shorthightone` は字面
+`ߊ`／`ߓ`／`߫`
+の隣に警告なしで共存します（実測）。結合形の接尾辞付き字面 `ߊ.alt`／
+`ߊ.init`／`ߓ.init`／`ߓ.medi`／`ߓ.fina`／`ߞ
+.alt`／`߫.alt`／`ߴ.alt`／`ߟ.alt` も入らず
+post 名は `_07CA.alt`／`_07CA.init`／`_07D
+3.init`／`_07D3.medi`／`_07D3.fina`／`_07
+DE.alt`／`_07EB.alt`／`_07F4.alt`／`_07DF
+.alt` です（実測）。`ߓ.init` は字面 `ߓ`
+と共存します（実測）。同じ字面の二重宣言は `TH050` です（実測）。
+
+- **ブロックの残りも字面で入ります。** ンンコ文字ブロック
+U+07C0〜U+07FF の64件全て（未割り当ての
+U+07FB／U+07FC も含む）は `uniXXXX` の post
+名で入ります（U+07C0〜U+07DF、U+07E0〜U+07FF の2回
+に分けて実測）。送り幅はコードポイントから自動では付きません。`ߊ`／`ߓ`
+／`ߞ`／`ߟ`／`߫`／`߲`／`ߴ` を `metrics`
+なしで幅800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実
+測）。結合声調記号・鼻音化記号だからといって送り幅0が自動で付くことはなく、
+変えるなら `metrics` に明示する必要があります。この例では
+`߫`／`߲`／`ߴ`
+にも他と同じ1200を明示しています。結合の制御に使う U+200B（ZWS
+P）／U+200C（ZWNJ）／U+200D（ZWJ）は字面で入りますが
+`zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange`
+0x00000001／0／0／0 と `ulCodePageRange`
+0／0 について、分離実測では `ߊ`
+単独でどちらも0（`ߓ`・`ߞ`・`ߟ`・`߫`・`߲`・`ߴ`
+単独でも0／0、`alpha` 単独でも0／0）、`space`
+単独で範囲ビット 0x1、ラテン `A`／`a` 単独で 0x1
+とコードページ 0x20000001 です（実測）。範囲ビットは
+`space` 由来です。ンンコ文字のコードページビットは立ちません。
+
+- **`metrics` 省略は非対称な `ߟ` だけずれます。**
+全て省略しても警告なしで生成され、他の送り幅は再現されますが、非対称な
+`ߟ`（lsb／rsb
+200／240）だけ送り幅が1200から1160へ落ちます（実測）。`ߟ`
+の送り幅4096は `TH202`、700は `TH201`＋`TH202`
+で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline`
+は `ߊ`／`ߓ`／`ߟ`／`߫`／`߲`／`ߴ` で受け付けられ（6種とも
+`Contour[0].Extremes.Bottom` の代替可。左部が
+y = 300 止まりの `ߓ` でも右縦棒が y = 0
+に届くため可、中央が −340 まで下りる `ߴ` でも両側の縦棒が y =
+0 で終わるため可）、下端320で吊り下がる `ߞ` では `TH004`
+です（実測）。`CapHeight` は上端1720が
+`head.yMax` になる `ߊ`
+だけ受け付け（`Contour[0].Extremes.Top`
+の代替可）、上端1560の他は `TH004` で、`sCapHeight`
+は0のままです。`XHeight`／`Descender` は7種全て
+`TH004` です（`Descender` は −340 の `ߴ`
+でも）。`HorizontalBar.Middle` は `ߟ`／`ߴ`
+で可（`Contour[0].Extremes.Bottom`
+の代替可）で、`ߊ`／`ߓ`／`ߞ` は `TH068`、`߫`／`߲` は
+`TH004`、`VerticalPair.Leftmost`
+は7種全てで可で `Contour[0].Extremes.Left`
+の代替にもなります（実測）。例では全輪郭を `Extremes` の
+Left／Bottom／Top で拘束して扱いを揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef',
+'uni07CA', 'uni07D3', 'uni07DE',
+'uni07DF', 'uni07EB', 'uni07F2',
+'uni07F4', 'space']`、cmap は Format
+4／12 とも U+0020 とンンコ7件の8件、外接矩形は
+`ߊ`(200, 0, 1000, 1720)、`ߓ` (200, 0,
+1000, 1560)、`ߞ` (200, 320, 1000,
+1560)、`ߟ` (200, 0, 960, 1560)、`߫`
+(200, 0, 1000, 1560)、`߲` (200, 0,
+1000, 1560)、`ߴ` (200, −340, 1000, 1560
+)、命令長はグリフ順に26／26／14／14／26／14／14バイト、`hm
+tx` は7グリフとも (1200, 200)、`space` (512,
+0) です。`head` 矩形は (100, −340, 1000,
+1720)（xMin は `.notdef`、yMin は `ߴ`、xMax
+は幅1000のグリフ、yMax は `ߊ` 由来）、`hhea` の
+ascent／descent
+1720／−340、`advanceWidthMax`
+1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender`
+1720／−340、`usWinAscent`／`usWinDescent`
+1720／340で、`sxHeight` と `sCapHeight`
+はどちらも0です。出力に GSUB／GPOS／GDEF／COLR／CPAL
+テーブルはありません。全体チェックサムは `0xB1B0AFBA`（1592
+バイト）です。実シェーパでの結合形の選択、声調記号・鼻音化記号の配置、声調ア
+ポストロフィ・lajanyalan・dantayalan
+の扱い、合字のシェーピング、ZWJ／ZWNJ による制御、右から左への並べ替
+え、結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未検証で
+す。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

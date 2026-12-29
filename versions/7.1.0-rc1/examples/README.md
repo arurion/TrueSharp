@@ -108,4 +108,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-syriac.json` | `syriac-letters.tsharp` 用の輪郭 JSON（シリア7種／`space`） |
 | `thaana-letters.tsharp` | ター�ナ文字: fili の上下配置・sukun の配置・alifu 合成は GSUB／GPOS なしでは行われず、`thaanahaa`／`haa`／`abafili`／`rufiyaa` は入らず `a`／`alpha`／`mu`／`dollar` は他所へ入る名前の罠 |
 | `outline-thaana.json` | `thaana-letters.tsharp` 用の輪郭 JSON（ター�ナ7種／`space`） |
+| `nko-letters.tsharp` | ンンコ文字: 結合形の選択・声調記号／鼻音化記号の配置は GSUB／GPOS なしでは行われず、`nkoa`／`ba`／`shorthightone`／`dorome` は入らず `a`／`n`／`comma`／`franc` は他所へ入る名前の罠 |
+| `outline-nko.json` | `nko-letters.tsharp` 用の輪郭 JSON（ンンコ7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

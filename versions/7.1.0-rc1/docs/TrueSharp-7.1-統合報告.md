@@ -3132,6 +3132,22 @@ compiler75統合時に改名。）rc64限定凍結版は不変
   （詳細は `reports/compiler172.md`）。
   GA・凍結・完了宣言ではない。
 
+- 第百七十一弾（2026-12-29）: beta2保守モード第44弾。
+  A 実使用検証（Fenwick木・Noto Sans Miao・
+  Noto Sans Hanifi Rohingya改造、診断表示改善、
+  新規150/150）、
+  B 申し送り（判断待ち8件を別判別変形で再測定し
+  判断材料整理＋表示摩擦14系統228件を具体策
+  追加のみで修正、新規469/469）、C 例1件
+  （nko-letters）と文書同期（新規142/142）、
+  D CLI・設定・輪郭JSONヒント拡充（未知フラグ80件
+  追加、ヒント表2325→2405件）と結果不変の高速化
+  （truesharp._selector_band、新規141/141）。
+  統合回帰663スイート全exit 0、受け入れ31/31。
+  draft ZIP `TrueSharp-7.1.0-beta2+compiler173-draft.zip`
+  （詳細は `reports/compiler173.md`）。
+  GA・凍結・完了宣言ではない。
+
 ## 正直な残FAIL
 
 - UNINTEGRATED 0件（compiler127で決着。型検査は安全側

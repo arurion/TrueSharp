@@ -1,0 +1,137 @@
+// NKo letters: ߊ / ߓ / ߞ / ߟ / ߫ / ߲ / ߴ
+// (literal letter a / ba / ka / la / combining short high
+// tone / combining nasalization mark / high tone apostrophe
+// glyph names) plus space.
+//   python3 truesharp.py examples/nko-letters.tsharp \
+//     --outline-json examples/outline-nko.json \
+//     -o nko-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn NKo
+// forms. ߊ is a countered body on two legs reaching y = 1720, ߓ a
+// narrow counter with a right stem to the baseline (its left part
+// stops at y = 300) and top y = 1560, ߞ a hanging body whose bottom
+// is y = 320, ߟ a top bar with a diagonal to the baseline, ߫ teeth
+// on a base bar (y = 0..600) with a separate top bar
+// (y = 1240..1560), ߲ a top bar, right stem and bottom bar, and
+// ߴ three stems with the middle stem descending to y = -340 while
+// the side stems end at y = 0. Advances are 1200 for all seven (ߟ is
+// deliberately asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512. The combining
+// tone ߫, nasalization ߲ and apostrophe ߴ get the same 1200
+// advance as the letters here: no zero or reduced advance is
+// attached from the codepoint (measured below), so a real font
+// must write the advance it wants in metrics() explicitly.
+// Joining-form selection, tone and nasalization mark placement,
+// and any ligature shaping are not made here. The seven glyphs
+// bind only their own codepoints (U+07CA / U+07D3 / U+07DE /
+// U+07DF / U+07EB / U+07F2 / U+07F4); the output has no GSUB,
+// GPOS or GDEF table (measured), so ߓߊ / ߓߞ are not joined,
+// ߊ߫ / ߊ߲ are not positioned or composed as one syllable,
+// and ߊߴ is not merged -- shaping belongs to the text engine,
+// which was not verified. The other letters and marks bind
+// separately instead (measured; see docs/examples.md for the full
+// list), sequence names read back as dead post names such as
+// _07CA_07EB (measured), and the parts bind separately next to a
+// dead sequence name (measured).
+// Name traps run both ways (all measured): no nkoa / ba /
+// shorthightone / nasalization / dorome / taman / uni07CA-style
+// name binds, but a/e/i/o/u, A/E/I/O/U and n/N bind ASCII,
+// zero..nine bind U+0030..U+0039, alpha/nu/pi/omega bind Greek,
+// mu binds U+00B5, aleph binds U+2135, comma/exclam bind
+// U+002C/U+0021 (not the NKo comma/exclamation mark), franc
+// binds U+20A3, and dollar/cent/sterling/Euro/yen bind
+// elsewhere. The whole NKo block U+07C0..U+07FF (64,
+// unassigned gaps included) binds literally (measured in two
+// runs). Anchors follow the geometry, not the script: Baseline
+// is accepted on all but ߞ (bottom 320, TH004), CapHeight only
+// on ߊ (top 1720), XHeight / Descender on none,
+// HorizontalBar.Middle only on ߟ / ߴ, and
+// VerticalPair.Leftmost on all seven (measured; details in
+// docs/examples.md). Read back: glyph order .notdef, uni07CA,
+// uni07D3, uni07DE, uni07DF, uni07EB, uni07F2, uni07F4, space;
+// cmap Format 4 and 12 both bind the 8 codepoints; 1592 bytes,
+// overall checksum 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/CPAL
+// table. Shaper behaviour and rasterizer rendering are not
+// verified.
+metrics("ߊ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ߓ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ߞ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ߟ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("߫") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("߲") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ߴ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ߊ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ߓ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ߞ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ߟ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("߫") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("߲") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ߴ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}
