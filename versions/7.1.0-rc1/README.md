@@ -41,8 +41,9 @@ beta2 以後は保守モードとし、能動的な FAIL 掘り（K08 感度確�
 黙って壊れた出力を出さず、診断で止まることを原則とします。
 
 - **対応フォント**: Modify は単一の TrueType 輪郭（`glyf`）
-  フォントのみ。CFF／CFF2、TTC、WOFF／WOFF2、可変フォント、
-  カラー／SVG フォントは `TH070` で停止します。
+  フォントのみ。CFF／CFF2、TTC、WOFF／WOFF2、可変フォントは
+  `TH070` で停止します。カラー／SVG テーブルは保持しますが、
+  カラーグリフへの幾何操作は対象外です。
 - **DSIG**: 実署名付き DSIG は `TH070` で拒否します
   （署名数0のダミーは保持）。署名の暗号検証はしません。
 - **セレクタの曖昧さ**: serif 系などでセレクタが真に曖昧な
@@ -360,6 +361,9 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
 - [`docs/beta2-decisions.md`](docs/beta2-decisions.md) — beta2
   保留判断の記録（serif系 TH067 確定、Apache-2.0 遡及適用は
   遡及しないことで確定）
+- [`docs/formal-completion-criteria.md`](docs/formal-completion-criteria.md)
+  — 正式完成基準（2026-12-30確定、修正条項優先。正式完成の
+  宣言ではない）
 - [`docs/development.md`](docs/development.md) — 作業場の構成、
   テスト、受け入れハーネス、パッケージ
 - [`STATUS.md`](STATUS.md) — 現状と残 FAIL の台帳
