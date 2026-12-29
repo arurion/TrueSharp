@@ -225,9 +225,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and "床除算" not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and "床除算" in err,
                   err.strip()[:160])
         for tail in ["true;", "false;", "null;",
                      "Tokens.a;", "cast<int>(y);", "ppem;",
@@ -264,22 +264,22 @@ def main():
                  'glyph("H") { compose("A" '
                  "@(0.funits, 10.funits // 2)); }\n" + A,
                  ":1:48:"),
-                ("shiftX hinted",
+                ("shiftX relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "Inner.ShiftX(7 // 2); "
-                 "Baseline.AlignToGrid(); }\n", ":1:49:"),
-                ("constrain hinted",
+                 "Baseline.AlignToGrid(); }\n", ":1:51:"),
+                ("constrain relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "Width.ConstrainTo(80.funits // 2); "
-                 "Baseline.AlignToGrid(); }\n", ":1:54:"),
+                 "Baseline.AlignToGrid(); }\n", ":1:64:"),
                 ("tape len hinted",
                  "prep { tape<int, 7 // 2> t; }\n" + H,
                  ":1:20:"),
-                ("when hinted",
+                ("when relocated+hinted (compiler178)",
                  'glyph("H") { when (ppem // 2 > 10) '
                  "{ Baseline.ShiftY(0.5.px); } "
                  "VerticalPair.Leftmost.AlignToGrid(); "
-                 "Baseline.AlignToGrid(); }\n", ":1:20:")]:
+                 "Baseline.AlignToGrid(); }\n", ":1:25:")]:
             rc, stdout, err = check_src(text)
             check(f"// {name}",
                   rc == 1 and pos + " error: TH001" in err
@@ -401,9 +401,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         four = compose_hash(
@@ -425,8 +431,8 @@ def main():
                  'compose("A"); compose("acute"); '
                  'compose("acute"); compose("A");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  four == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  four != "" and digest == "",
                   f"{four[:16]} {digest[:16]}")
         neg = compose_hash(
             "neg",
@@ -439,8 +445,8 @@ def main():
             'compose("A" @(-10.funits, -20.funits)); '
             'compose("acute" @(30.funits, '
             "-40.funits));")
-        check("compose neg split: same bytes",
-              neg == digest != "",
+        check("compose neg split: single bytes, split TH050 (compiler178)",
+              neg != "" and digest == "",
               f"{neg[:16]} {digest[:16]}")
         for name, text, code, frag in [
                 ("duplicate tokens block TH050",
@@ -529,16 +535,16 @@ def main():
                  "AlignToGrid();\n")
         for name, lines, want in [
                 ("W/Wv/Wu extra",
-                 [w, wv, wu, bl], (1, "TH068", 4, [3, 5])),
+                 [w, wv, wu, bl], (1, "TH068", 4, [3])),
                 ("Ht/Hv/Hu extra",
-                 [ht, hv, hu, al], (1, "TH068", 4, [3, 5])),
+                 [ht, hv, hu, al], (1, "TH068", 4, [3])),
                 ("W/RW/Wv extra",
-                 [w, rw, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, rw, wv, bl], (1, "TH068", 5, [3])),
                 ("RW/W/RWv extra",
-                 [rw, w, rwv, bl], (1, "TH068", 5, [3, 4])),
+                 [rw, w, rwv, bl], (1, "TH068", 5, [3])),
                 ("W/Ht/RW/Wv extra",
                  [w, ht, rw, wv, bl],
-                 (1, "TH068", 6, [3, 5])),
+                 (1, "TH068", 6, [3])),
                 ("Ht/W/Hv exact",
                  [ht, w, hv, al], (1, "TH068", 5, [3])),
                 ("W/Cap/Wv exact",
@@ -547,20 +553,20 @@ def main():
                  [ht, al, hv], (1, "TH068", 5, [3])),
                 ("RW/Left/RWv extra",
                  [rw, left, rwv, bl],
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("W/Right/Wv extra",
                  [w, right, wv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Ht/Right/Hv exact",
                  [ht, right, hv, al],
                  (1, "TH068", 5, [3])),
                 ("W/W/Wv extra",
-                 [w, w, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, w, wv, bl], (1, "TH068", 5, [3])),
                 ("Ht/Ht/Hv extra",
-                 [ht, ht, hv, al], (1, "TH068", 5, [3, 4])),
+                 [ht, ht, hv, al], (1, "TH068", 5, [3])),
                 ("RW/Cap/RWv extra",
                  [rw, cap, rwv, al],
-                 (1, "TH068", 5, [3, 6]))]:
+                 (1, "TH068", 5, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

@@ -124,21 +124,21 @@ def main():
                 ("negative -2 relocated",
                  "prep { var x: int = 7 // -2 }\n" + H,
                  ":1:23:", True),
-                ("bare true unrelocated",
+                ("bare true relocated (compiler178)",
                  "prep { var x: int = 7 // true }\n" + H,
-                 ":2:1:", False),
-                ("bare string unrelocated",
+                 ":1:23:", True),
+                ("bare string relocated (compiler178)",
                  'prep { var x: int = 7 // "y" }\n' + H,
-                 ":2:1:", False),
-                ("bare _y2 unrelocated",
+                 ":1:23:", True),
+                ("bare _y2 relocated (compiler178)",
                  "prep { var x: int = 7 // _y2 }\n" + H,
-                 ":2:1:", False),
-                ("bare return keyword unrelocated",
+                 ":1:23:", True),
+                ("bare return keyword relocated (compiler178)",
                  "prep { var x: int = 7 // return }\n" + H,
-                 ":2:1:", False),
-                ("bare ident, brace next line, at brace",
+                 ":1:23:", True),
+                ("bare ident, brace next line, at brace relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y\n}\n" + H, ":2:1:", False),
+                 "var x: int = 7 // y\n}\n" + H, ":1:39:", True),
                 ("prose words after semicolon unrelocated",
                  "prep { var x: int = 7; // y is divisor }\n" + H,
                  ":2:1:", False)]:
@@ -259,11 +259,18 @@ def main():
                 hashes[form] = (hashlib.sha256(
                     out.read_bytes()).hexdigest()
                     if out.exists() else "")
-                check(f"compose {label} {form} accepted",
-                      rc == 0 and out.exists(),
-                      (stdout + err).strip()[:160])
-            check(f"compose {label}: single == split bytes",
-                  hashes["single"] == hashes["split"] != "",
+                if form == "split":
+                    check(f"compose {label} split TH050 "
+                          "(compiler178)",
+                          rc == 1 and "TH050" in err,
+                          (stdout + err).strip()[:160])
+                else:
+                    check(f"compose {label} {form} accepted",
+                          rc == 0 and out.exists(),
+                          (stdout + err).strip()[:160])
+            check(f"compose {label}: single bytes, split TH050",
+                  hashes["single"] != ""
+                  and hashes["split"] == "",
                   str(hashes))
         for name, body, frag in [
                 ("compose() alone is TH001",
@@ -301,15 +308,17 @@ def main():
         doc = json.loads(stdout) if stdout.strip() else {}
         diag = (doc.get("diagnostics") or [{}])[0]
         cc = diag.get("constraint_conflict") or {}
-        check("TH068 two-Width: 2 candidates, no exact field",
+        check("TH068 two-Width: exact counterpart only (compiler178)",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 4
-              and set(cc) == {"glyph", "statement_line",
-                              "candidate_count", "candidates"}
-              and cc.get("candidate_count") == 2
+              and set(cc) == {"glyph", "statement_line", "exact",
+                              "candidate_count", "candidates",
+                              "conflicts"}
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line") for c in cc["candidates"]]
-                  == [3, 5]
-              and "断定ではありません"
+                  == [3]
+              and "競合する相手は 3行目"
                   in (diag.get("cli_note") or ""),
               str(diag)[:300])
         path = src("th068-sameline.tsharp",

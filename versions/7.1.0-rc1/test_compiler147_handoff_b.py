@@ -302,8 +302,8 @@ def main():
 
         # --- // bare tails: new discriminating forms ---
         for name, tail, pos, hinted in [
-                ("plus ident no semicolon not relocated",
-                 "+y }", ":2:1:", False),
+                ("plus ident no semicolon relocated (compiler178)",
+                 "+y }", ":1:39:", True),
                 ("paren tail relocated", "(y);", ":1:39:",
                  True),
                 ("minus product no semicolon relocated",
@@ -364,9 +364,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         four = [compose_hash(f"four{i}", body_text)
@@ -376,8 +382,8 @@ def main():
                     'compose("acute", "A", "acute")',
                     'compose("A", "acute", "A"); '
                     'compose("acute")'])]
-        check("compose four 1+3 and 3+1: same bytes",
-              four[0] == four[1] == four[2] != "",
+        check("compose four single bytes, 1+3 and 3+1 TH050",
+              four[0] != "" and four[1:] == ["", ""],
               str(four))
         offset = [compose_hash(f"off{i}", body_text)
                   for i, body_text in enumerate([
@@ -385,14 +391,14 @@ def main():
                       '20.funits), "acute")',
                       'compose("A" @(10.funits, '
                       '20.funits)); compose("acute")'])]
-        check("compose first offset split: same bytes",
-              offset[0] == offset[1] != "", str(offset))
+        check("compose first offset single bytes, split TH050",
+              offset[0] != "" and offset[1] == "", str(offset))
         dup = [compose_hash(f"dup{i}", body_text)
                for i, body_text in enumerate([
                    'compose("A", "A")',
                    'compose("A"); compose("A")'])]
-        check("compose duplicate split: same bytes",
-              dup[0] == dup[1] != "", str(dup))
+        check("compose duplicate single bytes, split TH050",
+              dup[0] != "" and dup[1] == "", str(dup))
         rc, stdout, err = run(
             ["--no-config",
              srcfile("c-sel.tsharp",
@@ -402,8 +408,8 @@ def main():
                        'compose("A"); compose("acute"); }\n'
                      + 'glyph("space") {}\n'),
              "--outline-json", outline, "--check"])
-        check("selector before split compose TH032",
-              rc == 1 and "TH032" in err,
+        check("selector before split compose TH050 (compiler178)",
+              rc == 1 and "TH050" in err,
               err.strip()[:200])
 
         # --- TH068: Rightmost mixes into Leftmost conflict ---
@@ -424,10 +430,11 @@ def main():
         diag = (doc.get("diagnostics") or [{}])[0]
         cc = diag.get("constraint_conflict") or {}
         cands = cc.get("candidates") or []
-        check("TH068: Rightmost mixes in, 2 candidates",
+        check("TH068: exact Rightmost counterpart only (compiler178)",
               rc == 1 and diag.get("code") == "TH068"
-              and cc.get("candidate_count") == 2
-              and [c.get("line") for c in cands] == [3, 5]
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
+              and [c.get("line") for c in cands] == [3]
               and "Rightmost" in cands[0].get(
                   "statement", ""),
               str(diag)[:300])

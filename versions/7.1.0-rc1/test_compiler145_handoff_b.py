@@ -227,8 +227,8 @@ def main():
                  "y + 1 }", ":1:39:", True),
                 ("parenthesised tail no semicolon relocated",
                  "(y) }", ":1:39:", True),
-                ("plus-signed ident tail not relocated",
-                 "+y;", ":2:1:", False)]:
+                ("plus-signed ident tail relocated (compiler178)",
+                 "+y;", ":1:39:", True)]:
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H
@@ -283,9 +283,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         group = [compose_hash(f"group{i}", body_text)
@@ -293,8 +299,8 @@ def main():
                      'compose("A", "acute", "A")',
                      'compose("A", "acute"); compose("A")',
                      'compose("A"); compose("acute", "A")'])]
-        check("compose three grouped either way: same bytes",
-              len(set(group)) == 1 and group[0] != "",
+        check("compose three single bytes, grouped splits TH050",
+              group[0] != "" and group[1:] == ["", ""],
               str(group))
         second = [compose_hash(f"second{i}", body_text)
                   for i, body_text in enumerate([
@@ -302,8 +308,8 @@ def main():
                       "@(10.funits, 20.funits))",
                       'compose("A"); compose("acute" '
                       "@(10.funits, 20.funits))"])]
-        check("compose second offset split: same bytes",
-              second[0] == second[1] != "", str(second))
+        check("compose second offset single bytes, split TH050",
+              second[0] != "" and second[1] == "", str(second))
         order = [compose_hash(f"order{i}", body_text)
                  for i, body_text in enumerate([
                      'compose("A", "acute")',
@@ -328,11 +334,12 @@ def main():
         doc = json.loads(stdout) if stdout.strip() else {}
         diag = (doc.get("diagnostics") or [{}])[0]
         cc = diag.get("constraint_conflict") or {}
-        check("TH068: Rightmost.Width mixes in, 2 candidates",
+        check("TH068: exact Rightmost counterpart only (compiler178)",
               rc == 1 and diag.get("code") == "TH068"
-              and cc.get("candidate_count") == 2
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line") for c in
-                   cc.get("candidates", [])] == [3, 5],
+                   cc.get("candidates", [])] == [3],
               str(diag)[:300])
         path = src("th068-hbar.tsharp",
                    "tokens { val w = 80.funits; "

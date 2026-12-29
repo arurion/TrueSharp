@@ -273,17 +273,20 @@ def main() -> int:
             ('tape長 f()', glyph('tape<int, f()> u;'), 'TH044'),
             ('tape長 fv()', glyph('tape<int, fv()> u;'),
              'TH044'),
-            ('残FAIL tape長 e.Foo()',
-             glyph('tape<int, e.Foo()> u;'), 'TH044'),
-            ('残FAIL tape長 vp.Outer()',
-             glyph('tape<int, vp.Outer()> u;'), 'TH044'),
-            ('残FAIL tape長 e.AlignToGrid().Foo',
+            # compiler178 F3是正 (旧期待追随4件、是正対象
+            # そのもの): 定数文脈の幾何メンバー呼出化けと
+            # 未知名前括弧形の TH001 化け
+            ('compiler178 tape長 e.Foo()',
+             glyph('tape<int, e.Foo()> u;'), 'TH014'),
+            ('compiler178 tape長 vp.Outer()',
+             glyph('tape<int, vp.Outer()> u;'), 'TH014'),
+            ('compiler178 tape長 e.AlignToGrid().Foo',
              glyph('tape<int, e.AlignToGrid().Foo> u;'),
-             'TH044'),
-            ('残FAIL when (zz)()',
+             'TH104'),
+            ('compiler178 when (zz)()',
              glyph('when (ppem) { in 9..56 => '
                    'VerticalPair.Leftmost.Outer.ShiftX'
-                   '(cast<px>((zz)())); }'), 'TH001')):
+                   '(cast<px>((zz)())); }'), 'TH010')):
         expect(f'不変 {name} => {code}', src, [code])
 
     # 値文脈の (vp).Outer[0]; 受理は compiler127 系統Bで

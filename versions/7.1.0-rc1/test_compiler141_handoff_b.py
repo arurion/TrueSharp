@@ -105,29 +105,29 @@ def main():
 
         # --- // bare tails: what discriminates, what does not ---
         for name, text, pos, relocated in [
-                ("declared bare ident unrelocated",
+                ("declared bare ident relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y }\n" + H, ":2:1:", False),
-                ("undeclared bare ident identical outcome",
+                 "var x: int = 7 // y }\n" + H, ":1:39:", True),
+                ("undeclared bare ident relocated (compiler178)",
                  "prep { var x: int = 7 // y }\n" + H,
-                 ":2:1:", False),
-                ("bare -y unrelocated",
+                 ":1:23:", True),
+                ("bare -y relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // -y }\n" + H, ":2:1:", False),
+                 "var x: int = 7 // -y }\n" + H, ":1:39:", True),
                 ("bare (y) relocated (closer structure)",
                  "prep { var y: int = 2; "
                  "var x: int = 7 // (y) }\n" + H, ":1:39:", True),
                 ("x //= y } relocated",
                  "prep { var y: int = 2; var x: int = 7; "
                  "x //= y }\n" + H, ":1:42:", True),
-                ("EOF x //= y bare unrelocated, no hint",
+                ("EOF x //= y bare relocated (compiler178)",
                  "prep { var y: int = 2; var x: int = 7; "
-                 "x //= y", ":1:40:", False),
-                ("EOF bare ident unrelocated",
+                 "x //= y", ":1:42:", True),
+                ("EOF bare ident relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y", ":1:37:", False),
-                ("EOF bare number unrelocated",
-                 "prep { var x: int = 7 // 2", ":1:21:", False),
+                 "var x: int = 7 // y", ":1:39:", True),
+                ("EOF bare number relocated (compiler178)",
+                 "prep { var x: int = 7 // 2", ":1:23:", True),
                 ("EOF number+brace relocated",
                  "prep { var x: int = 7 // 2 }", ":1:23:", True),
                 ("prose after semicolon unrelocated",
@@ -147,12 +147,14 @@ def main():
                                path, "--check"])
         doc = json.loads(stdout) if stdout.strip() else {}
         diag = (doc.get("diagnostics") or [{}])[0]
-        check("bare ident JSON: no reported_*/hint/note fields",
+        check("bare ident JSON: relocated, reported_*/hint/note kept",
               rc == 1 and diag.get("code") == "TH001"
-              and diag.get("line") == 2
-              and "reported_line" not in diag
-              and "context_hint" not in diag
-              and "cli_note" not in diag,
+              and diag.get("line") == 1
+              and diag.get("column") == 39
+              and diag.get("reported_line") == 2
+              and diag.get("reported_column") == 1
+              and "床除算" in (diag.get("context_hint") or "")
+              and "寄せました" in (diag.get("cli_note") or ""),
               str(diag)[:240])
 
         # --- empty-value CLI: repetition and whitespace ---
@@ -258,27 +260,32 @@ def main():
             hashes[name] = (hashlib.sha256(
                 out.read_bytes()).hexdigest()
                 if out.exists() else "")
-            check(f"compose {name} form accepted",
-                  rc == 0 and err == "" and out.exists(),
-                  (stdout + err).strip()[:160])
-        check("single == split compose bytes (migration path)",
-              hashes["single"] == hashes["split"]
-              and hashes["single"].startswith("f42ba1e79a56674b"),
+            if name == "split":
+                check("compose split form TH050 (compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {name} form accepted",
+                      rc == 0 and err == "" and out.exists(),
+                      (stdout + err).strip()[:160])
+        check("single compose bytes pinned, split TH050",
+              hashes["single"].startswith("f42ba1e79a56674b")
+              and hashes["split"] == "",
               str(hashes))
         for name, body, want_rc, frag in [
-                ("split-3 compose accepted",
+                ("split-3 compose TH050 (compiler178)",
                  'glyph("Aacute") { compose("A"); '
                  'compose("acute"); compose("A"); }\n'
-                 'glyph("space") {}\n', 0, "ok:"),
+                 'glyph("space") {}\n', 1, "TH050"),
                 ("split unknown component is TH028 not TH050",
                  'glyph("Aacute") { compose("A"); '
                  'compose("nope"); }\n'
                  'glyph("space") {}\n', 1, "TH028"),
-                ("split + selector is TH032 not TH050",
+                ("split + selector is TH050 before TH032",
                  'glyph("Aacute") { compose("A"); '
                  'compose("acute"); '
                  "Baseline.AlignToGrid(); }\n"
-                 'glyph("space") {}\n', 1, "TH032"),
+                 'glyph("space") {}\n', 1, "TH050"),
                 ("two glyphs each one compose accepted",
                  'glyph("Aacute") { compose("A", "acute"); }\n'
                  'glyph("A2") { compose("A"); }\n'
@@ -290,7 +297,7 @@ def main():
                  "--outline-json", outline])
             check(name,
                   rc == want_rc and frag in (stdout + err)
-                  and "TH050" not in err,
+                  and (frag == "TH050" or "TH050" not in err),
                   (stdout + err).strip()[:200])
 
         # --- TH068: JSON detail has no exact-counterpart field ---
@@ -306,13 +313,18 @@ def main():
         doc = json.loads(stdout) if stdout.strip() else {}
         diag = (doc.get("diagnostics") or [{}])[0]
         cc = diag.get("constraint_conflict") or {}
-        check("TH068 JSON: candidates only, no counterpart data",
+        check("TH068 JSON: exact counterpart data (compiler178)",
               rc == 1 and diag.get("code") == "TH068"
-              and set(cc) == {"glyph", "statement_line",
-                              "candidate_count", "candidates"}
+              and set(cc) == {"glyph", "statement_line", "exact",
+                              "candidate_count", "candidates",
+                              "conflicts"}
+              and cc.get("exact") is True
               and cc.get("candidate_count") == 1
               and cc["candidates"][0].get("line") == 3
-              and "断定ではありません"
+              and cc.get("conflicts") == [
+                  {"vertex": 1, "axis": "X", "kind": "static",
+                   "candidate_line": 3}]
+              and "競合する相手は 3行目"
                   in (diag.get("cli_note") or ""),
               str(diag)[:300])
 

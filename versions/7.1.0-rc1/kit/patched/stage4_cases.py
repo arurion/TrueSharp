@@ -166,6 +166,15 @@ class Checker:
         # TH068 even when it is only an SHP follower, not the
         # representative recorded in s.constraints.
         s.pred_static = set()
+        # compiler178 F2: first static statement touching each
+        # (pt, axis) in pred_static, and the exact conflict
+        # records behind each TH068 diagnostic position, so the
+        # presentation layer names the true counterpart instead
+        # of guessing candidates from statement shapes.  A
+        # record with other=None is a same-statement overlap /
+        # degenerate interpolation: no counterpart exists.
+        s.pred_static_origin = {}  # (pt, axis) -> (pos, opkey)
+        s.conflict_info = {}  # (line, col) -> [record, ...]
         s._last_obj = None
         # Deferred InterpolateBetween records: the target axis of
         # a raw_pt (no intrinsic axis) is the axis both references
@@ -183,6 +192,26 @@ class Checker:
 
     def diag(s, code, pos, msg):
         s.diags.append((code, pos[0], pos[1], msg))
+
+    def _conflict(s, pos, pt, axis, other, kind):
+        """Record one exact TH068 conflict (compiler178 F2).
+
+        other is the counterpart statement position (line, col)
+        in glyph text, or None when the conflict is within the
+        diagnostic statement itself (constituent overlap /
+        degenerate interpolation) and no counterpart exists.
+        A counterpart at the diagnostic position itself is the
+        same statement, so it collapses to None: naming it as
+        the other side would be a false counterpart."""
+        if other is not None and tuple(other) == tuple(pos):
+            other = None
+            kind = 'same-statement'
+        rec = {'pt': pt, 'axis': axis,
+               'other': tuple(other) if other else None,
+               'kind': kind}
+        lst = s.conflict_info.setdefault(tuple(pos), [])
+        if rec not in lst:
+            lst.append(rec)
 
     def constrain(s, pt, axis, opkey, pos, anchor=True):
         if s.in_when:
@@ -216,6 +245,8 @@ class Checker:
                        f'ConstraintConflict pt={pt} axis={axis}: '
                        f'{s.constraints[k][0]} at '
                        f'{s.constraints[k][1]} vs {opkey}')
+                s._conflict(pos, pt, axis,
+                            s.constraints[k][1], 'static')
             else:
                 s.constraints[k] = (opkey, pos)
         else:
@@ -225,6 +256,8 @@ class Checker:
                        f'ConstraintConflict pt={pt} axis={axis}: '
                        f'{s.constraints[k][0]} at '
                        f'{s.constraints[k][1]} vs {opkey}')
+                s._conflict(pos, pt, axis,
+                            s.constraints[k][1], 'static')
             elif k not in s.constraints:
                 s.constraints[k] = (opkey, pos)
         if anchor:
@@ -236,6 +269,8 @@ class Checker:
                 elif opkey == 'InterpolateBetween':
                     s.pred_pts.add((pt, axis))
                     s.pred_static.add((pt, axis))
+                    s.pred_static_origin.setdefault(
+                        (pt, axis), (tuple(pos), opkey))
                 else:
                     # Align/Constrain/Touch touch the representative
                     # plus SHP followers; ConstrainTo touches both
@@ -252,6 +287,9 @@ class Checker:
                                     pts |= set(edge.get('pts') or [])
                     s.pred_pts |= {(q, axis) for q in pts}
                     s.pred_static |= {(q, axis) for q in pts}
+                    for q in pts:
+                        s.pred_static_origin.setdefault(
+                            (q, axis), (tuple(pos), opkey))
 
     def _builtin_diag(s, name, pos):
         """TH032 for a direct selector reference in a composite glyph.
@@ -878,6 +916,8 @@ class Checker:
                 s.diag('TH068', rec['pos'],
                        'ConstraintConflict degenerate '
                        f"InterpolateBetween refs={rec['refs']}")
+                s._conflict(rec['pos'], rec['target'],
+                            rec['axis'], None, 'degenerate')
                 rec['axes'] = ()
                 continue
             ref_axes = [{a for (p, a) in s.pred_pts if p == r}
@@ -905,6 +945,12 @@ class Checker:
                            'ConstraintConflict '
                            f"pt={rec['target']} axis={a}: static "
                            'constraint vs InterpolateBetween')
+                    _origin = s.pred_static_origin.get(
+                        (rec['target'], a))
+                    s._conflict(
+                        rec['pos'], rec['target'], a,
+                        _origin[0] if _origin else None,
+                        'static' if _origin else 'unknown')
                     # Shift conflict still applies on this axis.
                     for p, sa, spos in s.shifts:
                         if (p, sa) == (rec['target'], a):

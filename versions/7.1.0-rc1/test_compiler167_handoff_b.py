@@ -148,9 +148,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and HINT not in err, err.strip()[:160])
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and HINT in err, err.strip()[:160])
         for tail in ["~ y;", "-y;", "!y;",
                      "cast<int>(y);", "y[0];"]:
             rc, stdout, err = check_src(
@@ -295,9 +295,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         five = compose_hash(
@@ -311,8 +317,8 @@ def main():
                  'compose("A"); '
                  'compose("acute", "A", "acute", "A");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  five == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  five != "" and digest == "",
                   f"{five[:16]} {digest[:16]}")
         offdiff = compose_hash(
             "offdiff",
@@ -322,8 +328,8 @@ def main():
             "offdiffsplit",
             'compose("A" @(0.funits, 0.funits)); '
             'compose("A" @(10.funits, 0.funits));')
-        check("compose offset-dup split: same bytes",
-              offdiff == offsplit != "",
+        check("compose offset-dup split: single bytes, split TH050 (compiler178)",
+              offdiff != "" and offsplit == "",
               f"{offdiff[:16]} {offsplit[:16]}")
         for name, text, code, frag in [
                 ("duplicate val guided TH011",
@@ -408,31 +414,31 @@ def main():
                 ("W/Cap/W diff exact",
                  [w, cap, wv, bl], (1, "TH068", 5, [3])),
                 ("W/LeftmostAlign/W diff extra",
-                 [w, al, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, al, wv, bl], (1, "TH068", 4, [3])),
                 ("W/RightmostAlign/W diff extra",
-                 [w, ar, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, ar, wv, bl], (1, "TH068", 4, [3])),
                 ("W/Right/W diff extra",
                  [w, right, wv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Cap/Height diff extra",
-                 [ht, cap, hv, al], (1, "TH068", 4, [3, 5])),
+                 [ht, cap, hv, al], (1, "TH068", 4, [3])),
                 ("Height/Top/Height diff extra",
-                 [ht, top, hv, al], (1, "TH068", 4, [3, 5])),
+                 [ht, top, hv, al], (1, "TH068", 4, [3])),
                 ("Height/Bottom/Height diff extra",
-                 [ht, bot, hv, al], (1, "TH068", 5, [3, 4])),
+                 [ht, bot, hv, al], (1, "TH068", 5, [3])),
                 ("Height/LeftmostAlign/Height diff extra",
-                 [ht, al, hv, bl], (1, "TH068", 5, [3, 6])),
+                 [ht, al, hv, bl], (1, "TH068", 5, [3])),
                 ("RightW/Left/RightW diff extra",
                  [rw, left, rwv, bl],
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("RightW/Top/RightW diff exact",
                  [rw, top, rwv, bl], (1, "TH068", 5, [3])),
                 ("RightW/Bottom/RightW diff exact",
                  [rw, bot, rwv, bl], (1, "TH068", 5, [3])),
                 ("W/W same/W diff extra",
-                 [w, w, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, w, wv, bl], (1, "TH068", 5, [3])),
                 ("Height/Height same/Height diff extra",
-                 [ht, ht, hv, al], (1, "TH068", 5, [3, 4])),
+                 [ht, ht, hv, al], (1, "TH068", 5, [3])),
                 ("W/W diff only pair exact",
                  [w, wv, bl], (1, "TH068", 4, [3])),
                 ("Height/Height diff only pair exact",
@@ -444,7 +450,7 @@ def main():
                 ("Height/W diff/Height diff exact",
                  [ht, wv, hv, al], (1, "TH068", 5, [3])),
                 ("W/W same/Baseline/LeftmostAlign",
-                 [w, w, bl, al], (1, "TH068", 6, [3, 4]))]:
+                 [w, w, bl, al], (1, "TH068", 6, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")
@@ -779,20 +785,20 @@ def main():
                    f"prep {{ var x: {decl} = f({arg}); }}\n"
                    + H, "TH104", "引数の型が合いません")
         # Family 13: // in a when condition, hinted.
-        for name, text in [
-                ("when ppem//2 hinted",
+        for name, text, pos in [
+                ("when ppem//2 relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "AlignToGrid(); when (ppem // 2 > 10) "
                  "{ Baseline.AlignToGrid(); } else "
-                 "{ Baseline.AlignToGrid(); } }\n"),
-                ("when 7//2 hinted",
+                 "{ Baseline.AlignToGrid(); } }\n", ":1:62:"),
+                ("when 7//2 relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "AlignToGrid(); when (7 // 2 > 1) "
                  "{ Baseline.AlignToGrid(); } else "
-                 "{ Baseline.AlignToGrid(); } }\n")]:
+                 "{ Baseline.AlignToGrid(); } }\n", ":1:59:")]:
             rc, stdout, err = check_src(text)
             check(f"// {name}",
-                  rc == 1 and ":1:57: error: TH001" in err
+                  rc == 1 and pos + " error: TH001" in err
                   and HINT in err and "具体策" in err,
                   err.strip()[:160])
         # Already-guided contrasts, pinned as measured.

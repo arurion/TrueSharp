@@ -187,7 +187,8 @@ def main():
             "tokens {\n val a =\n  1.px;\n}\n" + H)
         check("TH104 multiline val px funits-only hint",
               rc == 1 and "TH104" in err
-              and "tokens に置けるのは funits の値だけ"
+              and "tokens の val（CVT登録）に置けるのは funits の値だけ" in err
+              and "const に置けます"
                   in err,
               err.strip()[:200])
         for name, text in [
@@ -243,18 +244,18 @@ def main():
 
         # --- judgment: // tails, new discriminators ---
         for name, tail, pos, hinted in [
-                ("star tail not relocated", "* y;",
-                 ":2:1:", False),
-                ("shift tail not relocated", "<< y;",
-                 ":2:1:", False),
-                ("pipe tail not relocated", "| y;",
-                 ":2:1:", False),
-                ("caret tail not relocated", "^ y;",
-                 ":2:1:", False),
-                ("percent tail not relocated", "% y;",
-                 ":2:1:", False),
-                ("plusplus tail not relocated", "++y;",
-                 ":2:1:", False),
+                ("star tail relocated (compiler178)", "* y;",
+                 ":1:39:", True),
+                ("shift tail relocated (compiler178)", "<< y;",
+                 ":1:39:", True),
+                ("pipe tail relocated (compiler178)", "| y;",
+                 ":1:39:", True),
+                ("caret tail relocated (compiler178)", "^ y;",
+                 ":1:39:", True),
+                ("percent tail relocated (compiler178)", "% y;",
+                 ":1:39:", True),
+                ("plusplus tail relocated (compiler178)", "++y;",
+                 ":1:39:", True),
                 ("paren tail relocated", "(y);",
                  ":1:39:", True),
                 ("plain name tail relocated", "y;",
@@ -338,9 +339,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         for label, bodies in [
@@ -358,8 +365,8 @@ def main():
             digests = [compose_hash(
                 f"{label.split()[0]}{i}", body_text)
                 for i, body_text in enumerate(bodies)]
-            check(f"compose {label}: same bytes",
-                  digests[0] == digests[1] != "",
+            check(f"compose {label}: single bytes, split TH050 (compiler178)",
+                  digests[0] != "" and digests[1] == "",
                   str(digests))
 
         # --- judgment: TH068 candidate scope ---
@@ -385,14 +392,14 @@ def main():
                  "  HorizontalBar.Middle.Height."
                  "ConstrainTo(Tokens.v);\n"
                  "  Baseline.AlignToGrid();\n}\n",
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("CapHeight+Height+Baseline both sides",
                  'glyph("A") {\n'
                  "  CapHeight.AlignToGrid();\n"
                  "  HorizontalBar.Middle.Height."
                  "ConstrainTo(Tokens.w);\n"
                  "  Baseline.AlignToGrid();\n}\n",
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Align after Width, Baseline excluded",
                  'glyph("A") {\n'
                  "  VerticalPair.Leftmost.Width."

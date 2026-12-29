@@ -219,9 +219,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and "床除算" not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and "床除算" in err,
                   err.strip()[:160])
         for tail in ["--y;", "y.y;", "(2);", "2.5;",
                      "2.px;", "2.funits;", "~y;", "!y;",
@@ -242,10 +242,10 @@ def main():
                  "if (x > 9) { x = 1; } "
                  "else { x = 7 // 2; } }\n" + H,
                  ":1:59:"),
-                ("shiftY arg hinted",
+                ("shiftY arg relocated+hinted (compiler178)",
                  'glyph("H") { Baseline.ShiftY'
                  "(7 // 2); VerticalPair.Leftmost."
-                 "AlignToGrid(); }\n", ":1:30:"),
+                 "AlignToGrid(); }\n", ":1:32:"),
                 ("kerning val hinted",
                  H + A + 'kerning { pair("H","A") => '
                  "-40.funits // 2; }\n", ":3:39:"),
@@ -390,9 +390,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         six = compose_hash(
@@ -420,8 +426,8 @@ def main():
                  'compose("A", "acute", "A", "acute", '
                  '"A"); compose("acute");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  six == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  six != "" and digest == "",
                   f"{six[:16]} {digest[:16]}")
         offset3 = compose_hash(
             "offset3",
@@ -442,16 +448,17 @@ def main():
                  '"acute" @(3.funits, 4.funits)); '
                  'compose("A" @(5.funits, 6.funits));')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  offset3 == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  offset3 != "" and digest == "",
                   f"{offset3[:16]} {digest[:16]}")
         dup = compose_hash(
             "dup-exact", 'compose("A"); compose("A");')
         digest = compose_hash(
             "double-A", 'compose("A", "A");')
-        check("compose dup exact = doubled single bytes",
-              dup == digest != ""
-              and dup.startswith("ac853bfaeab0928c"),
+        check("compose dup exact TH050, doubled single bytes "
+              "pinned (compiler178)",
+              dup == ""
+              and digest.startswith("ac853bfaeab0928c"),
               f"{dup[:16]} {digest[:16]}")
         guided("compose empty guided TH001",
                'glyph("H") { compose(); }\n' + A,
@@ -541,44 +548,44 @@ def main():
         left = "  Contour[0].Extremes.Left.AlignToGrid();\n"
         for name, lines, want in [
                 ("W/AlignL/W diff extra",
-                 [w, al, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, al, wv, bl], (1, "TH068", 4, [3])),
                 ("W/Bl/Cap/W diff exact",
                  [w, bl, cap, wv], (1, "TH068", 6, [3])),
                 ("W/Cap/Bl/W diff exact",
                  [w, cap, bl, wv], (1, "TH068", 6, [3])),
                 ("Height/Cap/Height diff extra",
                  [ht, cap, hv, al],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Bl/Cap/Height diff extra",
                  [ht, bl, cap, hv, al],
-                 (1, "TH068", 5, [3, 4, 6])),
+                 (1, "TH068", 5, [3])),
                 ("Height/Left/Height diff exact",
                  [ht, left, hv, al],
                  (1, "TH068", 5, [3])),
                 ("RightW/Bl/RightW diff extra",
                  [rw, bl, rwv, al],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("RightW/Cap/Bl/RightW diff extra",
                  [rw, cap, bl, rwv, al],
-                 (1, "TH068", 6, [3, 7])),
+                 (1, "TH068", 6, [3])),
                 ("RightW/AlignR/RightW diff extra",
                  [rw, ar, rwv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("W/W diff/W back extra",
-                 [w, wv, w, bl], (1, "TH068", 4, [3, 5])),
+                 [w, wv, w, bl], (1, "TH068", 4, [3])),
                 ("W diff/W/W diff extra",
                  [wv, w, wv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Height diff/Height extra",
                  [ht, hv, ht, al],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("W/Height/W diff cross exact",
                  [w, ht, wv, bl], (1, "TH068", 5, [3])),
                 ("Height/W/Height diff cross exact",
                  [ht, w, hv, al], (1, "TH068", 5, [3])),
                 ("RightW/W/RightW diff extra",
                  [rw, w, rwv, bl],
-                 (1, "TH068", 5, [3, 4]))]:
+                 (1, "TH068", 5, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

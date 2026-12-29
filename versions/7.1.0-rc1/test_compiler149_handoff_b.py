@@ -315,14 +315,14 @@ def main():
 
         # --- // tails: +-initial never relocates ---
         for name, tail, pos, hinted in [
-                ("plus subscript tail not relocated",
-                 "+y[0];", ":2:1:", False),
-                ("plus paren tail not relocated",
-                 "+(y);", ":2:1:", False),
-                ("plus compound tail not relocated",
-                 "+y * 2;", ":2:1:", False),
-                ("plus space ident tail not relocated",
-                 "+ y;", ":2:1:", False),
+                ("plus subscript tail relocated (compiler178)",
+                 "+y[0];", ":1:39:", True),
+                ("plus paren tail relocated (compiler178)",
+                 "+(y);", ":1:39:", True),
+                ("plus compound tail relocated (compiler178)",
+                 "+y * 2;", ":1:39:", True),
+                ("plus space ident tail relocated (compiler178)",
+                 "+ y;", ":1:39:", True),
                 ("minus numeric tail relocated",
                  "-2;", ":1:39:", True),
                 ("ident plus numeric tail relocated",
@@ -399,9 +399,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         five = [compose_hash(f"five{i}", body_text)
@@ -410,8 +416,8 @@ def main():
                     ' "A")',
                     'compose("A", "acute"); '
                     'compose("A", "acute", "A")'])]
-        check("compose five 2+3: same bytes",
-              five[0] == five[1] != "", str(five))
+        check("compose five 2+3: single bytes, split TH050 (compiler178)",
+              five[0] != "" and five[1] == "", str(five))
         triple = [compose_hash(f"tri{i}", body_text)
                   for i, body_text in enumerate([
                       'compose("A" @(1.funits, 2.funits), '
@@ -421,15 +427,15 @@ def main():
                       'compose("acute" '
                       '@(3.funits, 4.funits)); '
                       'compose("A" @(5.funits, 6.funits))'])]
-        check("compose 1+1+1 offsets: same bytes",
-              triple[0] == triple[1] != "", str(triple))
+        check("compose 1+1+1 offsets: single bytes, split TH050 (compiler178)",
+              triple[0] != "" and triple[1] == "", str(triple))
         order = [compose_hash(f"ord{i}", body_text)
                  for i, body_text in enumerate([
                      'compose("acute", "A")',
                      'compose("acute"); compose("A")',
                      'compose("A", "acute")'])]
-        check("compose reversed split: same bytes",
-              order[0] == order[1] != "", str(order))
+        check("compose reversed split: single bytes, split TH050 (compiler178)",
+              order[0] != "" and order[1] == "", str(order))
         check("compose reversed differs from forward",
               order[0] != order[2], str(order))
         for name, body_text in [
@@ -476,13 +482,14 @@ def main():
             "ConstrainTo(Tokens.u);\n"
             "  VerticalPair.Leftmost.Width."
             "ConstrainTo(Tokens.t);\n}\n")
-        check("TH068: four-way, 3 candidates",
+        check("TH068: four-way, exact counterpart only",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 4
-              and cc.get("candidate_count") == 3
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line")
                    for c in cc.get("candidates") or []]
-              == [3, 5, 6],
+              == [3],
               str(diag)[:300])
         rc, diag, cc = th068(
             "nonadj",
@@ -511,13 +518,14 @@ def main():
             "ConstrainTo(Tokens.w);\n"
             "  VerticalPair.Leftmost.Width."
             "ConstrainTo(Tokens.v);\n}\n")
-        check("TH068: Rightmost mixes, Height excluded",
+        check("TH068: exact Rightmost counterpart, Height excluded",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 5
-              and cc.get("candidate_count") == 2
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line")
                    for c in cc.get("candidates") or []]
-              == [4, 6],
+              == [4],
               str(diag)[:300])
         rc, diag, cc = th068(
             "after",

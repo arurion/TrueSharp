@@ -191,9 +191,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; var z: int = 3; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and "床除算" not in err,
+            check(f"// tail {tail} relocated (compiler178 F2)",
+                  rc == 1 and ":1:55: error: TH001" in err
+                  and "床除算" in err,
                   err.strip()[:160])
         for tail in ["else;", "while;", "fn;", "tokens;",
                      "kerning;", "metrics;", "true;",
@@ -223,10 +223,10 @@ def main():
                  'glyph("H") { compose("A" '
                  "@(0.funits, 10.funits // 2)); }\n" + A,
                  ":1:48:"),
-                ("shiftX hinted",
+                ("shiftX relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "Inner.ShiftX(7 // 2); "
-                 "Baseline.AlignToGrid(); }\n", ":1:49:"),
+                 "Baseline.AlignToGrid(); }\n", ":1:51:"),
                 ("constrain hinted",
                  "tokens { val w = 80.funits; }\n"
                  'glyph("H") { VerticalPair.Leftmost.'
@@ -395,10 +395,12 @@ def main():
                  'compose("A", "acute"); '
                  'compose("A", "acute"); '
                  'compose("A", "acute");')]:
-            digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  six == digest != "",
-                  f"{six[:16]} {digest[:16]}")
+            rc, stdout, err = check_src(
+                compose_head
+                + f'glyph("Aacute") {{ {body_text} }}\n')
+            check(f"compose {label} split TH050 (compiler178)",
+                  rc == 1 and "TH050" in err,
+                  err.strip()[:160])
         off5 = compose_hash(
             "off5",
             'compose("A" @(10.funits, 20.funits), '
@@ -409,16 +411,17 @@ def main():
         check("compose off5 hash pinned",
               off5.startswith("79c4f3ecf8bf0e21"),
               off5[:16])
-        digest = compose_hash(
-            "off5split",
+        rc, stdout, err = check_src(
+            compose_head
+            + 'glyph("Aacute") { '
             'compose("A" @(10.funits, 20.funits), '
             '"acute" @(-30.funits, 40.funits)); '
             'compose("A" @(50.funits, -60.funits), '
             '"acute" @(70.funits, 80.funits), '
-            '"A" @(-90.funits, 100.funits));')
-        check("compose off5 split: same bytes",
-              off5 == digest != "",
-              f"{off5[:16]} {digest[:16]}")
+            '"A" @(-90.funits, 100.funits)); }\n')
+        check("compose off5 split TH050 (compiler178)",
+              rc == 1 and "TH050" in err,
+              err.strip()[:160])
         for name, body_text in [
                 ("empty+one", 'compose(); compose("A");'),
                 ("one+empty", 'compose("A"); compose();'),
@@ -508,16 +511,16 @@ def main():
         bottom = ("  Contour[0].Extremes.Bottom."
                   "AlignToGrid();\n")
         for name, lines, want in [
-                ("W/Right/Wv extra",
-                 [w, right, wv], (1, "TH068", 4, [3, 5])),
+                ("W/Right/Wv exact (compiler178)",
+                 [w, right, wv], (1, "TH068", 4, [3])),
                 ("Ht/Right/Hv exact",
                  [ht, right, hv, al], (1, "TH068", 5, [3])),
-                ("Left/W/Wv extra",
-                 [left, w, wv], (1, "TH068", 5, [3, 4])),
-                ("Top/Ht/Hv extra",
-                 [top, ht, hv, al], (1, "TH068", 4, [3, 5])),
-                ("BL/Ht/Hv extra",
-                 [bl, ht, hv, al], (1, "TH068", 5, [3, 4])),
+                ("Left/W/Wv exact (compiler178)",
+                 [left, w, wv], (1, "TH068", 5, [4])),
+                ("Top/Ht/Hv exact (compiler178)",
+                 [top, ht, hv, al], (1, "TH068", 4, [3])),
+                ("BL/Ht/Hv exact (compiler178)",
+                 [bl, ht, hv, al], (1, "TH068", 5, [4])),
                 ("Cap/W/Ht/Wv exact",
                  [cap, w, ht, wv], (1, "TH068", 5, [3])),
                 ("W/Cap/Ht/Wv exact",
@@ -526,25 +529,25 @@ def main():
                  [rw, ht, rwv, bl], (1, "TH068", 5, [3])),
                 ("Ht/RW/Hv exact",
                  [ht, rw, hv, al], (1, "TH068", 5, [3])),
-                ("W/W/Wv/W extra",
+                ("W/W/Wv/W exact (compiler178)",
                  [w, w, wv, w, bl],
-                 (1, "TH068", 5, [3, 4, 6])),
-                ("Wv/W/W extra",
-                 [wv, w, w, bl], (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 5, [3])),
+                ("Wv/W/W exact (compiler178)",
+                 [wv, w, w, bl], (1, "TH068", 4, [3])),
                 ("Cap/BL/W/Wv exact",
                  [cap, bl, w, wv], (1, "TH068", 6, [5])),
-                ("BL/Cap/Ht/Hv extra",
+                ("BL/Cap/Ht/Hv exact (compiler178)",
                  [bl, cap, ht, hv, al],
-                 (1, "TH068", 5, [3, 4, 6])),
-                ("Bottom/Ht/Hv extra",
+                 (1, "TH068", 5, [4])),
+                ("Bottom/Ht/Hv exact (compiler178)",
                  [bottom, ht, hv, al],
-                 (1, "TH068", 5, [3, 4])),
-                ("W/Left/Right/Wv extra",
+                 (1, "TH068", 5, [4])),
+                ("W/Left/Right/Wv exact (compiler178)",
                  [w, left, right, wv],
-                 (1, "TH068", 5, [3, 4, 6])),
-                ("Ht/Top/Bottom/Hv extra",
+                 (1, "TH068", 5, [3])),
+                ("Ht/Top/Bottom/Hv exact (compiler178)",
                  [ht, top, bottom, hv, al],
-                 (1, "TH068", 4, [3, 5, 6]))]:
+                 (1, "TH068", 4, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

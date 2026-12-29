@@ -172,19 +172,19 @@ def main():
                   rc == 1 and pos + " error: TH001" in err
                   and HINT in err and "寄せました" in err,
                   err.strip()[:240])
-        for name, text in [
-                ("7 // y } (no semicolon) not relocated",
+        for name, text, pos in [
+                ("7 // y } (no semicolon) relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y }\n" + H),
-                ("7 // y is the divisor (prose) not relocated",
+                 "var x: int = 7 // y }\n" + H, ":1:39:"),
+                ("7 // y is the divisor (prose) relocated (compiler178)",
                  "prep { var x: int = 7 // y is the divisor\n"
-                 "@@@\n" + H)]:
+                 "@@@\n" + H, ":1:23:")]:
             path = src(f"prose-{len(RESULTS)}.tsharp", text)
             rc, stdout, err = run(["--no-config", path, "--check"])
             check(name,
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and HINT not in err
-                  and "寄せました" not in err,
+                  rc == 1 and pos + " error: TH001" in err
+                  and HINT in err
+                  and "寄せました" in err,
                   err.strip()[:240])
 
         # compiler139: expression RHS now relocates (was pinned
@@ -235,20 +235,21 @@ def main():
                   and HINT in err and "寄せました" in err,
                   err.strip()[:240])
         for name, text, pos in [
-                ("EOF prose comment not relocated",
+                ("EOF prose comment relocated (compiler178)",
                  "prep { var x: int = 7 // TODO finish",
-                 ":1:21:"),
-                ("EOF numeric prose not relocated",
+                 ":1:23:"),
+                ("EOF numeric prose relocated (compiler178)",
                  "prep { var x: int = 7 // 2 counters",
-                 ":1:21:"),
+                 ":1:23:"),
                 ("EOF juxtaposition 7 8 // 2; } not relocated",
                  "prep { var x: int = 7 8 // 2; }", ":1:23:")]:
             path = src(f"eof-{len(RESULTS)}.tsharp", text)
             rc, stdout, err = run(["--no-config", path, "--check"])
+            relocated = "juxtaposition" not in name
             check(name,
                   rc == 1 and pos + " error: TH001" in err
-                  and HINT not in err
-                  and "寄せました" not in err,
+                  and (HINT in err) == relocated
+                  and ("寄せました" in err) == relocated,
                   err.strip()[:240])
 
         if DEJAVU.is_file():
@@ -280,11 +281,8 @@ def main():
             ["--no-config", split, "--outline-json",
              str(ROOT / "examples" / "outline-compose.json"),
              "-o", str(out)])
-        check("split compose still accepted (TH050 core wait)",
-              rc == 0 and err == "" and out.exists()
-              and hashlib.sha256(
-                  out.read_bytes()).hexdigest().startswith(
-                      "f42ba1e79a56674b"),
+        check("split compose is TH050 (compiler178)",
+              rc == 1 and "TH050" in err,
               (stdout + err).strip()[:200])
 
         th068 = src("th068.tsharp",
@@ -296,10 +294,10 @@ def main():
                     "AlignToGrid();\n"
                     "}\n")
         rc, stdout, err = run(["--no-config", th068, "--check"])
-        check("TH068 note remains candidate, not assertion",
+        check("TH068 note names exact counterpart (compiler178)",
               rc == 1 and "TH068" in err
-              and "競合し得る候補" in err
-              and "断定ではありません" in err,
+              and "競合する相手は 3行目" in err
+              and "競合し得る候補" not in err,
               err.strip()[-300:])
 
         shiftx = src("shiftx.tsharp",
@@ -345,7 +343,8 @@ def main():
             ["--no-config", tokens_px, "--check"])
         check("tokens px value stays TH104 (funits only)",
               rc == 1 and "TH104" in err
-              and "tokens に置けるのは funits の値だけです"
+              and "tokens の val（CVT登録）に置けるのは funits の値だけ" in err
+              and "const に置けます"
                   in err,
               err.strip()[:240])
 

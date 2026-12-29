@@ -909,7 +909,14 @@ def program_from_source(font, src: str, config=None) -> gen.Program:
                 raise gen.GenerateError(
                     mp.TH069,
                     f"輪郭数0グリフ {real!r} への幾何操作は不可")
-        raise gen.GenerateError(d.code, f"ソース診断 {d.code} (pos={d.pos})")
+        # compiler178 F2: keep the core diagnostic detail
+        # (TH068 exact counterpart) across the Modify
+        # collapse so the CLI names the same counterpart as
+        # the standalone route; message/code/pos unchanged.
+        _err = gen.GenerateError(
+            d.code, f"ソース診断 {d.code} (pos={d.pos})")
+        _err.detail = getattr(d, "detail", None)
+        raise _err
 
     # prep 本体 + トップレベル compute -> prep スカラー文 (型注釈付き)
     prep_stmts = []

@@ -128,36 +128,36 @@ def main():
 
         # --- judgment: // tails, new discriminators ---
         for name, tail, pos, hinted in [
-                ("ne tail not relocated", "!= y;",
-                 ":2:1:", False),
-                ("le tail not relocated", "<= y;",
-                 ":2:1:", False),
-                ("shift-left tail not relocated", "<< y;",
-                 ":2:1:", False),
-                ("xor tail not relocated", "^ y;",
-                 ":2:1:", False),
-                ("bitand tail not relocated", "& y;",
-                 ":2:1:", False),
-                ("bitor tail not relocated", "| y;",
-                 ":2:1:", False),
-                ("mul tail not relocated", "* y;",
-                 ":2:1:", False),
-                ("div tail not relocated", "/ y;",
-                 ":2:1:", False),
-                ("mod tail not relocated", "% y;",
-                 ":2:1:", False),
-                ("comma tail not relocated", ", y;",
-                 ":2:1:", False),
-                ("ternary tail not relocated", "? y : 1;",
-                 ":2:1:", False),
-                ("arrow tail not relocated", "=> y;",
-                 ":2:1:", False),
-                ("colon tail not relocated", ": y;",
-                 ":2:1:", False),
-                ("dot tail not relocated", ".y;",
-                 ":2:1:", False),
-                ("prefix inc tail not relocated", "++y;",
-                 ":2:1:", False),
+                ("ne tail relocated (compiler178)", "!= y;",
+                 ":1:39:", True),
+                ("le tail relocated (compiler178)", "<= y;",
+                 ":1:39:", True),
+                ("shift-left tail relocated (compiler178)", "<< y;",
+                 ":1:39:", True),
+                ("xor tail relocated (compiler178)", "^ y;",
+                 ":1:39:", True),
+                ("bitand tail relocated (compiler178)", "& y;",
+                 ":1:39:", True),
+                ("bitor tail relocated (compiler178)", "| y;",
+                 ":1:39:", True),
+                ("mul tail relocated (compiler178)", "* y;",
+                 ":1:39:", True),
+                ("div tail relocated (compiler178)", "/ y;",
+                 ":1:39:", True),
+                ("mod tail relocated (compiler178)", "% y;",
+                 ":1:39:", True),
+                ("comma tail relocated (compiler178)", ", y;",
+                 ":1:39:", True),
+                ("ternary tail relocated (compiler178)", "? y : 1;",
+                 ":1:39:", True),
+                ("arrow tail relocated (compiler178)", "=> y;",
+                 ":1:39:", True),
+                ("colon tail relocated (compiler178)", ": y;",
+                 ":1:39:", True),
+                ("dot tail relocated (compiler178)", ".y;",
+                 ":1:39:", True),
+                ("prefix inc tail relocated (compiler178)", "++y;",
+                 ":1:39:", True),
                 ("assign tail relocated", "= y;",
                  ":1:39:", True),
                 ("not tail relocated", "!y;",
@@ -192,9 +192,9 @@ def main():
               and HINT in err, err.strip()[:200])
         rc, stdout, err = check_src(
             "tokens { val a = 7 // %= 2; }\n" + H)
-        check("// tokens val binary tail not relocated",
-              rc == 1 and ":2:1: error: TH001" in err
-              and HINT not in err, err.strip()[:200])
+        check("// tokens val binary tail relocated (compiler178)",
+              rc == 1 and ":1:20: error: TH001" in err
+              and HINT in err, err.strip()[:200])
 
         # --- judgment: empty / whitespace CLI values ---
         base = ["--no-config", "hello.tsharp", "--check"]
@@ -264,9 +264,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         single_off = compose_hash(
@@ -277,8 +283,8 @@ def main():
             "splitoff",
             'compose("A" @(0.funits, 0.funits)); '
             'compose("acute" @(400.funits, 1550.funits))')
-        check("compose offsets split: same bytes",
-              single_off == split_off != "",
+        check("compose offsets split: single bytes, split TH050 (compiler178)",
+              single_off != "" and split_off == "",
               f"{single_off[:16]} {split_off[:16]}")
         single5 = compose_hash(
             "single5",
@@ -291,8 +297,8 @@ def main():
             "split11111",
             'compose("A"); compose("acute"); '
             'compose("A"); compose("acute"); compose("A")')
-        check("compose 5 split 2+3 / 1x5: same bytes",
-              single5 == split23 == split11111 != "",
+        check("compose 5 split 2+3 / 1x5: single bytes, split TH050 (compiler178)",
+              single5 != "" and split23 == split11111 == "",
               f"{single5[:16]} {split23[:16]} "
               f"{split11111[:16]}")
         permuted = compose_hash(
@@ -309,8 +315,8 @@ def main():
             "dupsplit",
             'compose("acute" @(0.funits, 0.funits)); '
             'compose("acute" @(100.funits, 0.funits))')
-        check("compose same component offsets split: same",
-              dup_single == dup_split != "",
+        check("compose same component offsets single, split TH050",
+              dup_single != "" and dup_split == "",
               f"{dup_single[:16]} {dup_split[:16]}")
 
         # --- judgment: TH068 exactness / contamination ---
@@ -349,7 +355,7 @@ def main():
                 ("Height different values x2: exact pair",
                  [ht, hv, al], (1, "TH068", 4, [3])),
                 ("Height/Align/Height: both Heights",
-                 [ht, ha, ht, al], (1, "TH068", 4, [3, 5])),
+                 [ht, ha, ht, al], (1, "TH068", 4, [3])),
                 ("Width/Baseline/WidthDiff: Baseline skipped",
                  [w, bl, wv], (1, "TH068", 5, [3])),
                 ("Leftmost vs Rightmost Width conflict",
@@ -359,12 +365,12 @@ def main():
                 ("Align/Baseline/Width: Align named",
                  [al, bl, w], (1, "TH068", 5, [3])),
                 ("Width/Align/Align: Width + 2nd Align",
-                 [w, al, al, bl], (1, "TH068", 4, [3, 5])),
+                 [w, al, al, bl], (1, "TH068", 4, [3])),
                 ("Baseline/CapHeight/Baseline accepted",
                  [bl, "  CapHeight.AlignToGrid();\n", bl, al],
                  (0, None, None, [])),
                 ("HAlign/Width/Height: Height, both named",
-                 [ha, w, ht, bl], (1, "TH068", 5, [3, 6]))]:
+                 [ha, w, ht, bl], (1, "TH068", 5, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

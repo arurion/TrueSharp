@@ -198,9 +198,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and HINT not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and HINT in err,
                   err.strip()[:160])
         for tail in ["! y;", "~ y;", "-- y;"]:
             rc, stdout, err = check_src(
@@ -245,10 +245,10 @@ def main():
         # ConstrainTo / tape-index / attribute contexts now
         # carries the hint at the same position.
         for name, text, pos in [
-                ("shift argument hinted",
+                ("shift argument relocated+hinted (compiler178)",
                  'glyph("H") { Baseline.ShiftX(0.5.px '
                  "// 2); VerticalPair.Leftmost."
-                 "AlignToGrid(); }\n", ":1:30:"),
+                 "AlignToGrid(); }\n", ":1:37:"),
                 ("constrain argument hinted",
                  "tokens { val w = 80.funits; }\n"
                  'glyph("H") { VerticalPair.Leftmost.'
@@ -352,9 +352,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         quad = compose_hash(
@@ -363,33 +369,33 @@ def main():
             "quad22",
             'compose("A", "acute"); '
             'compose("A", "acute");')
-        check("compose quad 2+2 split: same bytes",
-              quad == quad22 != "",
+        check("compose quad 2+2 split: single bytes, split TH050 (compiler178)",
+              quad != "" and quad22 == "",
               f"{quad[:16]} {quad22[:16]}")
         quad1111 = compose_hash(
             "quad1111",
             'compose("A"); compose("acute"); '
             'compose("A"); compose("acute");')
-        check("compose quad 1+1+1+1 split: same bytes",
-              quad == quad1111 != "",
+        check("compose quad 1+1+1+1 split: single bytes, split TH050 (compiler178)",
+              quad != "" and quad1111 == "",
               f"{quad[:16]} {quad1111[:16]}")
         dup2 = compose_hash("dup2", 'compose("A", "A");')
         dup11 = compose_hash(
             "dup11", 'compose("A"); compose("A");')
-        check("compose duplicated component 1+1: same bytes",
-              dup2 == dup11 != "",
+        check("compose duplicated component 1+1: single bytes, split TH050 (compiler178)",
+              dup2 != "" and dup11 == "",
               f"{dup2[:16]} {dup11[:16]}")
         single = compose_hash("single", 'compose("A");')
         check("compose duplicated component != single",
               dup2 != single != "",
               f"{dup2[:16]} {single[:16]}")
-        guided("compose interleaved selector guided TH032",
+        guided("compose interleaved selector TH050 (compiler178)",
                'glyph("Aacute") { compose("A"); '
                "Baseline.AlignToGrid(); "
                'compose("acute"); }\n' + A
                + 'glyph("acute") { Baseline.AlignToGrid(); '
                "VerticalPair.Leftmost.AlignToGrid(); }\n",
-               "TH032", "コンポーネント側")
+               "TH050", "同一グリフ内の compose 文は1つだけです")
         guided("duplicate tokens val guided TH011",
                "tokens { val a = 80.funits; "
                "val a = 90.funits; }\n" + H,
@@ -455,11 +461,11 @@ def main():
         right = "  Contour[0].Extremes.Right.AlignToGrid();\n"
         for name, lines, want in [
                 ("W/Bottom/W diff extra",
-                 [w, bot, wv, al], (1, "TH068", 5, [3, 6])),
+                 [w, bot, wv, al], (1, "TH068", 5, [3])),
                 ("W/Top/W diff exact",
                  [w, top, wv, bl], (1, "TH068", 5, [3])),
                 ("W/Left/W diff extra",
-                 [w, left, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, left, wv, bl], (1, "TH068", 5, [3])),
                 ("Height/Left/Height diff exact",
                  [ht, left, hv, al], (1, "TH068", 5, [3])),
                 ("Height/Right/Height diff exact",
@@ -468,16 +474,16 @@ def main():
                  [ht, al, hv], (1, "TH068", 5, [3])),
                 ("W/HAlign/W same/W diff extra",
                  [w, ha, w, wv, bl],
-                 (1, "TH068", 6, [3, 5])),
+                 (1, "TH068", 6, [3])),
                 ("Height/Cap/Height same/diff",
                  [ht, cap, ht, hv, al],
-                 (1, "TH068", 4, [3, 5, 6])),
+                 (1, "TH068", 4, [3])),
                 ("RightW/Baseline/RightW diff extra",
                  [rw, bl, rwv, al],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("W/RightW same/RightW diff extra",
                  [w, rw, rw, rwv, bl],
-                 (1, "TH068", 6, [3, 4, 5])),
+                 (1, "TH068", 6, [3])),
                 ("Height diff then Height exact",
                  [hv, ht, al], (1, "TH068", 4, [3])),
                 ("W diff then W exact",
@@ -487,7 +493,7 @@ def main():
                  (1, "TH068", 5, [3])),
                 ("Height/Baseline/diff/Baseline extra",
                  [ht, bl, hv, bl, al],
-                 (1, "TH068", 5, [3, 4, 6]))]:
+                 (1, "TH068", 5, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

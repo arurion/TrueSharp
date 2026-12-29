@@ -138,9 +138,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and "床除算" not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and "床除算" in err,
                   err.strip()[:160])
         for tail in ["~y;", "!y;", "-y;", "y;", "1;",
                      "1.5;", "80.funits;"]:
@@ -174,11 +174,11 @@ def main():
                  "{ return a; } }\n"
                  "prep { var x: int = f(7 // 2); }\n" + H,
                  ":2:25:"),
-                ("shiftY hinted",
+                ("shiftY relocated+hinted (compiler178)",
                  'glyph("H") { Baseline.'
                  "ShiftY(0.5.px // 2); "
                  "VerticalPair.Leftmost.AlignToGrid(); }\n",
-                 ":1:30:"),
+                 ":1:37:"),
                 ("if hinted",
                  "prep { if (7 // 2 > 1) { } }\n" + H,
                  ":1:14:"),
@@ -277,9 +277,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         eight = compose_hash(
@@ -299,8 +305,8 @@ def main():
                  '"A", "acute", "A"); '
                  'compose("acute");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  eight == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  eight != "" and digest == "",
                   f"{eight[:16]} {digest[:16]}")
         neg = compose_hash(
             "neg",
@@ -310,8 +316,8 @@ def main():
             "negsplit",
             'compose("A" @(-10.funits, -20.funits)); '
             'compose("A" @(30.funits, -40.funits));')
-        check("compose negative-offset split: same bytes",
-              neg == negsplit != "",
+        check("compose negative-offset split: single bytes, split TH050 (compiler178)",
+              neg != "" and negsplit == "",
               f"{neg[:16]} {negsplit[:16]}")
         for name, text, code, frag in [
                 ("duplicate tokens val guided TH011",
@@ -336,9 +342,10 @@ def main():
                  "TH028", "成分グリフ `ZZZ` がフォント内に"
                  "ありません")]:
             guided(name, text, code, frag)
-        ok("compose duplicate same compiles",
-           'glyph("H") { compose("A"); compose("A"); }\n'
-           + A)
+        guided("compose duplicate same TH050 (compiler178)",
+               'glyph("H") { compose("A"); compose("A"); }\n'
+               + A, "TH050",
+               "同一グリフ内の compose 文は1つだけです")
         ok("compose+metrics compiles",
            'glyph("H") { compose("A"); }\n' + A
            + 'metrics("H") { advance = 600.funits; }\n')
@@ -398,32 +405,32 @@ def main():
                  [w, bot, top, wv, bl],
                  (1, "TH068", 6, [3])),
                 ("Height/Al/Bl/Height diff extra",
-                 [ht, al, bl, hv], (1, "TH068", 6, [3, 5])),
+                 [ht, al, bl, hv], (1, "TH068", 6, [3])),
                 ("W/Al/W diff extra",
-                 [w, al, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, al, wv, bl], (1, "TH068", 4, [3])),
                 ("Height/Cap/Height diff extra",
                  [ht, cap, hv, al],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("W/Left/W diff extra",
                  [w, left, wv, bl],
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("Height/Top/Height diff extra",
                  [ht, top, hv, al],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("W/W same/W diff extra",
-                 [w, w, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, w, wv, bl], (1, "TH068", 5, [3])),
                 ("Height/Height same/diff extra",
                  [ht, ht, hv, al],
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("RightW/Ar/RightW diff extra",
                  [rw, ar, rwv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("W/Right/W diff extra",
                  [w, right, wv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Bot/Height diff extra",
                  [ht, bot, hv, al],
-                 (1, "TH068", 5, [3, 4]))]:
+                 (1, "TH068", 5, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")
@@ -509,7 +516,7 @@ def main():
         for name, name_src, frag in [
                 ("CR escape", r'"a\rb"', "使えるエスケープは"),
                 ("0 escape", r'"a\0b"', "使えるエスケープは"),
-                ("u escape", r'"a\u0041b"', "\\u エスケープ"),
+                ("u escape", r'"a\u0041b"', "\\uXXXX 形式のエスケープ"),
                 ("x escape", r'"a\x41b"', "使えるエスケープは"),
                 ("BOM", '"\ufeffA"', "BOM（U+FEFF）"),
                 ("raw control", '"a\x01b"', "制御文字"),
@@ -728,9 +735,6 @@ def main():
         for name, text in [
                 ("self 1st",
                  'glyph("H") { compose("H"); }\n' + A),
-                ("self 2nd",
-                 'glyph("H") { compose("A"); '
-                 'compose("H"); }\n' + A),
                 ("mutual",
                  'glyph("H") { compose("A"); }\n'
                  'glyph("A") { compose("H"); }\n'),
@@ -740,6 +744,10 @@ def main():
                  'glyph("B") { compose("H"); }\n')]:
             guided(f"compose cycle {name} guided TH026",
                    text, "TH026", "が循環しています")
+        guided("compose cycle self 2nd TH050 before TH026",
+               'glyph("H") { compose("A"); '
+               'compose("H"); }\n' + A, "TH050",
+               "同一グリフ内の compose 文は1つだけです")
         # Family 14: // in positive kerning pair, TH001.
         for name, text, pos in [
                 ("40", H + A + 'kerning { pair("H","A") '

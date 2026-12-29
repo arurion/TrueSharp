@@ -69,6 +69,16 @@ projection [lo, hi]; those pieces contribute only crits outside
 margin verdicts and extracted pairs are identical (the crit list
 loses only out-of-range crits).  See reports/round10-k04.md.
 
+Safety cap (compiler178, F4): selector extraction now carries a
+deterministic work budget (WORK_LIMIT units per public extraction
+call, VERTEX_LIMIT vertices; see _WorkBudget below).  This
+supersedes the "no cap" notes above for pathological outlines
+only: below the cap every result is identical, and explicit
+specification (extreme / curve_extreme) stays uncapped.  It is a
+runaway guard, not a performance guarantee.  Calibration,
+measured headroom and the pending diagnostic-code / spec
+3.6.1 item 11 revision are in reports/compiler178-d.md.
+
 Round 2 (K04 residual): coord/lo/hi/ov are exact Fractions (curve
 projection extrema included), so ordering/tie/overlap decisions
 never depend on float rounding.  Candidate identity (spec 3.6.1
@@ -116,6 +126,119 @@ class MalformedOutline(ExtractionError):
     # 生の TypeError や float 丸めによる黙った結果変化ではなく
     # TH070 (輪郭入力スキーマ違反) で止める。
     code = 'TH070'
+
+
+class ExtractionWorkLimit(ExtractionError):
+    # compiler178 (F4): 暴走防止の安全上限。既存診断コードに
+    # 作業量上限専用のものが無いため暫定で TH070 を使う
+    # (reports/compiler178-d.md: 専用コード新設と仕様3.6.1節
+    # 11項の改訂は統合・裁定待ち。TH070 の意味拡張を正式版の
+    # 契約にはしない)。
+    code = 'TH070'
+
+
+# --- compiler178 (F4): deterministic work budget ---------------------
+# Safety cap against pathological outlines (self-intersecting /
+# huge vertex counts) making selector extraction run unboundedly
+# long.  This is NOT a performance guarantee and does not change
+# any extraction result below the cap: charges are deterministic
+# work units counted at coarse loop heads (pair examinations,
+# critical-value slice sizes, material checks, resultant pairs),
+# never wall-clock time, so the same outline trips at the same
+# point on every machine.  Cache hits charge the same formula as
+# the build they skip (where the cost is stored / derivable), so
+# acceptance does not depend on cache warmth, except that a whole
+# cached extraction (extract_stems/extract_bars hit) charges 0:
+# it only exists if the identical extraction already succeeded
+# under the cap.  Explicit specification paths (extreme /
+# curve_extreme, i.e. Contour[i].Extremes and raw_pt) are O(V)
+# and deliberately uncapped, so the diagnostic can always steer
+# to them.  Calibration and measured headroom over real fonts:
+# reports/compiler178-d.md.  Spec 3.6.1 item 11 (no normative
+# cap) is superseded for the formal track by amendment clause 3
+# of docs/formal-completion-criteria.md; the spec text revision
+# itself is pending integration (see the report).
+WORK_LIMIT = 80000000
+VERTEX_LIMIT = 16384
+
+
+class _WorkBudget:
+    __slots__ = ('limit', 'used', 'label', 'seen')
+
+    def __init__(self, limit, label):
+        self.limit = limit
+        self.used = 0
+        self.label = label
+        # Cache keys already charged in this scope: a repeated
+        # cache hit inside one extraction is not repeated work,
+        # while a hit warm from an earlier extraction charges
+        # the build cost once, like a cold build.
+        self.seen = set()
+
+    def charge(self, n, what):
+        if n <= 0:
+            return
+        self.used += n
+        if self.used > self.limit:
+            raise ExtractionWorkLimit(
+                'ExtractionWorkLimitExceeded: selector extraction '
+                f'work budget {self.limit} exceeded in {what} '
+                f'({self.label}); the outline is too complex for '
+                'selector extraction; use Contour[i].Extremes or '
+                'raw_pt explicit specification, or simplify / '
+                'split the glyph')
+
+
+_WORK_STACK = []
+
+
+def _charge(n, what='extraction'):
+    if _WORK_STACK:
+        _WORK_STACK[-1].charge(n, what)
+
+
+def _charge_once(key, n, what):
+    if _WORK_STACK and key not in _WORK_STACK[-1].seen:
+        _WORK_STACK[-1].seen.add(key)
+        _WORK_STACK[-1].charge(n, what)
+
+
+def _mark_charged(key):
+    if _WORK_STACK:
+        _WORK_STACK[-1].seen.add(key)
+
+
+class _work_scope:
+    """Arm the work budget for one public extraction call.
+
+    Nested public calls share the outermost budget (no reset), so
+    splitting one extraction into nested calls cannot evade it.
+    Internal calls with no scope armed charge nothing."""
+
+    def __init__(self, contours, label):
+        self.contours = contours
+        self.label = label
+        self.armed = False
+
+    def __enter__(self):
+        vertices = sum(len(c) for c in self.contours)
+        if vertices > VERTEX_LIMIT:
+            raise ExtractionWorkLimit(
+                'ExtractionWorkLimitExceeded: selector extraction '
+                f'vertex count {vertices} exceeds safety limit '
+                f'{VERTEX_LIMIT} ({self.label}); use '
+                'Contour[i].Extremes or raw_pt explicit '
+                'specification, or simplify / split the glyph')
+        if not _WORK_STACK:
+            _WORK_STACK.append(_WorkBudget(
+                WORK_LIMIT, f'{self.label}, {vertices} vertices'))
+            self.armed = True
+        return self
+
+    def __exit__(self, *exc):
+        if self.armed:
+            _WORK_STACK.pop()
+        return False
 
 
 def _validate_contours(contours):
@@ -220,6 +343,8 @@ def _sections(contours):
     for both axes share one build.  Callers treat sections as
     read-only."""
     key = _norm(contours)
+    _charge_once(('sections', key),
+                 4 * sum(len(c) for c in contours), 'sections')
     hit = _SECTIONS_CACHE.get(key)
     if hit is not None:
         return hit
@@ -488,6 +613,9 @@ def _candidate_edges(contours, axis_y):
     """Cached candidate edges (exact-preserving; copies returned so
     callers may annotate axis/ink without polluting the cache)."""
     key = (axis_y, _norm(contours))
+    _charge_once(('candidate', key),
+                 8 * sum(len(c) for c in contours),
+                 'candidate edges')
     hit = _CAND_CACHE.get(key)
     if hit is None:
         hit = _candidate_edges_uncached(contours, axis_y)
@@ -1437,7 +1565,11 @@ def _curve_ctx(contours, axis_y):
     key = (axis_y, _norm(contours))
     hit = _CURVE_CTX_CACHE.get(key)
     if hit is not None:
+        _charge_once(('curve-ctx', key),
+                     getattr(hit[2], 'work_cost', 0),
+                     'curve context')
         return hit
+    _mark_charged(('curve-ctx', key))
     ui = 0 if axis_y else 1
     vi = 1 - ui
     pieces, polys, ranges = [], [], []
@@ -1467,10 +1599,13 @@ def _curve_ctx(contours, axis_y):
     # the original (i, j) order, so the crit list is identical.
     pairs = []
     active = []
+    sweep_exams = 0
     for j in sorted(range(len(pieces)),
                     key=lambda i: ranges[i][0][0]):
         ju_lo, ju_hi = ranges[j][0]
         jv_lo, jv_hi = ranges[j][1]
+        sweep_exams += len(active)
+        _charge(len(active), 'curve context sweep')
         active = [i for i in active if ranges[i][0][1] >= ju_lo]
         for i in active:
             iv_lo, iv_hi = ranges[i][1]
@@ -1478,6 +1613,7 @@ def _curve_ctx(contours, axis_y):
                 continue    # exact bbox-disjoint: no intersection
             pairs.append((i, j) if i < j else (j, i))
         active.append(j)
+    _charge(1024 * len(pairs), 'curve context resultants')
     for i, j in sorted(pairs):
         (au, bu, cu), (av, bv, cv) = polys[i]
         (du, eu, fu), (dv, ev, fv) = polys[j]
@@ -1491,6 +1627,7 @@ def _curve_ctx(contours, axis_y):
     # crits is a _CritList: same contents, plus the point/
     # interval partition, piece u-index and edge-poly cache.
     crits = _partition_crits(crits)
+    crits.work_cost = sweep_exams + 1024 * len(pairs)
     crits.piece_index = _piece_u_index(ranges)
     crits.epolys_cache = {}
     crits.edge_consts_cache = {}
@@ -1580,7 +1717,13 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
            edge_lo, edge_hi)
     hit = edge_cache.get(key)
     if hit is not None:
+        _charge_once(('edge-crits', key),
+                     getattr(hit, 'work_cost', 0),
+                     'edge critical values')
         return hit
+    _mark_charged(('edge-crits', key))
+    _charge(4 * len(polys), 'edge critical values')
+    work_cost = 4 * len(polys)
     crits = []
     # Float superset prefilter (round7): scanning every piece in
     # Fractions for every distinct edge was an edges x pieces
@@ -1618,6 +1761,8 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
                 idxs.append(i)
     if idxs is None:
         idxs = range(len(polys))
+    _charge(6 * len(idxs), 'edge critical values')
+    work_cost += 6 * len(idxs)
     for i in idxs:
         (au, bu, cu), (av, bv, cv) = polys[i]
         (ulo, uhi), (vlo, vhi) = ranges[i]
@@ -1667,6 +1812,9 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
                 continue
         wi = (av - alpha * au, bv - alpha * bu,
               cv - alpha * cu - 2 * beta)
+        _charge(1024 * (len(epolys) - i),
+                'edge branch-switch resultants')
+        work_cost += 1024 * (len(epolys) - i)
         for j in range(i, len(epolys)):
             (du, eu, fu), (dv, ev, fv) = epolys[j]
             eq1 = (du, eu, [fu - cu, -bu, -au])
@@ -1674,6 +1822,7 @@ def _edge_crits(contours, axis_y, edge, alpha, beta, _ctx=None):
                    [fv - alpha * fu + wi[2], wi[1], wi[0]])
             crits.extend(_resultant_crits(eq1, eq2, (au, bu, cu)))
     crits = _partition_crits(crits)
+    crits.work_cost = work_cost
     if len(edge_cache) >= 1024:
         edge_cache.clear()
     edge_cache[key] = crits
@@ -2011,6 +2160,7 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
             pts = src.points
             i = bisect_left(pts, lo)
             j = bisect_right(pts, hi)
+            _charge(24 * (j - i), 'curve coverage critical values')
             ivs.extend((p, p) for p in pts[i:j])
             if src.interval_order is not None \
                     and eps >= src.interval_max_width:
@@ -2041,6 +2191,8 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
                 width = src.interval_max_width
                 i = bisect_left(src.interval_los, lo - 2 * width)
                 j = bisect_right(src.interval_los, hi)
+                _charge(24 * (j - i),
+                        'curve coverage critical values')
                 for cr in src.interval_order[i:j]:
                     if cr.hi < lo or cr.lo > hi:
                         continue
@@ -2055,6 +2207,8 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
                     ivs.append((clo if clo > lo else lo,
                                 chi if chi < hi else hi))
                 continue
+            _charge(24 * len(src.intervals),
+                    'curve coverage critical values')
             for cr in src.intervals:
                 if cr.hi < lo or cr.lo > hi:
                     if cr.debt is None or eps < cr.debt:
@@ -2117,6 +2271,8 @@ def _coverage_curve(contours, a, b, axis_y, decision=False,
         lower = Fraction(0)
         remaining = overlap - cluster_width
         verdict = None
+        _charge(len(gaps) * max(4, len(_pieces) // 12),
+                'curve coverage samples')
         for glo, ghi in gaps:
             upper = lower + remaining + cluster_width
             verdict = _coverage_verdict(decision, lower, upper,
@@ -2232,7 +2388,12 @@ def _mat_ctx(contours, axis):
     key = (axis, _norm(contours))
     hit = _MAT_CACHE.get(key)
     if hit is not None:
+        _segs_hit, _crit_hit = hit
+        _charge_once(('mat-ctx', key),
+                     len(_segs_hit) * (len(_segs_hit) - 1) // 2
+                     + 4 * len(_crit_hit), 'material context')
         return hit
+    _mark_charged(('mat-ctx', key))
     segs = _segs_uv(contours, axis)
     # crit: u -> set of v at which classification can change there
     # (vertex v / segment-intersection v).  _coverage_exact keeps
@@ -2253,6 +2414,7 @@ def _mat_ctx(contours, axis):
     bb_scale = max([1.0] + [abs(x) for bb in bbs for x in bb])
     bb_eps = bb_scale * 1e-12
     for i in range(len(segs)):
+        _charge(len(segs) - 1 - i, 'material context pairs')
         (u1, v1), (u2, v2) = segs[i]
         bi = bbs[i]
         for j in range(i + 1, len(segs)):
@@ -2301,6 +2463,7 @@ def _mat_ctx(contours, axis):
             if 0 <= t <= 1 and 0 <= s_ <= 1:
                 crit.setdefault(u1 + t * (u2 - u1), set()).add(
                     v1 + t * (v2 - v1))
+    _charge(4 * len(crit), 'material context')
     if len(_MAT_CACHE) >= 256:
         _MAT_CACHE.clear()
     _MAT_CACHE[key] = (segs, crit)
@@ -2674,6 +2837,8 @@ def _coverage_exact(contours, a, b, axis, decision=False,
     lo_f, hi_f = float(lo), float(hi)
     i0 = bisect_right(ufs, lo_f)
     i1 = bisect_left(ufs, hi_f)
+    _charge(6 * max(0, i1 - i0),
+            'polygonal coverage critical values')
     # The float slice already bounds uf to (lo_f, hi_f); exact
     # lo<u<hi can only fail within float rounding of the ends,
     # so the Fraction comparison is needed only there (round3).
@@ -2801,6 +2966,8 @@ def _coverage_exact(contours, a, b, axis, decision=False,
     # the threshold the exact Fraction sums are materialised
     # from the stored interval bounds and maintained exactly
     # from then on, so the verdict is unchanged (round3).
+    _charge(len(intervals) * max(4, len(segs) // 5),
+            'polygonal coverage samples')
     margin_f = scale * (len(intervals) + 10) * 1e-12
     thresh_f = float(thresh)
     rest_f = float(total - thresh)
@@ -2875,13 +3042,15 @@ def material_coverage(contours, a, b, axis):
     polygonal contours.  Curved outlines (any off-curve vertex) are
     evaluated on the true quadratic outline by _coverage_curve."""
     _validate_contours(contours)
-    lo = Fraction(max(a['lo'], b['lo'])); hi = Fraction(min(a['hi'], b['hi']))
-    if hi <= lo:
-        return Fraction(0)
-    if _has_curve(contours):
-        est = _coverage_curve(contours, a, b, axis == 'Y')
-        return Fraction(round(est * 10 ** 9), 10 ** 9)
-    return _coverage_exact(contours, a, b, axis)
+    with _work_scope(contours, 'material_coverage'):
+        lo = Fraction(max(a['lo'], b['lo']))
+        hi = Fraction(min(a['hi'], b['hi']))
+        if hi <= lo:
+            return Fraction(0)
+        if _has_curve(contours):
+            est = _coverage_curve(contours, a, b, axis == 'Y')
+            return Fraction(round(est * 10 ** 9), 10 ** 9)
+        return _coverage_exact(contours, a, b, axis)
 
 
 # Spec 3.6.1 item 5 (K04 round3): curve coverage is a
@@ -2900,6 +3069,7 @@ def _material_ok(contours, a, b, axis, _curve=None,
     degenerate (all-vertices-collinear) contours have no material
     to test and keep the legacy allowance; a single degenerate
     edge is still tested against the all-contour nonzero winding."""
+    _charge(32, 'material check')
     if a['interior'] == 0 and b['interior'] == 0:
         return True
     # _curve/_ctx_holder (round4): _pair_edges computes the
@@ -3049,8 +3219,10 @@ def _pair_edges(contours, edges, axis):
         a_sec = a.get('section_id', frozenset())
         a_lo, a_hi = a['lo'], a['hi']
         a_len = a_hi - a_lo
+        _scan_start = bisect_right(coords, a['coord'])
+        _charge(len(rows) - _scan_start, 'candidate pair scan')
         for _coord, b_lo, b_hi, b_len, b_sec, b_pts, b in \
-                rows[bisect_right(coords, a['coord']):]:
+                rows[_scan_start:]:
             if a_sec & b_sec:
                 continue    # one boundary section cannot oppose itself
             if a_pts & b_pts:
@@ -3136,7 +3308,8 @@ def _extract_cached(contours, axis):
 def extract_stems(contours):
     """Vertical pairs (see _extract_stems_uncached); cached."""
     _validate_contours(contours)
-    return _extract_cached(contours, 'X')
+    with _work_scope(contours, 'extract_stems'):
+        return _extract_cached(contours, 'X')
 
 
 def _outer_inner(a, b, centre):
@@ -3225,7 +3398,8 @@ def _extract_bars_uncached(contours):
 def extract_bars(contours):
     """Horizontal pairs (see _extract_bars_uncached); cached."""
     _validate_contours(contours)
-    return _extract_cached(contours, 'Y')
+    with _work_scope(contours, 'extract_bars'):
+        return _extract_cached(contours, 'Y')
 
 
 def sel_bar(contours, which, pos=(1, 1), member=None):
@@ -3309,9 +3483,10 @@ def baseline_cap_pts(contours, name, cap_ref=None, band=20):
         ys = [q[1] for c in contours for q in c]
         y0 = Fraction(max([1400] + ys))
     pts = set()
-    for e in _candidate_edges(contours, axis_y=True):
-        if y0 - band <= e['coord'] <= y0 + band:
-            pts |= set(e['pts'])
+    with _work_scope(contours, name):
+        for e in _candidate_edges(contours, axis_y=True):
+            if y0 - band <= e['coord'] <= y0 + band:
+                pts |= set(e['pts'])
     if not pts:
         raise UndefinedSelector( f'UndefinedSelector {name}: no horizontal '
                             f'candidate edge with mean Y in band '

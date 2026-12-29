@@ -187,9 +187,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and HINT not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and HINT in err,
                   err.strip()[:160])
         for name, text, pos in [
                 ("if condition relocated",
@@ -313,9 +313,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         triple = compose_hash(
@@ -323,15 +329,15 @@ def main():
         triple12 = compose_hash(
             "triple12",
             'compose("A"); compose("acute", "A");')
-        check("compose triple 1+2 split: same bytes",
-              triple == triple12 != "",
+        check("compose triple 1+2 split: single bytes, split TH050 (compiler178)",
+              triple != "" and triple12 == "",
               f"{triple[:16]} {triple12[:16]}")
         triple111 = compose_hash(
             "triple111",
             'compose("A"); compose("acute"); '
             'compose("A");')
-        check("compose triple 1+1+1 split: same bytes",
-              triple == triple111 != "",
+        check("compose triple 1+1+1 split: single bytes, split TH050 (compiler178)",
+              triple != "" and triple111 == "",
               f"{triple[:16]} {triple111[:16]}")
         off_plain = compose_hash(
             "offplain",
@@ -341,8 +347,8 @@ def main():
             "offplainsplit",
             'compose("A" @(10.funits, 0.funits)); '
             'compose("acute");')
-        check("compose offset+plain split: same bytes",
-              off_plain == off_plain_split != "",
+        check("compose offset+plain split: single bytes, split TH050 (compiler178)",
+              off_plain != "" and off_plain_split == "",
               f"{off_plain[:16]} {off_plain_split[:16]}")
         plain_off = compose_hash(
             "plainoff",
@@ -352,8 +358,8 @@ def main():
             "plainoffsplit",
             'compose("A"); '
             'compose("acute" @(0.funits, 20.funits));')
-        check("compose plain+offset split: same bytes",
-              plain_off == plain_off_split != "",
+        check("compose plain+offset split: single bytes, split TH050 (compiler178)",
+              plain_off != "" and plain_off_split == "",
               f"{plain_off[:16]} {plain_off_split[:16]}")
         guided("duplicate glyph guided TH050", H + H,
                "TH050", "宣言が重複しています")
@@ -424,34 +430,34 @@ def main():
                 ("W/Cap/W diff exact",
                  [w, cap, wv, bl], (1, "TH068", 5, [3])),
                 ("W/RightAlign/W diff contaminated",
-                 [w, ral, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, ral, wv, bl], (1, "TH068", 4, [3])),
                 ("RightAlign/W/RightAlign/W diff",
                  [ral, w, ral, wv, bl],
-                 (1, "TH068", 4, [3, 5, 6])),
+                 (1, "TH068", 4, [3])),
                 ("W/HBarAlign/W diff exact",
                  [w, ha, wv, bl], (1, "TH068", 5, [3])),
                 ("HBarAlign/Height/HBarAlign/Height diff",
                  [ha, ht, ha, hv, al],
-                 (1, "TH068", 4, [3, 5, 6])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Baseline/Height diff extra",
-                 [ht, bl, hv, al], (1, "TH068", 5, [3, 4])),
+                 [ht, bl, hv, al], (1, "TH068", 5, [3])),
                 ("Height/Cap/Height diff",
-                 [ht, cap, hv, al], (1, "TH068", 4, [3, 5])),
+                 [ht, cap, hv, al], (1, "TH068", 4, [3])),
                 ("RightW/RightW diff/Align",
-                 [rw, rwv, al, bl], (1, "TH068", 4, [3, 5])),
+                 [rw, rwv, al, bl], (1, "TH068", 4, [3])),
                 ("RightW/Align/RightW diff",
-                 [rw, al, rwv, bl], (1, "TH068", 4, [3, 5])),
+                 [rw, al, rwv, bl], (1, "TH068", 4, [3])),
                 ("W/RightW/RightW diff extra",
-                 [w, rw, rwv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, rw, rwv, bl], (1, "TH068", 5, [3])),
                 ("W/RightW diff/W diff",
-                 [w, rwv, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, rwv, wv, bl], (1, "TH068", 4, [3])),
                 ("Height/Height same/Height diff",
-                 [ht, ht, hv, al], (1, "TH068", 5, [3, 4])),
+                 [ht, ht, hv, al], (1, "TH068", 5, [3])),
                 ("W/W same/W diff",
-                 [w, w, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, w, wv, bl], (1, "TH068", 5, [3])),
                 ("Baseline/Height/Baseline/Height diff",
                  [bl, ht, bl, hv, al],
-                 (1, "TH068", 6, [3, 4, 5]))]:
+                 (1, "TH068", 6, [4]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

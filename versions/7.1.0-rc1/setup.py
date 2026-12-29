@@ -70,7 +70,8 @@ ROOT = Path(__file__).resolve().parent
 # verified by AST scan; see reports/compiler2-packaging.md.
 PATCHED_MODULES = [
     "cmapspec", "comptest", "extraction", "fullfont", "fullpath",
-    "geo", "gposspec", "refparser", "stage2_cases", "stage4_cases",
+    "geo", "gposspec", "ins_estimate", "refparser", "stage2_cases",
+    "stage4_cases",
     "tsc", "tsfuzz", "tsparse", "vthelpers", "vtlib", "ws_guard",
 ]
 # Modify profile modules reached via fullpath._load_modify_source().

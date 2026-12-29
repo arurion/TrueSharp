@@ -129,43 +129,43 @@ def main():
 
         # --- judgment: // tails, new discriminators ---
         for name, tail, pos, hinted in [
-                ("and tail not relocated", "&& y;",
-                 ":2:1:", False),
-                ("or tail not relocated", "|| y;",
-                 ":2:1:", False),
-                ("power tail not relocated", "** y;",
-                 ":2:1:", False),
-                ("plus-assign tail not relocated", "+= y;",
-                 ":2:1:", False),
-                ("minus-assign tail not relocated", "-= y;",
-                 ":2:1:", False),
-                ("mul-assign tail not relocated", "*= y;",
-                 ":2:1:", False),
-                ("eq tail not relocated", "== y;",
-                 ":2:1:", False),
-                ("lt tail not relocated", "< y;",
-                 ":2:1:", False),
-                ("spaced prefix inc not relocated", "++ y;",
-                 ":2:1:", False),
-                ("unary plus tail not relocated", "+y;",
-                 ":2:1:", False),
-                ("string tail not relocated", '"s";',
-                 ":2:1:", False),
-                ("char tail not relocated", "'c';",
-                 ":2:1:", False),
-                ("ternary expr tail not relocated", "y?1:2;",
-                 ":2:1:", False),
-                ("lone semicolon not relocated", ";",
-                 ":2:1:", False),
-                ("else tail not relocated", "else y;",
-                 ":2:1:", False),
+                ("and tail relocated (compiler178)", "&& y;",
+                 ":1:39:", True),
+                ("or tail relocated (compiler178)", "|| y;",
+                 ":1:39:", True),
+                ("power tail relocated (compiler178)", "** y;",
+                 ":1:39:", True),
+                ("plus-assign tail relocated (compiler178)", "+= y;",
+                 ":1:39:", True),
+                ("minus-assign tail relocated (compiler178)", "-= y;",
+                 ":1:39:", True),
+                ("mul-assign tail relocated (compiler178)", "*= y;",
+                 ":1:39:", True),
+                ("eq tail relocated (compiler178)", "== y;",
+                 ":1:39:", True),
+                ("lt tail relocated (compiler178)", "< y;",
+                 ":1:39:", True),
+                ("spaced prefix inc relocated (compiler178)", "++ y;",
+                 ":1:39:", True),
+                ("unary plus tail relocated (compiler178)", "+y;",
+                 ":1:39:", True),
+                ("string tail relocated (compiler178)", '"s";',
+                 ":1:39:", True),
+                ("char tail relocated (compiler178)", "'c';",
+                 ":1:39:", True),
+                ("ternary expr tail relocated (compiler178)", "y?1:2;",
+                 ":1:39:", True),
+                ("lone semicolon relocated (compiler178)", ";",
+                 ":1:39:", True),
+                ("else tail relocated (compiler178)", "else y;",
+                 ":1:39:", True),
                 ("prefix dec tail relocated", "--y;",
                  ":1:39:", True),
                 ("unary minus tail relocated", "-y;",
                  ":1:39:", True),
-                ("spaced not relocated", "! y;",
+                ("spaced relocated (compiler178)", "! y;",
                  ":1:39:", True),
-                ("spaced bitnot relocated", "~ y;",
+                ("spaced bitrelocated (compiler178)", "~ y;",
                  ":1:39:", True),
                 ("true tail relocated", "true;",
                  ":1:39:", True),
@@ -192,13 +192,13 @@ def main():
                 ("metrics advance relocated",
                  'metrics("H") { advance = 600 // 2; }\n'
                  + H, ":1:30:", True),
-                ("metrics binary tail not relocated",
+                ("metrics binary tail relocated (compiler178)",
                  'metrics("H") { advance = 600 // %= 2; }\n'
-                 + H, ":2:1:", False),
-                ("ShiftX arg hinted (compiler164)",
+                 + H, ":1:30:", True),
+                ("ShiftX arg relocated+hinted (compiler178)",
                  'glyph("A") { Baseline.ShiftX(1.px // 2); '
                  "VerticalPair.Leftmost.AlignToGrid(); }\n",
-                 ":1:30:", True),
+                 ":1:35:", True),
                 ("assignment stmt relocated",
                  "prep { var y: int = 2; var x: int = 0; "
                  "x = 7 // 2; }\n" + H, ":1:46:", True),
@@ -298,9 +298,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         single_neg = compose_hash(
@@ -311,8 +317,8 @@ def main():
             "splitneg",
             'compose("A" @(-10.funits, -20.funits)); '
             'compose("acute" @(400.funits, 1550.funits))')
-        check("compose negative offsets split: same bytes",
-              single_neg == split_neg != "",
+        check("compose negative offsets split: single bytes, split TH050 (compiler178)",
+              single_neg != "" and split_neg == "",
               f"{single_neg[:16]} {split_neg[:16]}")
         triple = compose_hash(
             "triple", 'compose("acute", "acute", "acute")')
@@ -320,8 +326,8 @@ def main():
             "triplesplit",
             'compose("acute"); compose("acute"); '
             'compose("acute")')
-        check("compose same component x3 split: same bytes",
-              triple == triple_split != "",
+        check("compose same component x3 split: single bytes, split TH050 (compiler178)",
+              triple != "" and triple_split == "",
               f"{triple[:16]} {triple_split[:16]}")
         metrics_extra = ('metrics("Aacute") '
                          "{ advance = 700.funits; }\n")
@@ -332,16 +338,16 @@ def main():
             "splitmetrics",
             'compose("A"); compose("acute")',
             metrics_extra)
-        check("compose split with metrics after: same bytes",
-              single_m == split_m != "",
+        check("compose split with metrics after: single bytes, split TH050 (compiler178)",
+              single_m != "" and split_m == "",
               f"{single_m[:16]} {split_m[:16]}")
         comment_split = compose_hash(
             "commentsplit",
             'compose("A"); /* x */ compose("acute")')
         single_plain = compose_hash(
             "singleplain", 'compose("A", "acute")')
-        check("compose comment between split: same bytes",
-              comment_split == single_plain != "",
+        check("compose comment between split: single bytes, split TH050 (compiler178)",
+              single_plain != "" and comment_split == "",
               f"{comment_split[:16]} {single_plain[:16]}")
         for name, text in [
                 ("duplicate metrics TH050",
@@ -396,11 +402,11 @@ def main():
                 ("Width/Height/WidthDiff: Height skipped",
                  [w, ht, wv, bl], (1, "TH068", 5, [3])),
                 ("Height/Width/HeightDiff: Width named",
-                 [ht, w, hv, bl], (1, "TH068", 5, [3, 6])),
+                 [ht, w, hv, bl], (1, "TH068", 5, [3])),
                 ("Align/Width/Align: Width + 2nd Align",
-                 [al, w, al, bl], (1, "TH068", 4, [3, 5])),
+                 [al, w, al, bl], (1, "TH068", 4, [3])),
                 ("Rightmost+Leftmost then WidthDiff",
-                 [rw, w, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [rw, w, wv, bl], (1, "TH068", 5, [3])),
                 ("Cap/Baseline/Cap accepted",
                  [cap, bl, cap, al], (0, None, None, [])),
                 ("Baseline/Cap x2 accepted",
@@ -411,9 +417,9 @@ def main():
                 ("Height/HAlign: exact pair",
                  [ht, ha, al], (1, "TH068", 4, [3])),
                 ("Width/Align/WidthDiff: Align named",
-                 [w, al, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, al, wv, bl], (1, "TH068", 4, [3])),
                 ("three Widths report second",
-                 [w, wv, w, bl], (1, "TH068", 4, [3, 5]))]:
+                 [w, wv, w, bl], (1, "TH068", 4, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")
@@ -575,7 +581,7 @@ def main():
                  glyph_def('"H\x00x"'), 1, "TH001"),
                 ("unicode escape TH001 with hint",
                  glyph_def(r'"H\u0041"'),
-                 1, "\\u エスケープはありません"),
+                 1, "\\uXXXX 形式のエスケープはありません"),
                 ("single-quote name TH001 with hint",
                  glyph_def("'H'"), 1, "二重引用符"),
                 ("duplicate exact combining TH050",

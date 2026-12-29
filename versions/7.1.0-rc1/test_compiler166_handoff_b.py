@@ -149,9 +149,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and HINT not in err, err.strip()[:160])
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and HINT in err, err.strip()[:160])
         for tail in ["~y;", "(y+1);", "f(y);", "true;",
                      "0.5.px;", "80.funits;", "Tokens.w;"]:
             rc, stdout, err = check_src(
@@ -170,10 +170,10 @@ def main():
                 ("metrics rsb hinted",
                  H + 'metrics("H") { rsb = '
                  "40.funits // 2; }\n", ":2:32:"),
-                ("shiftX hinted",
+                ("shiftX relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "ShiftX(0.5.px // 2); "
-                 "Baseline.AlignToGrid(); }\n", ":1:43:"),
+                 "Baseline.AlignToGrid(); }\n", ":1:50:"),
                 ("fn arg hinted",
                  "fpgm { fn f(a: int) -> int "
                  "{ return a; } }\n"
@@ -304,9 +304,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         quad = compose_hash(
@@ -325,8 +331,8 @@ def main():
                  'compose("A"); compose("acute"); '
                  'compose("A"); compose("acute");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  quad == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  quad != "" and digest == "",
                   f"{quad[:16]} {digest[:16]}")
         triple = compose_hash(
             "triple",
@@ -338,8 +344,8 @@ def main():
             'compose("A" @(10.funits, 0.funits)); '
             'compose("A" @(10.funits, 0.funits), '
             '"A" @(10.funits, 0.funits));')
-        check("compose triple-dup split: same bytes",
-              triple == triplesplit != "",
+        check("compose triple-dup split: single bytes, split TH050 (compiler178)",
+              triple != "" and triplesplit == "",
               f"{triple[:16]} {triplesplit[:16]}")
         for name, text, frag in [
                 ("duplicate metrics guided TH050",
@@ -384,10 +390,9 @@ def main():
         rc, stdout, err = check_src(
             'glyph("H") { compose("A"); compose("H"); }\n'
             + A)
-        check("compose self as 2nd TH026 guided "
-              "(compiler169)",
-              rc == 1 and ":1:28: error: TH026" in err
-              and "が循環しています" in err,
+        check("compose self as 2nd TH050 before TH026",
+              rc == 1 and ":1:28: error: TH050" in err
+              and "同一グリフ内の compose 文は1つだけです" in err,
               err.strip()[:160])
 
         # --- judgment: TH068 exactness / contamination ---
@@ -429,7 +434,7 @@ def main():
         right = "  Contour[0].Extremes.Right.AlignToGrid();\n"
         for name, lines, want in [
                 ("W/Left/W diff extra",
-                 [w, left, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, left, wv, bl], (1, "TH068", 5, [3])),
                 ("W/Top/W diff exact",
                  [w, top, wv, bl], (1, "TH068", 5, [3])),
                 ("W/Bottom/W diff exact",
@@ -439,24 +444,24 @@ def main():
                 ("Height/Right/Height diff exact",
                  [ht, right, hv, al], (1, "TH068", 5, [3])),
                 ("Height/Baseline/Height diff extra",
-                 [ht, bl, hv, al], (1, "TH068", 5, [3, 4])),
+                 [ht, bl, hv, al], (1, "TH068", 5, [3])),
                 ("RightW/Right/RightW diff extra",
                  [rw, right, rwv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("RightW/Cap/RightW diff exact",
                  [rw, cap, rwv, bl], (1, "TH068", 5, [3])),
                 ("RightW/Baseline/RightW diff extra",
-                 [rw, bl, rwv, al], (1, "TH068", 5, [3, 6])),
+                 [rw, bl, rwv, al], (1, "TH068", 5, [3])),
                 ("W/W diff/W extra",
-                 [w, wv, w, bl], (1, "TH068", 4, [3, 5])),
+                 [w, wv, w, bl], (1, "TH068", 4, [3])),
                 ("Height/Height diff/Height extra",
-                 [ht, hv, ht, al], (1, "TH068", 4, [3, 5])),
+                 [ht, hv, ht, al], (1, "TH068", 4, [3])),
                 ("W diff/W diff/W extra",
-                 [wv, wv, w, bl], (1, "TH068", 5, [3, 4])),
+                 [wv, wv, w, bl], (1, "TH068", 5, [3])),
                 ("W/RightW/W diff extra",
-                 [w, rw, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, rw, wv, bl], (1, "TH068", 5, [3])),
                 ("RightW/W/RightW diff extra",
-                 [rw, w, rwv, bl], (1, "TH068", 5, [3, 4])),
+                 [rw, w, rwv, bl], (1, "TH068", 5, [3])),
                 ("W/Height/W diff exact",
                  [w, ht, wv, bl], (1, "TH068", 5, [3])),
                 ("Height/W/Height diff exact",

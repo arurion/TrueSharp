@@ -367,10 +367,10 @@ def main():
              "advance は負にできません")
         diag("TH104 px token explained",
              "tokens { val shift = 0.5.px; }\n" + H,
-             "tokens に置けるのは funits の値だけ")
+             "tokens の val（CVT登録）に置けるのは funits の値だけ")
         diag("TH104 int token explained",
              "tokens { val n = 3; }\n" + H,
-             "tokens に置けるのは funits の値だけ")
+             "tokens の val（CVT登録）に置けるのは funits の値だけ")
 
         # JSON carries the same contextual hint.
         p = src("probe.tsharp",

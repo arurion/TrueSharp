@@ -181,8 +181,8 @@ def main():
 
         # --- // bare tails: new discriminating forms ---
         for name, tail, pos, hinted in [
-                ("minus ident no semicolon not relocated",
-                 "-y }", ":2:1:", False),
+                ("minus ident no semicolon relocated (compiler178)",
+                 "-y }", ":1:39:", True),
                 ("product tail no semicolon relocated",
                  "y * 2 }", ":1:39:", True),
                 ("not tail relocated", "!y;", ":1:39:", True),
@@ -245,9 +245,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         third = [compose_hash(f"third{i}", body_text)
@@ -256,15 +262,15 @@ def main():
                      "@(10.funits, 20.funits))",
                      'compose("A", "acute"); compose("A" '
                      "@(10.funits, 20.funits))"])]
-        check("compose third offset split: same bytes",
-              third[0] == third[1] != "", str(third))
+        check("compose third offset single bytes, split TH050",
+              third[0] != "" and third[1] == "", str(third))
         five = [compose_hash(f"five{i}", body_text)
                 for i, body_text in enumerate([
                     'compose("A", "acute", "A", "acute", "A")',
                     'compose("A", "acute"); '
                     'compose("A", "acute", "A")'])]
-        check("compose five grouped 2+3: same bytes",
-              five[0] == five[1] != "", str(five))
+        check("compose five single bytes, grouped 2+3 TH050",
+              five[0] != "" and five[1] == "", str(five))
         for name, text, frag in [
                 ("empty compose TH001",
                  compose_head

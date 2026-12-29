@@ -84,6 +84,7 @@ import geo  # noqa: E402
 import extraction as _ex  # noqa: E402  (K04 single extraction API)
 import tsc  # noqa: E402
 import ws_guard  # noqa: E402
+import ins_estimate as _ins  # noqa: E402
 import vthelpers as H  # noqa: E402
 from vtlib import P, PC32, op  # noqa: E402
 
@@ -254,6 +255,12 @@ class Generated:
     static_stack_peak: int = 0
     # 生成が消費した正規 Storage 単一割当計画 (申告)。実生成の
     # new_storage / 使用スロット集合と照合済み。
+    # F5 総命令数合算推定 (実行単位ごと)。ins_estimate.
+    # aggregate_report 形式。完走保証ではない。全グリフ分の
+    # 報告 dict で巨大になるため repr には含めない
+    # (生成バイト・Payload は不変。compiler178統合)。
+    instruction_estimate: dict = field(default_factory=dict,
+                                       repr=False)
     storage_plan: _splan.StoragePlan | None = None
     used_slots: frozenset = frozenset()  # 実生成が参照したスロット集合
 
@@ -9070,9 +9077,10 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     reports/compiler8-unintegrated.md)。
     exc_intervals は
     (lo, hi, amp, mask) の列で mask は None/0(X)/1(Y)。
-    推定は stab 断片単独で、既存ヒント・整列・when・compute・
-    IUP は含まない。無警告は完走保証ではない。合算総命令数
-    の推定・警告や完走保証は行わず、途中打ち切りは保証外
+    推定式自体は stab 断片単独で、既存ヒント・整列・when・
+    compute・IUP は含まないが、警告判定と報告では実行単位
+    ごとの合算推定 (_instruction_estimate、compiler178) へ
+    加える。無警告は完走保証ではなく、途中打ち切りは保証外
     である (仕様5.6.2(3)・7.2(2) で明文化した制限であり、
     UNINTEGRATED 項目ではない)。"""
     def axis_cost(amp):
@@ -9146,7 +9154,7 @@ def _stab_code_inner(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
         # 防御のみ: 輪郭数0グリフへの生成は extract_outline が
         # TH069 で止めるため到達しない。P=0 の stab 意味論は
         # 存在しない (K06 round7 死に条項整理)。
-        return b'', warnings
+        return b'', warnings, None
     required = ['signed_tdiv', 'signed_mod', 'bitop', 'schrage']
     if stepping == 'Continuous' and k >= 2:
         required.append('lerp32')
@@ -9177,10 +9185,13 @@ def _stab_code_inner(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
     # O(P) で、推定が FreeType 上限を超える場合は警告する
     # (致命ではない。直接 Program API でも送出する。致命診断が
     # ある場合は例外で生成自体が止まるため警告は残らない)。
-    if select == 'All' and stab_all_estimate(
+    stab_est = None
+    if select == 'All':
+        stab_est = stab_all_estimate(
             npts, stepping, k, default,
-            [tuple(e) for e in exc]) > STAB_ALL_INS_CAP:
-        warnings.append('TH238')
+            [tuple(e) for e in exc])
+        if stab_est > STAB_ALL_INS_CAP:
+            warnings.append('TH238')
     # 固定部16スロット内: 基本12 + select=All の軸振幅選択3
     # (__ax/__ay/__aa)。Continuous select=All は並行RNGの
     # 次ステップ状態 __x1 を追加してちょうど16
@@ -9441,7 +9452,7 @@ def _stab_code_inner(gp, gid, npts, stab_slot, slot_base, slot_alloc, fid_map):
         code = comp.assemble(items)
     finally:
         H.FID.clear(); H.FID.update(old_fid)
-    return code, warnings
+    return code, warnings, stab_est
 
 
 # --- 生成本体 ----------------------------------------------------------------
@@ -9814,6 +9825,9 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
 
     # 2. グリフ生成 (shift 一時・stab 領域は計画のエフェメラル内)
     glyph_instr: dict[int, bytes] = {}
+    # F5: gid -> [(kind, bytes|int)] 生成部品列。kind='code' は
+    # バイトコード静的推定、'stab_all' は固定係数式の点推定。
+    ins_parts: dict[int, list] = {}
     gids: dict[int, int] = {}
     warnings: list[str] = list(program.warnings)
     for gi, gp in enumerate(program.glyphs):
@@ -9838,6 +9852,7 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
                 for gslot, shadow in splan.shadow_targets:
                     used_slots.update((gslot, shadow))
             glyph_instr[gid] = code
+            ins_parts[gid] = [('code', code)] if code else []
             continue
         contours, contour_flags = extract_outline(font, gid)
         starts = []
@@ -10075,11 +10090,15 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
             code = _shadow_restore_code(splan) + code
             for gslot, shadow in splan.shadow_targets:
                 used_slots.update((gslot, shadow))
+        _parts = [('code', code)]
         if gp.stab is not None:
             fid_map = {n: base_fdef + i for i, n in enumerate(helpers)}
-            scode, swarn = _stab_code(
+            scode, swarn, stab_est = _stab_code(
                 gp, gid, acc, stab_slot if stab_slot is not None else 0,
                 splan.stab_bases[gi], splan.stab_allocs[gi], fid_map)
+            _parts.append(('stab_all', stab_est)
+                          if stab_est is not None
+                          else ('code', scode))
             code += scode
             warnings.extend(swarn)
             used_slots.update(range(splan.stab_bases[gi],
@@ -10092,12 +10111,15 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
             if not (0 <= pt < acc):
                 raise GenerateError(mp.TH073, f"stab 点 {pt} が範囲外")
             slot = stab_slot if stab_slot is not None else 0
-            code += (op('SVTCA0') if ax == 1 else op('SVTCA1'))
-            code += P(slot) + op('RS') + op('IF')
-            code += P(pt) + PC32(disp) + op('SHPIX')
-            code += op('EIF')
+            shift_code = (op('SVTCA0') if ax == 1 else op('SVTCA1'))
+            shift_code += P(slot) + op('RS') + op('IF')
+            shift_code += P(pt) + PC32(disp) + op('SHPIX')
+            shift_code += op('EIF')
+            code += shift_code
+            _parts.append(('code', shift_code))
             used_slots.add(slot)
         glyph_instr[gid] = code
+        ins_parts[gid] = _parts
 
     # 申告 (計画) と実生成の照合: 実使用スロットが計画範囲の外へ
     # 出ていないこと。既存スロット [0, BaseStorage) と予約0への
@@ -10207,7 +10229,7 @@ def _generate(font, program: Program, base_fdef: int, base_cvt: int,
         else:
             excess.append(w)
     return payload, gids, sorted(pre_warnings + excess), helpers, \
-        peak, used_slots, chunk_peaks
+        peak, used_slots, chunk_peaks, ins_parts
 
 
 def _check_raw_cvt_refs(font, config, program, modes, bases):
@@ -10288,6 +10310,138 @@ def _check_raw_cvt_refs(font, config, program, modes, bases):
             f"[{lo_s}, {hi_s}] が出力 CVT {total} 件の範囲内 "
             f"[0, {total}) と証明できない "
             "(負・範囲外・上界証明不能な動的 CVT 添字は使えない)")
+
+
+def _instruction_estimate(font, modes, payload, ins_parts,
+                          program, helpers, base_fdef):
+    """F5 総命令数合算推定 (Modify)。
+
+    実行単位 (fpgm トップレベル / prep / 各グリフ) ごとに、
+    モードに応じて既存命令 (keep / keep-append の保持分と
+    GS_INIT) と生成分を合算する。対象外グリフも単位ごとに
+    推定し最悪単位を報告する (グリフ同士の合計には上限は
+    課されない)。stab select=All 断片は固定係数式の点推定、
+    それ以外はバイトコード静的推定 (ins_estimate)。
+    戻り値: (aggregate_report, TH238 が必要な対象グリフ数)。
+    完走保証ではない。
+    """
+    def existing_table(tag):
+        try:
+            if tag in font:
+                return font[tag].program.getBytecode()
+        except Exception:
+            return b''
+        return b''
+
+    order = font.getGlyphOrder()
+    glyf = font["glyf"]
+
+    def existing_glyph(gid):
+        try:
+            if 0 <= gid < len(order):
+                g = glyf[order[gid]]
+                if hasattr(g, "program"):
+                    return g.program.getBytecode()
+        except Exception:
+            return b''
+        return b''
+
+    functions = {}
+    if modes["fpgm"] != "replace":
+        functions.update(_ins.extract_functions(
+            existing_table("fpgm")))
+    if modes["fpgm"] != "keep":
+        functions.update(_ins.extract_functions(payload.fpgm))
+    base_fk = {base_fdef + i: _ins.HELPER_KNOWN_COSTS[n]
+               for i, n in enumerate(helpers)
+               if n in _ins.HELPER_KNOWN_COSTS}
+    cache = {}
+
+    def est_code(code, fk=None):
+        if not code:
+            return _ins.point_estimate(0)
+        return _ins.estimate_code(code, functions, _cache=cache,
+                                  function_known=fk or base_fk)
+
+    def est_parts(parts, fk):
+        ests = []
+        for kind, val in parts:
+            if kind == "stab_all":
+                ests.append(_ins.point_estimate(
+                    val, unknown=("stab-coefficient-fit",)))
+            elif val:
+                ests.append(est_code(val, fk))
+        return _ins.combine_estimates(*ests)
+
+    units = {}
+    # fpgm トップレベル単位 (FDEF 本体は定義時スキップ)
+    fpgm_code = b""
+    if modes["fpgm"] != "replace":
+        fpgm_code += existing_table("fpgm")
+    if modes["fpgm"] != "keep":
+        fpgm_code += payload.fpgm
+    units["fpgm"] = est_code(fpgm_code)
+    # prep 単位
+    if modes["prep"] == "replace":
+        units["prep"] = est_code(payload.prep)
+    elif modes["prep"] == "keep-append" and payload.prep:
+        units["prep"] = _ins.combine_estimates(
+            est_code(existing_table("prep")),
+            est_code(mp.GS_INIT),
+            est_code(payload.prep))
+    else:  # keep / 生成分なし keep-append
+        units["prep"] = est_code(existing_table("prep"))
+    # stab interval (lerp32 known 用) を gid へ対応付ける
+    stab_interval = {}
+    for gp in program.glyphs:
+        if gp.stab is not None:
+            try:
+                stab_interval[_resolve_gp(font, gp)] = gp.stab
+            except Exception:
+                pass
+    th238_needed = 0
+    target_gids = set(payload.glyph_instr)
+    for gid, parts in ins_parts.items():
+        fk = dict(base_fk)
+        info = stab_interval.get(gid) or {}
+        if info.get("stepping") == "Continuous" \
+                and (info.get("interval") or 1) >= 2 \
+                and "lerp32" in helpers:
+            fk[base_fdef + helpers.index("lerp32")] = \
+                _ins.lerp32_known_cost(info["interval"])
+        generated = est_parts(parts, fk)
+        has_stab_all = any(k == "stab_all" for k, _v in parts)
+        if has_stab_all:
+            generated["stab_fragment_known"] = next(
+                v for k, v in parts if k == "stab_all")
+        mode = modes["glyph_instr"]
+        if mode == "replace":
+            unit = generated
+        elif mode == "keep-append" and payload.glyph_instr.get(gid):
+            unit = _ins.combine_estimates(
+                est_code(existing_glyph(gid), fk),
+                est_code(mp.GS_INIT, fk),
+                generated)
+            if has_stab_all:
+                unit["stab_fragment_known"] = \
+                    generated["stab_fragment_known"]
+        else:  # keep / 生成分なし keep-append: 既存のみ実行
+            unit = est_code(existing_glyph(gid), fk)
+            if has_stab_all:
+                unit["stab_fragment_known"] = \
+                    generated["stab_fragment_known"]
+        name = order[gid] if 0 <= gid < len(order) else str(gid)
+        units[f"glyph:{name}"] = unit
+        if has_stab_all and unit["known"] > _ins.INS_CAP:
+            th238_needed += 1
+    # 対象外グリフ (既存命令がそのまま実行される単位)
+    for gid, name in enumerate(order):
+        if gid in target_gids or f"glyph:{name}" in units:
+            continue
+        code = existing_glyph(gid)
+        if code:
+            units[f"glyph:{name}"] = est_code(code)
+    return _ins.aggregate_report(units), th238_needed
 
 
 def generate_payload(font, config: mp.ModifyConfig,
@@ -10457,7 +10611,7 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
     # TH116/迂回 TH073 と TH101/TH113 の後、生成の前)。
     _check_raw_cvt_refs(font, config, program, modes, bases)
     (payload, gids, warnings, helpers, peak, used_slots,
-     chunk_peaks) = _generate(
+     chunk_peaks, ins_parts) = _generate(
         font, program, bases.base_fdef, bases.base_cvt,
         keep_append=keep_append, stab_slot=bases.stab_slot,
         splan=splan, helpers=helpers,
@@ -10514,6 +10668,16 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
             mp.TH073, "資源申告と実生成が食い違う "
                       f"(申告 st={splan.new_storage}, "
                       f"実 st={payload.new_storage})")
+    # F5: 合算推定と TH238 警告条件の改善。stab All 対象グリフで
+    # 合算 known が上限を超えれば、断片単独が上限以下でも
+    # TH238 をグリフごとに1件出す (警告のみ、出力は生成する)。
+    # 既存警告 (断片単独・ソース検証段) と重複させない。
+    ins_report, th238_needed = _instruction_estimate(
+        font, modes, payload, ins_parts, program, helpers,
+        bases.base_fdef)
+    missing = th238_needed - warnings.count('TH238')
+    if missing > 0:
+        warnings = sorted(warnings + ['TH238'] * missing)
     plan = mp.make_plan(font, config, payload)
     if (plan.base_fdef, plan.base_cvt, plan.base_storage, plan.stab_slot) \
             != (bases.base_fdef, bases.base_cvt, bases.base_storage,
@@ -10523,6 +10687,7 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
                      target_gids=sorted(payload.glyph_instr),
                      auto_removed_gids=list(payload.auto_removed_gids),
                      warnings=warnings, helpers=helpers,
+                     instruction_estimate=ins_report,
                      static_stack_peak=peak, storage_plan=splan,
                      used_slots=frozenset(used_slots))
 

@@ -76,6 +76,7 @@ include examples/glagolitic-letters.tsharp examples/outline-glagolitic.json
 include kit/patched/cmapspec.py kit/patched/comptest.py
 include kit/patched/extraction.py kit/patched/fullfont.py
 include kit/patched/fullpath.py kit/patched/geo.py
+include kit/patched/ins_estimate.py
 include kit/patched/gposspec.py kit/patched/refparser.py
 include kit/patched/stage2_cases.py kit/patched/stage4_cases.py
 include kit/patched/tsc.py kit/patched/tsfuzz.py

@@ -233,7 +233,7 @@ def main():
         (d / "hello.tsharp").write_text(hello_text,
                                         encoding="utf-8")
 
-        # --- // tails: +-initial never relocates ---
+        # --- // tails: +-initial relocates too (compiler178) ---
         for name, tail, pos, hinted in [
                 ("tilde ident no semicolon relocated",
                  "~y }", ":1:39:", True),
@@ -241,12 +241,12 @@ def main():
                  True),
                 ("bang ident no semicolon relocated",
                  "!y }", ":1:39:", True),
-                ("plus ident with semicolon not relocated",
-                 "+y;", ":2:1:", False),
-                ("double plus tail not relocated",
-                 "++y;", ":2:1:", False),
-                ("plus numeric tail not relocated",
-                 "+2;", ":2:1:", False)]:
+                ("plus ident with semicolon relocated (compiler178)",
+                 "+y;", ":1:39:", True),
+                ("double plus tail relocated (compiler178)",
+                 "++y;", ":1:39:", True),
+                ("plus numeric tail relocated (compiler178)",
+                 "+2;", ":1:39:", True)]:
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
@@ -306,9 +306,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         four = [compose_hash(f"four{i}", body_text)
@@ -316,16 +322,16 @@ def main():
                     'compose("A", "acute", "A", "acute")',
                     'compose("A", "acute"); '
                     'compose("A", "acute")'])]
-        check("compose four 2+2: same bytes",
-              four[0] == four[1] != "", str(four))
+        check("compose four single bytes, 2+2 TH050",
+              four[0] != "" and four[1] == "", str(four))
         second = [compose_hash(f"sec{i}", body_text)
                   for i, body_text in enumerate([
                       'compose("A", "acute" '
                       '@(10.funits, 20.funits))',
                       'compose("A"); compose("acute" '
                       '@(10.funits, 20.funits))'])]
-        check("compose second offset split: same bytes",
-              second[0] == second[1] != "", str(second))
+        check("compose second offset single bytes, split TH050",
+              second[0] != "" and second[1] == "", str(second))
         both = [compose_hash(f"both{i}", body_text)
                 for i, body_text in enumerate([
                     'compose("A" @(10.funits, 20.funits), '
@@ -333,14 +339,14 @@ def main():
                     'compose("A" @(10.funits, 20.funits)); '
                     'compose("acute" '
                     '@(-5.funits, 3.funits))'])]
-        check("compose both offsets split: same bytes",
-              both[0] == both[1] != "", str(both))
+        check("compose both offsets single bytes, split TH050",
+              both[0] != "" and both[1] == "", str(both))
         for name, body_text, frag in [
                 ("empty compose then compose TH001",
                  'compose(); compose("A")', "TH001"),
-                ("selector between split composes TH032",
+                ("selector between split composes TH050 (compiler178)",
                  'compose("A"); Baseline.AlignToGrid(); '
-                 'compose("acute")', "TH032")]:
+                 'compose("acute")', "TH050")]:
             rc, stdout, err = run(
                 ["--no-config",
                  srcfile(f"c-{len(RESULTS)}.tsharp",
@@ -376,13 +382,14 @@ def main():
             "ConstrainTo(Tokens.v);\n"
             "  VerticalPair.Leftmost.Width."
             "ConstrainTo(Tokens.u);\n}\n")
-        check("TH068: three-way, 2 candidates (other two)",
+        check("TH068: three-way, exact counterpart only (compiler178)",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 4
-              and cc.get("candidate_count") == 2
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line")
                    for c in cc.get("candidates") or []]
-              == [3, 5],
+              == [3],
               str(diag)[:300])
         rc, diag, cc = th068(
             "hbar",

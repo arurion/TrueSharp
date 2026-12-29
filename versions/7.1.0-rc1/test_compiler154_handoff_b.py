@@ -220,28 +220,28 @@ def main():
 
         # --- judgment: // tails, new discriminators ---
         for name, tail, pos, hinted in [
-                ("shift-right tail not relocated", ">> y;",
-                 ":2:1:", False),
-                ("amp tail not relocated", "& y;",
-                 ":2:1:", False),
-                ("and tail not relocated", "&& y;",
-                 ":2:1:", False),
-                ("or tail not relocated", "|| y;",
-                 ":2:1:", False),
-                ("plus tail not relocated", "+ y;",
-                 ":2:1:", False),
-                ("slash tail not relocated", "/ y;",
-                 ":2:1:", False),
-                ("eqeq tail not relocated", "== y;",
-                 ":2:1:", False),
-                ("ge tail not relocated", ">= y;",
-                 ":2:1:", False),
-                ("lt tail not relocated", "< y;",
-                 ":2:1:", False),
-                ("postfix inc tail not relocated", "y++;",
-                 ":2:1:", False),
-                ("postfix dec tail not relocated", "y--;",
-                 ":2:1:", False),
+                ("shift-right tail relocated (compiler178)", ">> y;",
+                 ":1:39:", True),
+                ("amp tail relocated (compiler178)", "& y;",
+                 ":1:39:", True),
+                ("and tail relocated (compiler178)", "&& y;",
+                 ":1:39:", True),
+                ("or tail relocated (compiler178)", "|| y;",
+                 ":1:39:", True),
+                ("plus tail relocated (compiler178)", "+ y;",
+                 ":1:39:", True),
+                ("slash tail relocated (compiler178)", "/ y;",
+                 ":1:39:", True),
+                ("eqeq tail relocated (compiler178)", "== y;",
+                 ":1:39:", True),
+                ("ge tail relocated (compiler178)", ">= y;",
+                 ":1:39:", True),
+                ("lt tail relocated (compiler178)", "< y;",
+                 ":1:39:", True),
+                ("postfix inc tail relocated (compiler178)", "y++;",
+                 ":1:39:", True),
+                ("postfix dec tail relocated (compiler178)", "y--;",
+                 ":1:39:", True),
                 ("minus name tail relocated", "- y;",
                  ":1:39:", True),
                 ("minusminus tail relocated", "--y;",
@@ -318,9 +318,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         for label, bodies in [
@@ -333,8 +339,8 @@ def main():
             digests = [compose_hash(
                 f"{label.split()[0]}{i}", body_text)
                 for i, body_text in enumerate(bodies)]
-            check(f"compose {label}: same bytes",
-                  digests[0] == digests[1] != "",
+            check(f"compose {label}: single bytes, split TH050 (compiler178)",
+                  digests[0] != "" and digests[1] == "",
                   str(digests))
         path = srcfile(
             "c-interleave.tsharp",
@@ -346,8 +352,8 @@ def main():
         rc, stdout, err = run(
             ["--no-config", path, "--outline-json",
              outline, "--check"])
-        check("compose split with selector between TH032",
-              rc == 1 and "TH032" in err,
+        check("compose split with selector between TH050",
+              rc == 1 and "TH050" in err,
               err.strip()[:200])
 
         # --- judgment: TH068 candidate scope, new forms ---
@@ -375,7 +381,7 @@ def main():
                  "  VerticalPair.Leftmost.Width."
                  "ConstrainTo(Tokens.u);\n"
                  "  Baseline.AlignToGrid();\n}\n",
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("Align x2, following Width candidate",
                  'glyph("A") {\n'
                  "  VerticalPair.Leftmost.AlignToGrid();\n"
@@ -383,7 +389,7 @@ def main():
                  "  VerticalPair.Leftmost.Width."
                  "ConstrainTo(Tokens.w);\n"
                  "  Baseline.AlignToGrid();\n}\n",
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("Height pair, following CapHeight",
                  'glyph("A") {\n'
                  "  HorizontalBar.Middle.Height."
@@ -391,7 +397,7 @@ def main():
                  "  HorizontalBar.Middle.Height."
                  "ConstrainTo(Tokens.v);\n"
                  "  CapHeight.AlignToGrid();\n}\n",
-                 (1, "TH068", 4, [3, 5]))]:
+                 (1, "TH068", 4, [3]))]:
             rc, diag, cc = th068(str(len(RESULTS)),
                                  body_text)
             got = (rc, diag.get("code"), diag.get("line"),

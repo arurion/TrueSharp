@@ -196,9 +196,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and "床除算" not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and "床除算" in err,
                   err.strip()[:160])
         for tail in ["!y;", "~y;", "-y;", "(y);", "y[0];",
                      "f(y);", "true;", "false;", "0x10;",
@@ -242,12 +242,12 @@ def main():
                  "prep { var x: int = 7; "
                  "if (x > 1) { x = 7 // 2; } }\n" + H,
                  ":1:43:"),
-                ("when cond hinted",
+                ("when cond relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "AlignToGrid(); Baseline.AlignToGrid(); "
                  "when (ppem // 2 > 9) { "
                  "Baseline.ShiftY(0.5.px); } }\n",
-                 ":1:81:")]:
+                 ":1:86:")]:
             rc, stdout, err = check_src(text)
             check(f"// {name}",
                   rc == 1 and pos + " error: TH001" in err
@@ -353,9 +353,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         five = compose_hash(
@@ -378,8 +384,8 @@ def main():
                  'compose("A"); '
                  'compose("acute", "A", "acute", "A");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  five == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  five != "" and digest == "",
                   f"{five[:16]} {digest[:16]}")
         offset = compose_hash(
             "offset",
@@ -392,8 +398,8 @@ def main():
             "offset-split",
             'compose("A" @(10.funits, 20.funits)); '
             'compose("acute" @(30.funits, 40.funits));')
-        check("compose offset split: same bytes",
-              offset == digest != "",
+        check("compose offset split: single bytes, split TH050 (compiler178)",
+              offset != "" and digest == "",
               f"{offset[:16]} {digest[:16]}")
         offset_rev = compose_hash(
             "offset-rev",
@@ -403,8 +409,8 @@ def main():
             "offset-split-rev",
             'compose("acute" @(30.funits, 40.funits)); '
             'compose("A" @(10.funits, 20.funits));')
-        check("compose offset split rev: same bytes",
-              offset_rev == digest != ""
+        check("compose offset split rev: single bytes, split TH050 (compiler178)",
+              offset_rev != "" and digest == ""
               and offset_rev != offset,
               f"{offset_rev[:16]} {digest[:16]}")
         for name, text, code, frag in [
@@ -497,33 +503,33 @@ def main():
                  [w, bl, wv], (1, "TH068", 5, [3])),
                 ("W/Right/W diff extra",
                  [w, right, wv, bl],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("RightW/Cap/RightW diff extra",
                  [rw, cap, rwv, al],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("RightW/Bot/RightW diff extra",
                  [rw, bot, rwv, al],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("Height/Bl/Height diff extra",
                  [ht, bl, hv, al],
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("Height/Top/Height diff extra",
                  [ht, top, hv, al],
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("W/W diff/W third extra",
-                 [w, wv, wu, bl], (1, "TH068", 4, [3, 5])),
+                 [w, wv, wu, bl], (1, "TH068", 4, [3])),
                 ("W/W third/W diff extra",
-                 [w, wu, wv, bl], (1, "TH068", 4, [3, 5])),
+                 [w, wu, wv, bl], (1, "TH068", 4, [3])),
                 ("W/W/W diff extra",
-                 [w, w, wv, bl], (1, "TH068", 5, [3, 4])),
+                 [w, w, wv, bl], (1, "TH068", 5, [3])),
                 ("W diff/W/W extra",
-                 [wv, w, w, bl], (1, "TH068", 4, [3, 5])),
+                 [wv, w, w, bl], (1, "TH068", 4, [3])),
                 ("Height x4 alternating extra",
                  [ht, hv, ht, hv, al],
-                 (1, "TH068", 4, [3, 5, 6])),
+                 (1, "TH068", 4, [3])),
                 ("RightW/RightW diff/RightW extra",
                  [rw, rwv, rw, bl],
-                 (1, "TH068", 4, [3, 5]))]:
+                 (1, "TH068", 4, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

@@ -767,165 +767,116 @@ def _th002_note(src: str, pos, profile: str,
     return None
 
 
-def _th068_note(src: str, pos):
-    """Candidate counterpart statements for a TH068, or None.
+def _th068_note(src: str, pos, detail=None):
+    """Exact counterpart statement(s) for a TH068, or a
+    candidate-less note.
 
-    The diagnostic position names one side of the conflict
-    (the later static-constraint statement, or the
-    InterpolateBetween statement), but a Diagnostic carries
-    code+pos only, so the other constraint, the vertex, and
-    the axis never reach the CLI (compiler134 handoff:
-    "TH068は競合した頂点・軸・相手の拘束を名指ししない").
-    Exact naming needs the checker's constraint records
-    (vertex/axis/kind/other pos), which is core work
-    outside this presentation layer.  What the presentation
-    layer can do safely -- the same labelled-candidate
-    shape as the positionless-TH004 band list -- is
-    enumerate the other static-constraint statements
-    (AlignToGrid / ConstrainTo / InterpolateBetween at
-    glyph top level or in an unsafe chain) in the same
-    glyph whose receiver axis cues (VerticalPair/Left/
-    Right vs HorizontalBar/Baseline/CapHeight/Top/Bottom,
-    raw_pt = both, one-step aliases resolved) overlap the
-    diagnostic statement's, explicitly without claiming
-    which one is the counterpart.  If axis filtering would
-    empty the list while other static statements exist,
-    they are listed unfiltered rather than risk hiding the
-    counterpart behind a cue this layer misread.  No other
-    static statement at all means the conflict is within
-    the diagnostic statement itself (constituent overlap /
-    degenerate interpolation), which is worth saying
-    instead of leaving the user hunting for a counterpart.
-    A position that names no static statement here returns
-    None: no guessing.  Text lists ten candidates; the
-    JSON form carries all under constraint_conflict.
+    compiler178 F2: the geometry Checker now records the
+    true conflict (vertex, axis, counterpart statement
+    position) and fullpath carries it on Diagnostic.detail;
+    this layer only renders it.  The former presentation
+    layer guess -- enumerating other static-constraint
+    statements in the glyph whose axis cues overlapped --
+    named statements that were not the counterpart (even
+    statements after the diagnostic line in a static
+    conflict) and is abolished.  When the core has no
+    counterpart (same-statement constituent overlap,
+    degenerate interpolation, or a TH068 that arrives
+    without detail), no candidate is named: a wrong
+    counterpart is worse than none.  Text and the JSON
+    constraint_conflict form carry the same exact set.
     Diagnostic code, exit code, and bytes are untouched.
     """
     try:
-        if not isinstance(pos, int) or pos < 0:
+        if not isinstance(pos, int) or isinstance(pos, bool) \
+                or pos < 0:
             return None
-        glyphs = _parse_glyphs(src)
-        if not glyphs:
-            return None
-        glyph = _glyph_at(glyphs, pos)
-        if glyph is None:
-            return None
-        name, body, _decl = glyph
+        records = []
+        glyph_name = None
+        if isinstance(detail, dict):
+            glyph_name = detail.get("glyph")
+            records = detail.get("records") or []
+        elif isinstance(detail, (list, tuple)):
+            records = list(detail)
+        if glyph_name is None:
+            glyph = _glyph_at(_parse_glyphs(src), pos)
+            glyph_name = glyph[0] if glyph else None
         raw = src.encode("utf-8", "surrogatepass")
-        static_methods = {"AlignToGrid", "ConstrainTo",
-                          "InterpolateBetween"}
-        excluded_blocks = {"compute", "when", "if", "else",
-                           "while", "for", "stab", "asm", "fn"}
-        aliases = {}
-        ops = []
-        stack = []
-        segment = []  # tokens since the last ; { } boundary
-
-        def axes(texts, depth=0):
-            # Receiver axis cues, resolved against the
-            # aliases in scope at the statement (snapshot
-            # per op below, so a later redefinition cannot
-            # rewrite an earlier statement's axis).
-            found = set()
-            for text in texts:
-                if text in ("VerticalPair", "Left", "Right"):
-                    found.add("x")
-                elif text in ("HorizontalBar", "Baseline",
-                              "CapHeight", "Top", "Bottom"):
-                    found.add("y")
-                elif text == "raw_pt":
-                    found |= {"x", "y"}
-                elif text in aliases and depth < 4:
-                    found |= axes(aliases[text], depth + 1)
-            return found
-        for tok in body:
-            if tok.text == "{":
-                kinds = [t.text for t in segment
-                         if t.text in excluded_blocks
-                         or t.text == "unsafe"]
-                stack.append(kinds[-1] if kinds else "block")
-                segment = []
+        statement_line = _line_col(src, pos)[0]
+        candidates = []
+        seen = set()
+        conflicts = []
+        for rec in records:
+            if not isinstance(rec, dict):
                 continue
-            if tok.text == "}":
-                if stack:
-                    stack.pop()
-                segment = []
-                continue
-            if tok.text == ";":
-                texts = [t.text for t in segment]
-                if len(texts) >= 4 and texts[0] in ("val", "var") \
-                        and "=" in texts:
-                    eq = texts.index("=")
-                    if eq >= 2:
-                        aliases[texts[1]] = texts[eq + 1:]
-                if not excluded_blocks & set(stack):
-                    for i, seg_tok in enumerate(segment):
-                        if seg_tok.text in static_methods \
-                                and i >= 2 \
-                                and segment[i - 1].text == ".":
-                            statement = raw[
-                                segment[0].pos:tok.pos + 1
-                            ].decode("utf-8", "replace")
-                            statement = " ".join(
-                                statement.split())
-                            if len(statement) > 100:
-                                statement = statement[:97] + "..."
-                            ops.append({
-                                "start": segment[0].pos,
-                                "method_pos": seg_tok.pos,
-                                "axes": axes(texts[:i - 1]),
-                                "line": _line_col(
-                                    src, segment[0].pos)[0],
-                                "statement": statement,
-                            })
-                segment = []
-                continue
-            segment.append(tok)
-
-        target = None
-        for op in ops:
-            if op["start"] <= pos <= op["method_pos"]:
-                target = op
-        if target is None:
-            return None
-        target_axes = target["axes"]
-        others = [op for op in ops if op is not target]
-        candidates = [
-            op for op in others
-            if not target_axes
-            or not op["axes"]
-            or target_axes & op["axes"]]
-        if not candidates and others:
-            candidates = others
+            other = rec.get("other_pos")
+            cand_line = None
+            if isinstance(other, int) \
+                    and not isinstance(other, bool) \
+                    and 0 <= other < len(raw) \
+                    and other != pos:
+                cand_line = _line_col(src, other)[0]
+                if other not in seen:
+                    seen.add(other)
+                    seg = raw[other:other + 4096].decode(
+                        "utf-8", "replace")
+                    semi = seg.find(";")
+                    if semi >= 0:
+                        seg = seg[:semi + 1]
+                    statement = " ".join(seg.split())
+                    if len(statement) > 100:
+                        statement = statement[:97] + "..."
+                    candidates.append({
+                        "line": cand_line,
+                        "statement": statement,
+                    })
+            conflicts.append({
+                "vertex": rec.get("pt"),
+                "axis": rec.get("axis"),
+                "kind": rec.get("kind"),
+                "candidate_line": cand_line,
+            })
         info = {
-            "glyph": name,
-            "statement_line": target["line"],
+            "glyph": glyph_name,
+            "statement_line": statement_line,
+            "exact": True,
             "candidate_count": len(candidates),
-            "candidates": [
-                {"line": op["line"],
-                 "statement": op["statement"]}
-                for op in candidates],
+            "candidates": candidates,
+            "conflicts": conflicts,
         }
-        if not candidates:
+        glyph_part = (f"glyph {glyph_name!r} で"
+                      if glyph_name else "")
+        if candidates:
+            listed = "、".join(
+                f"{c['line']}行目 `{c['statement']}`"
+                for c in candidates)
+            where = "、".join(
+                f"頂点{c['vertex']}・{c['axis']}軸"
+                for c in conflicts
+                if c["candidate_line"] is not None
+                and c["vertex"] is not None
+                and c["axis"])
+            where_part = f"（{where}）" if where else ""
             return (
-                f"glyph {name!r} 内に他の静的拘束文は"
-                "ありません。同一文内の構成頂点重なり、"
-                "または退化した補間拘束として、この文"
-                "自体を見直してください。", info)
-        listed = "、".join(
-            f"{op['line']}行目 `{op['statement']}`"
-            for op in candidates[:10])
-        if len(candidates) > 10:
-            listed += (f"、他{len(candidates) - 10}件"
-                       "（全件は JSON diagnostics[]."
-                       "constraint_conflict.candidates）")
-        return (
-            f"glyph {name!r} で診断位置の静的拘束文と"
-            f"競合し得る候補は {listed} です（表示層の"
-            "候補列挙であり、どの文が相手かの断定では"
-            "ありません。同一文内の構成頂点重なり・"
-            "退化した補間では相手文がない場合が"
-            "あります）。", info)
+                f"{glyph_part}診断位置の静的拘束と競合する"
+                f"相手は {listed} です{where_part}。"
+                "どちらか一方の拘束を外してください。",
+                info)
+        kinds = {c["kind"] for c in conflicts}
+        if "degenerate" in kinds:
+            reason = ("退化した補間拘束（参照点が同一）で、"
+                      "競合相手の文はありません。この文の"
+                      "参照点を見直してください。")
+        elif "same-statement" in kinds:
+            reason = ("同一文内の構成頂点重なりで、競合相手の"
+                      "文はありません。この文自体を見直して"
+                      "ください。")
+        else:
+            reason = ("競合相手を特定できないため、候補は"
+                      "出しません。同一頂点・同一軸への"
+                      "異なる静的拘束を取り除き、拘束を"
+                      "一本化してください。")
+        return (f"{glyph_part}{reason}", info)
     except Exception:
         return None
 
@@ -2150,11 +2101,13 @@ def _floor_div_prev_is_prose(lines: list, line: int) -> bool:
     diag_catalog's has-string side).  Its first
     code-context ``//`` is found by skipping string
     literals the way the mask does; if it carries none,
-    or a tail that is neither diag_catalog's shape
-    (``=`` / numeric / ``ident;``) nor the extension's
-    expression tail, neither test can fire on it; the
-    caller has already excluded the reported-line
-    (EOF) shape.  A ``/*`` anywhere up to that line
+    neither test can fire on it; the caller has already
+    excluded the reported-line (EOF) shape.
+    compiler178 F2: the tail shape no longer decides, so
+    any code-context ``//`` on that nearest line is a
+    possible cause and returns False (diag_catalog's
+    unfinished-before-``//`` guards decide).  A ``/*``
+    anywhere up to that line
     could put it inside a block comment, so that --
     and anything else less certain -- returns False
     and the full tests run as before.
@@ -2184,11 +2137,7 @@ def _floor_div_prev_is_prose(lines: list, line: int) -> bool:
             i = j + 1
         if idx < 0:
             return True
-        tail = text[idx + 2:]
-        if re.match(r"(?:=|\s*-?\d|\s*-?[A-Za-z_]\w*\s*;)",
-                    tail):
-            return False
-        return not _floor_div_expr_tail(tail)
+        return False
     return True
 
 
@@ -2237,7 +2186,13 @@ def _floor_div_comment_position(src: str, code: str, pos):
     comma continuation with a closer, and a condition
     opener ending (`if (7 // y > 1) {`).  See
     _floor_div_extended_position for why the extension
-    lives here this round.
+    lives here this round.  compiler178 F2 supersedes the
+    tail-shape criterion above: diag_catalog now relocates
+    whenever the code before the ``//`` is unfinished,
+    whatever the tail (operator, compound-assignment, or
+    prose), while a completed statement before the ``//``
+    still does not relocate.  The extension below is then
+    redundant but harmless.
     """
     try:
         if code != "TH001" or not isinstance(pos, int) \
@@ -13677,7 +13632,9 @@ def main(argv: list[str] | None = None) -> int:
                 note = _th002_note(
                     src, d.pos, profile, bool(outline_path)) \
                     if d.code == "TH002" else None
-                conflict = _th068_note(src, d.pos) \
+                conflict = _th068_note(
+                    src, d.pos,
+                    getattr(d, "detail", None)) \
                     if d.code == "TH068" else None
                 if conflict:
                     note = conflict[0]
@@ -13839,7 +13796,9 @@ def main(argv: list[str] | None = None) -> int:
                     args.selector_band, pos=diag_pos)
             note = _th002_note(src, diag_pos, profile, False) \
                 if code == "TH002" else None
-            conflict = _th068_note(src, diag_pos) \
+            conflict = _th068_note(
+                src, diag_pos,
+                getattr(e, "detail", None)) \
                 if code == "TH068" else None
             if conflict:
                 note = conflict[0]

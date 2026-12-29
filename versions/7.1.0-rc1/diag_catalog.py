@@ -116,7 +116,7 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH206": ("DeltaBandExceeded", "delta適用帯域（PPEM 9〜56）外でも問題ないか確認し、必要ならwhenで分岐してください。"),
     "TH235": ("DeadWhenArm", "実行されないwhenアームを削除するか、区間が先行アームと重ならないよう直してください。"),
     "TH237": ("DeltaValuePromotedToShpix", "変位をDELTAPで表せる刻みに合わせるか、SHPIX昇格を許容してください（警告のみ、出力は生成されます）。"),
-    "TH238": ("StabAllInstructionCapRisk", "頂点数を減らすかselect=RandomSinglePointへ切り替えてください（警告のみで出力は生成されますが、FreeTypeでは途中打ち切り／err=139の恐れがあります。推定はstab断片単独のため、無警告でも他コード・既存命令との合算で上限を超え得ます）。"),
+    "TH238": ("StabAllInstructionCapRisk", "頂点数を減らすかselect=RandomSinglePointへ切り替えてください（警告のみで出力は生成されますが、FreeTypeでは途中打ち切り／err=139の恐れがあります。推定は実行単位ごとの合算ですが誤差帯と上限不明が残るため、無警告でも上限を超え得ます）。"),
 }
 
 _ROW = re.compile(
@@ -779,18 +779,23 @@ def floor_div_comment_position(source: str, line: int | None,
     return None, so neither the hint nor the relocated
     position fires for an unrelated error.
 
-    Identifier right-hand sides (``7 // y;``) are accepted
-    only when the whole comment text is the swallowed code
-    tail ``y;`` plus closing brackets -- a bare ``// y`` or
-    ``// y is the divisor`` is ordinary prose and stays
-    unrelocated.  The EOF form additionally requires no
-    code after the candidate line, the reported column on
-    the single last code token before the ``//`` (preceded
-    by an operator / ``=`` / ``;`` / ``return`` or itself a
-    closing bracket), and a comment tail of exactly
-    ``operand;`` plus closing brackets, so a prose comment
-    after an unfinished expression (``7 // TODO``,
-    ``7 // 2 counters``) is not relocated either.
+    compiler178 F2: the comment tail's shape no longer
+    decides.  When the code before the ``//`` is unfinished
+    (the candidate/report guards below) the rest of the line
+    being commented out is the cause whatever the tail
+    looks like -- an operator tail (``7 // +y;``,
+    ``7 // y+=z;``) relocates exactly like ``7 // y;``,
+    and a prose tail after an unfinished expression
+    (``7 // TODO``) is still factually a swallowed line
+    remainder.  What still returns None is a completed
+    statement before the ``//`` (semicolon-terminated
+    trailing comment, block opener/closer), a ``//`` inside
+    a string or block comment, intervening code lines, and
+    a mid-line error after a continuation.  The EOF form
+    additionally requires no code after the candidate line
+    and the reported column on the single last code token
+    before the ``//`` (preceded by an operator / ``=`` /
+    ``;`` / ``return`` or itself a closing bracket).
 
     compiler143: only the reported line, the nearest
     preceding code line, and (for the EOF form) lines after
@@ -997,12 +1002,9 @@ def floor_div_comment_position(source: str, line: int | None,
                     lines[prev - 1], state_at(prev))
                 c_col = candidate(masked, found)
                 if c_col is not None:
-                    after = lines[prev - 1][c_col + 1:]
-                    if re.match(r"(?:=|\s*-?\d)", after) or \
-                            re.fullmatch(
-                                r"\s*-?[A-Za-z_]\w*\s*;"
-                                r"(?:\s*[})])*\s*", after):
-                        return prev, c_col, lines[prev - 1]
+                    # compiler178 F2: tail shape does not
+                    # decide; unfinished-before-// is enough.
+                    return prev, c_col, lines[prev - 1]
         # EOF report: the candidate is the reported line
         # itself, with no code after it.
         masked, found, _string, end_block = _mask_one_line(
@@ -1026,11 +1028,9 @@ def floor_div_comment_position(source: str, line: int | None,
                     before[-1] in "=+-*/%(<[,;{"
                     or re.search(r"\breturn$", before)):
                 return None
-        after = lines[line - 1][c_col + 1:]
-        if not re.fullmatch(
-                r"\s*(?:=\s*)?-?(?:\d+|[A-Za-z_]\w*)\s*;"
-                r"(?:\s*[})])*\s*", after):
-            return None
+        # compiler178 F2: EOF tail shape does not decide
+        # either; the unfinished-token guards above are the
+        # whole criterion.
         return line, c_col, lines[line - 1]
     except Exception:
         return None
@@ -7377,8 +7377,12 @@ def contextual_hint(code: str, line_text: str = "",
                     "2つ）です（例: in 9..12 => ...;）。"
                     "`...` ではありません。")
         if re.match(r'"?\\u[0-9A-Fa-f]{4}', at):
-            return ("グリフ名に \\u エスケープはありません。"
-                    "post 名か文字そのもので書いてください"
+            # compiler178 F2: \u{...} does exist (spec
+            # 2.6.2); only the \uXXXX spelling is absent.
+            return ("グリフ名に \\uXXXX 形式のエスケープは"
+                    "ありません。Unicode エスケープは "
+                    "\\u{...}（1〜6桁の16進数）です。"
+                    "post 名か文字そのものでも書けます"
                     "（例: glyph(\"Z\") / glyph(\"7\") / "
                     "glyph(\"seven\")）。")
         # compiler157 handoff: other bad escapes in a glyph
@@ -7393,7 +7397,8 @@ def contextual_hint(code: str, line_text: str = "",
                 r'[^)]*"[^"]*$', before):
             return (f"グリフ名に `\\{m.group(1)}` エスケープは"
                     "ありません。使えるエスケープは \\t・\\n・"
-                    "\\\"・\\\\ だけです。文字そのものか "
+                    "\\\"・\\\\・\\u{...}（1〜6桁の16進数）"
+                    "だけです。文字そのものか "
                     "post 名で書いてください。")
         # Habits from other languages, batch 5 (compiler136
         # real-use: a two-counter Minsky machine in prep,
@@ -8927,9 +8932,16 @@ def contextual_hint(code: str, line_text: str = "",
             return ("文字列型・文字型はありません。1文字を"
                     "コードとして扱うなら数値で書いてください"
                     f"（\"{m.group(1)}\" は {ord(m.group(1))}）。")
-        if at.startswith('"') and (before.rstrip().endswith("=")
-                                   or "==" in before
-                                   or "!=" in before):
+        if at.startswith('"') and not re.search(
+                r'\b(?:glyph|metrics|compose|pair)\s*\([^)]*$',
+                before):
+            # compiler178 F2: string literals are name-only
+            # (spec 2.6.2, no string type is added), so every
+            # non-name position -- return, argument, operand,
+            # bare statement -- gets the same guidance, not
+            # only assignment/comparison.  A string inside an
+            # unclosed glyph/metrics/compose/pair name list is
+            # a name position and keeps its own diagnostics.
             # A one-character string compared/assigned as a code
             # (Brainfuck '+' etc., compiler134): the next step is
             # its numeric code, not a name position.
@@ -11993,6 +12005,16 @@ def contextual_hint(code: str, line_text: str = "",
         return ("複合グリフ自体ではなく、コンポーネント側の単純"
                 "グリフを対象に宣言してください。")
     if code == "TH050":
+        # compiler178 F2: a second compose statement in one
+        # glyph (diagnostic lands on the compose word) is
+        # merged into one statement, component order and
+        # offsets kept; generated bytes are unchanged.
+        if _word_at(text, column) == "compose":
+            return ("同一グリフ内の compose 文は1つだけです。"
+                    "成分を順序とオフセットを保ったまま1つの "
+                    "compose(\"A\", \"acute\" @(400.funits, "
+                    "1550.funits)); へ統合してください"
+                    "（統合しても生成バイトは変わりません）。")
         m = re.search(r'glyph\(\s*"([^"]*)"\s*\)', text)
         if m:
             return (f"グリフ `{m.group(1)}` の宣言が重複して"
@@ -17407,25 +17429,32 @@ def contextual_hint(code: str, line_text: str = "",
                                 "するか、prep 内の val で宣言"
                                 "してください。")
                     if ".funits" not in m.group(2):
-                        return ("tokens に置けるのは funits の"
-                                "値だけです（CVTに登録されます。"
-                                "例: tokens { val stem = "
-                                "260.funits; }）。px の変位量は "
-                                "ShiftX(0.5.px) のように使用箇所"
-                                "へ直接書き、int の定数は prep "
-                                "内の val で宣言してください。")
-        # tokens hold CVT (funits) values only: a px/int/bool
-        # token used to get the generic cast hint, which cannot
-        # fix it (compiler134 real-use).
-        m = re.search(r"\btokens\s*\{[^}]*\b(?:val|const)\s+"
+                        # compiler178 F2: val is the CVT
+                        # registration (funits only); a px
+                        # constant belongs in const, which
+                        # the old wording denied.
+                        return ("tokens の val（CVT登録）に置ける"
+                                "のは funits の値だけです"
+                                "（例: tokens { val stem = "
+                                "260.funits; }）。px の定数は "
+                                "tokens { const 名前 = 8.px; } "
+                                "のように const に置けます"
+                                "（int / bool / frames の定数も "
+                                "const です）。")
+        # tokens val holds CVT (funits) values only: a
+        # px/int/bool val used to get the generic cast hint,
+        # which cannot fix it (compiler134 real-use).  const
+        # is not barred (compiler178 F2), so val only.
+        m = re.search(r"\btokens\s*\{[^}]*\bval\s+"
                       r"([A-Za-z_]\w*)\s*=\s*([^;]*);", text)
         if m and ".funits" not in m.group(2):
-            return ("tokens に置けるのは funits の値だけです"
-                    "（CVTに登録されます。例: "
+            return ("tokens の val（CVT登録）に置けるのは "
+                    "funits の値だけです（例: "
                     "tokens { val stem = 260.funits; }）。"
-                    "px の変位量は ShiftX(0.5.px) のように"
-                    "使用箇所へ直接書き、int の定数は prep 内の "
-                    "val で宣言してください。")
+                    "px の定数は tokens { const 名前 = "
+                    "8.px; } のように const に置けます"
+                    "（int / bool / frames の定数も "
+                    "const です）。")
         # metrics advance/lsb/rsb are funits: a bare number or a
         # .px literal used to get no hint, or the misleading
         # generic "cast it" one (compiler133 real-use).

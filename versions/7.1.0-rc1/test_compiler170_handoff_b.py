@@ -145,9 +145,9 @@ def main():
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
-            check(f"// tail {tail} not relocated",
-                  rc == 1 and ":2:1: error: TH001" in err
-                  and "床除算" not in err,
+            check(f"// tail {tail} relocated (compiler178)",
+                  rc == 1 and ":1:39: error: TH001" in err
+                  and "床除算" in err,
                   err.strip()[:160])
         for tail in ["(y);", "y[0];", "f(y);", "- -y;",
                      "! !y;", "~ ~y;", "0x10;", "1_000;",
@@ -184,12 +184,12 @@ def main():
                 ("tokens val hinted",
                  "tokens { val a = 80.funits // 2; }\n"
                  + H, ":1:28:"),
-                ("when hinted",
+                ("when relocated+hinted (compiler178)",
                  'glyph("H") { VerticalPair.Leftmost.'
                  "AlignToGrid(); Baseline.AlignToGrid(); "
                  "when (ppem // 2 > 1) "
                  "{ Baseline.ShiftY(0.5.px); } }\n",
-                 ":1:81:"),
+                 ":1:86:"),
                 ("assign hinted",
                  "prep { var x: int = 7; "
                  "x = x // 2; }\n" + H, ":1:30:"),
@@ -313,9 +313,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         three = compose_hash(
@@ -328,8 +334,8 @@ def main():
                  'compose("A", "acute"); '
                  'compose("A");')]:
             digest = compose_hash(label, body_text)
-            check(f"compose {label} split: same bytes",
-                  three == digest != "",
+            check(f"compose {label} split: single bytes, split TH050 (compiler178)",
+                  three != "" and digest == "",
                   f"{three[:16]} {digest[:16]}")
         off = compose_hash(
             "off",
@@ -341,8 +347,8 @@ def main():
             'compose("A" @(10.funits, 0.funits)); '
             'compose("acute" @(0.funits, 20.funits), '
             '"A" @(-10.funits, 0.funits));')
-        check("compose offset split: same bytes",
-              off == offsplit != "",
+        check("compose offset split: single bytes, split TH050 (compiler178)",
+              off != "" and offsplit == "",
               f"{off[:16]} {offsplit[:16]}")
         for name, text, frag in [
                 ("duplicate metrics block guided TH050",
@@ -376,14 +382,16 @@ def main():
                  "=> -30.funits; }\n",
                  "`kerning` ブロックの宣言が重複")]:
             guided(name, text, "TH050", frag)
-        ok("compose three same compiles",
-           'glyph("H") { compose("A"); compose("A"); '
-           'compose("A"); }\n' + A)
-        ok("compose differing offset compiles",
-           'glyph("H") { compose("A" '
-           "@(10.funits, 0.funits)); "
-           'compose("A" @(20.funits, 0.funits)); }\n'
-           + A)
+        guided("compose three same TH050 (compiler178)",
+               'glyph("H") { compose("A"); compose("A"); '
+               'compose("A"); }\n' + A, "TH050",
+               "同一グリフ内の compose 文は1つだけです")
+        guided("compose differing offset TH050 (compiler178)",
+               'glyph("H") { compose("A" '
+               "@(10.funits, 0.funits)); "
+               'compose("A" @(20.funits, 0.funits)); }\n'
+               + A, "TH050",
+               "同一グリフ内の compose 文は1つだけです")
         guided("compose empty guided TH001",
                'glyph("H") { compose(); }\n' + A,
                "TH001", "成分グリフが1つ以上")
@@ -438,39 +446,39 @@ def main():
                  (1, "TH068", 5, [3])),
                 ("Height/Al/Height diff extra",
                  [ht, al, hv, bl],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("RightW/Ar/Bl/RightW diff extra",
                  [rw, ar, bl, rwv],
-                 (1, "TH068", 4, [3, 6])),
+                 (1, "TH068", 4, [3])),
                 ("W/Right/Bot/W diff extra",
                  [w, right, bot, wv, bl],
-                 (1, "TH068", 4, [3, 6])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Top/Bot/Height diff extra",
                  [ht, top, bot, hv, al],
-                 (1, "TH068", 4, [3, 5, 6])),
+                 (1, "TH068", 4, [3])),
                 ("W/Left/Right/W diff extra",
                  [w, left, right, wv, bl],
-                 (1, "TH068", 5, [3, 4, 6])),
+                 (1, "TH068", 5, [3])),
                 ("W/W/W/W diff extra",
                  [w, w, w, wv, bl],
-                 (1, "TH068", 6, [3, 4, 5])),
+                 (1, "TH068", 6, [3])),
                 ("W/W diff/W extra",
-                 [w, wv, w, bl], (1, "TH068", 4, [3, 5])),
+                 [w, wv, w, bl], (1, "TH068", 4, [3])),
                 ("Height/Cap/Bl/Height diff extra",
                  [ht, cap, bl, hv, al],
-                 (1, "TH068", 4, [3, 5, 6])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Left/Height diff extra",
                  [ht, left, hv, bl],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("Height/Right/Height diff extra",
                  [ht, right, hv, bl],
-                 (1, "TH068", 5, [3, 6])),
+                 (1, "TH068", 5, [3])),
                 ("W/Al/Cap/W diff extra",
                  [w, al, cap, wv, bl],
-                 (1, "TH068", 4, [3, 6])),
+                 (1, "TH068", 4, [3])),
                 ("Height/Bl/Height diff extra",
                  [ht, bl, hv, al],
-                 (1, "TH068", 5, [3, 4]))]:
+                 (1, "TH068", 5, [3]))]:
             got = th068(str(len(RESULTS)),
                         'glyph("A") {\n' + "".join(lines)
                         + "}\n")

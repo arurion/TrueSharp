@@ -316,10 +316,10 @@ def main():
                     "AlignToGrid();\n"
                     "}\n")
         rc, stdout, err = run(["--no-config", th068, "--check"])
-        check("TH068 note remains candidate, not assertion",
+        check("TH068 note names exact counterpart (compiler178)",
               rc == 1 and "TH068" in err
-              and "競合し得る候補" in err
-              and "断定ではありません" in err,
+              and "競合する相手は 3行目" in err
+              and "競合し得る候補" not in err,
               err.strip()[-300:])
 
         # --- multiple compose: current acceptance pinned ---
@@ -342,11 +342,8 @@ def main():
             ["--no-config", split, "--outline-json",
              str(ROOT / "examples" / "outline-compose.json"),
              "-o", str(out)])
-        check("split compose still accepted, bytes pinned",
-              rc == 0 and err == "" and out.exists()
-              and hashlib.sha256(
-                  out.read_bytes()).hexdigest().startswith(
-                      "f42ba1e79a56674b"),
+        check("split compose is TH050 (compiler178)",
+              rc == 1 and "TH050" in err,
               (stdout + err).strip()[:200])
 
         # --- normal-input bytes pinned ---

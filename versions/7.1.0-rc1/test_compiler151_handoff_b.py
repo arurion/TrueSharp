@@ -301,14 +301,14 @@ def main():
 
         # --- // tails: binary-operator tails stay ---
         for name, tail, pos, hinted in [
-                ("plus subscript tail not relocated",
-                 "+y[0];", ":2:1:", False),
-                ("star paren tail not relocated",
-                 "*(y);", ":2:1:", False),
-                ("slash tail not relocated",
-                 "/ y;", ":2:1:", False),
-                ("percent tail not relocated",
-                 "% y;", ":2:1:", False),
+                ("plus subscript tail relocated (compiler178)",
+                 "+y[0];", ":1:39:", True),
+                ("star paren tail relocated (compiler178)",
+                 "*(y);", ":1:39:", True),
+                ("slash tail relocated (compiler178)",
+                 "/ y;", ":1:39:", True),
+                ("percent tail relocated (compiler178)",
+                 "% y;", ":1:39:", True),
                 ("minus ident tail relocated",
                  "-y;", ":1:39:", True)]:
             rc, stdout, err = check_src(
@@ -378,9 +378,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         four = [compose_hash(f"four{i}", body_text)
@@ -390,8 +396,8 @@ def main():
                     'compose("acute", "A", "acute")',
                     'compose("A", "acute"); compose("A"); '
                     'compose("acute")'])]
-        check("compose four 1+3 and 2+1+1: same bytes",
-              four[0] == four[1] == four[2] != "",
+        check("compose four 1+3 and 2+1+1: single bytes, split TH050 (compiler178)",
+              four[0] != "" and four[1:] == ["", ""],
               str(four))
         offset1 = [compose_hash(f"off{i}", body_text)
                    for i, body_text in enumerate([
@@ -399,15 +405,15 @@ def main():
                        ' "acute")',
                        'compose("A" @(3.funits, 4.funits)); '
                        'compose("acute")'])]
-        check("compose offset first split: same bytes",
-              offset1[0] == offset1[1] != "", str(offset1))
+        check("compose offset first split: single bytes, split TH050 (compiler178)",
+              offset1[0] != "" and offset1[1] == "", str(offset1))
         commented = [compose_hash(f"com{i}", body_text)
                      for i, body_text in enumerate([
                          'compose("A", "acute")',
                          'compose("A"); // split\n'
                          ' compose("acute")'])]
-        check("compose line comment between: same bytes",
-              commented[0] == commented[1] != "",
+        check("compose line comment between: single bytes, split TH050 (compiler178)",
+              commented[0] != "" and commented[1] == "",
               str(commented))
         rc, stdout, err = run(
             ["--no-config",
@@ -459,12 +465,13 @@ def main():
             "  Baseline.AlignToGrid();\n"
             "  HorizontalBar.Middle.Height."
             "ConstrainTo(Tokens.w);\n}\n")
-        check("TH068: Align/Height mixes Baseline line",
+        check("TH068: Align/Height exact counterpart only",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 5
+              and cc.get("exact") is True
               and [c.get("line")
                    for c in cc.get("candidates") or []]
-              == [3, 4],
+              == [3],
               str(diag)[:300])
         rc, diag, cc = th068(
             "crossglyph",

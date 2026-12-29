@@ -144,18 +144,18 @@ def main():
                  "= y;", ":1:39:", True),
                 ("plain number tail relocated",
                  "2;", ":1:39:", True),
-                ("eqeq tail not relocated",
-                 "== y;", ":2:1:", False),
-                ("amp tail not relocated",
-                 "& y;", ":2:1:", False),
-                ("plus-assign tail not relocated",
-                 "+= y;", ":2:1:", False),
-                ("dot tail not relocated",
-                 ".y;", ":2:1:", False),
-                ("question tail not relocated",
-                 "? y : y;", ":2:1:", False),
-                ("plus number tail not relocated",
-                 "+2;", ":2:1:", False)]:
+                ("eqeq tail relocated (compiler178)",
+                 "== y;", ":1:39:", True),
+                ("amp tail relocated (compiler178)",
+                 "& y;", ":1:39:", True),
+                ("plus-assign tail relocated (compiler178)",
+                 "+= y;", ":1:39:", True),
+                ("dot tail relocated (compiler178)",
+                 ".y;", ":1:39:", True),
+                ("question tail relocated (compiler178)",
+                 "? y : y;", ":1:39:", True),
+                ("plus number tail relocated (compiler178)",
+                 "+2;", ":1:39:", True)]:
             rc, stdout, err = check_src(
                 "prep { var y: int = 2; "
                 f"var x: int = 7 // {tail} }}\n" + H)
@@ -295,9 +295,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         for label, bodies in [
@@ -320,16 +326,16 @@ def main():
             digests = [compose_hash(
                 f"{label.split()[0]}{i}", body_text)
                 for i, body_text in enumerate(bodies)]
-            check(f"compose {label}: same bytes",
-                  digests[0] == digests[1] != "",
+            check(f"compose {label}: single bytes, split TH050 (compiler178)",
+                  digests[0] != "" and digests[1] == "",
                   str(digests))
         for name, body_text, want_rc, frag in [
-                ("var between composes compiles",
+                ("var between composes TH050 (compiler178)",
                  'compose("A"); var t: int = 1; '
-                 'compose("acute")', 0, "ok:"),
-                ("align between composes TH032",
+                 'compose("acute")', 1, "TH050"),
+                ("align between composes TH050 (compiler178)",
                  'compose("A"); Baseline.AlignToGrid(); '
-                 'compose("acute")', 1, "TH032"),
+                 'compose("acute")', 1, "TH050"),
                 ("empty compose before TH001",
                  'compose(); compose("A", "acute")',
                  1, "TH001"),
@@ -386,7 +392,7 @@ def main():
                  "  Baseline.AlignToGrid();\n"
                  "  HorizontalBar.Middle.Height."
                  "ConstrainTo(Tokens.w);\n}\n",
-                 (1, "TH068", 5, [3, 4])),
+                 (1, "TH068", 5, [3])),
                 ("three Width: middle line, both others",
                  'glyph("A") {\n'
                  "  VerticalPair.Leftmost.Width."
@@ -396,7 +402,7 @@ def main():
                  "  VerticalPair.Leftmost.Width."
                  "ConstrainTo(Tokens.v);\n"
                  "  Baseline.AlignToGrid();\n}\n",
-                 (1, "TH068", 4, [3, 5])),
+                 (1, "TH068", 4, [3])),
                 ("interleaved Height excluded",
                  'glyph("A") {\n'
                  "  VerticalPair.Leftmost.Width."

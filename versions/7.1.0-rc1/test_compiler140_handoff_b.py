@@ -208,61 +208,62 @@ def main():
                   and "報告位置は2行目1列目" in err,
                   err.strip()[:240])
 
-        # --- prose / malformed / decision shapes: unrelocated ---
+        # --- prose tails relocate regardless of tail shape
+        # (compiler178 F2) ---
         for name, text, pos in [
-                ("7 // y } bare ident stays unrelocated",
+                ("7 // y } bare ident relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y }\n" + H, ":2:1:"),
-                ("7 // TODO } prose stays unrelocated",
+                 "var x: int = 7 // y }\n" + H, ":1:39:"),
+                ("7 // TODO } prose relocated (compiler178)",
                  "prep { var x: int = 7 // TODO }\n" + H,
-                 ":2:1:"),
-                ("EOF 7 // 2 bare stays unrelocated",
-                 "prep { var x: int = 7 // 2", ":1:21:"),
-                ("EOF max(3, 7 // y) bare closer unrelocated",
+                 ":1:23:"),
+                ("EOF 7 // 2 bare relocated (compiler178)",
+                 "prep { var x: int = 7 // 2", ":1:23:"),
+                ("EOF max(3, 7 // y) bare closer relocated (compiler178)",
                  "prep { var y: int = 2; var x: int = "
-                 "max(3, 7 // y)", ":1:44:"),
-                ("if (7 // y) { bare opener unrelocated",
+                 "max(3, 7 // y)", ":1:46:"),
+                ("if (7 // y) { bare opener relocated (compiler178)",
                  "prep { var y: int = 2; var x: int = 0; "
-                 "if (7 // y) {\n x = 2; } }\n" + H, ":2:2:"),
-                ("7 // y > 1 counters; } not relocated",
+                 "if (7 // y) {\n x = 2; } }\n" + H, ":1:46:"),
+                ("7 // y > 1 counters; } relocated (compiler178)",
                  "prep { var y: int = 2; var b: bool = "
-                 "7 // y > 1 counters; }\n" + H, ":2:1:"),
-                ("7 // y && ; } trailing op not relocated",
+                 "7 // y > 1 counters; }\n" + H, ":1:40:"),
+                ("7 // y && ; } trailing op relocated (compiler178)",
                  "prep { var y: int = 2; var b: bool = "
-                 "7 // y && ; }\n" + H, ":2:1:"),
-                ("7 // y > ; } trailing op not relocated",
+                 "7 // y && ; }\n" + H, ":1:40:"),
+                ("7 // y > ; } trailing op relocated (compiler178)",
                  "prep { var y: int = 2; var b: bool = "
-                 "7 // y > ; }\n" + H, ":2:1:"),
-                ("7 // y, z; } prose enumeration unrelocated",
+                 "7 // y > ; }\n" + H, ":1:40:"),
+                ("7 // y, z; } prose enumeration relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y, z; }\n" + H, ":2:1:"),
-                ("7 // y | ; } trailing op not relocated",
+                 "var x: int = 7 // y, z; }\n" + H, ":1:39:"),
+                ("7 // y | ; } trailing op relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y | ; }\n" + H, ":2:1:"),
-                ("ternary tail not relocated (no ternary)",
+                 "var x: int = 7 // y | ; }\n" + H, ":1:39:"),
+                ("ternary tail relocated (compiler178) (no ternary)",
                  "prep { var y: int = 2; var x: int = "
-                 "7 // y > 1 ? 3 : 4; }\n" + H, ":2:1:"),
-                ("7 // .5; } not relocated (no .5 literal)",
+                 "7 // y > 1 ? 3 : 4; }\n" + H, ":1:39:"),
+                ("7 // .5; } relocated (compiler178) (no .5 literal)",
                  "prep { var x: int = 7 // .5; }\n" + H,
-                 ":2:1:"),
-                ('7 // f("a"); } string arg not relocated',
+                 ":1:23:"),
+                ('7 // f("a"); } string arg relocated (compiler178)',
                  'prep { var x: int = 7 // f("a"); }\n' + H,
-                 ":2:1:"),
-                ("cond same-line statements not relocated",
+                 ":1:23:"),
+                ("cond same-line statements relocated (compiler178)",
                  "prep { var y: int = 2; var x: int = 0; "
-                 "if (7 // y > 1) { x = 2; } }\n" + H, ":2:1:"),
-                ("7 // y } + 1; } brace-continuation rejected",
+                 "if (7 // y > 1) { x = 2; } }\n" + H, ":1:46:"),
+                ("7 // y } + 1; } brace-continuation relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y } + 1; }\n" + H, ":2:1:"),
-                ("7 // y ++; } not relocated",
+                 "var x: int = 7 // y } + 1; }\n" + H, ":1:39:"),
+                ("7 // y ++; } relocated (compiler178)",
                  "prep { var y: int = 2; "
-                 "var x: int = 7 // y ++; }\n" + H, ":2:1:")]:
+                 "var x: int = 7 // y ++; }\n" + H, ":1:39:")]:
             path = src(f"prose-{len(RESULTS)}.tsharp", text)
             rc, stdout, err = run(["--no-config", path, "--check"])
             check(name,
                   rc == 1 and pos + " error: TH001" in err
-                  and HINT not in err
-                  and "寄せました" not in err,
+                  and HINT in err
+                  and "寄せました" in err,
                   err.strip()[:240])
 
         # --- guards still hold for the widened shapes ---
@@ -347,11 +348,8 @@ def main():
             ["--no-config", split, "--outline-json",
              str(ROOT / "examples" / "outline-compose.json"),
              "-o", str(out)])
-        check("split compose still accepted (TH050 core wait)",
-              rc == 0 and err == "" and out.exists()
-              and hashlib.sha256(
-                  out.read_bytes()).hexdigest().startswith(
-                      "f42ba1e79a56674b"),
+        check("split compose is TH050 (compiler178)",
+              rc == 1 and "TH050" in err,
               (stdout + err).strip()[:200])
 
         th068 = src("th068.tsharp",
@@ -363,10 +361,10 @@ def main():
                     "AlignToGrid();\n"
                     "}\n")
         rc, stdout, err = run(["--no-config", th068, "--check"])
-        check("TH068 note remains candidate, not assertion",
+        check("TH068 note names exact counterpart (compiler178)",
               rc == 1 and "TH068" in err
-              and "競合し得る候補" in err
-              and "断定ではありません" in err,
+              and "競合する相手は 3行目" in err
+              and "競合し得る候補" not in err,
               err.strip()[-300:])
 
         shiftx = src("shiftx.tsharp",
@@ -412,7 +410,8 @@ def main():
             ["--no-config", tokens_px, "--check"])
         check("tokens px value stays TH104 (funits only)",
               rc == 1 and "TH104" in err
-              and "tokens に置けるのは funits の値だけです"
+              and "tokens の val（CVT登録）に置けるのは funits の値だけ" in err
+              and "const に置けます"
                   in err,
               err.strip()[:240])
 

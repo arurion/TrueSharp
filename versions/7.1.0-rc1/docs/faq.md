@@ -182,6 +182,18 @@ UPEM が 2048 でないフォントは、黙って換算せず `TH070` で拒否
 グリフの各輪郭を見直してください。
 意図的に未拘束でよい場合は、診断の具体策が示す
 `unsafe(IgnoreDof)` で明示します（黙って素通りはしません）。
+アンカー軸と `Shift` 軸の対応は次のとおりです
+（compiler178 で規範化。軸違い `Shift` は `TH014` へ
+移りません）。
+
+- 水平線アンカー＋ `ShiftX` は受理、`ShiftY` のみは
+  未拘束軸が残り `TH002`。
+- 垂直線アンカー＋ `ShiftY` は受理、`ShiftX` のみは
+  `TH002`。
+- アンカーなしの単独 `Shift` は `TH002`。
+  `ShiftX` と `ShiftY` の両方を書けば受理します。
+- 対照として軸不整合メンバー
+  （`VerticalPair.Leftmost.Height` 等）は `TH014` です。
 
 紛らわしい2形には診断へ `注記:` 行（JSON では
 `diagnostics[].cli_note`）が付きます。
@@ -256,6 +268,26 @@ Standalone で `H` を宣言せず `E` だけに `CapHeight` を
 `raw_pt(n)`（物理頂点番号）で明示できます。実例は
 [`../examples/explicit-points.tsharp`](../examples/explicit-points.tsharp)
 です。
+
+名前のある水平線は `Baseline` と `CapHeight` だけです。
+`xHeight`・`ascender`・`descender`・`typoAscender`・
+`winDescent` 等の高さセレクタや別名は追加しません
+（compiler178 で確定）。その高さは
+`Contour[i].Extremes.Top` / `.Bottom` で拘束してください。
+小文字名は未宣言変数として `TH010`、大文字・既知
+セレクタ形は `TH004` になり、具体策でこの代替を案内します。
+
+文字列型もありません。文字列リテラルは
+`glyph("...")` / `metrics("...")` / `pair("...", "...")` /
+`compose(...)` の成分名等の名前指定専用です。列データは
+`tape` の要素へ数値コードで1つずつ代入してください。
+エスケープは `\n`・`\t`・`\"`・`\\`・`\u{...}` のみで、
+`\r`・`\x` 等は追加しません。
+
+`tokens` の使い分けも固定です。`val` は CVT 登録値で
+`funits` 定数式のみ（`px` は `TH104`）。`px`・`frames`・
+`int`・`bool` の定数は `const` に置けます
+（例: `tokens { const 名前 = 8.px; }`）。
 
 - `Extremes` は単一頂点の指定であり、ステム対の意味論
   （幅拘束等）の代替ではありません。
@@ -5476,11 +5508,14 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
 ### `TH238` 警告が出た／出なかった
 
 `TH238` は `stab select = All` の総命令数上限リスクの警告で、
-推定は stab 断片単独です。警告が出ても出力は生成されますが、
-実行時に総命令数上限で途中打ち切りになる恐れがあります。
-逆に警告が出ないことは完走保証ではありません（他コード・
-既存命令との合算は推定に含まれません）。頂点数を減らすか
-`select = RandomSinglePoint` への切り替えを検討してください。
+推定は実行単位（グリフ／prep／fpgm）ごとの合算です（stab
+断片に他コード・既存命令を加えます）。警告が出ても出力は
+生成されますが、実行時に FreeType の総命令数上限
+（検証範囲 2.12.1／2.13.2）で途中打ち切りになる恐れが
+あります。逆に警告が出ないことは完走保証ではありません
+（推定誤差帯、実行時依存ループ等の上限不明が残ります）。
+頂点数を減らすか `select = RandomSinglePoint` への切り替えを
+検討してください。
 
 ## 遅い
 

@@ -57,6 +57,11 @@ class Diagnostic:
     pos: int = 0            # byte offset of the construct head
     phase: str | None = None
     glyph: int | None = None  # glyph declaration order, for geometry rules
+    # compiler178 F2: structured core detail for diagnostics
+    # whose counterpart the checker knows exactly (TH068:
+    # vertex/axis/other-constraint position).  Presentation
+    # only; ordering, code and exit code never read it.
+    detail: object = None
 
     def __post_init__(self):
         if self.phase is None:

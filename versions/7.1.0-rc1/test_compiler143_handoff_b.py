@@ -158,8 +158,8 @@ def main():
 
         # --- // bare tails: new discriminating forms ---
         for name, text, pos, hinted in [
-                ("bare EOF tail unrelocated, no hint",
-                 "prep { var x: int = 7 // y", ":1:21:", False),
+                ("bare EOF tail relocated (compiler178)",
+                 "prep { var x: int = 7 // y", ":1:23:", True),
                 ("ident+semicolon relocated with hint",
                  "prep { var y: int = 2; "
                  "var x: int = 7 // y; }\n" + H, ":1:39:", True),
@@ -248,14 +248,21 @@ def main():
                 hashes[form] = (hashlib.sha256(
                     out.read_bytes()).hexdigest()
                     if out.exists() else "")
-                check(f"compose {label} {form} accepted",
-                      rc == 0 and out.exists(),
-                      (stdout + err).strip()[:160])
-            check(f"compose {label}: single == split bytes",
-                  hashes["single"] == hashes["split"] != "",
+                if form == "split":
+                    check(f"compose {label} split TH050 "
+                          "(compiler178)",
+                          rc == 1 and "TH050" in err,
+                          (stdout + err).strip()[:160])
+                else:
+                    check(f"compose {label} {form} accepted",
+                          rc == 0 and out.exists(),
+                          (stdout + err).strip()[:160])
+            check(f"compose {label}: single bytes, split TH050",
+                  hashes["single"] != ""
+                  and hashes["split"] == "",
                   str(hashes))
         for name, body_text in [
-                ("selector between split composes TH032",
+                ("selector between split composes TH050 (compiler178)",
                  'compose("A"); Baseline.AlignToGrid(); '
                  'compose("acute")'),
                 ("selector after single compose TH032",
@@ -268,9 +275,10 @@ def main():
             rc, stdout, err = run(
                 ["--no-config", path, "--check",
                  "--outline-json", outline])
+            frag = "TH050" if "split" in name else "TH032"
             check(name,
-                  rc == 1 and "TH032" in err
-                  and "TH050" not in err,
+                  rc == 1 and frag in err
+                  and (frag == "TH050" or "TH050" not in err),
                   (stdout + err).strip()[:200])
 
         # --- TH068: candidates grow, glyph scoping ---
@@ -291,12 +299,13 @@ def main():
         doc = json.loads(stdout) if stdout.strip() else {}
         diag = (doc.get("diagnostics") or [{}])[0]
         cc = diag.get("constraint_conflict") or {}
-        check("TH068: 3 candidates incl. non-counterparts",
+        check("TH068: exact counterpart only (compiler178)",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 4
-              and cc.get("candidate_count") == 3
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line") for c in cc["candidates"]]
-                  == [3, 5, 6],
+                  == [3],
               str(diag)[:300])
         path = src("th068-2nd.tsharp",
                    "tokens { val w = 80.funits; }\n"

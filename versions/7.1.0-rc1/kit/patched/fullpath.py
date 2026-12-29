@@ -64,6 +64,7 @@ from tsc import may_leak_fns as _may_leak_fns
 from tsc import scratch_demand as _tsc_scratch_demand
 import vthelpers as _H
 import ws_guard
+import ins_estimate as _ins
 
 # Type checking completeness (formerly UNINTEGRATED item 1) is
 # closed on the safe side as of compiler127 system B, not by a
@@ -112,13 +113,15 @@ UNINTEGRATED = [
     # (executed instructions are O(P) by semantics); it is now
     # closed as a documented limitation, not an unintegrated
     # item: spec 5.6.2(3) fixes the compiler's whole obligation
-    # as the TH238 warning (stab-fragment-only estimate, both
-    # profiles, direct API and source route; warning not fatal
-    # because the cap is a FreeType implementation limit and
-    # the estimate is approximate), and spec 7.2(2) states that
-    # no aggregate glyph/prep total (align/when/compute/IUP,
-    # Modify kept instructions, user loops) is estimated,
-    # warned about, or guaranteed, and that runtime truncation
+    # as the TH238 warning (both profiles, direct API and
+    # source route; warning not fatal because the cap is a
+    # FreeType implementation limit and the estimate is
+    # approximate).  compiler178 (F5) added per-execution-unit
+    # aggregate estimation (ins_estimate: align/when/compute/
+    # IUP, Modify kept instructions, other glyphs) and TH238
+    # on aggregate over-cap for stab All glyphs; spec 7.2(2)
+    # still states completion is not guaranteed (error band,
+    # unknown loop/call upper bounds), and runtime truncation
     # (silent partial displacement under FT_LOAD_DEFAULT,
     # err=139 under FT_LOAD_PEDANTIC) is out of guarantee and
     # not normal completion.  Measured completion boundaries
@@ -198,10 +201,11 @@ def stab_all_estimate(points, stepping, interval, default_amp,
     flat 20 overestimated many-interval cases by ~10% of the
     fragment; round7).  The estimate covers the stab
     fragment only: align/when/compute/IUP code in the same
-    glyph adds on top, so no warning is not a completion
-    guarantee (aggregate totals are out of guarantee, spec
-    7.2(2); this closure is documented limitation, not an
-    UNINTEGRATED item), and the fit is within a few percent of
+    glyph adds on top via the aggregate estimate
+    (ins_estimate, compiler178), so no warning is not a
+    completion guarantee (spec 7.2(2); documented limitation,
+    not an UNINTEGRATED item), and the fit is within a few
+    percent of
     measured slopes outside the lerp mid-k band, not an
     exact count.  exc_intervals is a sequence of
     (lo, hi, amp, mask) point runs as resolved in
@@ -1367,6 +1371,10 @@ class Compiler:
         self._tape_occ = 0        # tape declaration occurrence counter
         self.fn_ret = {}
         self.stab_info = {}
+        # F5: glyph name -> stab All fragment estimate (int),
+        # glyph name -> aggregate instruction estimate dict.
+        self._stab_ins = {}
+        self._glyph_ins = {}
         self._scalar = None       # (Comp, prep_code, glyph_phase3 dict)
         self.fn_param_types = {}
         # No flat tape name->elem table: scoped resolution is
@@ -1897,6 +1905,27 @@ class Compiler:
             | self.known_glyph_names
         edges = {}   # glyph name -> [(component, compose pos)]
         for name, body, _text, _pos in self.glyphs:
+            # compiler178 F2: spec 4.2 / 5.5.6 allow one
+            # compose statement per glyph; the second and
+            # later direct (glyph-member) compose statements
+            # are TH050 (name phase, so before the TH026
+            # cycle and TH032 geometry verdicts).  Merging
+            # the components into one statement, order and
+            # offsets kept, generates identical bytes.
+            _brace_depth = 0
+            _compose_count = 0
+            for _ci, _ct in enumerate(body):
+                if _ct.text == '{':
+                    _brace_depth += 1
+                elif _ct.text == '}':
+                    _brace_depth -= 1
+                elif _brace_depth == 0 \
+                        and _ct.text == 'compose' \
+                        and _ci + 1 < len(body) \
+                        and body[_ci + 1].text == '(':
+                    _compose_count += 1
+                    if _compose_count > 1:
+                        self.diag('TH050', _ct.pos)
             comps = []
             i = 0
             while i < len(body):
@@ -2085,7 +2114,7 @@ class Compiler:
         if err in ('TH049', 'TH106', 'TH061', 'TH051', 'TH005',
                    'TH104', 'TH023', 'TH038', 'TH024', 'TH059',
                    'TH016', 'TH057', 'TH058', 'TH065', 'TH066',
-                   'TH022', 'TH014'):
+                   'TH022', 'TH014', 'TH010'):
             self._sdiag(err, pos)
             return 0
         code = refparser.check_constexpr(
@@ -6253,6 +6282,16 @@ class Compiler:
             # TH001 (cast<int>(1).Foo), an unknown-typed
             # primary keeps its existing diagnosis, and direct
             # selector heads keep TH022 above.
+            # compiler178 F3: a geometric method call is typed
+            # void (not unknown), so cast/operator/continuation
+            # uses of it are the internal void-use TH104 /
+            # TH023 / TH024 as in a value context and for a
+            # void fn result, outranking TH044 (3.4.3); an
+            # inapplicable receiver/method pair is TH014.  A
+            # parenthesized unknown name given a continuation
+            # ((zz)() / (zz).Foo) is the undefined-name TH010
+            # of the value context, not the leftover TH001
+            # the when/stab/Contour/raw_pt contexts reported.
             _start = pos[0]
             v, ty, c = primary_inner()
             while peek() and peek().text in ('(', '.', '[') \
@@ -6263,6 +6302,26 @@ class Compiler:
                 if ty == 'void':
                     raise Bad('TH104')
                 if ty not in GEO_TYPES:
+                    if ty is None and toks[_start].text == '(':
+                        _inner = [x for x in
+                                  toks[_start:pos[0]]
+                                  if x.text not in ('(', ')')]
+                        if _inner and _inner[0].kind in (
+                                'ident', 'keyword') and \
+                                _inner[0].text not in (
+                                    'Tokens', 'cast', 'true',
+                                    'false', 'ppem') and \
+                                _inner[0].text not in self.fns and \
+                                self._var_type_at(
+                                    _inner[0].text,
+                                    _inner[0].pos) is None and \
+                                self._tape_elem_type(
+                                    _inner[0].text,
+                                    _inner[0].pos) is None and \
+                                not self._geo_handle_at(
+                                    _inner[0].text,
+                                    _inner[0].pos):
+                            raise Bad('TH010')
                     break
                 if peek().text == '(':
                     raise Bad('TH065')
@@ -6277,7 +6336,16 @@ class Compiler:
                 if peek() and peek().text == '(':
                     eval_inner(arg_slices('(', ')'))
                     if members and members[-1] in GEO_METHODS:
-                        v, ty, c = 0, None, False
+                        _rh, _rerr = self._apply_geo_members(
+                            self._handle(ty, ty, None,
+                                         toks[_start].text,
+                                         'edge'),
+                            members[:-1])
+                        if _rerr or _rh is None or not \
+                                self._geo_method_ok(
+                                    _rh, members[-1]):
+                            raise Bad('TH014')
+                        v, ty, c = 0, 'void', False
                         continue
                     raise Bad('TH014')
                 _head = self._geo_alias_chain_head(
@@ -6492,6 +6560,52 @@ class Compiler:
                             members.append(mm.text)
                     if peek() and peek().text == '(':
                         eval_inner(arg_slices('(', ')'))
+                        # compiler178 F3: an unparenthesized
+                        # geometric member call in a ConstExpr
+                        # context.  Returning an unknown dynamic
+                        # value turned e.Foo() / vp.Outer()
+                        # (value context TH014) into TH044, and
+                        # cast<int>(e.AlignToGrid()) /
+                        # e.AlignToGrid().Foo (value TH104)
+                        # into TH044/TH001.  When the head
+                        # resolves to a geometric/TokenRef
+                        # alias, an inapplicable member or
+                        # receiver/method pair is TH014 and a
+                        # legitimate geometric method call is
+                        # typed void, as for a void fn result;
+                        # the bare call stays a dynamic operand
+                        # (tape length TH044).  An unresolved
+                        # head (unknown name, or alias bindings
+                        # not yet recorded at tape-length
+                        # validation) keeps the unknown dynamic
+                        # result: name resolution / a later
+                        # re-evaluation owns its diagnosis.
+                        _genv, _tenv = self._geo_env_at(t.pos)
+                        _sty = self._var_type_at(t.text, t.pos)
+                        if t.text in _genv or t.text in _tenv \
+                                or _sty in GEO_TYPES:
+                            _rh, _rerr = self._chain_handle(
+                                t.text + ''.join(
+                                    '.' + x
+                                    for x in members[:-1]),
+                                _genv, _tenv)
+                            if _rh is None and _rerr is None \
+                                    and _sty in GEO_TYPES:
+                                _rh, _rerr = \
+                                    self._apply_geo_members(
+                                        self._handle(
+                                            _sty, _sty, None,
+                                            t.text, 'edge'),
+                                        members[:-1])
+                            if members[-1] not in GEO_METHODS \
+                                    or _rerr or _rh is None \
+                                    or _rh['kind'] in (
+                                        'intermediate',
+                                        'token_candidate') \
+                                    or not self._geo_method_ok(
+                                        _rh, members[-1]):
+                                raise Bad('TH014')
+                            return 0, 'void', False
                         return 0, None, False
                     # A geometric alias member chain as a value:
                     # a valid handle is a dynamic operand of its
@@ -6504,7 +6618,7 @@ class Compiler:
                     # constancy violation (3.4.3).  Returning an
                     # unknown dynamic value turned both into
                     # TH044 (compiler102 residual B).  A called
-                    # form keeps its existing handling above.
+                    # form is classified above (compiler178).
                     _genv, _tenv = self._geo_env_at(t.pos)
                     h, _err = self._chain_handle(
                         t.text + ''.join('.' + x for x in members),
@@ -6768,7 +6882,7 @@ class Compiler:
         if err in ('TH022', 'TH005', 'TH051', 'TH049', 'TH106', 'TH061',
                    'TH001', 'TH104', 'TH023', 'TH038', 'TH024',
                    'TH059', 'TH016', 'TH057', 'TH058', 'TH065',
-                   'TH066', 'TH014'):
+                   'TH066', 'TH014', 'TH010'):
             self.diag(err, pos, glyph=glyph)
             return None
         if c and ty == 'int' and v == 0 and refparser.is_zero_polymorphic(
@@ -13729,13 +13843,37 @@ class Compiler:
                 # Convert Checker (line, col) in the glyph decl text
                 # to a real byte offset so phase/source ordering and
                 # local-priority spans compare like positions.
-                prefix = '\n'.join(lines[:line - 1])
-                if line > 1:
-                    prefix += '\n'
-                if 1 <= line <= len(lines):
-                    prefix += lines[line - 1][:col - 1]
+                def _byte_at(ln, cl):
+                    prefix = '\n'.join(lines[:ln - 1])
+                    if ln > 1:
+                        prefix += '\n'
+                    if 1 <= ln <= len(lines):
+                        prefix += lines[ln - 1][:cl - 1]
+                    return pos + len(prefix.encode())
+                detail = None
+                if code == 'TH068':
+                    # compiler178 F2: carry the Checker's
+                    # exact conflict records (vertex, axis,
+                    # counterpart statement) to the CLI;
+                    # no record / no counterpart stays
+                    # candidate-less there, never guessed.
+                    recs = getattr(
+                        checker, 'conflict_info', {}).get(
+                            (line, col), [])
+                    detail = {
+                        'glyph': name,
+                        'records': [
+                            {'pt': r['pt'],
+                             'axis': r['axis'],
+                             'kind': r['kind'],
+                             'other_pos': (
+                                 _byte_at(*r['other'])
+                                 if r['other'] else None)}
+                            for r in recs],
+                    }
                 self.diags.append(Diagnostic(
-                    code, pos + len(prefix.encode()), glyph=gi))
+                    code, _byte_at(line, col), glyph=gi,
+                    detail=detail))
 
     # ---------- resource ----------
     def _expr_summary(self, expr, fn_summary=None):
@@ -17149,10 +17287,11 @@ class Compiler:
             # TH238 is registered in spec 7.1 (7.1.0-rc1) and in
             # refparser CODE_PHASE as a warning; the phase is
             # still given explicitly here for clarity.
-            if stab_all_estimate(pts_total, info.get('stepping'),
-                                 k, default_amp,
-                                 [tuple(e) for e in exc]) \
-                    > STAB_ALL_INS_CAP:
+            _stab_est = stab_all_estimate(
+                pts_total, info.get('stepping'), k, default_amp,
+                [tuple(e) for e in exc])
+            self._stab_ins[name] = _stab_est
+            if _stab_est > STAB_ALL_INS_CAP:
                 self.diags.append(Diagnostic(
                     'TH238', 0, phase='warning', glyph=gi))
             for off in offsets:
@@ -17477,6 +17616,17 @@ class Compiler:
         if asm_cvt > len(result.cvt):
             result.cvt.extend([0] * (asm_cvt - len(result.cvt)))
         comp, glyph_frags = self._build_scalar(result)
+        # F5 aggregate estimate: CALL expansion table from the
+        # generated fpgm (prep/glyph units are estimated in
+        # _generated_accounting; glyph units below, per fragment
+        # so the stab All fragment can use its fixed-coefficient
+        # estimate instead of the 16x-unrolled static count).
+        _ins_funcs = _ins.extract_functions(result.fpgm_bytecode)
+        _ins_cache = {}
+        _ins_fk = {_H.FID[n]: _ins.HELPER_KNOWN_COSTS[n]
+                   for n in (self._plan or {}).get('helpers', [])
+                   if n in _ins.HELPER_KNOWN_COSTS
+                   and n in _H.FID}
         for gi, (name, body, text, _pos) in enumerate(self.glyphs):
             text = strip_comments_preserve(text)
             contours = self._contours_for(gi, name)
@@ -17920,6 +18070,38 @@ class Compiler:
             if ops and any(p != 0 for p, _s, _f, _m in ops):
                 ops.append((6, len(text) - 1, op('IUP0') + op('IUP1'), None))
             ops.sort(key=lambda z: (z[0], z[1]))
+            _fk = dict(_ins_fk)
+            _sinfo = self.stab_info.get(name) or {}
+            if _sinfo.get('stepping') == 'Continuous' \
+                    and (_sinfo.get('interval') or 1) >= 2 \
+                    and 'lerp32' in _H.FID:
+                _fk[_H.FID['lerp32']] = _ins.lerp32_known_cost(
+                    _sinfo['interval'])
+            _parts = []
+            for _phase, _seq, _frag, _meta in ops:
+                if _phase == 7 and name in self._stab_ins:
+                    _parts.append(_ins.point_estimate(
+                        self._stab_ins[name],
+                        unknown=('stab-coefficient-fit',)))
+                elif _frag:
+                    _parts.append(_ins.estimate_code(
+                        _frag, _ins_funcs, _cache=_ins_cache,
+                        function_known=_fk))
+            _agg = _ins.combine_estimates(*_parts)
+            if name in self._stab_ins:
+                _agg['stab_fragment_known'] = self._stab_ins[name]
+            self._glyph_ins[name] = _agg
+            # F5: TH238 also fires when the aggregate (stab All
+            # fragment + align/when/compute/IUP etc. in the same
+            # glyph execution unit) is estimated over the cap,
+            # even if the fragment alone is under it.  Warning
+            # only; output is still generated.
+            if name in self._stab_ins \
+                    and _agg['known'] > STAB_ALL_INS_CAP \
+                    and not any(d.code == 'TH238' and d.glyph == gi
+                                for d in self.diags):
+                self.diags.append(Diagnostic(
+                    'TH238', 0, phase='warning', glyph=gi))
             result.bytecode[name] = b''.join(f for _p, _i, f, _m in ops)
             result.phase_trace[name] = [p for p, _i, _f, _m in ops]
             if len(result.bytecode[name]) > 65535:
@@ -17939,6 +18121,27 @@ class Compiler:
         helper_slots = sum(_H.fns[h][0].nslots
                            for h in plan.get('helpers', []))
         generated_storage = comp.next
+        _ins_funcs = _ins.extract_functions(result.fpgm_bytecode)
+        _ins_cache = {}
+        _ins_fk = {_H.FID[n]: _ins.HELPER_KNOWN_COSTS[n]
+                   for n in (self._plan or {}).get('helpers', [])
+                   if n in _ins.HELPER_KNOWN_COSTS
+                   and n in _H.FID}
+        _units = {
+            'fpgm': _ins.estimate_code(result.fpgm_bytecode,
+                                       _ins_funcs,
+                                       _cache=_ins_cache,
+                                       function_known=_ins_fk),
+            'prep': _ins.estimate_code(result.prep_bytecode,
+                                       _ins_funcs,
+                                       _cache=_ins_cache,
+                                       function_known=_ins_fk),
+        }
+        for _name in result.bytecode:
+            _units[f'glyph:{_name}'] = self._glyph_ins.get(
+                _name, _ins.point_estimate(0))
+        result.resource['instruction_estimate'] = \
+            _ins.aggregate_report(_units)
         result.resource.update(
             helper_slots=helper_slots,
             generated_storage=generated_storage,

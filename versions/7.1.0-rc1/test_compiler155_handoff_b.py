@@ -122,26 +122,26 @@ def main():
 
         # --- judgment: // tails, new discriminators ---
         for name, tail, pos, hinted in [
-                ("mod-assign tail not relocated", "%= y;",
-                 ":2:1:", False),
-                ("mul-assign tail not relocated", "*= y;",
-                 ":2:1:", False),
-                ("sub-assign tail not relocated", "-= y;",
-                 ":2:1:", False),
-                ("shift-left tail not relocated", "<< y;",
-                 ":2:1:", False),
-                ("xor tail not relocated", "^ y;",
-                 ":2:1:", False),
-                ("bitor tail not relocated", "| y;",
-                 ":2:1:", False),
-                ("ne tail not relocated", "!= y;",
-                 ":2:1:", False),
-                ("le tail not relocated", "<= y;",
-                 ":2:1:", False),
-                ("gt tail not relocated", "> y;",
-                 ":2:1:", False),
-                ("prefix inc tail not relocated", "++y;",
-                 ":2:1:", False),
+                ("mod-assign tail relocated (compiler178)", "%= y;",
+                 ":1:39:", True),
+                ("mul-assign tail relocated (compiler178)", "*= y;",
+                 ":1:39:", True),
+                ("sub-assign tail relocated (compiler178)", "-= y;",
+                 ":1:39:", True),
+                ("shift-left tail relocated (compiler178)", "<< y;",
+                 ":1:39:", True),
+                ("xor tail relocated (compiler178)", "^ y;",
+                 ":1:39:", True),
+                ("bitor tail relocated (compiler178)", "| y;",
+                 ":1:39:", True),
+                ("ne tail relocated (compiler178)", "!= y;",
+                 ":1:39:", True),
+                ("le tail relocated (compiler178)", "<= y;",
+                 ":1:39:", True),
+                ("gt tail relocated (compiler178)", "> y;",
+                 ":1:39:", True),
+                ("prefix inc tail relocated (compiler178)", "++y;",
+                 ":1:39:", True),
                 ("paren tail relocated", "(y);",
                  ":1:39:", True),
                 ("bare name tail relocated", "y;",
@@ -244,9 +244,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         single3 = compose_hash(
@@ -258,8 +264,8 @@ def main():
             "split111",
             'compose("A"); compose("acute"); '
             'compose("A")')
-        check("compose 2+1 and 1+1+1 splits: same bytes",
-              single3 == split21 == split111 != "",
+        check("compose 2+1 and 1+1+1 splits: single bytes, split TH050 (compiler178)",
+              single3 != "" and split21 == split111 == "",
               f"{single3[:16]} {split21[:16]} "
               f"{split111[:16]}")
         swapped = compose_hash(
@@ -275,9 +281,8 @@ def main():
         linecomment_between = compose_hash(
             "linecommentbetween",
             'compose("A"); //x\n compose("acute")')
-        check("compose comment between splits: same bytes",
-              single2 == comment_between
-              == linecomment_between != "",
+        check("compose comment between splits: single bytes, split TH050 (compiler178)",
+              single2 != "" and comment_between == linecomment_between == "",
               f"{single2[:16]} {comment_between[:16]} "
               f"{linecomment_between[:16]}")
         rc, stdout, err = check_src(
@@ -285,8 +290,8 @@ def main():
             + 'glyph("Aacute") { compose("A"); '
               'compose("acute"); '
               'Baseline.AlignToGrid(); }\n')
-        check("compose selector after splits TH032",
-              rc == 1 and "TH032" in err,
+        check("compose selector after splits TH050",
+              rc == 1 and "TH050" in err,
               err.strip()[:200])
 
         # --- judgment: TH068 idempotence / exact pair ---
@@ -366,7 +371,7 @@ def main():
                  "  VerticalPair.Leftmost.AlignToGrid();\n"
                  "  VerticalPair.Leftmost.AlignToGrid();\n"
                  "  Baseline.AlignToGrid();\n}\n",
-                 (1, "TH068", 4, [3, 5]))]:
+                 (1, "TH068", 4, [3]))]:
             got = th068(str(len(RESULTS)), body_text)
             check(f"TH068: {name}", got == want,
                   f"got={got} want={want}")
@@ -476,7 +481,7 @@ def main():
         for name, text, want_rc, frag in [
                 ("unicode escape rejected with hint",
                  glyph_def(r'"\u0048"'), 1,
-                 "グリフ名に \\u エスケープはありません"),
+                 "グリフ名に \\uXXXX 形式のエスケープはありません"),
                 ("CR escape rejected general TH001",
                  glyph_def(r'"H\r"'), 1, "TH001"),
                 ("null escape rejected general TH001",

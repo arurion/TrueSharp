@@ -159,26 +159,28 @@ with tempfile.TemporaryDirectory() as td:
 spec = (_ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md"
         ).read_text()
 case("spec-closure-wording",
+     # compiler178 F5: aggregate estimate implemented; completion
+     # guarantee still not claimed
      "総命令数上限の保証範囲（明文化）" in spec
-     and "合算総命令数を推定・警告する義務を負わない" in spec
-     and "合算による上限超過と、その際の途中打ち切りは保証外"
-     in spec
-     and "他コード・既存命令との合算超過は保証外" in spec)
+     and "合算" in spec
+     and "完走保証" in spec)
 hint = diag_catalog.ENTRIES["TH238"][1]
 desc = diag_catalog.Catalog(
     _ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md"
 ).describe("TH238")
 case("diag-catalog-message",
      desc["name"] == "StabAllInstructionCapRisk"
-     and "保証外" in desc["message"], desc["message"][:80])
+     and "合算推定" in desc["message"], desc["message"][:80])
 case("diag-hint-wording",
      "RandomSinglePoint" in hint and "合算" in hint
      and "intervalを見直" not in hint, hint)
 readme = (_ROOT / "README.md").read_text()
 rel = (_ROOT / "docs" / "release-notes.md").read_text()
 case("docs-closure-wording",
-     "総命令数上限は保証外として" in readme
-     and "合算超過や途中打ち切りは保証外" in rel)
+     # compiler178 F5 wording
+     "総命令数上限の完走保証はなく" in readme
+     and "合算推定" in readme
+     and "総命令数上限の完走保証はなく" in rel)
 case("unintegrated-stab-closed",
      not any("select=All" in u or "TH238" in u
              for u in UNINTEGRATED),

@@ -288,12 +288,12 @@ def main():
 
         # --- // tails: leading + specifically ---
         for name, tail, pos, hinted in [
-                ("plus numeric tail not relocated",
-                 "+2;", ":2:1:", False),
-                ("double plus tail not relocated",
-                 "++y;", ":2:1:", False),
-                ("plus space numeric tail not relocated",
-                 "+ 2;", ":2:1:", False),
+                ("plus numeric tail relocated (compiler178)",
+                 "+2;", ":1:39:", True),
+                ("double plus tail relocated (compiler178)",
+                 "++y;", ":1:39:", True),
+                ("plus space numeric tail relocated (compiler178)",
+                 "+ 2;", ":1:39:", True),
                 ("bang tail relocated",
                  "!y;", ":1:39:", True),
                 ("tilde tail relocated",
@@ -373,9 +373,15 @@ def main():
                  outline, "-o", str(out)])
             digest = (hashlib.sha256(out.read_bytes())
                       .hexdigest() if out.exists() else "")
-            check(f"compose {label} accepted",
-                  rc == 0 and out.exists(),
-                  (stdout + err).strip()[:160])
+            if body_text.count("compose(") > 1:
+                check(f"compose {label} split TH050 "
+                      "(compiler178)",
+                      rc == 1 and "TH050" in err,
+                      (stdout + err).strip()[:160])
+            else:
+                check(f"compose {label} accepted",
+                      rc == 0 and out.exists(),
+                      (stdout + err).strip()[:160])
             return digest
 
         six = [compose_hash(f"six{i}", body_text)
@@ -384,15 +390,15 @@ def main():
                    ' "A", "acute")',
                    'compose("A", "acute", "A"); '
                    'compose("acute", "A", "acute")'])]
-        check("compose six 3+3: same bytes",
-              six[0] == six[1] != "", str(six))
+        check("compose six 3+3: single bytes, split TH050 (compiler178)",
+              six[0] != "" and six[1] == "", str(six))
         commented = [compose_hash(f"com{i}", body_text)
                      for i, body_text in enumerate([
                          'compose("A", "acute")',
                          'compose("A"); /* split */ '
                          'compose("acute")'])]
-        check("compose comment between: same bytes",
-              commented[0] == commented[1] != "",
+        check("compose comment between: single bytes, split TH050 (compiler178)",
+              commented[0] != "" and commented[1] == "",
               str(commented))
         offset2 = [compose_hash(f"off{i}", body_text)
                    for i, body_text in enumerate([
@@ -400,15 +406,15 @@ def main():
                        '@(3.funits, 4.funits))',
                        'compose("A"); compose("acute" '
                        '@(3.funits, 4.funits))'])]
-        check("compose offset second split: same bytes",
-              offset2[0] == offset2[1] != "", str(offset2))
+        check("compose offset second split: single bytes, split TH050 (compiler178)",
+              offset2[0] != "" and offset2[1] == "", str(offset2))
         for name, body_text, code in [
                 ("empty middle compose TH001",
                  'compose("A"); compose(); '
                  'compose("acute")', "TH001"),
-                ("Baseline between composes TH032",
+                ("Baseline between composes TH050 (compiler178)",
                  'compose("A"); Baseline.AlignToGrid(); '
-                 'compose("acute")', "TH032")]:
+                 'compose("acute")', "TH050")]:
             rc, stdout, err = run(
                 ["--no-config",
                  srcfile(f"c-{len(RESULTS)}.tsharp",
@@ -461,13 +467,14 @@ def main():
             "ConstrainTo(Tokens.w);\n"
             "  VerticalPair.Rightmost.Width."
             "ConstrainTo(Tokens.v);\n}\n")
-        check("TH068: Rightmost conflict, Leftmost mixes",
+        check("TH068: Rightmost conflict, exact counterpart only",
               rc == 1 and diag.get("code") == "TH068"
               and diag.get("line") == 4
-              and cc.get("candidate_count") == 2
+              and cc.get("exact") is True
+              and cc.get("candidate_count") == 1
               and [c.get("line")
                    for c in cc.get("candidates") or []]
-              == [3, 5],
+              == [3],
               str(diag)[:300])
         rc, diag, cc = th068(
             "between",

@@ -12,23 +12,18 @@ semantics, exit-code, or generated-byte change anywhere):
   in the same combinations stay silent (shared config),
   as do the deliberate cases (-o under --check, negation
   forms, conditional --verbose).
-- TH068 names candidate counterpart statements: the other
-  static-constraint statements in the same glyph whose
-  receiver axis cues overlap the diagnostic statement's,
-  labelled as candidates (text capped at ten, JSON
-  constraint_conflict.candidates carries all), in both
-  Standalone and Modify.  Exact vertex/axis/counterpart
-  naming needs the checker's constraint records and is
-  core work, not done here.
-- Multiple compose statements: the specification says
-  TH050 (spec 5.5.6 / 7.1), so this is not a specification
-  decision -- but the current implementation accepts and
-  merges them (byte-identical to one statement), and the
-  correct fix is in the core name-resolution phase with
-  its diagnostic precedence, outside this system's edit
-  scope.  Current acceptance and current precedence
-  (TH032 / TH028 win today) are pinned here so the core
-  fix's diff is measurable; no CLI-layer shim is added.
+- TH068 candidate counterparts: compiler178 F2 superseded
+  the presentation-layer candidate enumeration pinned here
+  originally; the checks below now pin the exact true
+  counterpart from the core checker records (text and JSON
+  constraint_conflict with exact/conflicts), in both
+  Standalone and Modify.  Degenerate interpolation names
+  no counterpart.
+- Multiple compose statements: compiler178 F2 implemented
+  the specification's TH050 (spec 5.5.6 / 7.1); the split
+  forms below now pin TH050, with TH028 (unknown component,
+  same name-resolution phase) still winning by position.
+  The single-statement byte pin is unchanged.
 - TH002 reclassification, height selectors, and string /
   character literals remain specification decisions, not
   made here; current classification is pinned.
@@ -153,13 +148,13 @@ def main():
                     "  Baseline.AlignToGrid();\n"
                     "}\n")
         rc, stdout, err = run(["--no-config", th068, "--check"])
-        check("TH068 text names Width candidate, not Baseline",
+        check("TH068 text names exact Width counterpart, not Baseline",
               rc == 1 and "TH068" in err
-              and "競合し得る候補は 3行目" in err
+              and "競合する相手は 3行目" in err
               and "Width.ConstrainTo(Tokens.w);" in err
               and "Baseline.AlignToGrid" not in
               err.split("注記:")[-1]
-              and "断定ではありません" in err,
+              and "競合し得る候補" not in err,
               err.strip()[-300:])
         alias = src("th068alias.tsharp",
                     "tokens { val w = 80.funits; }\n"
@@ -182,7 +177,11 @@ def main():
               and conflict["candidates"][0]["line"] == 4
               and "stem.Width.ConstrainTo" in
               conflict["candidates"][0]["statement"]
-              and "競合し得る候補" in diag.get("cli_note", ""),
+              and conflict.get("exact") is True
+              and conflict.get("conflicts") == [
+                  {"vertex": 1, "axis": "X", "kind": "static",
+                   "candidate_line": 4}]
+              and "競合する相手は 4行目" in diag.get("cli_note", ""),
               str(conflict)[:240])
         interp = src("th068interp.tsharp",
                      'unsafe(RawPoints) glyph("A") {\n'
@@ -193,10 +192,10 @@ def main():
                      "(raw_pt(1), raw_pt(2));\n"
                      "}\n")
         rc, stdout, err = run(["--no-config", interp, "--check"])
-        check("TH068 interp lists raw_pt candidates",
+        check("TH068 interp names exact raw_pt counterpart only",
               rc == 1 and "TH068" in err
-              and "2行目 `raw_pt(0).AlignToGrid();`" in err
-              and "4行目 `raw_pt(2).AlignToGrid();`" in err,
+              and "競合する相手は 2行目 `raw_pt(0).AlignToGrid();`" in err
+              and "4行目 `raw_pt(2).AlignToGrid();`" not in err,
               err.strip()[-300:])
         only = src("th068only.tsharp",
                    'unsafe(RawPoints) glyph("A") {\n'
@@ -204,9 +203,10 @@ def main():
                    "(raw_pt(0), raw_pt(0));\n"
                    "}\n")
         rc, stdout, err = run(["--no-config", only, "--check"])
-        check("TH068 single statement says no counterpart",
+        check("TH068 degenerate says no counterpart",
               rc == 1 and "TH068" in err
-              and "他の静的拘束文はありません" in err,
+              and "退化した補間拘束" in err
+              and "競合相手の文はありません" in err,
               err.strip()[-240:])
         many_lines = ['unsafe(RawPoints) glyph("A") {']
         many_lines += [f"  raw_pt({i}).AlignToGrid();"
@@ -218,19 +218,19 @@ def main():
         many = src("th068many.tsharp",
                    "\n".join(many_lines) + "\n")
         rc, stdout, err = run(["--no-config", many, "--check"])
-        check("TH068 text candidates capped at ten",
-              rc == 1 and "他2件" in err
-              and "constraint_conflict.candidates" in err,
+        check("TH068 text names only exact counterpart among twelve",
+              rc == 1 and "競合する相手は 2行目" in err
+              and "他2件" not in err,
               err.strip()[-240:])
         rc, stdout, err = run(
             ["--no-config", "--format", "json", many, "--check"])
         doc = json.loads(stdout) if stdout.strip() else {}
         conflict = ((doc.get("diagnostics") or [{}])[0]
                     .get("constraint_conflict") or {})
-        check("TH068 JSON candidates carry all twelve",
-              rc == 1
-              and conflict.get("candidate_count") == 12
-              and len(conflict.get("candidates") or []) == 12,
+        check("TH068 JSON exact candidate only, not all twelve",
+              rc == 1 and conflict.get("exact") is True
+              and conflict.get("candidate_count") == 1
+              and [c["line"] for c in conflict.get("candidates") or []] == [2],
               str(conflict.get("candidate_count")))
         rc, stdout, err = run(
             ["--no-config", "--format", "json", hello, "--check"])
@@ -240,7 +240,7 @@ def main():
               and "warnings" not in doc,
               stdout.strip()[:160])
 
-        # --- multiple compose: current acceptance pinned ---
+        # --- multiple compose: TH050 (compiler178 F2) ---
         compose_head = (
             'glyph("A") { Contour[0].Extremes.Left.'
             "AlignToGrid(); Contour[0].Extremes.Bottom."
@@ -261,22 +261,24 @@ def main():
                     'compose("acute" @(400.funits, '
                     "1550.funits)); }\n"
                     'glyph("space") {}\n')
-        hashes = []
-        for label, path in (("single", single), ("split", split)):
-            out = tmp / f"compose-{label}.ttf"
-            rc, stdout, err = run(
-                ["--no-config", path, "--outline-json", outline,
-                 "-o", str(out)])
-            hashes.append(
-                hashlib.sha256(out.read_bytes()).hexdigest()
-                if out.exists() else "")
-            check(f"compose {label} statement accepted, exit 0",
-                  rc == 0 and err == "",
-                  (stdout + err).strip()[:200])
-        check("split compose bytes equal single, pinned",
-              hashes[0] == hashes[1]
-              and hashes[0].startswith("f42ba1e79a56674b"),
-              str(hashes))
+        out = tmp / "compose-single.ttf"
+        rc, stdout, err = run(
+            ["--no-config", single, "--outline-json", outline,
+             "-o", str(out)])
+        single_hash = (hashlib.sha256(out.read_bytes()).hexdigest()
+                       if out.exists() else "")
+        check("compose single statement accepted, exit 0",
+              rc == 0 and err == "",
+              (stdout + err).strip()[:200])
+        rc, stdout, err = run(
+            ["--no-config", split, "--outline-json", outline,
+             "-o", str(tmp / "compose-split.ttf")])
+        check("compose split statements are TH050 (compiler178)",
+              rc == 1 and "TH050" in err,
+              (stdout + err).strip()[:200])
+        check("single compose bytes pinned",
+              single_hash.startswith("f42ba1e79a56674b"),
+              single_hash)
         prec = src("compose-prec.tsharp",
                    'glyph("A") { VerticalPair.Leftmost.'
                    "AlignToGrid(); HorizontalBar.Middle."
@@ -288,8 +290,8 @@ def main():
                    'compose("acute"); '
                    "Baseline.AlignToGrid(); }\n")
         rc, stdout, err = run(["--no-config", prec, "--check"])
-        check("split compose + selector is TH032 today",
-              rc == 1 and "TH032" in err and "TH050" not in err,
+        check("split compose + selector is TH050 before TH032",
+              rc == 1 and "TH050" in err and "TH032" not in err,
               err.strip()[:200])
         prec2 = src("compose-prec2.tsharp",
                     'glyph("A") { VerticalPair.Leftmost.'
@@ -440,12 +442,12 @@ def main():
             rc, stdout, err = run(
                 ["--no-config", th068mod,
                  "--input-font", dejavu, "--check"])
-            check("Modify TH068 names Width candidate",
+            check("Modify TH068 names exact Width counterpart",
                   rc == 1 and "TH068" in err
-                  and "競合し得る候補は 3行目" in err
+                  and "競合する相手は 3行目" in err
                   and "Width.ConstrainTo(Tokens.w);" in err,
                   err.strip()[-300:])
-            # Split compose accepted in Modify today.
+            # Split compose is TH050 in Modify too (compiler178).
             split_mod = src(
                 "compose-split-mod.tsharp",
                 'glyph("Aacute") { '
@@ -455,8 +457,8 @@ def main():
             rc, stdout, err = run(
                 ["--no-config", split_mod,
                  "--input-font", dejavu, "--check"])
-            check("Modify split compose accepted today",
-                  rc == 0 and "752728 bytes" in stdout,
+            check("Modify split compose is TH050 (compiler178)",
+                  rc == 1 and "TH050" in err,
                   (stdout + err).strip()[:240])
             # Modify normal bytes pinned.
             out = tmp / "hint-h.ttf"

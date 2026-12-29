@@ -217,10 +217,10 @@ def main():
                  "prep { var y: int = 2; "
                  "var x: int = 7 // (y); }\n" + H,
                  ":1:39:", True),
-                ("ident+brace tail not relocated, no hint",
+                ("ident+brace tail relocated (compiler178)",
                  "prep { var y: int = 2; "
                  "var x: int = 7 // y }\n" + H,
-                 ":2:1:", False)]:
+                 ":1:39:", True)]:
             rc, stdout, err = check_src(text)
             check(name,
                   rc == 1 and pos + " error: TH001" in err
@@ -295,11 +295,18 @@ def main():
                 hashes[form] = (hashlib.sha256(
                     out.read_bytes()).hexdigest()
                     if out.exists() else "")
-                check(f"compose {label} {form} accepted",
-                      rc == 0 and out.exists(),
-                      (stdout + err).strip()[:160])
-            check(f"compose {label}: single == split bytes",
-                  hashes["single"] == hashes["split"] != "",
+                if form == "split":
+                    check(f"compose {label} split TH050 "
+                          "(compiler178)",
+                          rc == 1 and "TH050" in err,
+                          (stdout + err).strip()[:160])
+                else:
+                    check(f"compose {label} {form} accepted",
+                          rc == 0 and out.exists(),
+                          (stdout + err).strip()[:160])
+            check(f"compose {label}: single bytes, split TH050",
+                  hashes["single"] != ""
+                  and hashes["split"] == "",
                   str(hashes))
 
         # --- TH068: Y-axis statements do not mix in ---
