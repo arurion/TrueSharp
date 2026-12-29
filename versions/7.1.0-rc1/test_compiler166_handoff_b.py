@@ -44,9 +44,10 @@ relaxation).
 - Height selectors: capTop/xLine/descenderLine/
   figureHeight/liningHeight/overshoot(Bottom) guide to
   Baseline/CapHeight, CAPHEIGHT/XHEIGHT guide (TH004),
-  meanHeight/ascenderLine/baseLine/BaseLine/stemHeight/
-  blueHeight/stemLine/barHeight/armHeight/halfHeight/
-  fullHeight did-you-mean only; families 1-2 guided at
+  meanHeight/baseLine/BaseLine/stemHeight/blueHeight/
+  stemLine/barHeight/armHeight/halfHeight/fullHeight
+  did-you-mean only, while ascenderLine now (compiler174)
+  gets the height-line guidance; families 1-2 guided at
   integration.
 - Strings: \\n escape, ZWJ emoji, variation selector,
   NBSP, ideographic space and ASCII symbols compile;
@@ -522,8 +523,16 @@ def main():
             guided(f"height {sel} guidance present",
                    f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
                    "TH004", "Baseline と CapHeight だけ")
+        # compiler174: ascenderLine now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["ascenderLine"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです")
         for sel, sug in [("meanHeight", "CapHeight"),
-                         ("ascenderLine", "Baseline"),
                          ("baseLine", "Baseline"),
                          ("stemHeight", "CapHeight"),
                          ("blueHeight", "CapHeight"),

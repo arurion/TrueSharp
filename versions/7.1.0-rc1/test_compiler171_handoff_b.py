@@ -43,9 +43,10 @@ bytes SHA-256 unchanged).
   TH014; the note names the axis reason).
 - Height selectors: x_height/winAscent/ascender/
   descender/usWinAscent/sTypoAscender/sTypoDescender/
-  winDescent guided TH010; cap_height/base_line/
-  sCapheight/cap_line/meanline/baselineHeight/
-  capheightLine/ascender_line did-you-mean only;
+  winDescent guided TH010; meanline now (compiler174)
+  gets the height-line guidance, while cap_height/
+  base_line/sCapheight/cap_line/baselineHeight/
+  capheightLine/ascender_line stay did-you-mean only;
   Cap_Height guided TH004; sxheight/
   typoAscenderHeight/hheaAscent/xheight_line/
   os2Ascender/hheaDescent were bare TH010 and
@@ -694,8 +695,17 @@ def main():
         guided("height Cap_Height guided TH004",
                'glyph("A") { Cap_Height.AlignToGrid(); }\n',
                "TH004", HEIGHT)
+        # compiler174: meanline now gets the height-line
+        # guidance (was: did-you-mean only).
+        guided("height meanline guidance present",
+               'glyph("A") { meanline.AlignToGrid(); }\n',
+               "TH010",
+               "`meanline` セレクタはありません。"
+               "名前のある水平線は Baseline と "
+               "CapHeight だけです。その高さは "
+               "Contour[i].Extremes.Top")
         for sel in ["cap_height", "base_line",
-                    "sCapheight", "cap_line", "meanline",
+                    "sCapheight", "cap_line",
                     "baselineHeight", "capheightLine",
                     "ascender_line"]:
             rc, stdout, err = check_src(

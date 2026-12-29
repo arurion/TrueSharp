@@ -4621,6 +4621,231 @@ ascent／descent
 え、結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未検証で
 す。
 
+### 2.48 オガム文字: 幹線への接続・縦書き配置は行われない `ogham-letters.tsharp`
+
+オガム文字は幹線への接続、羽根印による囲み、縦書き配置がシェーピング・配置側
+の仕事であることと、名前選びが罠です。[`examples/ogham-le
+tters.tsharp`](../examples/ogham-lette
+rs.tsharp) は字面の
+` `／`ᚁ`／`ᚂ`／`ᚅ`／`ᚐ`／`᚛`／`᚜`（space
+mark／letter beith／letter luis／letter
+nion／letter ailm／feather mark／reversed
+feather mark）を輪郭（[`examples/outline-og
+ham.json`](../examples/outline-ogham.j
+son)）と送り幅（7種とも1200、`space`
+512）で宣言します。`ᚁ` は y = 1720 まで届き、` `
+の下端は320、`᚜` の中央の縦棒は y = −340 まで下ります。
+
+```sh
+python3 truesharp.py examples/ogham-letters.tsharp \
+  --outline-json examples/outline-ogham.json \
+  -o ogham-letters.ttf
+```
+
+- **幹線（stem line）への接続、羽根印による囲み、縦書き配置、合
+字のシェーピングは行われません。** 7グリフは U+1680／U+1681
+／U+1682／U+1685／U+1690／U+169B／U+169C
+へ入るだけで、出力に GSUB／GPOS／GDEF はないため、`᚛ᚁᚂ᚜`
+が羽根印で囲まれた1つの碑文として幹線でつながったり、`ᚁᚂ` が合字になっ
+たり、縦方向へ配置されたりすることはありません（実測）。シェーピングと配置は
+テキストエンジン側の仕事で、未検証です。他の文字は別々に入ります。`ᚃ`（l
+etter fearn、U+1683）／`ᚄ`（letter
+sail、U+1684）／`ᚆ`（letter
+uath、U+1686）／`ᚇ`（letter
+dair、U+1687）／`ᚈ`（letter
+tinne、U+1688）／`ᚉ`（letter
+coll、U+1689）／`ᚊ`（letter
+ceirt、U+168A）／`ᚋ`（letter
+muin、U+168B）／`ᚌ`（letter
+gort、U+168C）／`ᚍ`（letter
+ngeadal、U+168D）／`ᚎ`（letter
+straif、U+168E）／`ᚏ`（letter
+ruis、U+168F）／`ᚑ`（letter
+onn、U+1691）／`ᚒ`（letter
+ur、U+1692）／`ᚓ`（letter
+eadhadh、U+1693）／`ᚔ`（letter
+iodhadh、U+1694）／`ᚕ`（letter
+eabhadh、U+1695）／`ᚖ`（letter
+or、U+1696）／`ᚗ`（letter
+uilleann、U+1697）／`ᚘ`（letter
+ifin、U+1698）／`ᚙ`（letter
+eamhancholl、U+1699）／`ᚚ`（letter
+peith、U+169A） を並べて宣言するとそれぞれのコードポイントへ入り
+ます（実測）。文字列をそのままグリフ名に書いても入らず、`᚛ᚁ`／`ᚁᚂ`／
+` ᚁ`／`ᚁ `／`ᚐᚑ`／`ᚁᚁ`／`᚛ᚁᚂ᚜`／`ᚁ‍`／`ᚁ‌ᚂ`／
+`ᚁ́`／`᚜ᚁ`／`ᚁᚐ`／`ᚒᚐ`／`ᚁᚋ`／`ᚐᚑᚒ`／`᚛᚜`／`ᚅ
+ᚐ`／`ᚂᚅ`／`ᚁ᚛`／`  `／`ᚃᚄ`／`ᚁᚚ`／`᚛ᚁ᚜`／`ᚐᚓ`
+は post 名 `_169B_1681`／`_1681_1682`／`_1
+680_1681`／`_1681_1680`／`_1690_1691`／`_
+1681_1681`／`_169B_1681_1682_169C`／`_16
+81_200D`／`_1681_200C_1682`／`_1681_0301
+`／`_169C_1681`／`_1681_1690`／`_1692_169
+0`／`_1681_168B`／`_1690_1691_1692`／`_16
+9B_169C`／`_1685_1690`／`_1682_1685`／`_1
+681_169B`／`_1680_1680`／`_1683_1684`／`_
+1681_169A`／`_169B_1681_169C`／`_1690_16
+93` の死にグリフです（実測）。部品は別々に入ります。`᚛ᚁᚂ᚜` を
+`᚛`・`ᚁ`・`ᚂ`・`᚜`、` ᚁ` を ` ` と `ᚁ`、`ᚁ `
+を `ᚁ` と ` `、`ᚁᚂ` を `ᚁ` と `ᚂ`、`ᚐᚑ` を
+`ᚐ` と `ᚑ`、`ᚁ‍` を `ᚁ` と ZWJ の隣に宣言すると文字列
+名は死んだまま共存し、部品がそれぞれのコードポイントへ入ります（実測）。
+
+- **名前の罠は両方向です。** 文字名 `oghambeith`／`be
+ith`／`luis`／`fearn`／`sail`／`nion`／`uat
+h`／`dair`／`tinne`／`coll`／`ceirt`／`muin
+`／`gort`／`ngeadal`／`straif`／`ruis`／`ai
+lm`／`onn`／`ur`／`eadhadh`／`iodhadh`／`ea
+bhadh`／`or`／`uilleann`／`ifin`／`eamhanc
+holl`／`peith`、書体・印・幹名 `ogham`／`oghamsp
+acemark`／`spacemark`／`feathermark`／`re
+versedfeathermark`／`feather`／`stemline
+`／`stem`／`forfeda`／`aicme`／`ogam`／`ogh
+amletterbeith`／`letterbeith`／`vertical
+`／`upright`／`inscription`／`joining`／`l
+igature`、複数文字の転写 `ng`／`st`／`ea`／`oi`／`
+ui`／`ia`／`blfsn`、数字・通貨・uni 名 `uni1680`
+／`uni1681`／`uni1682`／`uni1685`／`uni169
+0`／`uni169B`／`uni169C`／`u1681`／`digito
+ne`／`oneogham`／`pound`／`pounds`／`cents
+`／`dollars` は全て cmap
+に入らない死にグリフです（実測）。一方、1文字の転写 `b`／`l`／`f`
+／`s`／`n`／`h`／`d`／`t`／`c`／`m`／`g`／`r`／`
+p` と母音 `a`／`o`／`u`／`e`／`i` は ASCII の U
++0062／U+006C／U+0066／U+0073／U+006E／U+00
+68／U+0064／U+0074／U+0063／U+006D／U+0067／
+U+0072／U+0070 と
+U+0061／U+006F／U+0075／U+0065／U+0069
+へ入り（実測）、大文字の
+`B`／`L`／`N`／`A`／`O`／`U`／`E`／`I` も
+ASCII
+へ入ります（実測）。行き先はオガム文字ではありません。`space` を字面
+` `、`b` を `ᚁ`、`l` を `ᚂ`、`n` を `ᚅ`、`a`
+を `ᚐ`、`bracketleft` を
+`᚛`、`bracketright` を `᚜`、`bar` を
+`ᚁ`、`mu` を `ᚋ`、`alpha` を `ᚐ`、`dollar`
+を `ᚁ` の隣に宣言すると共存し、cmap には U+0020 と
+U+1680、U+0062 と U+1681、U+006C と
+U+1682、U+006E と U+1685、U+0061 と
+U+1690、U+005B と U+169B、U+005D と
+U+169C、U+007C と U+1681、U+00B5 と
+U+168B、U+03B1 と U+1690、U+0024 と U+1681
+が並びます（実測）。ギリシャ名 `alpha`／`beta`／`lambda
+`／`nu`／`pi`／`omega` は U+03B1／U+03B2／U+
+03BB／U+03BD／U+03C0／U+03C9 へ入り、`mu` は
+U+00B5（MICRO SIGN。letter muin
+の行き先ではありません）、`aleph` は U+2135（ALEF
+SYMBOL）へ入ります（実測）。数字名 `zero`〜`nine` も
+U+0030〜U+0039 へ入ります。`space`／`period`／`
+comma`／`hyphen`／`asterisk`／`bar`／`slas
+h`／`bracketleft`／`bracketright`／`paren
+left`／`parenright`／`backslash`／`ellips
+is`／`colon`／`question`／`exclam`／`quote
+dbl`／`quotesingle`／`quoteleft`／`quoter
+ight`／`semicolon`／`underscore` は U+002
+0／U+002E／U+002C／U+002D／U+002A／U+007C／U
++002F／U+005B／U+005D／U+0028／U+0029／U+00
+5C／U+2026／U+003A／U+003F／U+0021／U+0022／
+U+0027／U+2018／U+2019／U+003B／U+005F
+へ入ります（実測）。`space` はオガムの空白印（U+1680）、`br
+acketleft`／`bracketright` は羽根印、`bar`
+は幹線の行き先ではありません。通貨名も死なず他所へ入ります。`dollar`
+は U+0024、`cent` は U+00A2、`sterling` は
+U+00A3、`Euro` は U+20AC、`yen` は
+U+00A5、`franc` は U+20A3（FRENCH FRANC
+SIGN）へ入ります（実測。`pound`
+は入りません）。オガム文字のコードポイントへ入るのは字面だけで、post
+名は `uni1680`／`uni1681`／`uni1682`／`uni1
+685`／`uni1690`／`uni169B`／`uni169C`
+になります（読み戻し実測）。つまり `uni1681` は字面 `ᚁ` の行
+き先であって宣言して届く名前ではなく、`glyph("uni1681")`
+と字面 `ᚁ` の両宣言は post 名の衝突で `TH050`
+です（実測）。死に名前
+`beith`／`spacemark`／`feathermark` は字面
+`ᚁ`／` `／`᚛` の隣に警告なしで共存します（実測）。接尾辞付き字面 
+`ᚁ.alt`／`ᚁ.init`／`ᚂ.alt`／`ᚅ.alt`／`ᚐ.al
+t`／`᚛.alt`／`᚜.alt`／` .alt`／`ᚁ.vert`
+も入らず post 名は `_1681.alt`／`_1681.init`／
+`_1682.alt`／`_1685.alt`／`_1690.alt`／`_
+169B.alt`／`_169C.alt`／`_1680.alt`／`_16
+81.vert` です（実測）。`ᚁ.vert` は字面 `ᚁ`
+と共存します（実測）。同じ字面の二重宣言は `TH050` です（実測）。
+
+- **ブロックの残りも字面で入ります。** オガム文字ブロック
+U+1680〜U+169F の32件全て（未割り当ての
+U+169D〜U+169F も含む）は `uniXXXX` の post 名
+で入ります（1回で実測）。送り幅はコードポイントから自動では付きません。` 
+`／`ᚁ`／`ᚂ`／`ᚅ`／`ᚐ`／`᚛`／`᚜` を `metrics`
+なしで幅800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実
+測）。空白印・羽根印だからといって空白らしい送り幅や送り幅0が自動で付くこと
+はなく、変えるなら `metrics` に明示する必要があります。この例では
+` `／`᚛`／`᚜`
+にも他と同じ1200を明示しています。結合の制御に使う U+200B（ZWS
+P）／U+200C（ZWNJ）／U+200D（ZWJ）は字面で入りますが
+`zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange`
+0x00000001／0／0／0 と `ulCodePageRange`
+0／0 について、分離実測では ` `
+単独でどちらも0（`ᚁ`・`ᚂ`・`ᚅ`・`ᚐ`・`᚛`・`᚜`
+単独でも0／0、`alpha` 単独でも0／0）、`space`
+単独で範囲ビット 0x1、ラテン `A`／`a` 単独で 0x1
+とコードページ 0x20000001 です（実測）。範囲ビットは
+`space` 由来です。オガム文字のコードページビットは立ちません。
+
+- **`metrics` 省略は非対称な `ᚅ` だけずれます。**
+全て省略しても警告なしで生成され、他の送り幅は再現されますが、非対称な
+`ᚅ`（lsb／rsb
+200／240）だけ送り幅が1200から1160へ落ちます（実測）。`ᚅ`
+の送り幅4096は `TH202`、700は `TH201`＋`TH202`
+で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline`
+は `ᚁ`／`ᚂ`／`ᚅ`／`ᚐ`／`᚛`／`᚜` で受け付けられ（6種とも
+`Contour[0].Extremes.Bottom` の代替可。左部が
+y = 300 止まりの `ᚂ` でも右縦棒が y = 0
+に届くため可、中央が −340 まで下りる `᚜` でも両側の縦棒が y =
+0 で終わるため可）、下端320で吊り下がる ` ` では `TH004`
+です（実測）。`CapHeight` は上端1720が
+`head.yMax` になる `ᚁ`
+だけ受け付け（`Contour[0].Extremes.Top`
+の代替可）、上端1560の他は `TH004` で、`sCapHeight`
+は0のままです。`XHeight`／`Descender` は7種全て
+`TH004` です（`Descender` は −340 の `᚜`
+でも）。`HorizontalBar.Middle` は `ᚅ`／`᚜`
+で可（`Contour[0].Extremes.Bottom`
+の代替可）で、` `／`ᚁ`／`ᚂ` は `TH068`、`ᚐ`／`᚛` は
+`TH004`、`VerticalPair.Leftmost`
+は7種全てで可で `Contour[0].Extremes.Left`
+の代替にもなります（実測）。例では全輪郭を `Extremes` の
+Left／Bottom／Top で拘束して扱いを揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef',
+'uni1680', 'uni1681', 'uni1682',
+'uni1685', 'uni1690', 'uni169B',
+'uni169C', 'space']`、cmap は Format
+4／12 とも U+0020 とオガム7件の8件、外接矩形は ` `
+(200, 320, 1000, 1560)、`ᚁ` (200, 0,
+1000, 1720)、`ᚂ` (200, 0, 1000,
+1560)、`ᚅ` (200, 0, 960, 1560)、`ᚐ`
+(200, 0, 1000, 1560)、`᚛` (200, 0,
+1000, 1560)、`᚜` (200, −340, 1000, 1560
+)、命令長はグリフ順に14／26／26／14／26／14／14バイト、`hm
+tx` は7グリフとも (1200, 200)、`space` (512,
+0) です。`head` 矩形は (100, −340, 1000,
+1720)（xMin は `.notdef`、yMin は `᚜`、xMax
+は幅1000のグリフ、yMax は `ᚁ` 由来）、`hhea` の
+ascent／descent
+1720／−340、`advanceWidthMax`
+1200、`OS/2` の
+`sTypoAscender`／`sTypoDescender`
+1720／−340、`usWinAscent`／`usWinDescent`
+1720／340で、`sxHeight` と `sCapHeight`
+はどちらも0です。出力に GSUB／GPOS／GDEF／COLR／CPAL
+テーブルはありません。全体チェックサムは `0xB1B0AFBA`（1552
+バイト）です。実シェーパでの幹線への接続、羽根印による囲み、縦書き配置、合字
+のシェーピング、ZWJ／ZWNJ による制御、結合アクセントの配置、フォール
+バックと、ラスタライザでの見え方は未検証です。
+
 ## 3. Modify: 既存フォントへヒンティングを追加する
 
 [`examples/hint-H.tsharp`](../examples/hint-H.tsharp) は、

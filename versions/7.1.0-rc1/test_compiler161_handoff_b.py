@@ -53,8 +53,9 @@ an expectation relaxation.
   HorizontalBar anchor + CapHeight ShiftX/Y are accepted;
   Rightmost anchor + Rightmost / Leftmost Shift is TH014;
   a negative perpendicular shift is accepted.
-- Height selectors: capHeight / cap_height / sCapHeight get
-  did-you-mean only; BASELINE / Capheight (TH004) and
+- Height selectors: capHeight / cap_height get
+  did-you-mean only, while sCapHeight now (compiler174)
+  gets the height-line guidance; BASELINE / Capheight (TH004) and
   x_height / ascender / descender (TH010) already guide to
   Baseline / CapHeight.  descenderHeight / meanLine /
   medianLine / descenderLine / capLine / figureHeight /
@@ -542,9 +543,17 @@ def main():
                   (stdout + err).strip()[:160])
 
         # --- judgment: height selector names, new forms ---
+        # compiler174: sCapHeight now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["sCapHeight"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです")
         for sel, sug in [("capHeight", "CapHeight"),
-                         ("cap_height", "CapHeight"),
-                         ("sCapHeight", "CapHeight")]:
+                         ("cap_height", "CapHeight")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean only",

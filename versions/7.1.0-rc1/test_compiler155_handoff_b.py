@@ -44,8 +44,9 @@ collecting decision material:
   MeanLine / Overshoot / AscenderHeight /
   DescenderHeight (TH004) and xHeight / ascender /
   descender / overshoot (TH010) already get the
-  Baseline/CapHeight guidance; capheight / baseline /
-  capHeight / xheight / BaseLine get did-you-mean instead;
+  Baseline/CapHeight guidance; baseline / capHeight /
+  BaseLine get did-you-mean instead, while capheight /
+  xheight now (compiler174) get the height-line guidance;
   XHeightLine did-you-means to CapHeight without the
   height-line guidance (display candidate).
 - Glyph-name strings: \\u is rejected with a specific
@@ -428,10 +429,20 @@ def main():
                   rc == 1 and "TH010" in err
                   and "Baseline と CapHeight だけ" in err,
                   err.strip()[:200])
-        for sel, sug in [("capheight", "CapHeight"),
-                         ("baseline", "Baseline"),
+        # compiler174: capheight / xheight now get the
+        # height-line guidance (was: did-you-mean only).
+        for sel in ["capheight", "xheight"]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} guidance present",
+                  rc == 1 and "TH010" in err
+                  and f"`{sel}` セレクタはありません" in err
+                  and "名前のある水平線は Baseline と "
+                      "CapHeight だけです" in err
+                  and "Contour[i].Extremes.Top" in err,
+                  err.strip()[:200])
+        for sel, sug in [("baseline", "Baseline"),
                          ("capHeight", "CapHeight"),
-                         ("xheight", "CapHeight"),
                          ("BaseLine", "Baseline")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')

@@ -55,9 +55,10 @@ positions and counts stay).
   blueZone / overshootTop / meanLine / XHeight / Capheight
   already guide to Baseline / CapHeight, stemWidth guides
   to Width.ConstrainTo and underline to the fixed-value
-  advice; baselineLine / capheight / baseline / xheight /
-  cap_height / mathBaseline get did-you-mean only.  The
-  bare height/stem names and BASELINE2 (generic raw_pt
+  advice; baseline / cap_height / mathBaseline get
+  did-you-mean only, while baselineLine / capheight /
+  xheight now (compiler174) get the height-line
+  guidance.  The bare height/stem names and BASELINE2 (generic raw_pt
   guidance) are display families 1-2.
 - Glyph-name strings: slash / backslash / quote / tab
   escapes, combining mark, ZWSP, literal tab, underscore,
@@ -543,10 +544,16 @@ def main():
         guided("height underline guidance present",
                'glyph("A") { underline.AlignToGrid(); }\n',
                "TH010", "書体の傾き・下線の項目はなく")
-        for sel, sug in [("baselineLine", "Baseline"),
-                         ("capheight", "CapHeight"),
-                         ("baseline", "Baseline"),
-                         ("xheight", "CapHeight"),
+        # compiler174: baselineLine / capheight / xheight
+        # now get the height-line guidance (was: did-you-mean only).
+        for sel in ["baselineLine", "capheight", "xheight"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです")
+        for sel, sug in [("baseline", "Baseline"),
                          ("cap_height", "CapHeight"),
                          ("mathBaseline", "Baseline")]:
             rc, stdout, err = check_src(

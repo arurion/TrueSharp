@@ -1,0 +1,148 @@
+// Ogham letters:   / ᚁ / ᚂ / ᚅ /
+// ᚐ / ᚛ / ᚜ (literal space mark / letter
+// beith / letter luis / letter nion / letter ailm /
+// feather mark / reversed feather mark glyph names)
+// plus space.
+//   python3 truesharp.py examples/ogham-letters.tsharp \
+//     --outline-json examples/outline-ogham.json \
+//     -o ogham-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn
+// Ogham forms (the space mark is drawn here only so its
+// binding is visible).   is a hanging body whose
+// bottom is y = 320, ᚁ a countered body on two legs
+// reaching y = 1720, ᚂ a narrow counter with a right
+// stem to the baseline (its left part stops at y = 300)
+// and top y = 1560, ᚅ a top bar with a diagonal to
+// the baseline, ᚐ teeth on a base bar (y = 0..600)
+// with a separate top bar (y = 1240..1560), ᚛ a top
+// bar, right stem and bottom bar, and ᚜ three stems
+// with the middle stem descending to y = -340 while the
+// side stems end at y = 0. Advances are 1200 for all seven
+// (ᚅ is deliberately asymmetric: lsb/rsb 200/240 over
+// a 760-wide bbox, the other six lsb/rsb 200/200 over 800),
+// space 512. The space mark   and the feather marks
+// ᚛ / ᚜ get the same 1200 advance as the letters
+// here: no space-like or reduced advance is attached from
+// the codepoint (measured below), so a real font must write
+// the advance it wants in metrics() explicitly; the name
+// "space" binds U+0020, not the Ogham space mark.
+// Stem-line joining, vertical layout and any ligature
+// shaping are not made here. The seven glyphs bind only
+// their own codepoints (U+1680 / U+1681 / U+1682 / U+1685 /
+// U+1690 / U+169B / U+169C); the output has no GSUB, GPOS
+// or GDEF table (measured), so ᚛ᚁᚂ᚜
+// is not enclosed or stem-joined as one inscription and
+// ᚁᚂ is not merged -- shaping and layout belong
+// to the text engine, which was not verified. The other
+// letters bind separately instead (measured; see
+// docs/examples.md for the full list), sequence names read
+// back as dead post names such as _169B_1681_1682_169C
+// (measured), and the parts bind separately next to a dead
+// sequence name (measured).
+// Name traps run both ways (all measured): no beith /
+// luis / nion / ailm / spacemark / feathermark / stemline /
+// uni1681-style name binds, but b/l/n/a/o/u/e/i and the
+// other single transliteration letters bind ASCII,
+// zero..nine bind U+0030..U+0039, alpha/beta/lambda/nu/
+// pi/omega bind Greek, mu binds U+00B5 (not letter muin),
+// aleph binds U+2135, space binds U+0020 (not U+1680),
+// bracketleft/bracketright/bar bind U+005B/U+005D/U+007C
+// (not the feather marks or stem line), and dollar/cent/
+// sterling/Euro/yen/franc bind elsewhere (pound binds
+// nothing). The whole Ogham block U+1680..U+169F (32,
+// unassigned gaps included) binds literally (measured).
+// Anchors follow the geometry, not the script: Baseline
+// is accepted on all but   (bottom 320, TH004),
+// CapHeight only on ᚁ (top 1720), XHeight /
+// Descender on none, HorizontalBar.Middle only on
+// ᚅ / ᚜, and VerticalPair.Leftmost on all
+// seven (measured; details in docs/examples.md). Read
+// back: glyph order .notdef, uni1680, uni1681, uni1682,
+// uni1685, uni1690, uni169B, uni169C, space; cmap Format 4
+// and 12 both bind the 8 codepoints; 1552 bytes, overall
+// checksum 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/CPAL table.
+// Shaper behaviour and rasterizer rendering are not
+// verified.
+metrics(" ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚁ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚂ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ᚅ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("ᚐ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("᚛") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("᚜") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph(" ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ᚁ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ᚂ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ᚅ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ᚐ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("᚛") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("᚜") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

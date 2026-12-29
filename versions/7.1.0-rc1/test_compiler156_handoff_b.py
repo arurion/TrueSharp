@@ -47,8 +47,9 @@ variants that differ from the compiler155 pins:
   Descender / Ascender / CapLine / CapHeightLine /
   Cap_Height / CAPHEIGHT / BASELINE (TH004) already get
   the Baseline/CapHeight guidance; BaselineLine and
-  xHeightLine / meanline / sCapHeight get did-you-mean
-  only; XheightLine and OS2Ascender get neither (generic
+  xHeightLine get did-you-mean only, while meanline /
+  sCapHeight now (compiler174) get the height-line
+  guidance; XheightLine and OS2Ascender get neither (generic
   Contour guidance); x-height parses as subtraction
   (TH010, no guidance).
 - Glyph-name strings: \\t \\n \\" \\\\ escapes are
@@ -458,11 +459,21 @@ def main():
                   rc == 1 and "TH004" in err
                   and "Baseline と CapHeight だけ" in err,
                   err.strip()[:200])
+        # compiler174: meanline / sCapHeight now get the
+        # height-line guidance (was: did-you-mean only).
+        for sel in ["meanline", "sCapHeight"]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} guidance present",
+                  rc == 1 and "TH010" in err
+                  and f"`{sel}` セレクタはありません" in err
+                  and "名前のある水平線は Baseline と "
+                      "CapHeight だけです" in err
+                  and "Contour[i].Extremes.Top" in err,
+                  err.strip()[:200])
         for sel, code, sug in [
                 ("BaselineLine", "TH004", "Baseline"),
-                ("xHeightLine", "TH010", "CapHeight"),
-                ("meanline", "TH010", "Baseline"),
-                ("sCapHeight", "TH010", "CapHeight")]:
+                ("xHeightLine", "TH010", "CapHeight")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean {sug} only",

@@ -49,8 +49,9 @@ follow-up, not an expectation relaxation.
   map; Top anchor + Baseline ShiftY is accepted; Left
   anchor + Leftmost ShiftX is TH014.
 - Height selectors: ascenderHeight / xHeightLine /
-  baselineHeight / ascenderLine / capHeightLine /
-  meanHeight / medianHeight get did-you-mean only;
+  baselineHeight / capHeightLine / meanHeight /
+  medianHeight get did-you-mean only, while ascenderLine
+  now (compiler174) gets the height-line guidance;
   overshoot / xLine already guide to Baseline / CapHeight.
   capTop / blueValues / familyBlues / otherBlues /
   stemSnapH / stemSnapV / hStem / vStem are bare TH010
@@ -529,10 +530,18 @@ def main():
                   (stdout + err).strip()[:160])
 
         # --- judgment: height selector names, new forms ---
+        # compiler174: ascenderLine now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["ascenderLine"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです")
         for sel, sug in [("ascenderHeight", "CapHeight"),
                          ("xHeightLine", "CapHeight"),
                          ("baselineHeight", "Baseline"),
-                         ("ascenderLine", "Baseline"),
                          ("capHeightLine", "CapHeight"),
                          ("meanHeight", "CapHeight"),
                          ("medianHeight", "CapHeight")]:

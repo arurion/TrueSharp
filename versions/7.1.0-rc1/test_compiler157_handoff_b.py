@@ -39,8 +39,9 @@ code, position and accepted range unchanged):
 - Height selectors: TypoAscender / WinAscent / HheaAscender /
   HheaDescender / AscenderLine / DescenderLine / MeanLine /
   XLine already get the Baseline/CapHeight guidance;
-  capHeight / baseLine / xheight / _CapHeight /
-  Baseline_Height / CapHeight_ get did-you-mean only;
+  capHeight / baseLine / _CapHeight / Baseline_Height /
+  CapHeight_ get did-you-mean only, while xheight now
+  (compiler174) gets the height-line guidance;
   Cap-Height / X-Height / Undershoot / OvershootLine get
   neither. (compiler159: sTypoAscender / usWinAscent /
   hheaAscender now also get the Baseline/CapHeight guidance;
@@ -427,10 +428,21 @@ def main():
                   rc == 1 and "TH004" in err
                   and "Baseline と CapHeight だけ" in err,
                   err.strip()[:200])
+        # compiler174: xheight now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["xheight"]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} guidance present",
+                  rc == 1 and "TH010" in err
+                  and f"`{sel}` セレクタはありません" in err
+                  and "名前のある水平線は Baseline と "
+                      "CapHeight だけです" in err
+                  and "Contour[i].Extremes.Top" in err,
+                  err.strip()[:200])
         for sel, code, sug in [
                 ("capHeight", "TH010", "CapHeight"),
                 ("baseLine", "TH010", "Baseline"),
-                ("xheight", "TH010", "CapHeight"),
                 ("_CapHeight", "TH010", "CapHeight"),
                 ("Baseline_Height", "TH004", "Baseline"),
                 ("CapHeight_", "TH004", "CapHeight")]:

@@ -50,10 +50,11 @@ positions and counts stay).
   hheaAscender / hheaDescender / overshoot / figureHeight /
   liningHeight / xHeight / XHEIGHT / Ascender / Descender /
   sTypoDescender / usWinDescent already guide to Baseline /
-  CapHeight; ascenderLine / stemHeight / horizontalStem /
-  xHeightLine / capHeightLine / baselineHeight /
-  smallCapHeight / axisHeight / subHeight / supHeight /
-  capHeight2 get did-you-mean only.  overshootBottom /
+  CapHeight; stemHeight / horizontalStem / xHeightLine /
+  capHeightLine / baselineHeight / smallCapHeight /
+  axisHeight / subHeight / supHeight / capHeight2 get
+  did-you-mean only, while ascenderLine now (compiler174)
+  gets the height-line guidance.  overshootBottom /
   blueValue / mainStem / snapWidth / gridSnap / mathAxis /
   underlinePosition / strikeoutPosition / capHt / xHt /
   baseHt are bare TH010 and BASE / CAP get the generic
@@ -556,8 +557,16 @@ def main():
                    ("XHEIGHT", "Ascender", "Descender")
                    else "TH004",
                    "Baseline と CapHeight だけ")
-        for sel, sug in [("ascenderLine", "Baseline"),
-                         ("stemHeight", "CapHeight"),
+        # compiler174: ascenderLine now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["ascenderLine"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです")
+        for sel, sug in [("stemHeight", "CapHeight"),
                          ("horizontalStem", "HorizontalBar"),
                          ("xHeightLine", "CapHeight"),
                          ("capHeightLine", "CapHeight"),

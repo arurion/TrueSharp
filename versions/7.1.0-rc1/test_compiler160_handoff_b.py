@@ -49,8 +49,9 @@ relaxation.
   winDescent / overshootLine / underscorePosition, TH010)
   now guides to Baseline / CapHeight (integration);
   Xheight / CAPHEIGHT (TH004)
-  and xHeight (TH010) already guide; xheight / baseLine get
-  did-you-mean only.
+  and xHeight (TH010) already guide; baseLine gets
+  did-you-mean only, while xheight now (compiler174) gets
+  the height-line guidance.
 - Glyph-name strings: CR / unicode escapes and single-quote
   names are guided TH001; emoji, combining-alone, NBSP, ZWSP,
   slash and colon names compile; a 100-char name is TH043;
@@ -486,8 +487,19 @@ def main():
                   rc == 1 and code in err
                   and "Baseline と CapHeight だけ" in err,
                   err.strip()[:160])
-        for sel, sug in [("xheight", "CapHeight"),
-                         ("baseLine", "Baseline")]:
+        # compiler174: xheight now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["xheight"]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} guidance present",
+                  rc == 1 and "TH010" in err
+                  and f"`{sel}` セレクタはありません" in err
+                  and "名前のある水平線は Baseline と "
+                      "CapHeight だけです" in err
+                  and "Contour[i].Extremes.Top" in err,
+                  err.strip()[:160])
+        for sel, sug in [("baseLine", "Baseline")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean {sug} only",

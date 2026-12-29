@@ -62,7 +62,9 @@ all inserted already and are not revisited.
   ascenderHeight / descenderHeight / baseline /
   overshoot_height / capheight / stemHeight / height /
   Height are TH010 (``Height`` is TH010 despite the capital,
-  and the TH010 concrete hint suggests ``CapHeight``);
+  and the TH010 concrete hint suggests ``CapHeight``;
+  compiler174: ``xheight`` / ``capheight`` now get the
+  Baseline/CapHeight height-line guidance instead);
   CapHeight as a sub-selector is TH014.
 - Strings: a double-space name defined and paired compiles,
   single-vs-double space is TH033 with a did-you-mean for the
@@ -523,8 +525,15 @@ def main():
                 'glyph("x") { VerticalPair.Leftmost.'
                 "AlignToGrid(); Baseline.AlignToGrid(); "
                 f"{sel}.AlignToGrid(); }}\n")
-            extra = ("もしかして `CapHeight`"
-                     if sel in ("xheight", "Height") else "")
+            # compiler174: xheight / capheight now get the
+            # height-line guidance (xheight was did-you-mean
+            # CapHeight only).
+            extra = (f"`{sel}` セレクタはありません。"
+                     "名前のある水平線は Baseline と "
+                     "CapHeight だけです"
+                     if sel in ("xheight", "capheight") else
+                     "もしかして `CapHeight`"
+                     if sel == "Height" else "")
             check(f"{sel} stays {code}",
                   rc == 1 and code in err
                   and extra in err,

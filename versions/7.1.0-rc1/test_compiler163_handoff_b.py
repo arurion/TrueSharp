@@ -47,8 +47,10 @@ told Shift does not exist.
   HorizontalBar/Top, CapHeight/Right, Baseline/Right,
   Leftmost/CapHeight and Rightmost/Baseline anchor pairs
   keep the parallel-ok / perpendicular-TH002 map.
-- Height selectors: xHeightTop / capheight / baseline /
-  sCapHeight / xheight get did-you-mean only; capLine /
+- Height selectors: xHeightTop / baseline get
+  did-you-mean only, while capheight / sCapHeight /
+  xheight now (compiler174) get the height-line
+  guidance; capLine /
   ascender / descender / sTypoAscender / usWinAscent /
   blueZone / meanLine already guide to Baseline /
   CapHeight.  overshootTop / stemSnap / snapH / snapV /
@@ -530,11 +532,17 @@ def main():
                   (stdout + err).strip()[:160])
 
         # --- judgment: height selector names, new forms ---
+        # compiler174: capheight / sCapHeight / xheight
+        # now get the height-line guidance (was: did-you-mean only).
+        for sel in ["capheight", "sCapHeight", "xheight"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです")
         for sel, sug in [("xHeightTop", "CapHeight"),
-                         ("capheight", "CapHeight"),
-                         ("baseline", "Baseline"),
-                         ("sCapHeight", "CapHeight"),
-                         ("xheight", "CapHeight")]:
+                         ("baseline", "Baseline")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean only",

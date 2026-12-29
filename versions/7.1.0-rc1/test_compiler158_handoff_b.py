@@ -41,8 +41,9 @@ accepted range unchanged):
   perpendicular shift, both shifts on different selectors and
   unsafe(IgnoreDof) are accepted.
 - Height selectors: xHeight (TH010) already gets the
-  Baseline/CapHeight guidance; sCapHeight / sXHeight /
-  cap_height / base_line (TH010) and BaselineLine / BaseLine /
+  Baseline/CapHeight guidance (sCapHeight too since
+  compiler174); sXHeight / cap_height / base_line (TH010)
+  and BaselineLine / BaseLine /
   CapHeightPx / MidHeight / HalfHeight / DigitHeight (TH004)
   get did-you-mean only; OS2TypoAscender / WinAscender /
   WinDescender / HheaAscent / HheaDescent / Ascent / Descent /
@@ -477,8 +478,19 @@ def main():
               rc == 1 and "TH010" in err
               and "Baseline と CapHeight だけ" in err,
               err.strip()[:200])
+        # compiler174: sCapHeight now gets the height-line
+        # guidance (was: did-you-mean only).
+        for sel in ["sCapHeight"]:
+            rc, stdout, err = check_src(
+                f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
+            check(f"height {sel} guidance present",
+                  rc == 1 and "TH010" in err
+                  and f"`{sel}` セレクタはありません" in err
+                  and "名前のある水平線は Baseline と "
+                      "CapHeight だけです" in err
+                  and "Contour[i].Extremes.Top" in err,
+                  err.strip()[:200])
         for sel, code, sug in [
-                ("sCapHeight", "TH010", "CapHeight"),
                 ("sXHeight", "TH010", "CapHeight"),
                 ("cap_height", "TH010", "CapHeight"),
                 ("base_line", "TH010", "Baseline"),

@@ -42,9 +42,11 @@ bytes SHA-256 unchanged).
   axis Shift is TH002, not TH014).
 - Height selectors: xHeight2/baseline2/capheight2/
   sCapHeight2/capHeightLine2/baseLine2/ascLine2
-  did-you-mean only; capHt2/ascender2/descender2/
-  typoAscender2/winAscent2/hheaAscent2/os2Ascent/
-  meanLine2/descLine2 bare TH010; CAPHT2/XHT2/BASEHT2/
+  did-you-mean only; ascender2/descender2 now
+  (compiler174) get the height-line guidance, while
+  capHt2/typoAscender2/winAscent2/hheaAscent2/
+  os2Ascent/meanLine2/descLine2 stay bare TH010;
+  CAPHT2/XHT2/BASEHT2/
   CapHt2/XHt2/AscHt2/DescHt2/BaseHt2/MeanHt2 generic
   TH004 without height guidance (acceptance unchanged;
   the un-suffixed Ht forms are hinted below).
@@ -561,8 +563,17 @@ def main():
                   and "もしかして" in err
                   and "名前のある水平線は" not in err,
                   err.strip()[:160])
-        for sel in ["capHt2", "ascender2", "descender2",
-                    "typoAscender2", "winAscent2",
+        # compiler174: ascender2 / descender2 now get the
+        # height-line guidance (was: bare TH010).
+        for sel in ["ascender2", "descender2"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです。その高さは "
+                   "Contour[i].Extremes.Top")
+        for sel in ["capHt2", "typoAscender2", "winAscent2",
                     "hheaAscent2", "os2Ascent",
                     "meanLine2", "descLine2"]:
             rc, stdout, err = check_src(

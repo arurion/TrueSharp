@@ -42,8 +42,10 @@ earlier probes of this round).
   keeps ShiftY-ok/ShiftX-TH002, Top+Bottom the reverse,
   HorizontalBar+Baseline ShiftX-ok/ShiftY-TH002.
 - Height selectors: xHeight/mean_height guided TH010,
-  BASELINE/Capheight guided TH004, camel/snake case
-  variants did-you-mean only, x-height bare.
+  BASELINE/Capheight guided TH004; capheight/xheight
+  now (compiler174) get the height-line guidance,
+  remaining camel/snake case variants did-you-mean
+  only, x-height guided TH010.
 - Strings: emoji/flag/family/skin-tone/keycap/RTL/CJK/
   Hangul/Thai/Devanagari/combining/ZWJ/ZWNJ/soft-hyphen/
   NBSP/ideographic-space/space-only/tab-only names
@@ -543,10 +545,18 @@ def main():
                    "TH004",
                    "名前のある水平線は Baseline と "
                    "CapHeight だけです")
+        # compiler174: capheight / xheight now get the
+        # height-line guidance (was: did-you-mean only).
+        for sel in ["capheight", "xheight"]:
+            guided(f"height {sel} guidance present",
+                   f'glyph("A") {{ {sel}.AlignToGrid(); }}\n',
+                   "TH010",
+                   f"`{sel}` セレクタはありません。"
+                   "名前のある水平線は Baseline と "
+                   "CapHeight だけです。その高さは "
+                   "Contour[i].Extremes.Top")
         for sel, sug in [("capHeightLine", "CapHeight"),
                          ("baseline", "Baseline"),
-                         ("capheight", "CapHeight"),
-                         ("xheight", "CapHeight"),
                          ("base_height", "CapHeight")]:
             rc, stdout, err = check_src(
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
