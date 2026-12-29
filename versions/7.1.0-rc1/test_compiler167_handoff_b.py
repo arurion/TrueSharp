@@ -360,10 +360,11 @@ def main():
            'glyph("H") { compose("A" '
            "@(0.funits, 0.funits), "
            '"A" @(10.funits, 0.funits)); }\n' + A)
-        bare("compose 3-cycle TH026 bare",
-             'glyph("H") { compose("A"); }\n'
-             'glyph("A") { compose("B"); }\n'
-             'glyph("B") { compose("H"); }\n', "TH026")
+        guided("compose 3-cycle TH026 guided (compiler169)",
+               'glyph("H") { compose("A"); }\n'
+               'glyph("A") { compose("B"); }\n'
+               'glyph("B") { compose("H"); }\n', "TH026",
+               "が循環しています")
 
         # --- judgment: TH068 exactness / contamination ---
         def th068(label, body_text):

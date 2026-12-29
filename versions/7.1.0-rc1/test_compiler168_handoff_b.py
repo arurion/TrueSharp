@@ -48,7 +48,7 @@ earlier probes of this round).
   Hangul/Thai/Devanagari/combining/ZWJ/ZWNJ/soft-hyphen/
   NBSP/ideographic-space/space-only/tab-only names
   compile; \\/ \\' \\<space> \\e escapes and single
-  quotes guided TH001, backtick name bare TH001, empty
+  quotes guided TH001, backtick name guided TH001 (compiler169), empty
   guided TH043; CJK names hit TH043 already at 20-21
   characters (post-normalized byte length, not chars).
 - Tokens px: val px-px/px*2/-px guided TH104; const
@@ -56,7 +56,7 @@ earlier probes of this round).
   px fn argument and tape<px> compile; px+funits,
   funits+px, px+=int, funits-for-px argument, metrics
   rsb px, kerning px and compose px offset guided
-  TH104; px==funits bare TH023.
+  TH104; px==funits guided TH023 (compiler169).
 
 Display families (hint additions only, 11 families /
 154 cases, all bare before): height top/bottom/centre
@@ -388,9 +388,10 @@ def main():
                  "compose(); }\n" + A,
                  "TH001", "成分グリフが1つ以上")]:
             guided(name, text, code, frag)
-        bare("compose self 2nd TH026 bare",
-             'glyph("H") { compose("A"); '
-             'compose("H"); }\n' + A, "TH026")
+        guided("compose self 2nd TH026 guided",
+               'glyph("H") { compose("A"); '
+               'compose("H"); }\n' + A, "TH026",
+               "が循環しています")
 
         # --- judgment: TH068 exactness / contamination ---
         def th068(label, body_text):
@@ -554,9 +555,11 @@ def main():
                   and f"もしかして `{sug}` ですか" in err
                   and "名前のある水平線は" not in err,
                   err.strip()[:160])
-        bare("height x-height bare TH010",
-             'glyph("A") { x-height.AlignToGrid(); }\n',
-             "TH010")
+        guided("height x-height guided TH010",
+               'glyph("A") { x-height.AlignToGrid(); }\n',
+               "TH010",
+               "名前のある水平線は Baseline と CapHeight "
+               "だけです")
 
         # --- judgment: glyph-name strings, new forms ---
         def glyph_def(name_src):
@@ -607,8 +610,8 @@ def main():
                    "使えるエスケープは")
         guided("strings single quotes guided TH001",
                glyph_def("'H'"), "TH001", "二重引用符")
-        bare("strings backtick name bare TH001",
-             glyph_def("`H`"), "TH001")
+        guided("strings backtick name guided TH001",
+               glyph_def("`H`"), "TH001", "バッククォート")
         guided("strings empty guided TH043",
                glyph_def('""'), "TH043", "グリフ名が空です")
         for name, name_src in [
@@ -686,9 +689,9 @@ def main():
                   rc == want_rc
                   and frag in (stdout + err),
                   (stdout + err).strip()[:160])
-        bare("px px==funits TH023 bare",
-             "prep { var x: bool = 8.px == 2.funits; }\n"
-             + H, "TH023")
+        guided("px px==funits TH023 guided",
+               "prep { var x: bool = 8.px == 2.funits; }\n"
+               + H, "TH023", "比較の両辺の型が合いません")
 
         # --- display friction families (hint additions) ---
         # Family 1: height top/bottom/centre, TH010.

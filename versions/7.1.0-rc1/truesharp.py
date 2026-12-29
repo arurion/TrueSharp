@@ -2672,9 +2672,9 @@ def _selector_band(text: str):
                 # compiler166: further coin, mass,
                 # and length units likewise.
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-                # compiler167/168: further currency
+                # compiler167/168/169: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims)",
                 stripped, re.IGNORECASE):
             # Angle/time/frequency/resolution units
             # (compiler149): not a funit count either, and
@@ -2784,9 +2784,9 @@ def _selector_band(text: str):
                 # compiler166: further coin, mass,
                 # and length units likewise.
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-                # compiler167/168: further currency
+                # compiler167/168/169: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik)", stripped,
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims)", stripped,
                 re.IGNORECASE):
             # A decimal with a unit (20.5px, compiler152;
             # 20.5vh and kin, compiler153) drew the bare
@@ -8348,6 +8348,171 @@ def _unknown_flag_hints():
                           "-- glyphs are declared in the source",
         "--sx": "there is no sx option; there is no country/region selection "
                           "-- glyphs are declared in the source",
+        # compiler169: the remaining country-code
+        # words (and reserved/historic codes) drew
+        # the bare unrecognized text; the argparse
+        # abbreviations and suggestion-drawing codes
+        # are not added.
+        "--aq": "there is no aq option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bi": "there is no bi option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bj": "there is no bj option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bl": "there is no bl option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bn": "there is no bn option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bq": "there is no bq option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bv": "there is no bv option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--cd": "there is no cd option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--cf": "there is no cf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--ci": "there is no ci option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--cv": "there is no cv option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--cx": "there is no cx option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--eh": "there is no eh option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--fj": "there is no fj option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--fm": "there is no fm option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gf": "there is no gf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gm": "there is no gm option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gn": "there is no gn option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gp": "there is no gp option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gq": "there is no gq option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gs": "there is no gs option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--gw": "there is no gw option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--hm": "there is no hm option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--id": "there is no id option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--io": "there is no io option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--ki": "there is no ki option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--km": "there is no km option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--kp": "there is no kp option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--lr": "there is no lr option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--ly": "there is no ly option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mf": "there is no mf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mg": "there is no mg option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mh": "there is no mh option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mq": "there is no mq option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--ms": "there is no ms option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mu": "there is no mu option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mv": "there is no mv option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--mw": "there is no mw option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--nc": "there is no nc option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--nf": "there is no nf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--nr": "there is no nr option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--nu": "there is no nu option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--pf": "there is no pf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--pg": "there is no pg option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--pm": "there is no pm option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--pn": "there is no pn option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--pw": "there is no pw option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--re": "there is no re option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--rw": "there is no rw option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--sb": "there is no sb option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--sc": "there is no sc option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--sh": "there is no sh option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--sl": "there is no sl option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--ss": "there is no ss option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--tf": "there is no tf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--tg": "there is no tg option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--tk": "there is no tk option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--tl": "there is no tl option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--to": "there is no to option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--tv": "there is no tv option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--vu": "there is no vu option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--wf": "there is no wf option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--ws": "there is no ws option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--yt": "there is no yt option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--za": "there is no za option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--uk": "there is no uk option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--eu": "there is no eu option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--su": "there is no su option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--tp": "there is no tp option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--yu": "there is no yu option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--cs": "there is no cs option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--dd": "there is no dd option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--fx": "there is no fx option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--an": "there is no an option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--zr": "there is no zr option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--bu": "there is no bu option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--hv": "there is no hv option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--rh": "there is no rh option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--nt": "there is no nt option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
+        "--pc": "there is no pc option; there is no country/region selection "
+                          "-- glyphs are declared in the source",
     }
     return _UNKNOWN_FLAG_HINTS
 
@@ -9142,6 +9307,45 @@ def _enum_value_hints():
         ("--stab-host-time", "budge-host-time"): "relocate",
         ("--stab-host-time", "drag-host-time"): "relocate",
         ("--stab-host-time", "lift-host-time"): "relocate",
+        # compiler169: founding/originating/nascent-
+        # font is Standalone, refashion/reshape/
+        # reconfigure-existing is Modify, reckoned/
+        # deemed/judged-mode is auto, the bulletin/
+        # gazette/newsletter-report and sheathed/
+        # cased/boxed-json words name the format,
+        # append-and-carry/carry-then-append/escort-
+        # and-append is keep-append, unseat/dethrone/
+        # depose-instructions is replace, and quash/
+        # stifle/muzzle-host-time / cart/tote/lug-
+        # host-time name the stab mode; all drew
+        # the bare listing.
+        ("--profile", "founding-font"): "standalone",
+        ("--profile", "originating-font"): "standalone",
+        ("--profile", "nascent-font"): "standalone",
+        ("--profile", "refashion-existing"): "modify",
+        ("--profile", "reshape-existing"): "modify",
+        ("--profile", "reconfigure-existing"): "modify",
+        ("--profile", "reckoned-mode"): "auto",
+        ("--profile", "deemed-mode"): "auto",
+        ("--profile", "judged-mode"): "auto",
+        ("--format", "bulletin-report"): "text",
+        ("--format", "gazette-report"): "text",
+        ("--format", "newsletter-report"): "text",
+        ("--format", "sheathed-json"): "json",
+        ("--format", "cased-json"): "json",
+        ("--format", "boxed-json"): "json",
+        ("--mode", "append-and-carry"): "keep-append",
+        ("--mode", "carry-then-append"): "keep-append",
+        ("--mode", "escort-and-append"): "keep-append",
+        ("--mode", "unseat-instructions"): "replace",
+        ("--mode", "dethrone-instructions"): "replace",
+        ("--mode", "depose-instructions"): "replace",
+        ("--stab-host-time", "quash-host-time"): "forbid",
+        ("--stab-host-time", "stifle-host-time"): "forbid",
+        ("--stab-host-time", "muzzle-host-time"): "forbid",
+        ("--stab-host-time", "cart-host-time"): "relocate",
+        ("--stab-host-time", "tote-host-time"): "relocate",
+        ("--stab-host-time", "lug-host-time"): "relocate",
     }
     return _ENUM_VALUE_HINTS
 
@@ -10686,6 +10890,74 @@ class _Parser(argparse.ArgumentParser):
                          "archive-host-time"):
                     # No inspect/review/archive-only
                     # coexistence mode (compiler168,
+                    # bare listing before;
+                    # ignore/tolerate stay unnamed).
+                    message += (" (there is no "
+                                "log-only mode; "
+                                "--stab-host-time "
+                                "forbid rejects the "
+                                "coexistence, relocate "
+                                "allows it by moving "
+                                "the host time aside)")
+                elif arg_m and arg_m.group(1) == \
+                        "--profile" and norm in \
+                        ("glimpse-font", "blink-font",
+                         "wink-font", "gawk-font"):
+                    # Glimpsing/blinking is
+                    # not a profile (compiler169, bare
+                    # listing before); --check
+                    # validates without writing.
+                    message += (" (there is no "
+                                f"{norm} profile; "
+                                "--profile standalone "
+                                "synthesizes a new font, "
+                                "modify hints an existing "
+                                "one, auto picks by "
+                                "whether an input font "
+                                "is given, and --check "
+                                "validates without "
+                                "writing output)")
+                elif arg_m and arg_m.group(1) == \
+                        "--format" and norm in \
+                        ("satchel-json",
+                         "valise-json",
+                         "hamper-json"):
+                    # No satchel/valise/hamper
+                    # framing (compiler169, bare
+                    # listing before); --format json
+                    # is one indented JSON object.
+                    message += (f" (there is no {norm} "
+                                "format; --format json "
+                                "prints one indented "
+                                "JSON object, --format "
+                                "text is the "
+                                "human-readable form)")
+                elif arg_m and arg_m.group(1) == \
+                        "--mode" and norm in \
+                        ("clasp-instructions",
+                         "latch-instructions",
+                         "hook-instructions",
+                         "pin-instructions"):
+                    # Clasping/latching does not
+                    # say whether existing
+                    # instructions are kept or
+                    # replaced (compiler169, bare
+                    # listing before; preserve/retain
+                    # stay unnamed).
+                    message += (f" ({norm} does not "
+                                "pick a mode: --mode "
+                                "keep-append keeps "
+                                "existing instructions "
+                                "and appends the new "
+                                "ones, --mode replace "
+                                "replaces them)")
+                elif arg_m and arg_m.group(1) == \
+                        "--stab-host-time" and norm in \
+                        ("survey-host-time",
+                         "census-host-time",
+                         "inventory-host-time"):
+                    # No survey/census/inventory-only
+                    # coexistence mode (compiler169,
                     # bare listing before;
                     # ignore/tolerate stay unnamed).
                     message += (" (there is no "

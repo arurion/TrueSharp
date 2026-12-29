@@ -234,7 +234,7 @@ def main():
         check("flag hints all present",
               all(f in hints for f in NEW_FLAGS)
               and len(NEW_FLAGS) == 80
-              and len(hints) == 2005)
+              and len(hints) == 2085)
         enum_hints = truesharp._enum_value_hints()
         check("enum hints present",
               all(enum_hints.get(("--profile", w))
@@ -323,7 +323,7 @@ def main():
                     check(f"config {where} {key}", False,
                           msg)
         check("config absent hints both levels",
-              len(cli_config._absent_setting_hints()) == 1894)
+              len(cli_config._absent_setting_hints()) == 1974)
         # The HEXP axis tag in its own case.
         check("config HEXP case",
               "no hexp setting" in cfg_error("HEXP = true\n"))

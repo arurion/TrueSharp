@@ -383,9 +383,11 @@ def main():
         rc, stdout, err = check_src(
             'glyph("H") { compose("A"); compose("H"); }\n'
             + A)
-        check("compose self as 2nd TH026 bare",
+        check("compose self as 2nd TH026 guided "
+              "(compiler169)",
               rc == 1 and ":1:28: error: TH026" in err
-              and "具体策" not in err, err.strip()[:160])
+              and "が循環しています" in err,
+              err.strip()[:160])
 
         # --- judgment: TH068 exactness / contamination ---
         def th068(label, body_text):

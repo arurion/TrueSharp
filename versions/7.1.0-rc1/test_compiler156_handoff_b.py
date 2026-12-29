@@ -487,9 +487,11 @@ def main():
                   err.strip()[:200])
         rc, stdout, err = check_src(
             'glyph("A") { x-height.AlignToGrid(); }\n')
-        check("height x-height parses as subtraction TH010",
+        check("height x-height parses as subtraction TH010 "
+              "guided (compiler169)",
               rc == 1 and "TH010" in err
-              and "具体策:" not in err,
+              and "名前のある水平線は Baseline と CapHeight "
+                  "だけです" in err,
               err.strip()[:200])
 
         # --- judgment: glyph-name strings, new forms ---

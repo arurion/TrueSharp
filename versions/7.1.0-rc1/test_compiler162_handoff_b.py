@@ -376,10 +376,12 @@ def main():
                "advance = 700.funits; }\n", "TH050",
                "metrics の `advance` 項目の宣言が重複して"
                "います")
-        bare("self compose in second split bare TH026",
-             compose_head
-             + 'glyph("Aacute") { compose("A"); '
-               'compose("Aacute"); }\n', "TH026")
+        guided("self compose in second split guided TH026 "
+               "(compiler169)",
+               compose_head
+               + 'glyph("Aacute") { compose("A"); '
+                 'compose("Aacute"); }\n', "TH026",
+               "が循環しています")
 
         # --- judgment: TH068 exactness / contamination ---
         def th068(label, body_text):
