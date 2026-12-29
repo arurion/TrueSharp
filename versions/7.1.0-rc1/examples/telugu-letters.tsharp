@@ -1,0 +1,133 @@
+// Telugu letters: అ / ఆ / క / ర / ి / ్ / ఱ (literal a / aa / ka /
+// ra / vowel sign i / virama / rra glyph names) plus space.
+//   python3 truesharp.py examples/telugu-letters.tsharp \
+//     --outline-json examples/outline-telugu.json \
+//     -o telugu-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn Telugu
+// forms. అ is a countered body on two legs reaching y = 1720, ఆ a
+// narrow counter with a right stem to the baseline (its left part
+// stops at y = 280) and top y = 1560, క a hanging body whose bottom
+// is y = 320, ర a top bar, right stem and bottom bar, ి teeth on a
+// base bar (y = 0..620) with a separate top bar (y = 1260..1560), ్
+// three stems with the middle stem descending to y = -340 while the
+// side stems end at y = 0, and ఱ a top bar with a diagonal to the
+// baseline. Advances are 1200 for all seven (ఱ is deliberately
+// asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the other six
+// lsb/rsb 200/200 over 800), space 512. The vowel sign ి and virama
+// ్ get the same 1200 advance as the letters here: no zero or
+// reduced advance is attached from the codepoint (measured below),
+// so a real font must write the advance it wants in metrics()
+// explicitly.
+// Conjuncts with subjoined (vattu) forms (including క్ష ksha and
+// జ్ఞ jna), the ra+virama form in ర్క, vowel-sign reordering/
+// splitting and anusvara/visarga placement are not made here. The
+// seven glyphs bind only their own codepoints (U+0C05 / U+0C06 /
+// U+0C15 / U+0C30 / U+0C3F / U+0C4D / U+0C31); the output has no
+// GSUB, GPOS or GDEF table (measured), so declaring క and ్ does
+// not make the conjunct క్క or క్ష, ర్క is not turned into a
+// repha/subjoined form, the vowel signs in కి / కె / కొ / కౌ are
+// not reordered, split or placed (even though U+0C48 decomposes to
+// U+0C46 + U+0C56), and కం / కః are not composed into one glyph
+// -- shaping belongs to the text engine, which was not verified.
+// The other forms bind separately instead (measured; see
+// docs/examples.md for the full list), sequence names read back as
+// dead post names such as _0C15_0C4D_0C15 (measured), and the parts
+// bind separately next to a dead sequence name (measured).
+// Name traps run both ways (all measured): no teluguka / ka /
+// virama / vattu / ksha / rupee / uni0C05-style name binds, but
+// a/e/i/o/u and A/E/I/O/U bind ASCII, zero..nine bind
+// U+0030..U+0039, and dollar/cent/sterling/Euro/yen bind elsewhere.
+// The whole Telugu block U+0C00..U+0C7F (128, unassigned gaps
+// included) binds literally (measured in two runs). Anchors follow
+// the geometry, not the script: Baseline is accepted on all but
+// క (bottom 320, TH004), CapHeight only on అ (top 1720), XHeight /
+// Descender on none, HorizontalBar.Middle only on ఆ / ్ / ఱ, and
+// VerticalPair.Leftmost on all seven (measured; details in
+// docs/examples.md). Read back: glyph order .notdef, uni0C05,
+// uni0C06, uni0C15, uni0C30, uni0C3F, uni0C4D, uni0C31, space;
+// cmap Format 4 and 12 both bind the 8 codepoints; 1588 bytes,
+// overall checksum 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/CPAL table.
+// Shaper behaviour and rasterizer rendering are not verified.
+metrics("అ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ఆ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("క") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ర") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ి") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("్") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ఱ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("అ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ఆ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("క") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ర") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ి") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("్") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ఱ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

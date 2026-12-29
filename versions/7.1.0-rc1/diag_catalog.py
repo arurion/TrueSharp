@@ -1630,6 +1630,33 @@ def contextual_hint(code: str, line_text: str = "",
                     "グリフ全体の変形はなく、変位は軸ごとに "
                     "ShiftX(...) / ShiftY(...) で書いて"
                     "ください。")
+        # compiler170 handoff: StayAt / MergeTo / AnchorAt /
+        # PositionAt / LocateAt / PutAt / RestOn / StandOn /
+        # LeanOn / HangFrom / FloatAt / HoverAt / ParkOn /
+        # StandAt / HangAt / FloatOn / HoverOn were bare
+        # TH014.
+        m = re.search(r"\.(StayAt|MergeTo|AnchorAt"
+                      r"|PositionAt|LocateAt|PutAt|RestOn"
+                      r"|StandOn|LeanOn|HangFrom|FloatAt"
+                      r"|HoverAt|ParkOn|StandAt|HangAt"
+                      r"|FloatOn|HoverOn)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "固定・接続のメソッドはなく、位置は "
+                    "Baseline / CapHeight / "
+                    "Contour[i].Extremes.* の拘束で決まります。")
+        # compiler170 handoff: Rescale / Tilt / ScaleX /
+        # ScaleY / RotateX / RotateY / Italic / Bold /
+        # Shadow / Embolden / Unbold / Glow were bare
+        # TH014.
+        m = re.search(r"\.(Rescale|Tilt|ScaleX|ScaleY"
+                      r"|RotateX|RotateY|Italic|Bold|Shadow"
+                      r"|Embolden|Unbold|Glow)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "グリフ全体の変形はなく、変位は軸ごとに "
+                    "ShiftX(...) / ShiftY(...) で書いて"
+                    "ください。")
         # Snap/Align/Round method guesses (compiler135): the
         # did-you-mean used to blame the valid Extremes.Left
         # and suggest Leftmost, because Left was missing from
@@ -3074,6 +3101,62 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Brahmi / Osage letter selectors (compiler170
+        # real-use: hinting Noto Sans Brahmi a/ha/e/ba,
+        # Modify Noto Sans Osage capital a/ha).  All fell
+        # through to the generic hint (Capital even
+        # did-you-meaned to CapHeight).  Generic names
+        # are shared with other scripts, so they are
+        # gated on a glyph of that script on the same
+        # line, like the blocks above.
+        m = re.search(r"\b(Brahmi|Candrabindu|Anusvara"
+                      r"|Visarga|Jihvamuliya|Upadhmaniya"
+                      r"|Vocalic|Bhattiprolu|Virama|Danda"
+                      r"|Punctuation|Lotus|Number|Digit"
+                      r"|Kha|Gha|Nga|Cha|Jha|Nya|Ttha"
+                      r"|Ddha|Tta|Dda|Nna|Tha|Dha"
+                      r"|Pha|Bha|Lla|Ssa|Sha|Ka|Ga|Ca|Ja"
+                      r"|Ta|Da|Na|Pa|Ba|Ma|Ya|Ra|La|Va"
+                      r"|Sa|Ha|Aa|Ii|Uu|Ai|Au)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Brahmi"
+                or any("\U00011000" <= c <= "\U0001107f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Brahmi文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Osage|Capital|Small|Ehcha"
+                      r"|Ehka|Ehpa|Ehta|Ehtsa|Tsha|Bra"
+                      r"|Cha|Hya|Kya|Tsa|Dha|Kha|Gha"
+                      r"|Zha|Ain|Ein|Oin|Ai|Ah|Ha|Ka"
+                      r"|La|Ma|Na|Pa|Sa|Sha|Ta|Wa|Za)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Osage"
+                or any("\U000104b0" <= c <= "\U000104ff"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Osage文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -3228,7 +3311,12 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|max_flow|flow|residual"
                           r"|source|sink|bottleneck"
                           r"|distances|negative_cycle"
-                          r"|shortest_path|relax)"
+                          r"|shortest_path|relax"
+                          r"|viterbi|emission|transition"
+                          r"|observation|observations"
+                          r"|backpointer|backpointers"
+                          r"|state_sequence|trellis"
+                          r"|log_probability|states)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -3846,6 +3934,37 @@ def contextual_hint(code: str, line_text: str = "",
                             "緩和回数は int 変数そのもので"
                             "持ち、while ループで書いて"
                             "ください。")
+                # Viterbi fields (compiler170):
+                # dp.viterbi/.emission/.transition/
+                # .observation(s)/.backpointer(s)/
+                # .state_sequence/.trellis/
+                # .log_probability/.states were bare
+                # TH059 (.path already explains itself
+                # in the Floyd context).  Scores,
+                # transitions, emissions, observations
+                # and backpointers are tape elements;
+                # the best state/score are ints.
+                if meth in ("viterbi", "emission",
+                            "transition", "observation",
+                            "observations", "backpointer",
+                            "backpointers",
+                            "state_sequence", "trellis",
+                            "log_probability", "states"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（隠れマルコフ・"
+                            "レコード型は無く、要素は"
+                            "スカラだけです）。初期・遷移・"
+                            "出力スコア（対数確率の整数化）・"
+                            "観測列・dp表・逆ポインタ・"
+                            "状態列は要素そのもの（例: "
+                            "tape<int, 18> dp; "
+                            "tape<int, 18> bp; として "
+                            f"dp[t * 3 + cur] と {name}[t]、"
+                            "前状態を bp[t * 3 + cur] に"
+                            "記録して末尾からたどります）、"
+                            "最良の状態・スコアは int "
+                            "変数そのもので持ち、while "
+                            "ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
                     return (f"tape に `.{meth}()` はありません"
                             "（比較関数・キー関数も渡せません）。"
@@ -4523,6 +4642,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "宣言は prep / fpgm / tokens / glyph / "
                     "metrics(\"名前\") / kerning をトップ"
                     "レベルに書いてください。")
+        # compiler170 handoff: records / entries /
+        # composites / positions / adjustments /
+        # categories / languages / systems / engines /
+        # renderers / outputs / inputs / targets /
+        # profiles / names / aliases / mappings /
+        # bindings / procedures as top-level blocks were
+        # bare TH001.
+        if word in ("records", "entries", "composites",
+                    "positions", "adjustments",
+                    "categories", "languages", "systems",
+                    "engines", "renderers", "outputs",
+                    "inputs", "targets", "profiles",
+                    "names", "aliases", "mappings",
+                    "bindings", "procedures") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "宣言は prep / fpgm / tokens / glyph / "
+                    "metrics(\"名前\") / kerning をトップ"
+                    "レベルに書いてください。")
         if word in ("callback", "delegate", "event",
                     "property", "getter", "setter",
                     "accessor", "mutator", "factory") and \
@@ -4609,6 +4747,24 @@ def contextual_hint(code: str, line_text: str = "",
                     "の形はなく、関数は fpgm 内に "
                     "fn 名前(...) -> 型 { ... } と定義して"
                     "ください。")
+        # compiler170 handoff: action / command /
+        # operation / helper / job / step / phase /
+        # workflow / pipeline / stage / process /
+        # reducer / mapper / sorter / visitor / builder /
+        # creator in fpgm were bare TH001.
+        if word in ("action", "command", "operation",
+                    "helper", "job", "step", "phase",
+                    "workflow", "pipeline", "stage",
+                    "process", "reducer", "mapper",
+                    "sorter", "visitor", "builder",
+                    "creator") and \
+                re.match(word + r"\s+[A-Za-z_]\w*\s*\(",
+                         at) and \
+                _inside_named_block(source, line, column,
+                                    r"\bfpgm\b"):
+            return (f"`{word}` はありません。処理の単位は"
+                    "関数だけで、fpgm 内に fn 名前(...) -> "
+                    "型 { ... } と定義してください。")
         _prep165 = re.search(
             r"\b(my|using|namespace|import|include|require"
             r"|move|copy|clone|borrow|shared|unique)$", tail)
@@ -4697,6 +4853,25 @@ def contextual_hint(code: str, line_text: str = "",
                     source, line, column, r"\bprep\b"):
             return (f"`{_prep169.group(1)}` はありません。"
                     "型定義・取り込み・修飾子の形はなく、"
+                    "変数は `var x: int = ...;` / "
+                    "`val x: int = ...;` と書いてください。")
+        # compiler170 handoff: friend / singleton /
+        # object / record / fileprivate / switch / case /
+        # begin / with / new / delete / sizeof / typeof /
+        # instanceof / sync / parallel / atomic before a
+        # prep declaration were bare TH001; the name-colon
+        # shape inside prep keeps plain variables of the
+        # same name on their own hints.
+        _prep170 = re.search(
+            r"\b(friend|singleton|object|record"
+            r"|fileprivate|switch|case|begin|with|new"
+            r"|delete|sizeof|typeof|instanceof|sync"
+            r"|parallel|atomic)$", tail)
+        if _prep170 and re.match(r"[A-Za-z_]\w*\s*:", at) \
+                and _inside_named_block(
+                    source, line, column, r"\bprep\b"):
+            return (f"`{_prep170.group(1)}` はありません。"
+                    "型定義・分岐・修飾子の形はなく、"
                     "変数は `var x: int = ...;` / "
                     "`val x: int = ...;` と書いてください。")
         # compiler163 handoff: the remaining kerning-internal
@@ -5868,6 +6043,33 @@ def contextual_hint(code: str, line_text: str = "",
                     "なら書き換えます。負の辺があっても"
                     "使えますが、負閉路があると最短路は"
                     "定まりません。再帰はありません）。")
+        # Viterbi declarations (compiler170):
+        # viterbi x; / hmm x; / hidden_markov x; /
+        # markov_chain x; / emission x; /
+        # transition x; / observation x; /
+        # state_sequence x; / backpointer x; /
+        # trellis x; were bare generic TH001.
+        m = re.search(r"(?:^|[{;]\s*)(viterbi|hmm"
+                      r"|hidden_markov|markov_chain"
+                      r"|emission|transition|observation"
+                      r"|state_sequence|backpointer"
+                      r"|trellis)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "隠れマルコフ型自体が無く、"
+                    "初期・遷移・出力スコア（対数確率"
+                    "の整数化）・観測列・dp表・"
+                    "逆ポインタ・状態列は tape の"
+                    "要素の int、最良の状態・スコアは "
+                    "int 変数で持ちます（例: "
+                    "tape<int, 18> dp; tape<int, 18> bp; "
+                    "として dp[t * 3 + cur] = "
+                    "max(dp[(t - 1) * 3 + prev] + "
+                    "trans[prev * 3 + cur]) + "
+                    "emit[cur * 3 + obs[t]] とし、"
+                    "前状態を記録して末尾から"
+                    "たどります。再帰はありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -6340,6 +6542,27 @@ def contextual_hint(code: str, line_text: str = "",
                     "insetAmount", "advanceSize", "lsbSize",
                     "rsbSize", "widthSize", "heightSize",
                     "kernSize", "pairSize") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありません。"
+                    "項目は advance / lsb / rsb だけです"
+                    "（値は 600.funits のように直接書いて"
+                    "ください）。")
+        # compiler170 handoff: advanceValue / lsbValue /
+        # rsbValue / widthValue / heightValue /
+        # spacingValue / trackingValue / advanceOffset /
+        # lsbOffset / rsbOffset / widthOffset /
+        # heightOffset / spacingAmount / trackingAmount /
+        # hmtx / vmtx / hhea / maxp inside metrics were
+        # bare TH001.
+        if word in ("advanceValue", "lsbValue",
+                    "rsbValue", "widthValue",
+                    "heightValue", "spacingValue",
+                    "trackingValue", "advanceOffset",
+                    "lsbOffset", "rsbOffset",
+                    "widthOffset", "heightOffset",
+                    "spacingAmount", "trackingAmount",
+                    "hmtx", "vmtx", "hhea", "maxp") and \
                 _inside_named_block(source, line, column,
                                     r"\bmetrics\s*\("):
             return (f"metricsに `{word}` の項目はありません。"
@@ -6959,7 +7182,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "apexTop", "vertexTop", "bodyLine",
                     "emLine", "enLine",
                     "liningFigureHeight", "x_line",
-                    "mean_height_line"):
+                    "mean_height_line",
+                    # compiler170 handoff: xBottom /
+                    # meanTop / capBottom / baseTop /
+                    # figureBottom / smallCapTop /
+                    # textTop / textBottom / bodyTop /
+                    # bodyBottom / emTop / emBottom /
+                    # enTop / enBottom / baseBottom /
+                    # meanBottom / flatBottom /
+                    # roundBottom / digitTop /
+                    # digitBottom / numeralTop /
+                    # numeralBottom / barTop / barBottom
+                    # were bare TH010.
+                    "xBottom", "meanTop", "capBottom",
+                    "baseTop", "figureBottom",
+                    "smallCapTop", "textTop",
+                    "textBottom", "bodyTop",
+                    "bodyBottom", "emTop", "emBottom",
+                    "enTop", "enBottom", "baseBottom",
+                    "meanBottom", "flatBottom",
+                    "roundBottom", "digitTop",
+                    "digitBottom", "numeralTop",
+                    "numeralBottom", "barTop",
+                    "barBottom"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
@@ -7431,6 +7676,31 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{word}` という変数は宣言されていませ"
                     "ん。Unicode特性・順序の項目はなく、"
                     "割当はグリフ名（文字／post名）で"
+                    "決まります。")
+        # compiler170 handoff: mirror / normalization /
+        # charClass / cmapIndex / nameIndex / orderIndex /
+        # layers / canonicalClass / bidiType /
+        # joiningType / graphemeCluster / uppercase /
+        # lowercase / titlecase / block / plane / age /
+        # tags / flag / flags / state / status assigned
+        # inside a glyph were bare TH010.
+        if word in ("mirror", "normalization",
+                    "charClass", "cmapIndex",
+                    "nameIndex", "orderIndex", "layers",
+                    "canonicalClass", "bidiType",
+                    "joiningType", "graphemeCluster",
+                    "uppercase", "lowercase",
+                    "titlecase", "block", "plane", "age",
+                    "tags", "flag", "flags", "state",
+                    "status") and \
+                column and re.match(
+                    r"\s*=(?!=)",
+                    text[column - 1 + len(word):]) and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。Unicode特性・順序・状態の項目は"
+                    "なく、割当はグリフ名（文字／post名）で"
                     "決まります。")
         # Infinity / INT_MAX sentinel and bare Inner/Outer
         # (compiler142 Dijkstra distance table, copyright
@@ -8208,6 +8478,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "緩和できれば負閉路があります。"
                     "負の辺があるとき Dijkstra 法は"
                     "使えません）。")
+        # Viterbi builtins assumed while writing a
+        # decoding loop (compiler170): viterbi/
+        # forward_backward/baum_welch/
+        # most_likely_path were bare TH057 (decode
+        # already explains itself in the Huffman
+        # context).
+        if word in ("viterbi", "forward_backward",
+                    "baum_welch", "most_likely_path"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "Viterbi復号は while ループで"
+                    "書いてください（初期・遷移・出力"
+                    "スコア・観測列・dp表・逆ポインタ"
+                    "は tape の要素の int dp[t * 3 + cur]"
+                    " / bp[t * 3 + cur]、最良の状態・"
+                    "スコアは int 変数。各時刻・状態で"
+                    "前状態の最大を取り、末尾から"
+                    "逆ポインタをたどって状態列を"
+                    "復元します。確率の積は対数スコア"
+                    "の和に整数化してください）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -8349,6 +8638,22 @@ def contextual_hint(code: str, line_text: str = "",
                  "nodeType", "edgeType", "pathType",
                  "unitType", "numberType", "stringType",
                  "axisType"):
+            return (f"`{w}` 型はありません。値は int / bool / "
+                    "px / funits のいずれかで宣言して"
+                    "ください。")
+        # compiler170 handoff: renderType / hintingType /
+        # compositeType / advanceType / bearingType /
+        # spacingType / gridType / snapType / deltaType /
+        # ppemType / cvtType / storageType /
+        # functionType / glyphNameType / unicodeType /
+        # lengthType were bare TH051.
+        if w in ("renderType", "hintingType",
+                 "compositeType", "advanceType",
+                 "bearingType", "spacingType",
+                 "gridType", "snapType", "deltaType",
+                 "ppemType", "cvtType", "storageType",
+                 "functionType", "glyphNameType",
+                 "unicodeType", "lengthType"):
             return (f"`{w}` 型はありません。値は int / bool / "
                     "px / funits のいずれかで宣言して"
                     "ください。")
@@ -8703,6 +9008,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "要素の int、負閉路の有無は int "
                     "変数で持ちます（例: tape<int, 5> "
                     "dist; として dist[v]）。")
+        # Viterbi types (compiler170): var x:
+        # viterbi / hmm / emission / transition /
+        # observation / probability /
+        # log_probability were bare TH051 (state
+        # already explains itself in the shuffle
+        # context).
+        if w in ("viterbi", "hmm", "emission",
+                 "transition", "observation",
+                 "probability", "log_probability"):
+            return (f"`{w}` 型はありません。"
+                    "初期・遷移・出力スコア（対数確率"
+                    "の整数化）・観測列・dp表・"
+                    "逆ポインタは tape の要素の int、"
+                    "最良の状態・スコアは int 変数で"
+                    "持ちます（例: tape<int, 18> dp; "
+                    "として dp[t * 3 + cur]）。")
         # compiler162 handoff: F2DOT14 / Fixed / Tag / dword /
         # percent / f32 were bare TH051.
         if w in ("F2DOT14", "Fixed"):
@@ -8776,6 +9097,14 @@ def contextual_hint(code: str, line_text: str = "",
             return ("比較の連鎖（0 <= idx < 41 の形）は"
                     "ありません。`0 <= idx && idx < 41` の"
                     "ように && でつないでください。")
+        # compiler170 handoff: frames compared with px /
+        # funits / bool got the px/funits hint, which
+        # never mentions frames (misguiding).
+        if re.search(r"\.frames\b", text):
+            return ("比較の両辺の型が合いません。frames は "
+                    "frames 同士（例: 7.frames == 7.frames、"
+                    "0 との比較も可）で比べてください。"
+                    "px / funits / bool とは比べられません。")
         # compiler169 handoff: unit/bool comparisons
         # (px == funits / px != funits / px < funits /
         # funits == px / bool == int / funits > px /
@@ -8789,6 +9118,13 @@ def contextual_hint(code: str, line_text: str = "",
                     "cast<funits>(...) / cast<px>(...) で"
                     "明示します）。")
     if code == "TH038":
+        # compiler170 handoff: frames == nonzero int
+        # (both orders) were bare TH038.
+        if re.search(r"\.frames\b", text):
+            return ("frames と比べられる素の整数は 0 だけ"
+                    "です。0 以外と比べるなら両辺を frames "
+                    "に揃えてください"
+                    "（例: 7.frames == 7.frames）。")
         # compiler169 handoff: int == px / int == funits /
         # px == 1 / funits == 1 were bare TH038.
         if re.search(r"\.px\b|\.funits\b", text):
@@ -11932,7 +12268,303 @@ def contextual_hint(code: str, line_text: str = "",
                      "ol-chiki-punctuation-mucaad":
                          ("\u1c7e", "uni1C7E"),
                      "ol-chiki-punctuation-double-mucaad":
-                         ("\u1c7f", "uni1C7F")}
+                         ("\u1c7f", "uni1C7F"),
+                     "brahmi-candrabindu":
+                         ("\U00011000", "candrabindu"),
+                     "brahmi-anusvara":
+                         ("\U00011001", "anusvara"),
+                     "brahmi-visarga":
+                         ("\U00011002", "visarga"),
+                     "brahmi-jihvamuliya":
+                         ("\U00011003", "u11003"),
+                     "brahmi-upadhmaniya":
+                         ("\U00011004", "u11004"),
+                     "brahmi-a":
+                         ("\U00011005", "brm_A"),
+                     "brahmi-aa":
+                         ("\U00011006", "brm_AA"),
+                     "brahmi-i":
+                         ("\U00011007", "brm_I"),
+                     "brahmi-ii":
+                         ("\U00011008", "brm_II"),
+                     "brahmi-u":
+                         ("\U00011009", "brm_U"),
+                     "brahmi-uu":
+                         ("\U0001100a", "brm_UU"),
+                     "brahmi-vocalic-r":
+                         ("\U0001100b", "brm_R"),
+                     "brahmi-vocalic-rr":
+                         ("\U0001100c", "brm_RR"),
+                     "brahmi-vocalic-l":
+                         ("\U0001100d", "brm_L"),
+                     "brahmi-vocalic-ll":
+                         ("\U0001100e", "brm_LL"),
+                     "brahmi-e":
+                         ("\U0001100f", "brm_E"),
+                     "brahmi-ai":
+                         ("\U00011010", "brm_AI"),
+                     "brahmi-o":
+                         ("\U00011011", "brm_O"),
+                     "brahmi-au":
+                         ("\U00011012", "brm_AU"),
+                     "brahmi-ka":
+                         ("\U00011013", "brm_KA"),
+                     "brahmi-kha":
+                         ("\U00011014", "brm_KHA"),
+                     "brahmi-ga":
+                         ("\U00011015", "brm_GA"),
+                     "brahmi-gha":
+                         ("\U00011016", "brm_GHA"),
+                     "brahmi-nga":
+                         ("\U00011017", "brm_NGA"),
+                     "brahmi-ca":
+                         ("\U00011018", "brm_CA"),
+                     "brahmi-cha":
+                         ("\U00011019", "brm_CHA"),
+                     "brahmi-ja":
+                         ("\U0001101a", "brm_JA"),
+                     "brahmi-jha":
+                         ("\U0001101b", "brm_JHA"),
+                     "brahmi-nya":
+                         ("\U0001101c", "brm_NYA"),
+                     "brahmi-tta":
+                         ("\U0001101d", "brm_TTA"),
+                     "brahmi-ttha":
+                         ("\U0001101e", "brm_TTHA"),
+                     "brahmi-dda":
+                         ("\U0001101f", "brm_DDA"),
+                     "brahmi-ddha":
+                         ("\U00011020", "brm_DDHA"),
+                     "brahmi-nna":
+                         ("\U00011021", "brm_NNA"),
+                     "brahmi-ta":
+                         ("\U00011022", "brm_TA"),
+                     "brahmi-tha":
+                         ("\U00011023", "brm_THA"),
+                     "brahmi-da":
+                         ("\U00011024", "brm_DA"),
+                     "brahmi-dha":
+                         ("\U00011025", "brm_DHA"),
+                     "brahmi-na":
+                         ("\U00011026", "brm_NA"),
+                     "brahmi-pa":
+                         ("\U00011027", "brm_PA"),
+                     "brahmi-pha":
+                         ("\U00011028", "brm_PHA"),
+                     "brahmi-ba":
+                         ("\U00011029", "brm_BA"),
+                     "brahmi-bha":
+                         ("\U0001102a", "brm_BHA"),
+                     "brahmi-ma":
+                         ("\U0001102b", "brm_MA"),
+                     "brahmi-ya":
+                         ("\U0001102c", "brm_YA"),
+                     "brahmi-ra":
+                         ("\U0001102d", "brm_RA"),
+                     "brahmi-la":
+                         ("\U0001102e", "brm_LA"),
+                     "brahmi-va":
+                         ("\U0001102f", "brm_VA"),
+                     "brahmi-sha":
+                         ("\U00011030", "brm_SHA"),
+                     "brahmi-ssa":
+                         ("\U00011031", "brm_SSA"),
+                     "brahmi-sa":
+                         ("\U00011032", "SA"),
+                     "brahmi-ha":
+                         ("\U00011033", "brm_HA"),
+                     "brahmi-lla":
+                         ("\U00011034", "brm_LLA"),
+                     "brahmi-vowel-sign-aa":
+                         ("\U00011038", "brm_vowelAA"),
+                     "brahmi-vowel-sign-i":
+                         ("\U0001103a", "brm_vowelI"),
+                     "brahmi-vowel-sign-ii":
+                         ("\U0001103b", "brm_vowelII"),
+                     "brahmi-vowel-sign-u":
+                         ("\U0001103c", "brm_vowelU"),
+                     "brahmi-vowel-sign-uu":
+                         ("\U0001103d", "brm_vowelUU"),
+                     "brahmi-vowel-sign-vocalic-r":
+                         ("\U0001103e", "brm_VOCALIC_R"),
+                     "brahmi-vowel-sign-e":
+                         ("\U00011042", "brm_vowelEE"),
+                     "brahmi-vowel-sign-ai":
+                         ("\U00011043", "brm_vowelAI"),
+                     "brahmi-vowel-sign-o":
+                         ("\U00011044", "brm_vowelOO"),
+                     "brahmi-vowel-sign-au":
+                         ("\U00011045", "brm_vowelAU"),
+                     "brahmi-virama":
+                         ("\U00011046", "brm_virama"),
+                     "brahmi-danda":
+                         ("\U00011047", "brm_danda"),
+                     "brahmi-double-danda":
+                         ("\U00011048", "brm_doubledanda"),
+                     "brahmi-digit-zero":
+                         ("\U00011066", "brm_digit0"),
+                     "brahmi-digit-one":
+                         ("\U00011067", "brm_digit1"),
+                     "brahmi-digit-two":
+                         ("\U00011068", "brm_digit2"),
+                     "brahmi-digit-three":
+                         ("\U00011069", "brm_digit3"),
+                     "brahmi-digit-four":
+                         ("\U0001106a", "brm_digit4"),
+                     "brahmi-digit-five":
+                         ("\U0001106b", "brm_digit5"),
+                     "brahmi-digit-six":
+                         ("\U0001106c", "brm_digit6"),
+                     "brahmi-digit-seven":
+                         ("\U0001106d", "brm_digit7"),
+                     "brahmi-digit-eight":
+                         ("\U0001106e", "brm_digit8"),
+                     "brahmi-digit-nine":
+                         ("\U0001106f", "brm_digit9"),
+                     "osage-capital-a":
+                         ("\U000104b0", "u104B0"),
+                     "osage-capital-ai":
+                         ("\U000104b1", "u104B1"),
+                     "osage-capital-ain":
+                         ("\U000104b2", "u104B2"),
+                     "osage-capital-ah":
+                         ("\U000104b3", "u104B3"),
+                     "osage-capital-bra":
+                         ("\U000104b4", "u104B4"),
+                     "osage-capital-cha":
+                         ("\U000104b5", "u104B5"),
+                     "osage-capital-ehcha":
+                         ("\U000104b6", "u104B6"),
+                     "osage-capital-e":
+                         ("\U000104b7", "u104B7"),
+                     "osage-capital-ein":
+                         ("\U000104b8", "u104B8"),
+                     "osage-capital-ha":
+                         ("\U000104b9", "u104B9"),
+                     "osage-capital-hya":
+                         ("\U000104ba", "u104BA"),
+                     "osage-capital-i":
+                         ("\U000104bb", "u104BB"),
+                     "osage-capital-ka":
+                         ("\U000104bc", "u104BC"),
+                     "osage-capital-ehka":
+                         ("\U000104bd", "u104BD"),
+                     "osage-capital-kya":
+                         ("\U000104be", "u104BE"),
+                     "osage-capital-la":
+                         ("\U000104bf", "u104BF"),
+                     "osage-capital-ma":
+                         ("\U000104c0", "u104C0"),
+                     "osage-capital-na":
+                         ("\U000104c1", "u104C1"),
+                     "osage-capital-o":
+                         ("\U000104c2", "u104C2"),
+                     "osage-capital-oin":
+                         ("\U000104c3", "u104C3"),
+                     "osage-capital-pa":
+                         ("\U000104c4", "u104C4"),
+                     "osage-capital-ehpa":
+                         ("\U000104c5", "u104C5"),
+                     "osage-capital-sa":
+                         ("\U000104c6", "u104C6"),
+                     "osage-capital-sha":
+                         ("\U000104c7", "u104C7"),
+                     "osage-capital-ta":
+                         ("\U000104c8", "u104C8"),
+                     "osage-capital-ehta":
+                         ("\U000104c9", "u104C9"),
+                     "osage-capital-tsa":
+                         ("\U000104ca", "u104CA"),
+                     "osage-capital-ehtsa":
+                         ("\U000104cb", "u104CB"),
+                     "osage-capital-tsha":
+                         ("\U000104cc", "u104CC"),
+                     "osage-capital-dha":
+                         ("\U000104cd", "u104CD"),
+                     "osage-capital-u":
+                         ("\U000104ce", "u104CE"),
+                     "osage-capital-wa":
+                         ("\U000104cf", "u104CF"),
+                     "osage-capital-kha":
+                         ("\U000104d0", "u104D0"),
+                     "osage-capital-gha":
+                         ("\U000104d1", "u104D1"),
+                     "osage-capital-za":
+                         ("\U000104d2", "u104D2"),
+                     "osage-capital-zha":
+                         ("\U000104d3", "u104D3"),
+                     "osage-small-a":
+                         ("\U000104d8", "u104D8"),
+                     "osage-small-ai":
+                         ("\U000104d9", "u104D9"),
+                     "osage-small-ain":
+                         ("\U000104da", "u104DA"),
+                     "osage-small-ah":
+                         ("\U000104db", "u104DB"),
+                     "osage-small-bra":
+                         ("\U000104dc", "u104DC"),
+                     "osage-small-cha":
+                         ("\U000104dd", "u104DD"),
+                     "osage-small-ehcha":
+                         ("\U000104de", "u104DE"),
+                     "osage-small-e":
+                         ("\U000104df", "u104DF"),
+                     "osage-small-ein":
+                         ("\U000104e0", "u104E0"),
+                     "osage-small-ha":
+                         ("\U000104e1", "u104E1"),
+                     "osage-small-hya":
+                         ("\U000104e2", "u104E2"),
+                     "osage-small-i":
+                         ("\U000104e3", "u104E3"),
+                     "osage-small-ka":
+                         ("\U000104e4", "u104E4"),
+                     "osage-small-ehka":
+                         ("\U000104e5", "u104E5"),
+                     "osage-small-kya":
+                         ("\U000104e6", "u104E6"),
+                     "osage-small-la":
+                         ("\U000104e7", "u104E7"),
+                     "osage-small-ma":
+                         ("\U000104e8", "u104E8"),
+                     "osage-small-na":
+                         ("\U000104e9", "u104E9"),
+                     "osage-small-o":
+                         ("\U000104ea", "u104EA"),
+                     "osage-small-oin":
+                         ("\U000104eb", "u104EB"),
+                     "osage-small-pa":
+                         ("\U000104ec", "u104EC"),
+                     "osage-small-ehpa":
+                         ("\U000104ed", "u104ED"),
+                     "osage-small-sa":
+                         ("\U000104ee", "u104EE"),
+                     "osage-small-sha":
+                         ("\U000104ef", "u104EF"),
+                     "osage-small-ta":
+                         ("\U000104f0", "u104F0"),
+                     "osage-small-ehta":
+                         ("\U000104f1", "u104F1"),
+                     "osage-small-tsa":
+                         ("\U000104f2", "u104F2"),
+                     "osage-small-ehtsa":
+                         ("\U000104f3", "u104F3"),
+                     "osage-small-tsha":
+                         ("\U000104f4", "u104F4"),
+                     "osage-small-dha":
+                         ("\U000104f5", "u104F5"),
+                     "osage-small-u":
+                         ("\U000104f6", "u104F6"),
+                     "osage-small-wa":
+                         ("\U000104f7", "u104F7"),
+                     "osage-small-kha":
+                         ("\U000104f8", "u104F8"),
+                     "osage-small-gha":
+                         ("\U000104f9", "u104F9"),
+                     "osage-small-za":
+                         ("\U000104fa", "u104FA"),
+                     "osage-small-zha":
+                         ("\U000104fb", "u104FB")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
@@ -11973,6 +12605,20 @@ def contextual_hint(code: str, line_text: str = "",
                     "値だけです。px からの cast は置けない"
                     "ため、260.funits のように直接書いて"
                     "ください。")
+        # compiler170 handoff: const cast<px>(funits) /
+        # const cast<funits>(px) / val cast<px>(funits)
+        # were bare TH044 (val cast<funits>(px) above
+        # already guides).
+        _cast170 = re.search(
+            r"\b(val|const)\s+[A-Za-z_]\w*\s*=\s*"
+            r"cast\s*<\s*(px|funits)\s*>\s*\([^;]*"
+            r"\.(px|funits)\b", text)
+        if _cast170 and _cast170.group(2) != _cast170.group(3):
+            return ("tokens の val / const では px と funits "
+                    "の間の cast は定数式に置けません。"
+                    "val なら 260.funits のように funits "
+                    "で直接書き、px の定数は cast せず "
+                    "8.px のように const へ書いてください。")
     if code == "TH036":
         # compiler162 handoff: const px Width.ConstrainTo was
         # bare TH036.
@@ -11985,6 +12631,22 @@ def contextual_hint(code: str, line_text: str = "",
                     "tokens の val（funits）が要ります。px の "
                     "const は渡せないため、val で宣言し直して"
                     "ください。")
+        # compiler170 handoff: Height.ConstrainTo with a
+        # px const, and Width/Height.ConstrainTo with a
+        # funits / int / bool const, were bare TH036
+        # (Width with a px const above already guides).
+        _m170 = re.search(
+            r"\.(Width|Height)\.ConstrainTo\s*\(\s*"
+            r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m170 and source and re.search(
+                r"\bconst\s+" + re.escape(_m170.group(2))
+                + r"\s*=", source):
+            return (f"{_m170.group(1)}.ConstrainTo には "
+                    "CVTに登録される tokens の val"
+                    "（funits）が要ります。const は渡せ"
+                    "ないため、val で宣言し直してください"
+                    "（例: tokens { val stem = "
+                    "80.funits; }）。")
     if code == "TH017":
         # compiler165 handoff: return true/false for an
         # int/px function, return 1 for a bool function and
@@ -11997,6 +12659,67 @@ def contextual_hint(code: str, line_text: str = "",
                     "0.5.px のように、宣言した型の値を返して"
                     "ください。")
     if code == "TH104":
+        # compiler170 handoff: bool assigned to a px
+        # variable and px assigned to a bool variable
+        # got the generic px-literal hint (the px is in
+        # the declaration, not the assigned value;
+        # misguiding), int/funits plain assignments and
+        # frames declaration mismatches were bare TH104.
+        # The declared type in the source ties each shape
+        # to this hint; matching types never reach TH104.
+        for _assign170 in re.finditer(
+                r"(?<![\w.])([A-Za-z_]\w*)\s*=\s*"
+                r"(true|false|-?\d+(?:\.\d+)?"
+                r"(?:\.px|\.funits)?)\s*;", text):
+            if not source:
+                break
+            _decl170 = re.search(
+                r"\b(?:var|val)\s+"
+                + re.escape(_assign170.group(1))
+                + r"\s*:\s*(px|bool|funits|int)\b",
+                source)
+            if not _decl170:
+                continue
+            _dt, _val = _decl170.group(1), _assign170.group(2)
+            if _dt == "px" and _val in ("true", "false"):
+                return ("代入の型が合いません。px には "
+                        "0.5.px のような変位量を代入して"
+                        "ください（真偽値で持つなら bool "
+                        "で宣言してください）。")
+            if _dt == "bool" and _val.endswith(".px"):
+                return ("代入の型が合いません。bool には "
+                        "true / false を代入してください"
+                        "（変位量で持つなら px で宣言して"
+                        "ください）。")
+            if _dt == "funits" and re.fullmatch(
+                    r"-?\d+", _val):
+                return ("代入の型が合いません。funits には "
+                        "80.funits のように単位を付けて"
+                        "代入してください（数値で持つなら "
+                        "int で宣言してください）。")
+            if _dt == "int" and _val.endswith(".funits"):
+                return ("代入の型が合いません。int には整数を"
+                        "代入してください（フォント単位で"
+                        "持つなら funits で宣言するか、"
+                        "cast<int>(...) で変換してください）。")
+        _decl170 = re.search(
+            r"\b(?:var|val)\s+[A-Za-z_]\w*\s*:\s*"
+            r"(int|frames|px|funits)\s*=\s*"
+            r"(true|false|-?\d+(?:\.\d+)?"
+            r"(?:\.px|\.funits|\.frames)?)\s*;", text)
+        if _decl170:
+            _dt, _val = _decl170.group(1), _decl170.group(2)
+            _vt = ("bool" if _val in ("true", "false")
+                   else "px" if _val.endswith(".px")
+                   else "funits" if _val.endswith(".funits")
+                   else "frames" if _val.endswith(".frames")
+                   else "int")
+            if _dt != _vt and "frames" in (_dt, _vt):
+                return ("宣言の型が合いません。frames は "
+                        "7.frames のようなフレーム数だけ"
+                        "で、int / bool / px / funits とは"
+                        "代入し合えません。型とリテラルの"
+                        "単位を揃えてください。")
         # compiler165 handoff: f(true) for an int parameter
         # and metrics advance = true/false, rsb = false were
         # bare TH104 (lsb was already guided below).

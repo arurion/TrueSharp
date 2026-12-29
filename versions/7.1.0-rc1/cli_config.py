@@ -214,9 +214,25 @@ def _choice_hint(value, choices) -> str:
     keep-append in [modify] mode), and one-letter typos.  Only a
     recognizable near miss is suggested; anything else keeps the
     plain allowed-values message byte-for-byte.
+
+    Memoized (compiler170) through a bounded cache: the
+    computation is pure, the choice tuples repeat across
+    tables and loads, and the edit-distance fallback is the
+    expensive part.  A non-string value keeps the plain
+    message without touching the cache, and the cache is
+    bounded so arbitrary user values cannot grow it
+    without limit; every returned spelling is the same
+    computation as before.
     """
     if not isinstance(value, str):
         return ""
+    return _choice_hint_cached(
+        value, choices if type(choices) is tuple
+        else tuple(choices))
+
+
+@functools.lru_cache(maxsize=512)
+def _choice_hint_cached(value: str, choices: tuple) -> str:
     norm = value.strip().lower().replace("_", "-")
     if not norm:
         return ""
@@ -2696,6 +2712,129 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler170: the establishing/instituting/
+        # commencing-font, retrofit/recondition/
+        # repurpose-existing, and guessed/estimating/
+        # approximating-mode compounds, the annals/
+        # digest/ledger-report and wrapped/packaged/
+        # sleeved-json format words, append-and-grip/
+        # grip-then-append/append-and-clutch and
+        # exile/deport/remove-instructions mode words
+        # (gasp included where it applies), crush/
+        # squash/smother-host-time and wheel/roll/
+        # trundle-host-time stab words, and peep/
+        # ogle/gape/leer-font profile, pouch/duffel/
+        # rucksack-json format, buckle/staple/screw/
+        # nail mode, and recount/examine/peruse-
+        # host-time stab words drew the bare listing,
+        # as on the CLI.  preserve/retain mode words
+        # and stab ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "establishing-font", "instituting-font",
+                "commencing-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "retrofit-existing",
+                "recondition-existing",
+                "repurpose-existing"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "guessed-mode", "estimating-mode",
+                "approximating-mode"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "peep-font", "ogle-font",
+                "gape-font", "leer-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "annals-report", "digest-report",
+                "ledger-report"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "wrapped-json", "packaged-json",
+                "sleeved-json"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "pouch-json", "duffel-json",
+                "rucksack-json"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("append-and-grip",
+                      "grip-then-append",
+                      "append-and-clutch") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("append-and-grip",
+                         "grip-then-append",
+                         "append-and-clutch"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("exile-instructions",
+                      "deport-instructions",
+                      "remove-instructions") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("exile-instructions",
+                         "deport-instructions",
+                         "remove-instructions"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("buckle-instructions",
+                      "staple-instructions",
+                      "screw-instructions",
+                      "nail-instructions") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("buckle-instructions",
+                         "staple-instructions",
+                         "screw-instructions",
+                         "nail-instructions"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("crush-host-time",
+                         "squash-host-time",
+                         "smother-host-time"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("wheel-host-time",
+                         "roll-host-time",
+                         "trundle-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("recount-host-time",
+                         "examine-host-time",
+                         "peruse-host-time"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -2873,9 +3012,9 @@ def _int_hint(value) -> str:
             # compiler166: further coin, mass,
             # and length units likewise.
             r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-            # compiler167/168/169: further currency
+            # compiler167/168/169/170: further currency
             # units likewise.
-            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims)",
+            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -2988,9 +3127,9 @@ def _int_hint(value) -> str:
             # compiler166: further coin, mass,
             # and length units likewise.
             r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-            # compiler167/168/169: further currency
+            # compiler167/168/169/170: further currency
             # units likewise.
-            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims)", text,
+            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -8128,6 +8267,170 @@ def _absent_setting_hints():
         "nt": "there is no nt setting -- there is no country/region "
                           "selection; glyphs are declared in the source",
         "pc": "there is no pc setting -- there is no country/region "
+                          "selection; glyphs are declared in the source",
+        # compiler170: the remaining language-code
+        # and major currency-code settings drew the
+        # bare allowed list at both levels, although
+        # the CLI side now names them.
+        "aa": "there is no aa setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ab": "there is no ab setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ak": "there is no ak setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "av": "there is no av setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ay": "there is no ay setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "da": "there is no da setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "dv": "there is no dv setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "eo": "there is no eo setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "fa": "there is no fa setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ff": "there is no ff setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "fy": "there is no fy setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "gv": "there is no gv setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ha": "there is no ha setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "hi": "there is no hi setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ho": "there is no ho setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "hy": "there is no hy setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "hz": "there is no hz setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ia": "there is no ia setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ig": "there is no ig setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ii": "there is no ii setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ik": "there is no ik setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "iu": "there is no iu setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "jv": "there is no jv setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ka": "there is no ka setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "kj": "there is no kj setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "kk": "there is no kk setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "kl": "there is no kl setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ks": "there is no ks setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ku": "there is no ku setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "kv": "there is no kv setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "lg": "there is no lg setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ln": "there is no ln setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "lo": "there is no lo setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "mi": "there is no mi setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "nb": "there is no nb setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "nd": "there is no nd setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "nn": "there is no nn setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "nv": "there is no nv setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ny": "there is no ny setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "oc": "there is no oc setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "oj": "there is no oj setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "or": "there is no or setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "os": "there is no os setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "pi": "there is no pi setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "rm": "there is no rm setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "rn": "there is no rn setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "sq": "there is no sq setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "sw": "there is no sw setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ta": "there is no ta setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "te": "there is no te setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ti": "there is no ti setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ts": "there is no ts setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ty": "there is no ty setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "ur": "there is no ur setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "vo": "there is no vo setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "wa": "there is no wa setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "wo": "there is no wo setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "xh": "there is no xh setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "yi": "there is no yi setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "yo": "there is no yo setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "zu": "there is no zu setting -- there is no language "
+                          "selection; glyphs are declared in the source",
+        "usd": "there is no usd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "eur": "there is no eur setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "jpy": "there is no jpy setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "gbp": "there is no gbp setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "aud": "there is no aud setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "cad": "there is no cad setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "chf": "there is no chf setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "cny": "there is no cny setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "hkd": "there is no hkd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "nzd": "there is no nzd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sek": "there is no sek setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "krw": "there is no krw setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sgd": "there is no sgd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "nok": "there is no nok setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "mxn": "there is no mxn setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "inr": "there is no inr setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "rub": "there is no rub setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "brl": "there is no brl setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "zar": "there is no zar setting -- there is no currency "
                           "selection; glyphs are declared in the source",
     }
     return _ABSENT_SETTING_HINTS
