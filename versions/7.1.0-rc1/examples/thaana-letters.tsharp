@@ -1,0 +1,134 @@
+// Thaana letters: ހ / ށ / ނ / ބ / ަ / ި / ް
+// (literal haa / shaviyani / noonu / baa / abafili /
+// ibifili / sukun glyph names) plus space.
+//   python3 truesharp.py examples/thaana-letters.tsharp \
+//     --outline-json examples/outline-thaana.json \
+//     -o thaana-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn Thaana
+// forms. ހ is a countered body on two legs reaching y = 1720, ށ a
+// narrow counter with a right stem to the baseline (its left part
+// stops at y = 300) and top y = 1560, ނ a hanging body whose bottom
+// is y = 320, ބ a top bar with a diagonal to the baseline, ަ teeth
+// on a base bar (y = 0..600) with a separate top bar
+// (y = 1240..1560), ި a top bar, right stem and bottom bar, and
+// ް three stems with the middle stem descending to y = -340 while
+// the side stems end at y = 0. Advances are 1200 for all seven (ބ is
+// deliberately asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512. The vowel signs
+// ަ / ި and the sukun ް get the same 1200 advance as the
+// letters here: no zero or reduced advance is attached from the
+// codepoint (measured below), so a real font must write the advance
+// it wants in metrics() explicitly.
+// Fili placement above or below the consonant, sukun placement,
+// alifu vowel-carrier composition, and any joining or ligature
+// shaping are not made here. The seven glyphs bind only their own
+// codepoints (U+0780 / U+0781 / U+0782 / U+0784 / U+07A6 / U+07A8 /
+// U+07B0); the output has no GSUB, GPOS or GDEF table (measured),
+// so ހަ / ހި are not composed or positioned as one syllable,
+// ހް is not turned into a vowelless form, and an alifu plus fili
+// sequence is not merged -- shaping belongs to the text engine,
+// which was not verified. The other letters and fili bind
+// separately instead (measured; see docs/examples.md for the full
+// list), sequence names read back as dead post names such as
+// _0780_07A6 (measured), and the parts bind separately next to a
+// dead sequence name (measured).
+// Name traps run both ways (all measured): no thaanahaa / haa /
+// shaviyani / abafili / sukun / dhivehi / rufiyaa / uni0780-style
+// name binds, but a/e/i/o/u and A/E/I/O/U bind ASCII, zero..nine
+// bind U+0030..U+0039, alpha/nu/pi/omega bind Greek, mu binds
+// U+00B5, aleph binds U+2135, and dollar/cent/sterling/Euro/yen
+// bind elsewhere. The whole Thaana block U+0780..U+07BF (64,
+// unassigned gaps included) binds literally (measured in two runs).
+// Anchors follow the geometry, not the script: Baseline is
+// accepted on all but ނ (bottom 320, TH004), CapHeight only on
+// ހ (top 1720), XHeight / Descender on none,
+// HorizontalBar.Middle only on ބ / ް, and
+// VerticalPair.Leftmost on all seven (measured; details in
+// docs/examples.md). Read back: glyph order .notdef, uni0780,
+// uni0781, uni0782, uni0784, uni07A6, uni07A8, uni07B0, space;
+// cmap Format 4 and 12 both bind the 8 codepoints; 1572 bytes,
+// overall checksum 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/CPAL table.
+// Shaper behaviour and rasterizer rendering are not verified.
+metrics("ހ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ށ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ނ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ބ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("ަ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ި") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ް") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ހ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ށ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ނ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ބ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ަ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ި") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ް") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

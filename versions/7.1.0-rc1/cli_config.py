@@ -2959,6 +2959,130 @@ def _str(path, where, value, choices=None) -> str:
                     "the coexistence, 'relocate' "
                     "allows it by moving the "
                     "host time aside")
+        # compiler172: the kickstarting/introducing/
+        # premiering-font, spruce/groom/tune-up-
+        # existing, and extrapolated/projected/
+        # anticipated-mode compounds, the pamphlet/
+        # leaflet/flyer-report and sealed/shrink-
+        # wrapped/vacuum-sealed-json format words,
+        # append-and-lock/append-and-bolt/append-
+        # and-rivet and vacate/flush/sweep-
+        # instructions mode words (gasp included
+        # where it applies), foil/stymie/baffle-
+        # host-time and hoist/winch/crane-host-time
+        # stab words, and listen/hear/smell/taste-
+        # font profile, lunchbox/toolbox/briefcase-
+        # json format, solder/caulk/grout/cement
+        # mode, and logbook/catalogue/index-host-
+        # time stab words drew the bare listing, as
+        # on the CLI.  preserve/retain mode words
+        # and stab ignore/tolerate stay unnamed.
+        elif where == "profile" and norm in (
+                "kickstarting-font", "introducing-font",
+                "premiering-font"):
+            hint = ("; producing a new font is "
+                    "'standalone' (hinting an "
+                    "existing one is 'modify')")
+        elif where == "profile" and norm in (
+                "spruce-existing",
+                "groom-existing",
+                "tune-up-existing"):
+            hint = ("; fixing an existing font "
+                    "is 'modify' (synthesizing one "
+                    "is 'standalone')")
+        elif where == "profile" and norm in (
+                "extrapolated-mode", "projected-mode",
+                "anticipated-mode"):
+            hint = "; did you mean 'auto'?"
+        elif where == "profile" and norm in (
+                "listen-font", "hear-font",
+                "smell-font", "taste-font"):
+            hint = (f"; there is no {norm!r} "
+                    "profile -- 'standalone' "
+                    "synthesizes a new font, "
+                    "'modify' hints an existing "
+                    "one, 'auto' picks by whether "
+                    "[modify] input is given, and "
+                    "'check' validates without "
+                    "writing output")
+        elif where == "format" and norm in (
+                "pamphlet-report", "leaflet-report",
+                "flyer-report"):
+            hint = "; did you mean 'text'?"
+        elif where == "format" and norm in (
+                "sealed-json", "shrink-wrapped-json",
+                "vacuum-sealed-json"):
+            hint = "; did you mean 'json'?"
+        elif where == "format" and norm in (
+                "lunchbox-json", "toolbox-json",
+                "briefcase-json"):
+            hint = (f"; there is no {norm} "
+                    'format -- format = "json" '
+                    'prints one indented JSON '
+                    'object, format = "text" is '
+                    'the human-readable form')
+        elif norm in ("append-and-lock",
+                      "append-and-bolt",
+                      "append-and-rivet") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'keep-append'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("append-and-lock",
+                         "append-and-bolt",
+                         "append-and-rivet"):
+            hint = ("; gasp supports only "
+                    "keep/replace (no keep-append "
+                    "mode)")
+        elif norm in ("vacate-instructions",
+                      "flush-instructions",
+                      "sweep-instructions") and \
+                "keep-append" in choices:
+            hint = "; did you mean 'replace'?"
+        elif where == "modify.components.gasp" and \
+                norm in ("vacate-instructions",
+                         "flush-instructions",
+                         "sweep-instructions"):
+            hint = ("; did you mean 'replace'? "
+                    "(gasp supports only 'keep' "
+                    "or 'replace')")
+        elif norm in ("solder-instructions",
+                      "caulk-instructions",
+                      "grout-instructions",
+                      "cement-instructions") and \
+                "keep-append" in choices:
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- 'keep-append' "
+                    "keeps existing instructions "
+                    "and appends the new ones, "
+                    "'replace' replaces them")
+        elif where == "modify.components.gasp" and \
+                norm in ("solder-instructions",
+                         "caulk-instructions",
+                         "grout-instructions",
+                         "cement-instructions"):
+            hint = (f"; {norm!r} does not pick "
+                    "a mode -- gasp supports only "
+                    "'keep' or 'replace'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("foil-host-time",
+                         "stymie-host-time",
+                         "baffle-host-time"):
+            hint = "; did you mean 'forbid'?"
+        elif where == "modify.stab_host_time" and \
+                norm in ("hoist-host-time",
+                         "winch-host-time",
+                         "crane-host-time"):
+            hint = ("; moving the stab host "
+                    "time aside is 'relocate'")
+        elif where == "modify.stab_host_time" and \
+                norm in ("logbook-host-time",
+                         "catalogue-host-time",
+                         "index-host-time"):
+            hint = ("; there is no log-only "
+                    "mode -- 'forbid' rejects "
+                    "the coexistence, 'relocate' "
+                    "allows it by moving the "
+                    "host time aside")
         else:
             hint = _choice_hint(value, choices)
         raise _fail(path, f"'{where}' must be one of "
@@ -3136,9 +3260,9 @@ def _int_hint_uncached(value) -> str:
             # compiler166: further coin, mass,
             # and length units likewise.
             r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-            # compiler167/168/169/170/171: further currency
+            # compiler167/168/169/170/171/172: further currency
             # units likewise.
-            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales)",
+            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres)",
             text, re.IGNORECASE)
         if match:
             # A relative/physical/viewport unit is not a
@@ -3251,9 +3375,9 @@ def _int_hint_uncached(value) -> str:
             # compiler166: further coin, mass,
             # and length units likewise.
             r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-            # compiler167/168/169/170/171: further currency
+            # compiler167/168/169/170/171/172: further currency
             # units likewise.
-            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales)", text,
+            r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres)", text,
                 re.IGNORECASE):
             # A decimal with a unit (compiler152;
             # 20.5vh and kin, compiler153), as on
@@ -3329,6 +3453,29 @@ def _int_hint_cached(value: str) -> str:
 
 
 def _unicode_hint(value) -> str:
+    """_unicode_hint_uncached, memoized for strings.
+
+    Memoized (compiler172) through a bounded cache:
+    the computation is pure, the same quoted spelling
+    repeats across glyph entries and loads, and its
+    regexes are the expensive part.  A non-string
+    value keeps the plain computation without
+    touching the cache, and the cache is bounded so
+    arbitrary user values cannot grow it without
+    limit; every returned spelling is the same
+    computation as before.
+    """
+    if isinstance(value, str):
+        return _unicode_hint_cached(value)
+    return _unicode_hint_uncached(value)
+
+
+@functools.lru_cache(maxsize=512)
+def _unicode_hint_cached(value: str) -> str:
+    return _unicode_hint_uncached(value)
+
+
+def _unicode_hint_uncached(value) -> str:
     """Concrete fix for a character/U+XXXX code point, else ''."""
     if isinstance(value, int) and not isinstance(value, bool):
         return ("; code points run 0..0x10FFFF, excluding "
@@ -8744,6 +8891,170 @@ def _absent_setting_hints():
         "pyg": "there is no pyg setting -- there is no currency "
                           "selection; glyphs are declared in the source",
         "qar": "there is no qar setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        # compiler172: the remaining currency-code
+        # settings and cryptocurrency tickers drew
+        # the bare allowed list at both levels,
+        # although the CLI side now names them.
+        "rsd": "there is no rsd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "rwf": "there is no rwf setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sar": "there is no sar setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sbd": "there is no sbd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "scr": "there is no scr setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sdg": "there is no sdg setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sle": "there is no sle setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sll": "there is no sll setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sos": "there is no sos setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "srd": "there is no srd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ssp": "there is no ssp setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "stn": "there is no stn setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "syp": "there is no syp setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "szl": "there is no szl setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "thb": "there is no thb setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "tjs": "there is no tjs setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "tmt": "there is no tmt setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "tnd": "there is no tnd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "top": "there is no top setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "try": "there is no try setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ttd": "there is no ttd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "twd": "there is no twd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "tzs": "there is no tzs setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "uah": "there is no uah setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ugx": "there is no ugx setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "uyu": "there is no uyu setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "uzs": "there is no uzs setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "vnd": "there is no vnd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "vuv": "there is no vuv setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "wst": "there is no wst setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xaf": "there is no xaf setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xcd": "there is no xcd setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xof": "there is no xof setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xpf": "there is no xpf setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "yer": "there is no yer setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "zmw": "there is no zmw setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "zwg": "there is no zwg setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "zwl": "there is no zwl setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "btc": "there is no btc setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "eth": "there is no eth setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xrp": "there is no xrp setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ada": "there is no ada setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "doge": "there is no doge setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "dot": "there is no dot setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "matic": "there is no matic setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ltc": "there is no ltc setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "bch": "there is no bch setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xlm": "there is no xlm setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "algo": "there is no algo setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "vet": "there is no vet setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sol": "there is no sol setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "trx": "there is no trx setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "etc": "there is no etc setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xmr": "there is no xmr setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "comp": "there is no comp setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "aave": "there is no aave setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "atom": "there is no atom setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "neo": "there is no neo setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "xtz": "there is no xtz setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "cake": "there is no cake setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "uni": "there is no uni setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "link": "there is no link setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "avax": "there is no avax setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "near": "there is no near setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ftm": "there is no ftm setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "sand": "there is no sand setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "mana": "there is no mana setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "gala": "there is no gala setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "ape": "there is no ape setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "shib": "there is no shib setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "cro": "there is no cro setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "hbar": "there is no hbar setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "theta": "there is no theta setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "kcs": "there is no kcs setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "okb": "there is no okb setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "leo": "there is no leo setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "qnt": "there is no qnt setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "icp": "there is no icp setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "grt": "there is no grt setting -- there is no currency "
+                          "selection; glyphs are declared in the source",
+        "snx": "there is no snx setting -- there is no currency "
                           "selection; glyphs are declared in the source",
     }
     return _ABSENT_SETTING_HINTS

@@ -765,7 +765,17 @@ def _vertex_detail(p: dict) -> str | None:
                       "isk", "kes", "kgs", "khr", "kmf", "kpw", "kwd", "kyd", "kzt",
                       "lak", "lkr", "lrd", "lsl", "lyd", "mga", "mmk", "mnt", "mru",
                       "mur", "mvr", "mwk", "myr", "mzn", "nad", "ngn", "nio", "npr",
-                      "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar"}:
+                      "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar",
+                      # compiler172.
+                      "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                      "srd", "ssp", "stn", "syp", "szl", "thb", "tjs", "tmt", "tnd",
+                      "top", "try", "ttd", "twd", "tzs", "uah", "ugx", "uyu", "uzs",
+                      "vnd", "vuv", "wst", "xaf", "xcd", "xof", "xpf", "yer", "zmw",
+                      "zwg", "zwl", "btc", "eth", "xrp", "ada", "doge", "dot", "matic",
+                      "ltc", "bch", "xlm", "algo", "vet", "sol", "trx", "etc", "xmr",
+                      "comp", "aave", "atom", "neo", "xtz", "cake", "uni", "link", "avax",
+                      "near", "ftm", "sand", "mana", "gala", "ape", "shib", "cro", "hbar",
+                      "theta", "kcs", "okb", "leo", "qnt", "icp", "grt", "snx"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -1236,7 +1246,17 @@ def _vertex_detail(p: dict) -> str | None:
                             "isk", "kes", "kgs", "khr", "kmf", "kpw", "kwd", "kyd", "kzt",
                             "lak", "lkr", "lrd", "lsl", "lyd", "mga", "mmk", "mnt", "mru",
                             "mur", "mvr", "mwk", "myr", "mzn", "nad", "ngn", "nio", "npr",
-                            "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar")
+                            "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar",
+                            # compiler172.
+                            "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                            "srd", "ssp", "stn", "syp", "szl", "thb", "tjs", "tmt", "tnd",
+                            "top", "try", "ttd", "twd", "tzs", "uah", "ugx", "uyu", "uzs",
+                            "vnd", "vuv", "wst", "xaf", "xcd", "xof", "xpf", "yer", "zmw",
+                            "zwg", "zwl", "btc", "eth", "xrp", "ada", "doge", "dot", "matic",
+                            "ltc", "bch", "xlm", "algo", "vet", "sol", "trx", "etc", "xmr",
+                            "comp", "aave", "atom", "neo", "xtz", "cake", "uni", "link", "avax",
+                            "near", "ftm", "sand", "mana", "gala", "ape", "shib", "cro", "hbar",
+                            "theta", "kcs", "okb", "leo", "qnt", "icp", "grt", "snx")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1525,7 +1545,10 @@ def _vertex_detail(p: dict) -> str | None:
                               "dv", "eo", "fa", "ff", "fy", "gv",
                               # compiler171.
                               "aed", "afn", "ang", "aoa", "ars", "awg",
-                              "azn", "bam", "bbd", "bdt", "bgn", "bhd"):
+                              "azn", "bam", "bbd", "bdt", "bgn", "bhd",
+                              # compiler172.
+                              "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                              "srd", "ssp", "stn"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1660,9 +1683,9 @@ def _vertex_detail(p: dict) -> str | None:
                 # compiler166: further coin, mass,
                 # and length units likewise.
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-                # compiler167/168/169/170/171: further currency
+                # compiler167/168/169/170/171/172: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1813,9 +1836,9 @@ def _vertex_detail(p: dict) -> str | None:
                 # compiler166: further coin, mass,
                 # and length units likewise.
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
-                # compiler167/168/169/170/171: further currency
+                # compiler167/168/169/170/171/172: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -2012,7 +2035,10 @@ def _vertex_detail(p: dict) -> str | None:
                               "dv", "eo", "fa", "ff", "fy", "gv",
                               # compiler171.
                               "aed", "afn", "ang", "aoa", "ars", "awg",
-                              "azn", "bam", "bbd", "bdt", "bgn", "bhd"):
+                              "azn", "bam", "bbd", "bdt", "bgn", "bhd",
+                              # compiler172.
+                              "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                              "srd", "ssp", "stn"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -3059,7 +3085,17 @@ def load_outline_json(path) -> dict:
                      "isk", "kes", "kgs", "khr", "kmf", "kpw", "kwd", "kyd", "kzt",
                      "lak", "lkr", "lrd", "lsl", "lyd", "mga", "mmk", "mnt", "mru",
                      "mur", "mvr", "mwk", "myr", "mzn", "nad", "ngn", "nio", "npr",
-                     "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar"}
+                     "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar",
+                     # compiler172.
+                     "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                     "srd", "ssp", "stn", "syp", "szl", "thb", "tjs", "tmt", "tnd",
+                     "top", "try", "ttd", "twd", "tzs", "uah", "ugx", "uyu", "uzs",
+                     "vnd", "vuv", "wst", "xaf", "xcd", "xof", "xpf", "yer", "zmw",
+                     "zwg", "zwl", "btc", "eth", "xrp", "ada", "doge", "dot", "matic",
+                     "ltc", "bch", "xlm", "algo", "vet", "sol", "trx", "etc", "xmr",
+                     "comp", "aave", "atom", "neo", "xtz", "cake", "uni", "link", "avax",
+                     "near", "ftm", "sand", "mana", "gala", "ape", "shib", "cro", "hbar",
+                     "theta", "kcs", "okb", "leo", "qnt", "icp", "grt", "snx"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -3813,7 +3849,17 @@ def load_outline_json(path) -> dict:
                      "isk", "kes", "kgs", "khr", "kmf", "kpw", "kwd", "kyd", "kzt",
                      "lak", "lkr", "lrd", "lsl", "lyd", "mga", "mmk", "mnt", "mru",
                      "mur", "mvr", "mwk", "myr", "mzn", "nad", "ngn", "nio", "npr",
-                     "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar"}
+                     "omr", "pab", "pen", "pgk", "pkr", "pln", "pyg", "qar",
+                     # compiler172.
+                     "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                     "srd", "ssp", "stn", "syp", "szl", "thb", "tjs", "tmt", "tnd",
+                     "top", "try", "ttd", "twd", "tzs", "uah", "ugx", "uyu", "uzs",
+                     "vnd", "vuv", "wst", "xaf", "xcd", "xof", "xpf", "yer", "zmw",
+                     "zwg", "zwl", "btc", "eth", "xrp", "ada", "doge", "dot", "matic",
+                     "ltc", "bch", "xlm", "algo", "vet", "sol", "trx", "etc", "xmr",
+                     "comp", "aave", "atom", "neo", "xtz", "cake", "uni", "link", "avax",
+                     "near", "ftm", "sand", "mana", "gala", "ape", "shib", "cro", "hbar",
+                     "theta", "kcs", "okb", "leo", "qnt", "icp", "grt", "snx"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -4243,7 +4289,10 @@ def load_outline_json(path) -> dict:
                               "dv", "eo", "fa", "ff", "fy", "gv",
                               # compiler171.
                               "aed", "afn", "ang", "aoa", "ars", "awg",
-                              "azn", "bam", "bbd", "bdt", "bgn", "bhd"):
+                              "azn", "bam", "bbd", "bdt", "bgn", "bhd",
+                              # compiler172.
+                              "rsd", "rwf", "sar", "sbd", "scr", "sdg", "sle", "sll", "sos",
+                              "srd", "ssp", "stn"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

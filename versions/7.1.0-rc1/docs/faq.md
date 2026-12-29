@@ -4384,6 +4384,147 @@ eWidthMax` 1200、`OS/2` の `sTypoAscender`／`sTypoDescender` 1720／−340
 結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未検証で
 す。
 
+### ター�ナ文字（`ހަ`／`ހި`／`ހް`）で詰まる
+
+実例は [`../examples/thaana-letters.tsharp`](../examples/thaana-letters.tsha
+rp)（字面の `ހ`／`ށ`／`ނ`／`ބ`／`ަ`／`ި`／`ް`。輪郭は [`../examples/outline-
+thaana.json`](../examples/outline-thaana.json)）で、次を実測しています。
+
+- **母音記号（fili）の上下配置、sukun の配置、alifu を母音の担い手にする合成
+、結合・合字のシェーピングは行われません。** 7グリフは U+0780／U+0781／U+078
+2／U+0784／U+07A6／U+07A8／U+07B0 へ入るだけで、出力に GSUB／GPOS／GDEF はな
+いため、`ހަ`／`ހި` の fili が子音の上・下へ配置されたり1グリフへ合成されたり
+することはなく、`ހް` も母音なしの形へ変換されず、alifu＋fili の列（`އަ` 等）
+も合字になりません（実測）。右から左への並べ替えもこの出力の仕事ではありませ
+ん。シェーピングはテキストエンジン側の仕事で、未検証です。他の文字・fili は
+別々に入ります。`ހ`／`ށ`／`ނ`／`ރ`（raa、U+0783）／`ބ`／`ޅ`（lhaviyani、U+07
+85）／`ކ`（kaafu、U+0786）／`އ`（alifu、U+0787）／`ވ`（vaavu、U+0788）／`މ`
+（meemu、U+0789）／`ފ`（faafu、U+078A）／`ދ`（dhaalu、U+078B）／`ތ`（thaa、U
++078C）／`ލ`（laamu、U+078D）／`ގ`（gaafu、U+078E）／`ޏ`（gnaviyani、U+078F
+）／`ސ`（seenu、U+0790）／`ޑ`（daviyani、U+0791）／`ޒ`（zaviyani、U+0792）／
+`ޓ`（taviyani、U+0793）／`ޔ`（yaa、U+0794）／`ޕ`（paviyani、U+0795）／`ޖ`（j
+aviyani、U+0796）／`ޗ`（chaviyani、U+0797）／`ޘ`（ttaa、U+0798）／`ޙ`（hhaa
+、U+0799）／`ޚ`（khaa、U+079A）／`ޛ`（thaalu、U+079B）／`ޜ`（zaa、U+079C）／
+`ޝ`（sheenu、U+079D）／`ޞ`（saadhu、U+079E）／`ޟ`（daadhu、U+079F）／`ޠ`（to
+、U+07A0）／`ޡ`（zo、U+07A1）／`ޢ`（ainu、U+07A2）／`ޣ`（ghainu、U+07A3）／`
+ޤ`（qaafu、U+07A4）／`ޥ`（waavu、U+07A5）／`ަ`／`ާ`（aabaafili、U+07A7）／`ި
+`／`ީ`（eebeefili、U+07A9）／`ު`（ubufili、U+07AA）／`ޫ`（ooboofili、U+07AB
+）／`ެ`（ebefili、U+07AC）／`ޭ`（eybeyfili、U+07AD）／`ޮ`（obofili、U+07AE）
+／`ޯ`（oaboafili、U+07AF）／`ް`／`ޱ`（naa、U+07B1） を並べて宣言するとそれぞ
+れのコードポイントへ入ります（実測）。文字列をそのままグリフ名に書いても入ら
+ず、`ހަ`／`ހި`／`ހް`／`ހހ`／`އަ`／`އި`／`އެް`／`ން`／`ނަ`／`ބަ`／`ށި`／`ދިވެ
+ހި`／`ތާނަ`／`ހ‍`／`ހ‌ހ`／`ހ́`／`ަހ`／`ހަް`／`ހާ`／`ހު`／`ހެ`／`ންނ`／`ހްހ`／
+`އް` は post 名 `_0780_07A6`／`_0780_07A8`／`_0780_07B0`／`_0780_0780`／`_07
+87_07A6`／`_0787_07A8`／`_0787_07AC_07B0`／`_0782_07B0`／`_0782_07A6`／`_078
+4_07A6`／`_0781_07A8`／`_078B_07A8_0788_07AC_0780_07A8`／`_078C_07A7_0782_07
+A6`／`_0780_200D`／`_0780_200C_0780`／`_0780_0301`／`_07A6_0780`／`_0780_07A
+6_07B0`／`_0780_07A7`／`_0780_07AA`／`_0780_07AC`／`_0782_07B0_0782`／`_0780
+_07B0_0780`／`_0787_07B0` の死にグリフです（実測）。部品は別々に入ります。`ހ
+ަ` を `ހ` と `ަ`、`ހި` を `ހ` と `ި`、`ހް` を `ހ` と `ް`、`އަ` を `އ`・`ަ`、
+`ން` を `ނ` と `ް`、`ހ‍` を `ހ` と ZWJ の隣に宣言すると文字列名は死んだまま
+共存し、部品がそれぞれのコードポイントへ入ります（実測）。`ތާނަ` を `ތ`・`ާ`
+・`ނ`・`ަ` の隣に宣言した場合も同様に共存し、cmap には U+078C と U+07A7 と U
++0782 と U+07A6 だけが並びます（実測）。
+
+- **名前の罠は両方向です。** 文字・書体名 `thaanahaa`／`thaanashaviyani`／`t
+haanaabafili`／`thaanasukun`／`haa-thaana`／`thaana-haa`／`haa`／`thaana`／`
+dhivehi`／`maldivian`／`maldives`／`rufiyaa`／`laari`／`fili`、fili・sukun・
+シェーピング名 `abafili`／`aabaafili`／`ibifili`／`eebeefili`／`ubufili`／`o
+oboofili`／`ebefili`／`eybeyfili`／`obofili`／`oaboafili`／`sukun`／`vowelma
+rk`／`prenasal`／`gemination`／`ligature`／`joining`／`initial`／`medial`／`
+final`／`isolated`／`rtl`／`righttoleft`、裸の転写 `shaviyani`／`noonu`／`ra
+a`／`baa`／`lhaviyani`／`kaafu`／`alifu`／`vaavu`／`meemu`／`faafu`／`dhaalu
+`／`thaa`／`laamu`／`gaafu`／`gnaviyani`／`seenu`／`daviyani`／`zaviyani`／`
+taviyani`／`yaa`／`paviyani`／`javiyani`／`chaviyani`／`ttaa`／`hhaa`／`khaa
+`／`thaalu`／`zaa`／`sheenu`／`saadhu`／`daadhu`／`to`／`zo`／`ainu`／`ghain
+u`／`qaafu`／`waavu`／`naa`、短い転写 `ha`／`sha`／`no`／`ra`／`ba`／`lha`／
+`kaa`／`ali`／`vaa`／`mee`／`faa`／`dhaa`／`laa`／`gaa`／`gna`／`see`／`da`
+／`za`／`ta`／`pa`／`ja`／`cha`／`tta`／`hha`／`kha`／`shee`／`saa`／`daa`／
+`ai`／`ghai`／`qaa`／`waa`／`na`、数字・通貨・uni 名 `thaanadigitone`／`digi
+tone`／`thaanaone`／`rupee`／`rupees`／`paisa`／`cents`／`dollars`／`uni0780
+`／`u0780`／`uni0781`／`uni0782`／`uni0784`／`uni07A6`／`uni07A8`／`uni07B0`
+ は全て cmap に入らない死にグリフです（実測）。一方 `a`／`e`／`i`／`o`／`u` 
+は U+0061／U+0065／U+0069／U+006F／U+0075 へ入り（実測）、大文字の `A`／`E`
+／`I`／`O`／`U` も ASCII の U+0041／U+0045／U+0049／U+004F／U+0055 へ入りま
+す（実測）。行き先はター�ナ文字ではありません。`a` を字面 `ހ`、`A` を `ހ`、`
+alpha` を `ހ` の隣に宣言すると共存し、cmap には U+0061 と U+0780、U+0041 と 
+U+0780、U+03B1 と U+0780 が並びます（実測）。ギリシャ名 `alpha`／`nu`／`pi`
+／`omega` は U+03B1／U+03BD／U+03C0／U+03C9 へ入り、`mu` は U+00B5（MICRO SI
+GN）、`aleph` は U+2135（ALEF SYMBOL）へ入ります（実測）。`mu` と字面 `ަ` は
+共存して cmap に U+00B5 と U+07A6 が並びます（実測）。数字名 `zero`〜`nine` 
+も U+0030〜U+0039 へ入ります。`period`／`comma`／`hyphen`／`asterisk`／`bar`
+／`slash`／`bracketleft`／`bracketright`／`parenleft`／`parenright`／`backsl
+ash`／`ellipsis`／`colon`／`question`／`exclam`／`quotedbl`／`quotesingle`／
+`semicolon` は U+002E／U+002C／U+002D／U+002A／U+007C／U+002F／U+005B／U+005
+D／U+0028／U+0029／U+005C／U+2026／U+003A／U+003F／U+0021／U+0022／U+0027／U
++003B へ入ります（実測）。`period` と字面 `ށ`、`zero` と字面 `އ` は共存して 
+cmap に U+002E と U+0781、U+0030 と U+0787 が並びます（実測）。通貨名も死な
+ず他所へ入ります。`dollar` は U+0024、`cent` は U+00A2、`sterling` は U+00A3
+、`Euro` は U+20AC、`yen` は U+00A5 へ入ります（実測）。`dollar`／`cent` は
+どちらも字面 `ށ` と共存して cmap に U+0024 と U+0781、U+00A2 と U+0781 が並
+びます（実測）。ター�ナ文字のコードポイントへ入るのは字面だけで、post 名は `
+uni0780`／`uni0781`／`uni0782`／`uni0784`／`uni07A6`／`uni07A8`／`uni07B0` 
+になります（読み戻し実測）。つまり `uni0780` は字面 `ހ` の行き先であって宣言
+して届く名前ではなく、`glyph("uni0780")` と字面 `ހ` の両宣言は post 名の衝突
+で `TH050` です（実測）。死に名前 `thaanahaa`／`haa`／`abafili` は字面 `ހ`／
+`ަ` の隣に警告なしで共存します（実測）。結合形の接尾辞付き字面 `ހ.alt`／`ހ.i
+nit`／`ށ.init`／`ށ.medi`／`ށ.fina`／`ނ.alt`／`ަ.alt`／`ް.alt`／`ބ.alt` も入
+らず post 名は `_0780.alt`／`_0780.init`／`_0781.init`／`_0781.medi`／`_0781
+.fina`／`_0782.alt`／`_07A6.alt`／`_07B0.alt`／`_0784.alt` です（実測）。`ށ.
+init` は字面 `ށ` と共存します（実測）。同じ字面の二重宣言は `TH050` です（実
+測）。
+
+- **ブロックの残りも字面で入ります。** ター�ナ文字ブロック U+0780〜U+07BF の
+64件全て（未割り当ての U+07B2〜U+07BF も含む）は `uniXXXX` の post 名で入り
+ます（U+0780〜U+079F、U+07A0〜U+07BF の2回に分けて実測）。送り幅はコードポイ
+ントから自動では付きません。`ހ`／`ށ`／`ނ`／`ބ`／`ަ`／`ި`／`ް` を `metrics` 
+なしで幅800・lsb 150 の輪郭で宣言すると全て送り幅1100です（実測）。fili・suk
+un だからといって送り幅0が自動で付くことはなく、変えるなら `metrics` に明示
+する必要があります。この例では `ަ`／`ި`／`ް` にも他と同じ1200を明示していま
+す。結合の制御に使う U+200B（ZWSP）／U+200C（ZWNJ）／U+200D（ZWJ）は字面で入
+りますが `zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0／0 
+について、分離実測では `ހ` 単独でどちらも0（`ށ`・`ނ`・`ބ`・`ަ`・`ި`・`ް` 単
+独でも0／0、`alpha` 単独でも0／0）、`space` 単独で範囲ビット 0x1、ラテン `A`
+／`a` 単独で 0x1 とコードページ 0x20000001 です（実測）。範囲ビットは `space
+` 由来です。ター�ナ文字のコードページビットは立ちません。
+
+- **`metrics` 省略は非対称な `ބ` だけずれます。** 全て省略しても警告なしで生
+成され、他の送り幅は再現されますが、非対称な `ބ`（lsb／rsb 200／240）だけ送
+り幅が1200から1160へ落ちます（実測）。`ބ` の送り幅4096は `TH202`、700は `TH2
+01`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ހ`／`ށ`／`ބ`／
+`ަ`／`ި`／`ް` で受け付けられ（6種とも `Contour[0].Extremes.Bottom` の代替可
+。左部が y = 300 止まりの `ށ` でも右縦棒が y = 0 に届くため可、中央が −340 
+まで下りる `ް` でも両側の縦棒が y = 0 で終わるため可）、下端320で吊り下がる 
+`ނ` では `TH004` です（実測）。`CapHeight` は上端1720が `head.yMax` になる `
+ހ` だけ受け付け（`Contour[0].Extremes.Top` の代替可）、上端1560の他は `TH004
+` で、`sCapHeight` は0のままです。`XHeight`／`Descender` は7種全て `TH004` 
+です（`Descender` は −340 の `ް` でも）。`HorizontalBar.Middle` は `ބ`／`ް` 
+で可（`Contour[0].Extremes.Bottom` の代替可）で、`ހ`／`ށ`／`ނ` は `TH068`、`
+ަ`／`ި` は `TH004`、`VerticalPair.Leftmost` は7種全てで可で `Contour[0].Extr
+emes.Left` の代替にもなります（実測）。例では全輪郭を `Extremes` の Left／Bo
+ttom／Top で拘束して扱いを揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef', 'uni0780', 'uni0781', 'uni0782
+', 'uni0784', 'uni07A6', 'uni07A8', 'uni07B0', 'space']`、cmap は Format 4／
+12 とも U+0020 とター�ナ7件の8件、外接矩形は `ހ`(200, 0, 1000, 1720)、`ށ` (2
+00, 0, 1000, 1560)、`ނ` (200, 320, 1000, 1560)、`ބ` (200, 0, 960, 1560)、`ަ`
+ (200, 0, 1000, 1560)、`ި` (200, 0, 1000, 1560)、`ް` (200, −340, 1000, 1560)
+、命令長はグリフ順に26／26／14／14／26／14／14バイト、`hmtx` は7グリフとも (
+1200, 200)、`space` (512, 0) です。`head` 矩形は (100, −340, 1000, 1720)（xM
+in は `.notdef`、yMin は `ް`、xMax は幅1000のグリフ、yMax は `ހ` 由来）、`hh
+ea` の ascent／descent 1720／−340、`advanceWidthMax` 1200、`OS/2` の `sTypoA
+scender`／`sTypoDescender` 1720／−340、`usWinAscent`／`usWinDescent` 1720／3
+40で、`sxHeight` と `sCapHeight` はどちらも0です。出力に GSUB／GPOS／GDEF／C
+OLR／CPAL テーブルはありません。全体チェックサムは `0xB1B0AFBA`（1572バイト
+）です。実シェーパでの fili の上下配置、sukun の配置、alifu を母音の担い手に
+する合成、結合・合字のシェーピング、ZWJ／ZWNJ による制御、右から左への並べ替
+え、結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未検証で
+す。
+
 ## 対応範囲の早見
 
 | 入力・操作 | 結果 |

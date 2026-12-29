@@ -1079,8 +1079,13 @@ def contextual_hint(code: str, line_text: str = "",
                       # CAP_LINE / Meanline / MEANLINE got
                       # the generic raw_pt / did-you-mean
                       # TH004 hint with no height guidance.
+                      # compiler172 handoff: BASEHT / CAPHT /
+                      # XHT / CapHt / XHt / AscHt / DescHt /
+                      # BaseHt / MeanHt likewise.
                       r"|BASE|CAP|BASELINE2|BASE_LINE"
-                      r"|CAP_LINE|Meanline|MEANLINE)\b",
+                      r"|CAP_LINE|Meanline|MEANLINE|BASEHT"
+                      r"|CAPHT|XHT|CapHt|XHt|AscHt|DescHt"
+                      r"|BaseHt|MeanHt)\b",
                       text)
         if m and code in ("TH004", "TH014"):
             alt = {"XHeight": "小文字の上端は Contour[i].Extremes.Top",
@@ -1156,6 +1161,20 @@ def contextual_hint(code: str, line_text: str = "",
                                "Contour[i].Extremes.Top",
                    "MEANLINE": "小文字の上端は "
                                "Contour[i].Extremes.Top",
+                   "BASEHT": "ベースラインは Baseline",
+                   "BaseHt": "ベースラインは Baseline",
+                   "CAPHT": "大文字の高さは CapHeight",
+                   "CapHt": "大文字の高さは CapHeight",
+                   "XHT": "小文字の上端は "
+                          "Contour[i].Extremes.Top",
+                   "XHt": "小文字の上端は "
+                          "Contour[i].Extremes.Top",
+                   "MeanHt": "小文字の上端は "
+                             "Contour[i].Extremes.Top",
+                   "AscHt": "アセンダーの上端は "
+                            "Contour[i].Extremes.Top",
+                   "DescHt": "ディセンダーの下端は "
+                             "Contour[i].Extremes.Bottom",
                    }.get(m.group(1),
                          "その高さは Contour[i].Extremes.Top / "
                          ".Bottom")
@@ -1686,6 +1705,35 @@ def contextual_hint(code: str, line_text: str = "",
         # TH014.
         m = re.search(r"\.(Squash|Enlarge|Reduce|Magnify"
                       r"|Stroke|Fill|Clip|Mask)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "グリフ全体の変形・描画はなく、変位は"
+                    "軸ごとに ShiftX(...) / ShiftY(...) で"
+                    "書いてください。")
+        # compiler172 handoff: StayOn / PerchAt / NestOn /
+        # RoostOn / SquatOn / KneelOn / LingerOn / DwellOn /
+        # AbideOn / ResideOn / SettleOn / AnchorOn / MoorAt /
+        # BerthAt / LodgeAt / CampAt were bare TH014, and
+        # SitOn / CrouchOn did-you-meaned to Shift / Touch.
+        m = re.search(r"\.(StayOn|PerchAt|NestOn|RoostOn"
+                      r"|SquatOn|KneelOn|LingerOn|DwellOn"
+                      r"|AbideOn|ResideOn|SettleOn|AnchorOn"
+                      r"|MoorAt|BerthAt|LodgeAt|CampAt|SitOn"
+                      r"|CrouchOn)\s*\(", text)
+        if m and code == "TH014":
+            return (f"`{m.group(1)}()` メソッドはありません。"
+                    "固定・接続のメソッドはなく、位置は "
+                    "Baseline / CapHeight / "
+                    "Contour[i].Extremes.* の拘束で決まります。")
+        # compiler172 handoff: Bevel / Chamfer / Fillet /
+        # Emboss / Deboss / Engrave / Etch / Carve / Sculpt /
+        # Mold / Cast / Stamp / Press / Drill / Bore / Lathe
+        # were bare TH014, and Punch / Mill did-you-meaned
+        # to Touch / Middle.
+        m = re.search(r"\.(Bevel|Chamfer|Fillet|Emboss"
+                      r"|Deboss|Engrave|Etch|Carve|Sculpt"
+                      r"|Mold|Cast|Stamp|Press|Drill|Bore"
+                      r"|Lathe|Punch|Mill)\s*\(", text)
         if m and code == "TH014":
             return (f"`{m.group(1)}()` メソッドはありません。"
                     "グリフ全体の変形・描画はなく、変位は"
@@ -3252,6 +3300,64 @@ def contextual_hint(code: str, line_text: str = "",
                    "ConstrainTo(Tokens.<名前>)")
             return (f"`{name}` セレクタはありません。"
                     f"{alt} で拘束してください。")
+        # Warang Citi / Chakma letter selectors
+        # (compiler172 real-use: hinting Noto Sans Warang
+        # Citi NGAA/A/WI/YU, Modify Noto Sans Chakma
+        # AA/KAA).  All fell through to the generic
+        # raw_pt hint (Capital did-you-meaned to
+        # CapHeight).  Generic names are shared with
+        # other scripts (Ngaa is both Warang Citi and
+        # Chakma), so they are gated on a glyph of that
+        # script on the same line, like above.
+        m = re.search(r"\b(Warang|Citi|Capital|Small"
+                      r"|Digit|Number|Ngaa|Hiyo|Holo"
+                      r"|Horr|Ssuu|Viyo|Eny|Yuj|Enn"
+                      r"|Odd|Tte|Nung|Ang|Har|Sii"
+                      r"|Wi|Yu|Ya|Yo|Ii|Uu|Ga|Ko|Uc"
+                      r"|Da|At|Am|Bu|Pu|A|E|O)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) in ("Warang", "Citi")
+                or any("\U000118a0" <= c <= "\U000118ff"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Warang Citi文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
+        m = re.search(r"\b(Chakma|Candrabindu|Anusvara"
+                      r"|Visarga|Maayyaa|Virama|Danda"
+                      r"|Vowel|Sign|Digit|Khaa|Ghaa"
+                      r"|Ngaa|Chaa|Jhaa|Nyaa|Tthaa"
+                      r"|Ddhaa|Ttaa|Ddaa|Nnaa|Thaa"
+                      r"|Dhaa|Phaa|Bhaa|Yyaa|Lhaa"
+                      r"|Kaa|Gaa|Caa|Jaa|Taa|Daa|Naa"
+                      r"|Paa|Baa|Maa|Yaa|Raa|Laa|Waa"
+                      r"|Saa|Haa|Vaa|Aa|Ii|Uu|A|E|U|I)\b",
+                      text)
+        if m and code == "TH004" and (
+                m.group(1) == "Chakma"
+                or any("\U00011100" <= c <= "\U0001114f"
+                       for c in text)):
+            name = m.group(1)
+            alt = ("Chakma文字は文字名では選べず、"
+                   "字形は輪郭の集まりです（文字ごと"
+                   "に複数輪郭のことがあります）。"
+                   "Contour[i].Extremes.Left / "
+                   ".Bottom 等（iは0始まりの輪郭番号、"
+                   "複数輪郭では各輪郭に両軸）。"
+                   "ステムの太さなら "
+                   "VerticalPair.Leftmost.Width."
+                   "ConstrainTo(Tokens.<名前>)")
+            return (f"`{name}` セレクタはありません。"
+                    f"{alt} で拘束してください。")
         m = re.search(r"\b(Cherokee|Syllabary|Syllable"
                       r"|Ga|Ka|A|E)\b", text)
         if m and code == "TH004" and (
@@ -3414,7 +3520,10 @@ def contextual_hint(code: str, line_text: str = "",
                           r"|log_probability|states"
                           r"|astar|heuristic|open_list"
                           r"|closed_list|g_score|f_score"
-                          r"|came_from|expanded)"
+                          r"|came_from|expanded"
+                          r"|manacher|palindrome|radius"
+                          r"|radii|center|centre|d1|d2"
+                          r"|longest|start)"
                           r"(?![A-Za-z0-9_])\s*(\([^)]*\))?",
                           text)
             if m and re.search(r"\btape\s*<[^>]*>\s+"
@@ -4090,6 +4199,31 @@ def contextual_hint(code: str, line_text: str = "",
                             "マンハッタン距離で計算し、"
                             "f = g + h が最小の open 要素を"
                             "走査で選びます）、展開数は int "
+                            "変数そのもので持ち、while "
+                            "ループで書いてください。")
+                # Manacher fields (compiler172):
+                # s.manacher/.palindrome/.radius/.radii/
+                # .center/.centre/.d1/.d2/.longest/.start
+                # were bare TH059 (.length is real and
+                # .substring already explains itself).
+                # Character codes and the odd/even radii
+                # are tape elements; the longest length
+                # and its start are ints.
+                if meth in ("manacher", "palindrome",
+                            "radius", "radii", "center",
+                            "centre", "d1", "d2",
+                            "longest", "start"):
+                    return (f"tape に `.{meth}` フィールドは"
+                            "ありません（回文・レコード型は"
+                            "無く、要素はスカラだけです）。"
+                            "文字コード・奇数中心の半径 d1・"
+                            "偶数中心の半径 d2 は要素そのもの"
+                            "（例: tape<int, 12> s; "
+                            "tape<int, 12> d1; として "
+                            f"s[i - k] / s[i + k] と {name}[i]、"
+                            "中心は添字 i、既知の右端 l / r "
+                            "から鏡像の半径を流用します）、"
+                            "最長回文の長さ・開始位置は int "
                             "変数そのもので持ち、while "
                             "ループで書いてください。")
                 if meth in ("sort_by", "sortBy"):
@@ -4808,6 +4942,27 @@ def contextual_hint(code: str, line_text: str = "",
                     "宣言は prep / fpgm / tokens / glyph / "
                     "metrics(\"名前\") / kerning をトップ"
                     "レベルに書いてください。")
+        # compiler172 handoff: objects / singletons /
+        # repositories / providers / factories / builders /
+        # observers / visitors / adapters / wrappers /
+        # proxies / middlewares / routers / dispatchers /
+        # schedulers / executors / runners / workers /
+        # tasks / jobs / queues / heaps / trees / graphs
+        # as top-level blocks were bare TH001.
+        if word in ("objects", "singletons",
+                    "repositories", "providers",
+                    "factories", "builders", "observers",
+                    "visitors", "adapters", "wrappers",
+                    "proxies", "middlewares", "routers",
+                    "dispatchers", "schedulers",
+                    "executors", "runners", "workers",
+                    "tasks", "jobs", "queues", "heaps",
+                    "trees", "graphs") and re.match(
+                word + r"\s*\{", at):
+            return (f"`{word}` ブロックはありません。"
+                    "宣言は prep / fpgm / tokens / glyph / "
+                    "metrics(\"名前\") / kerning をトップ"
+                    "レベルに書いてください。")
         if word in ("callback", "delegate", "event",
                     "property", "getter", "setter",
                     "accessor", "mutator", "factory") and \
@@ -4928,6 +5083,19 @@ def contextual_hint(code: str, line_text: str = "",
                     "interpreter", "evaluator",
                     "calculator", "resolver", "loader",
                     "parser", "lexer") and \
+                re.match(word + r"\s+[A-Za-z_]\w*\s*\(",
+                         at) and \
+                _inside_named_block(source, line, column,
+                                    r"\bfpgm\b"):
+            return (f"`{word}` はありません。処理の単位は"
+                    "関数だけで、fpgm 内に fn 名前(...) -> "
+                    "型 { ... } と定義してください。")
+        # compiler172 handoff: singleton / service /
+        # repository / adapter / wrapper / proxy / router
+        # in fpgm were bare TH001.
+        if word in ("singleton", "service", "repository",
+                    "adapter", "wrapper", "proxy",
+                    "router") and \
                 re.match(word + r"\s+[A-Za-z_]\w*\s*\(",
                          at) and \
                 _inside_named_block(source, line, column,
@@ -5060,6 +5228,21 @@ def contextual_hint(code: str, line_text: str = "",
             return (f"`{_prep171.group(1)}` はありません。"
                     "イベント・プロパティ・初期化子の形は"
                     "なく、変数は `var x: int = ...;` / "
+                    "`val x: int = ...;` と書いてください。")
+        # compiler172 handoff: lazy / owned / borrowed /
+        # unowned / open / closed before a prep declaration
+        # were bare TH001; the name-colon shape inside prep
+        # keeps plain variables of the same name on their
+        # own hints.
+        _prep172 = re.search(
+            r"\b(lazy|owned|borrowed|unowned|open|closed)$",
+            tail)
+        if _prep172 and re.match(r"[A-Za-z_]\w*\s*:", at) \
+                and _inside_named_block(
+                    source, line, column, r"\bprep\b"):
+            return (f"`{_prep172.group(1)}` はありません。"
+                    "所有権・修飾子の形はなく、変数は "
+                    "`var x: int = ...;` / "
                     "`val x: int = ...;` と書いてください。")
         # compiler163 handoff: the remaining kerning-internal
         # names (pairs/kernPair/leftGlyph/rightGlyph/first/
@@ -6280,6 +6463,29 @@ def contextual_hint(code: str, line_text: str = "",
                     "が最小の open 要素を走査で選び、"
                     "優先度付きキューは使いません。"
                     "再帰はありません）。")
+        # Manacher declarations (compiler172):
+        # manacher x; / palindrome x; / palindromic x; /
+        # radius x; / radii x; / center x; / centre x; /
+        # substring x; / d1 x; / d2 x; /
+        # longest_palindrome x; were bare generic TH001
+        # (string already explains itself).
+        m = re.search(r"(?:^|[{;]\s*)(manacher|palindrome"
+                      r"|palindromic|longest_palindrome"
+                      r"|radius|radii|center|centre"
+                      r"|substring|d1|d2)"
+                      r"\s+[A-Za-z_]\w*", text)
+        if m:
+            return (f"`{m.group(1)}` 型はありません。"
+                    "回文型自体が無く、文字コード・"
+                    "奇数中心の半径 d1・偶数中心の半径 "
+                    "d2 は tape の要素の int、中心・"
+                    "最長回文の長さ・開始位置は int "
+                    "変数で持ちます（例: "
+                    "tape<int, 12> s; tape<int, 12> d1; "
+                    "として s[i - k] と s[i + k] を比べ、"
+                    "既知の右端 l / r の内側では鏡像の"
+                    "半径を流用して展開します。"
+                    "文字列型も再帰もありません）。")
         m = re.search(r"\b(int|px|funits|bool)\s+"
                       r"([A-Za-z_]\w*)\s*\[", text)
         if m:
@@ -6784,6 +6990,20 @@ def contextual_hint(code: str, line_text: str = "",
         # bare TH001.
         if word in ("widthX", "heightY", "centreX",
                     "centreY", "deltaX", "deltaY") and \
+                _inside_named_block(source, line, column,
+                                    r"\bmetrics\s*\("):
+            return (f"metricsに `{word}` の項目はありません。"
+                    "項目は advance / lsb / rsb だけです"
+                    "（値は 600.funits のように直接書いて"
+                    "ください）。")
+        # compiler172 handoff: xOrigin / yOrigin /
+        # verticalOrigin / vadvance / vorg / advanceZ /
+        # centreZ / centerZ / deltaZ / offsetZ inside
+        # metrics were bare TH001.
+        if word in ("xOrigin", "yOrigin",
+                    "verticalOrigin", "vadvance", "vorg",
+                    "advanceZ", "centreZ", "centerZ",
+                    "deltaZ", "offsetZ") and \
                 _inside_named_block(source, line, column,
                                     r"\bmetrics\s*\("):
             return (f"metricsに `{word}` の項目はありません。"
@@ -7468,7 +7688,25 @@ def contextual_hint(code: str, line_text: str = "",
                     "meanLineBottom", "baseLineBottom",
                     "sxheight", "typoAscenderHeight",
                     "hheaAscent", "xheight_line",
-                    "os2Ascender", "hheaDescent"):
+                    "os2Ascender", "hheaDescent",
+                    # compiler172 handoff: ascTop /
+                    # descBottom / typoLine / winLine /
+                    # hheaLine / os2Line / sCapLine /
+                    # desc_height / capht / xht / meanht /
+                    # ascht / descht / digitLine /
+                    # smallLine / textLine were bare
+                    # TH010, and ascLine /
+                    # capheight_line / baseline_line /
+                    # asc_height did-you-meaned only
+                    # (stemLine keeps its compiler166
+                    # did-you-mean pin).
+                    "ascTop", "descBottom", "typoLine",
+                    "winLine", "hheaLine", "os2Line",
+                    "sCapLine", "desc_height", "capht",
+                    "xht", "meanht", "ascht", "descht",
+                    "digitLine", "smallLine", "textLine",
+                    "ascLine", "capheight_line",
+                    "baseline_line", "asc_height"):
             return (f"`{word}` セレクタはありません。名前の"
                     "ある水平線は Baseline と CapHeight だけ"
                     "です。その高さは Contour[i].Extremes.Top / "
@@ -7986,6 +8224,40 @@ def contextual_hint(code: str, line_text: str = "",
                     "numeric", "digit", "decimal",
                     "fraction", "radix", "caseFolding",
                     "kern") and \
+                column and re.match(
+                    r"\s*=(?!=)",
+                    text[column - 1 + len(word):]) and \
+                _inside_named_block(source, line, column,
+                                    r"\bglyph\s*\("):
+            return (f"`{word}` という変数は宣言されていませ"
+                    "ん。Unicode特性・レイアウト・数値の"
+                    "項目はなく、割当はグリフ名（文字／"
+                    "post名）で決まります。")
+        # compiler172 handoff: orientation / flipped /
+        # justification / hyphenation / grapheme / cluster /
+        # shaping / harfbuzz / opentype / truetype /
+        # hinting / bytecode / instruction / delta and the
+        # plural ligatures / marks / carets / scripts /
+        # languages / directions / orientations / rotations /
+        # scales / translations / transforms / colors /
+        # stems / bars / serifs / terminals / apertures /
+        # counters / bowls / arches / shoulders assigned
+        # inside a glyph were bare TH010, and vertical /
+        # horizontal / upem did-you-meaned only.
+        if word in ("orientation", "flipped",
+                    "justification", "hyphenation",
+                    "grapheme", "cluster", "shaping",
+                    "harfbuzz", "opentype", "truetype",
+                    "hinting", "bytecode", "instruction",
+                    "delta", "vertical", "horizontal",
+                    "upem", "ligatures", "marks",
+                    "carets", "scripts", "languages",
+                    "directions", "orientations",
+                    "rotations", "scales",
+                    "translations", "transforms",
+                    "colors", "stems", "bars", "serifs",
+                    "terminals", "apertures", "counters",
+                    "bowls", "arches", "shoulders") and \
                 column and re.match(
                     r"\s*=(?!=)",
                     text[column - 1 + len(word):]) and \
@@ -8807,6 +9079,27 @@ def contextual_hint(code: str, line_text: str = "",
                     "マンハッタン距離で計算し、"
                     "f = g + h が最小の open 要素を"
                     "走査で選んで展開します）。")
+        # Manacher builtins assumed while writing a
+        # radius loop (compiler172): manacher/
+        # palindrome/is_palindrome/longest_palindrome/
+        # palindromic_radius/radius/
+        # expand_around_center/center_expand were bare
+        # TH057.
+        if word in ("manacher", "palindrome",
+                    "is_palindrome", "longest_palindrome",
+                    "palindromic_radius", "radius",
+                    "expand_around_center",
+                    "center_expand"):
+            return (f"組み込み関数 `{word}` はありません。"
+                    "Manacher法は while ループで"
+                    "書いてください（文字コード・"
+                    "奇数中心の半径 d1・偶数中心の半径 "
+                    "d2 は tape の要素の int s[i] / "
+                    "d1[i] / d2[i]、中心・最長回文の"
+                    "長さ・開始位置は int 変数。"
+                    "既知の右端 l / r の内側では鏡像の"
+                    "半径を流用し、s[i - k] と "
+                    "s[i + k] を比べて展開します）。")
         if word == "Anchor":
             return ("`Anchor(...)` セレクタはありません。辺は "
                     "Contour[i].Extremes.Left / .Bottom 等"
@@ -8982,6 +9275,19 @@ def contextual_hint(code: str, line_text: str = "",
                  "widthType", "heightType", "nameType",
                  "charType", "indexType", "countType",
                  "ratioType", "angleType", "shapeType"):
+            return (f"`{w}` 型はありません。値は int / bool / "
+                    "px / funits のいずれかで宣言して"
+                    "ください。")
+        # compiler172 handoff: duration / index and the
+        # capitalised Int32 / Float64 / String / Boolean /
+        # Integer / Number / Real / Decimal / Char / Byte /
+        # Short / Long / UInt / Float / Double / Int64 /
+        # Int16 / Float32 were bare TH051.
+        if w in ("duration", "index", "Int32", "Float64",
+                 "String", "Boolean", "Integer", "Number",
+                 "Real", "Decimal", "Char", "Byte",
+                 "Short", "Long", "UInt", "Float",
+                 "Double", "Int64", "Int16", "Float32"):
             return (f"`{w}` 型はありません。値は int / bool / "
                     "px / funits のいずれかで宣言して"
                     "ください。")
@@ -9364,6 +9670,19 @@ def contextual_hint(code: str, line_text: str = "",
                     "int、展開数は int 変数で"
                     "持ちます（例: tape<int, 35> "
                     "gscore; として gscore[v]）。")
+        # Manacher types (compiler172): var x:
+        # manacher / palindrome / radius / radii /
+        # center / substring were bare TH051 (string /
+        # char already explain themselves).
+        if w in ("manacher", "palindrome", "radius",
+                 "radii", "center", "substring"):
+            return (f"`{w}` 型はありません。"
+                    "文字コード・奇数中心の半径 d1・"
+                    "偶数中心の半径 d2 は tape の"
+                    "要素の int、中心・最長回文の"
+                    "長さ・開始位置は int 変数で"
+                    "持ちます（例: tape<int, 12> d1; "
+                    "として d1[i]）。")
         # compiler162 handoff: F2DOT14 / Fixed / Tag / dword /
         # percent / f32 were bare TH051.
         if w in ("F2DOT14", "Fixed"):
@@ -13233,7 +13552,321 @@ def contextual_hint(code: str, line_text: str = "",
                      "bamum-semicolon":
                          ("\ua6f6", "uniA6F6"),
                      "bamum-question-mark":
-                         ("\ua6f7", "uniA6F7")}
+                         ("\ua6f7", "uniA6F7"),
+                     # Warang Citi / Chakma
+                     # glyph-name aliases
+                     # (compiler172 real-use:
+                     # hinting Noto Sans Warang
+                     # Citi, Modify Noto Sans
+                     # Chakma; post names
+                     # NGAA_wara / aa_chakma
+                     # etc. in those fonts).
+                     "warang-citi-capital-ngaa":
+                         ("\U000118a0", "NGAA_wara"),
+                     "warang-citi-capital-a":
+                         ("\U000118a1", "A_wara"),
+                     "warang-citi-capital-wi":
+                         ("\U000118a2", "WI_wara"),
+                     "warang-citi-capital-yu":
+                         ("\U000118a3", "YU_wara"),
+                     "warang-citi-capital-ya":
+                         ("\U000118a4", "YA_wara"),
+                     "warang-citi-capital-yo":
+                         ("\U000118a5", "YO_wara"),
+                     "warang-citi-capital-ii":
+                         ("\U000118a6", "II_wara"),
+                     "warang-citi-capital-uu":
+                         ("\U000118a7", "UU_wara"),
+                     "warang-citi-capital-e":
+                         ("\U000118a8", "E_wara"),
+                     "warang-citi-capital-o":
+                         ("\U000118a9", "O_wara"),
+                     "warang-citi-capital-ang":
+                         ("\U000118aa", "ANG_wara"),
+                     "warang-citi-capital-ga":
+                         ("\U000118ab", "GA_wara"),
+                     "warang-citi-capital-ko":
+                         ("\U000118ac", "KO_wara"),
+                     "warang-citi-capital-eny":
+                         ("\U000118ad", "ENY_wara"),
+                     "warang-citi-capital-yuj":
+                         ("\U000118ae", "YUJ_wara"),
+                     "warang-citi-capital-uc":
+                         ("\U000118af", "UC_wara"),
+                     "warang-citi-capital-enn":
+                         ("\U000118b0", "ENN_wara"),
+                     "warang-citi-capital-odd":
+                         ("\U000118b1", "ODD_wara"),
+                     "warang-citi-capital-tte":
+                         ("\U000118b2", "TTE_wara"),
+                     "warang-citi-capital-nung":
+                         ("\U000118b3", "NUNG_wara"),
+                     "warang-citi-capital-da":
+                         ("\U000118b4", "DA_wara"),
+                     "warang-citi-capital-at":
+                         ("\U000118b5", "AT_wara"),
+                     "warang-citi-capital-am":
+                         ("\U000118b6", "AM_wara"),
+                     "warang-citi-capital-bu":
+                         ("\U000118b7", "BU_wara"),
+                     "warang-citi-capital-pu":
+                         ("\U000118b8", "PU_wara"),
+                     "warang-citi-capital-hiyo":
+                         ("\U000118b9", "HIYO_wara"),
+                     "warang-citi-capital-holo":
+                         ("\U000118ba", "HOLO_wara"),
+                     "warang-citi-capital-horr":
+                         ("\U000118bb", "HORR_wara"),
+                     "warang-citi-capital-har":
+                         ("\U000118bc", "HAR_wara"),
+                     "warang-citi-capital-ssuu":
+                         ("\U000118bd", "SSUU_wara"),
+                     "warang-citi-capital-sii":
+                         ("\U000118be", "SII_wara"),
+                     "warang-citi-capital-viyo":
+                         ("\U000118bf", "VIYO_wara"),
+                     "warang-citi-small-ngaa":
+                         ("\U000118c0", "ngaa_wara"),
+                     "warang-citi-small-a":
+                         ("\U000118c1", "a_wara"),
+                     "warang-citi-small-wi":
+                         ("\U000118c2", "wi_wara"),
+                     "warang-citi-small-yu":
+                         ("\U000118c3", "yu_wara"),
+                     "warang-citi-small-ya":
+                         ("\U000118c4", "ya_wara"),
+                     "warang-citi-small-yo":
+                         ("\U000118c5", "yo_wara"),
+                     "warang-citi-small-ii":
+                         ("\U000118c6", "ii_wara"),
+                     "warang-citi-small-uu":
+                         ("\U000118c7", "uu_wara"),
+                     "warang-citi-small-e":
+                         ("\U000118c8", "e_wara"),
+                     "warang-citi-small-o":
+                         ("\U000118c9", "o_wara"),
+                     "warang-citi-small-ang":
+                         ("\U000118ca", "ang_wara"),
+                     "warang-citi-small-ga":
+                         ("\U000118cb", "ga_wara"),
+                     "warang-citi-small-ko":
+                         ("\U000118cc", "ko_wara"),
+                     "warang-citi-small-eny":
+                         ("\U000118cd", "eny_wara"),
+                     "warang-citi-small-yuj":
+                         ("\U000118ce", "yuj_wara"),
+                     "warang-citi-small-uc":
+                         ("\U000118cf", "uc_wara"),
+                     "warang-citi-small-enn":
+                         ("\U000118d0", "enn_wara"),
+                     "warang-citi-small-odd":
+                         ("\U000118d1", "odd_wara"),
+                     "warang-citi-small-tte":
+                         ("\U000118d2", "tte_wara"),
+                     "warang-citi-small-nung":
+                         ("\U000118d3", "nung_wara"),
+                     "warang-citi-small-da":
+                         ("\U000118d4", "da_wara"),
+                     "warang-citi-small-at":
+                         ("\U000118d5", "at_wara"),
+                     "warang-citi-small-am":
+                         ("\U000118d6", "am_wara"),
+                     "warang-citi-small-bu":
+                         ("\U000118d7", "bu_wara"),
+                     "warang-citi-small-pu":
+                         ("\U000118d8", "pu_wara"),
+                     "warang-citi-small-hiyo":
+                         ("\U000118d9", "hiyo_wara"),
+                     "warang-citi-small-holo":
+                         ("\U000118da", "holo_wara"),
+                     "warang-citi-small-horr":
+                         ("\U000118db", "horr_wara"),
+                     "warang-citi-small-har":
+                         ("\U000118dc", "har_wara"),
+                     "warang-citi-small-ssuu":
+                         ("\U000118dd", "ssuu_wara"),
+                     "warang-citi-small-sii":
+                         ("\U000118de", "sii_wara"),
+                     "warang-citi-small-viyo":
+                         ("\U000118df", "viyo_wara"),
+                     "warang-citi-digit-zero":
+                         ("\U000118e0", "zero_wara"),
+                     "warang-citi-digit-one":
+                         ("\U000118e1", "one_wara"),
+                     "warang-citi-digit-two":
+                         ("\U000118e2", "two_wara"),
+                     "warang-citi-digit-three":
+                         ("\U000118e3", "three_wara"),
+                     "warang-citi-digit-four":
+                         ("\U000118e4", "four_wara"),
+                     "warang-citi-digit-five":
+                         ("\U000118e5", "five_wara"),
+                     "warang-citi-digit-six":
+                         ("\U000118e6", "six_wara"),
+                     "warang-citi-digit-seven":
+                         ("\U000118e7", "seven_wara"),
+                     "warang-citi-digit-eight":
+                         ("\U000118e8", "eight_wara"),
+                     "warang-citi-digit-nine":
+                         ("\U000118e9", "nine_wara"),
+                     "warang-citi-number-ten":
+                         ("\U000118ea", "ten_wara"),
+                     "warang-citi-number-twenty":
+                         ("\U000118eb", "twenty_wara"),
+                     "warang-citi-number-thirty":
+                         ("\U000118ec", "thirty_wara"),
+                     "warang-citi-number-forty":
+                         ("\U000118ed", "forty_wara"),
+                     "warang-citi-number-fifty":
+                         ("\U000118ee", "fifty_wara"),
+                     "warang-citi-number-sixty":
+                         ("\U000118ef", "sixty_wara"),
+                     "warang-citi-number-seventy":
+                         ("\U000118f0", "seventy_wara"),
+                     "warang-citi-number-eighty":
+                         ("\U000118f1", "eighty_wara"),
+                     "warang-citi-number-ninety":
+                         ("\U000118f2", "ninety_wara"),
+                     "chakma-sign-candrabindu":
+                         ("\U00011100", "candrabindu_chakma"),
+                     "chakma-sign-anusvara":
+                         ("\U00011101", "anusvara_chakma"),
+                     "chakma-sign-visarga":
+                         ("\U00011102", "visarga_chakma"),
+                     "chakma-aa":
+                         ("\U00011103", "aa_chakma"),
+                     "chakma-i":
+                         ("\U00011104", "i_chakma"),
+                     "chakma-u":
+                         ("\U00011105", "u_chakma"),
+                     "chakma-e":
+                         ("\U00011106", "e_chakma"),
+                     "chakma-kaa":
+                         ("\U00011107", "kaa_chakma"),
+                     "chakma-khaa":
+                         ("\U00011108", "khaa_chakma"),
+                     "chakma-gaa":
+                         ("\U00011109", "gaa_chakma"),
+                     "chakma-ghaa":
+                         ("\U0001110a", "ghaa_chakma"),
+                     "chakma-ngaa":
+                         ("\U0001110b", "ngaa_chakma"),
+                     "chakma-caa":
+                         ("\U0001110c", "caa_chakma"),
+                     "chakma-chaa":
+                         ("\U0001110d", "chaa_chakma"),
+                     "chakma-jaa":
+                         ("\U0001110e", "jaa_chakma"),
+                     "chakma-jhaa":
+                         ("\U0001110f", "jhaa_chakma"),
+                     "chakma-nyaa":
+                         ("\U00011110", "nyaa_chakma"),
+                     "chakma-ttaa":
+                         ("\U00011111", "ttaa_chakma"),
+                     "chakma-tthaa":
+                         ("\U00011112", "tthaa_chakma"),
+                     "chakma-ddaa":
+                         ("\U00011113", "ddaa_chakma"),
+                     "chakma-ddhaa":
+                         ("\U00011114", "ddhaa_chakma"),
+                     "chakma-nnaa":
+                         ("\U00011115", "nnaa_chakma"),
+                     "chakma-taa":
+                         ("\U00011116", "taa_chakma"),
+                     "chakma-thaa":
+                         ("\U00011117", "thaa_chakma"),
+                     "chakma-daa":
+                         ("\U00011118", "daa_chakma"),
+                     "chakma-dhaa":
+                         ("\U00011119", "dhaa_chakma"),
+                     "chakma-naa":
+                         ("\U0001111a", "naa_chakma"),
+                     "chakma-paa":
+                         ("\U0001111b", "paa_chakma"),
+                     "chakma-phaa":
+                         ("\U0001111c", "phaa_chakma"),
+                     "chakma-baa":
+                         ("\U0001111d", "baa_chakma"),
+                     "chakma-bhaa":
+                         ("\U0001111e", "bhaa_chakma"),
+                     "chakma-maa":
+                         ("\U0001111f", "maa_chakma"),
+                     "chakma-yyaa":
+                         ("\U00011120", "yyaa_chakma"),
+                     "chakma-yaa":
+                         ("\U00011121", "yaa_chakma"),
+                     "chakma-raa":
+                         ("\U00011122", "raa_chakma"),
+                     "chakma-laa":
+                         ("\U00011123", "laa_chakma"),
+                     "chakma-waa":
+                         ("\U00011124", "waa_chakma"),
+                     "chakma-saa":
+                         ("\U00011125", "saa_chakma"),
+                     "chakma-haa":
+                         ("\U00011126", "haa_chakma"),
+                     "chakma-vowel-sign-a":
+                         ("\U00011127", "aMatra_chakma"),
+                     "chakma-vowel-sign-i":
+                         ("\U00011128", "iMatra_chakma"),
+                     "chakma-vowel-sign-ii":
+                         ("\U00011129", "iiMatra_chakma"),
+                     "chakma-vowel-sign-u":
+                         ("\U0001112a", "uMatra_chakma"),
+                     "chakma-vowel-sign-uu":
+                         ("\U0001112b", "uuMatra_chakma"),
+                     "chakma-vowel-sign-e":
+                         ("\U0001112c", "eMatra_chakma"),
+                     "chakma-vowel-sign-ai":
+                         ("\U0001112d", "aiMatra_chakma"),
+                     "chakma-vowel-sign-o":
+                         ("\U0001112e", "oMatra_chakma"),
+                     "chakma-vowel-sign-au":
+                         ("\U0001112f", "auMatra_chakma"),
+                     "chakma-vowel-sign-oi":
+                         ("\U00011130", "oiMatra_chakma"),
+                     "chakma-o-mark":
+                         ("\U00011131", "oMark_chakma"),
+                     "chakma-au-mark":
+                         ("\U00011132", "auMark_chakma"),
+                     "chakma-virama":
+                         ("\U00011133", "virama_chakma"),
+                     "chakma-maayyaa":
+                         ("\U00011134", "maayyaa_chakma"),
+                     "chakma-digit-zero":
+                         ("\U00011136", "zero_chakma"),
+                     "chakma-digit-one":
+                         ("\U00011137", "one_chakma"),
+                     "chakma-digit-two":
+                         ("\U00011138", "two_chakma"),
+                     "chakma-digit-three":
+                         ("\U00011139", "three_chakma"),
+                     "chakma-digit-four":
+                         ("\U0001113a", "four_chakma"),
+                     "chakma-digit-five":
+                         ("\U0001113b", "five_chakma"),
+                     "chakma-digit-six":
+                         ("\U0001113c", "six_chakma"),
+                     "chakma-digit-seven":
+                         ("\U0001113d", "seven_chakma"),
+                     "chakma-digit-eight":
+                         ("\U0001113e", "eight_chakma"),
+                     "chakma-digit-nine":
+                         ("\U0001113f", "nine_chakma"),
+                     "chakma-section-mark":
+                         ("\U00011140", "section_chakma"),
+                     "chakma-danda":
+                         ("\U00011141", "danda_chakma"),
+                     "chakma-double-danda":
+                         ("\U00011142", "doubledanda_chakma"),
+                     "chakma-question-mark":
+                         ("\U00011143", "question_chakma"),
+                     "chakma-lhaa":
+                         ("\U00011144", "lhaa_chakma"),
+                     "chakma-vowel-sign-aa":
+                         ("\U00011145", "aaMatra_chakma"),
+                     "chakma-vowel-sign-ei":
+                         ("\U00011146", "eiMatra_chakma")}
             if name in ("()", "[]", "{}"):
                 return (f"`{name}` のような対のグリフ名は"
                         "ありません。開きと閉じを別々の "
@@ -13698,6 +14331,48 @@ def contextual_hint(code: str, line_text: str = "",
                 + r"\s*=\s*[^;]*\.px\b", source):
             return ("compose のオフセットは funits 型です。"
                     "px の const は渡せないため、"
+                    "@(10.funits, 0.funits) のように書いて"
+                    "ください。")
+        # compiler172 handoff: a px const in metrics rsb
+        # (advance / lsb above already guide) and a frames
+        # const in metrics advance / lsb / rsb, a kerning
+        # value or a compose offset were bare TH104; the
+        # source scan confirms the referenced const really
+        # holds a px / frames value.
+        _m = re.search(r"\brsb\s*=\s*"
+                       r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m and source and re.search(
+                r"\bconst\s+" + re.escape(_m.group(1))
+                + r"\s*=\s*[^;]*\.px\b", source):
+            return ("metrics の rsb は funits 型です。px の "
+                    "const は渡せないため、直接 40.funits と"
+                    "書くか tokens の val（funits）を参照して"
+                    "ください。")
+        _m = re.search(r"\b(advance|lsb|rsb)\s*=\s*"
+                       r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m and source and re.search(
+                r"\bconst\s+" + re.escape(_m.group(2))
+                + r"\s*=\s*[^;]*\.frames\b", source):
+            return (f"metrics の {_m.group(1)} は funits 型"
+                    "です。frames の const は渡せないため、"
+                    "直接 600.funits と書くか tokens の val"
+                    "（funits）を参照してください。")
+        _m = re.search(r"\bpair\s*\([^)]*\)\s*=>\s*"
+                       r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m and source and re.search(
+                r"\bconst\s+" + re.escape(_m.group(1))
+                + r"\s*=\s*[^;]*\.frames\b", source):
+            return ("カーニング量は funits 型です。frames の "
+                    "const は渡せないため、直接 -40.funits と"
+                    "書くか tokens の val（funits）を参照して"
+                    "ください。")
+        _m = re.search(r"\bcompose\s*\([^)]*@\(\s*"
+                       r"Tokens\.([A-Za-z_]\w*)", text)
+        if _m and source and re.search(
+                r"\bconst\s+" + re.escape(_m.group(1))
+                + r"\s*=\s*[^;]*\.frames\b", source):
+            return ("compose のオフセットは funits 型です。"
+                    "frames の const は渡せないため、"
                     "@(10.funits, 0.funits) のように書いて"
                     "ください。")
         # bool counted into an int (compiler141 KMP match
