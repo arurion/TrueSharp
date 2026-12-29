@@ -5151,6 +5151,192 @@ Height` はどちらも0です。出力に GSUB／GPOS／GDEF／COLR／CPAL テ�
 ーピング、ZWJ／ZWNJ による制御、結合アクセントの配置、フォールバックと、
 ラスタライザでの見え方は未検証です。
 
+### グラゴル文字（`Ⰰⰰ`／`Ⰰ𞀀`）で詰まる
+
+実例は [`../examples/glagolitic-letters.tsharp`](../examples/glagolitic-
+letters.tsharp)（字面の `Ⰰ`／`ⰰ`／`Ⰳ`／`ⰳ`／`Ⱄ`／`Ⱔ`／`ⱘ`。輪郭は [`../e
+xamples/outline-glagolitic.json`](../examples/outline-glagolitic.json)）
+で、次を実測しています。
+
+- **大文字・小文字の対応付け、結合グラゴル文字の配置、合字のシェーピング
+は行われません。** 7グリフは U+2C00／U+2C30／U+2C03／U+2C33／U+2C14／U+2
+C24／U+2C58 へ入るだけで、出力に GSUB／GPOS／GDEF はないため、`Ⰰ` と `ⰰ`
+（capital／small letter azu）が大文字・小文字として対応付けられたり、結
+合グラゴル文字 `𞀀`（combining letter azu、U+1E000）が前の文字の上へ配置
+されたり、`Ⰳⰳ` が合字になったりすることはありません（実測）。大文字・小
+文字変換やシェーピングと配置はテキストエンジン側の仕事で、未検証です。他
+の文字は別々に入ります。`Ⰱ`（capital letter buky、U+2C01）／`Ⰲ`（capital
+letter vede、U+2C02）／`Ⰴ`（capital letter dobro、U+2C04）／`Ⰵ`（capital
+letter yestu、U+2C05）／`Ⰶ`（capital letter zhivete、U+2C06）／`Ⰷ`（capi
+tal letter dzelo、U+2C07）／`Ⰸ`（capital letter zemlja、U+2C08）／`Ⰹ`（c
+apital letter izhe、U+2C09）／`Ⰺ`（capital letter initial izhe、U+2C0A）
+／`Ⰻ`（capital letter i、U+2C0B）／`Ⰼ`（capital letter djervi、U+2C0C）
+／`Ⰽ`（capital letter kako、U+2C0D）／`Ⰾ`（capital letter ljudije、U+2C0
+E）／`Ⰿ`（capital letter myslite、U+2C0F）／`Ⱀ`（capital letter nashi、U
++2C10）／`Ⱁ`（capital letter onu、U+2C11）／`Ⱂ`（capital letter pokoji、
+U+2C12）／`Ⱃ`（capital letter ritsi、U+2C13）／`Ⱅ`（capital letter tvrid
+o、U+2C15）／`Ⱆ`（capital letter uku、U+2C16）／`Ⱇ`（capital letter frit
+u、U+2C17）／`Ⱈ`（capital letter heru、U+2C18）／`Ⱉ`（capital letter otu
+、U+2C19）／`Ⱊ`（capital letter pe、U+2C1A）／`Ⱋ`（capital letter shta、
+U+2C1B）／`Ⱌ`（capital letter tsi、U+2C1C）／`Ⱍ`（capital letter chrivi
+、U+2C1D）／`Ⱎ`（capital letter sha、U+2C1E）／`Ⱏ`（capital letter yeru
+、U+2C1F）／`Ⱐ`（capital letter yeri、U+2C20）／`Ⱑ`（capital letter yati
+、U+2C21）／`Ⱒ`（capital letter spidery ha、U+2C22）／`Ⱓ`（capital lette
+r yu、U+2C23）／`Ⱕ`（capital letter small yus with tail、U+2C25）／`Ⱖ`（
+capital letter yo、U+2C26）／`Ⱗ`（capital letter iotated small yus、U+2C
+27）／`Ⱘ`（capital letter big yus、U+2C28）／`Ⱙ`（capital letter iotated
+big yus、U+2C29）／`Ⱚ`（capital letter fita、U+2C2A）／`Ⱛ`（capital lett
+er izhitsa、U+2C2B）／`Ⱜ`（capital letter shtapic、U+2C2C）／`Ⱝ`（capita
+l letter trokutasti a、U+2C2D）／`Ⱞ`（capital letter latinate myslite、U
++2C2E）／`Ⱟ`（capital letter caudate chrivi、U+2C2F）／`ⰱ`（small letter
+buky、U+2C31）／`ⰲ`（small letter vede、U+2C32）／`ⰴ`（small letter dobr
+o、U+2C34）／`ⰵ`（small letter yestu、U+2C35）／`ⰶ`（small letter zhivet
+e、U+2C36）／`ⰷ`（small letter dzelo、U+2C37）／`ⰸ`（small letter zemlja
+、U+2C38）／`ⰹ`（small letter izhe、U+2C39）／`ⰺ`（small letter initial
+izhe、U+2C3A）／`ⰻ`（small letter i、U+2C3B）／`ⰼ`（small letter djervi
+、U+2C3C）／`ⰽ`（small letter kako、U+2C3D）／`ⰾ`（small letter ljudije
+、U+2C3E）／`ⰿ`（small letter myslite、U+2C3F）／`ⱀ`（small letter nashi
+、U+2C40）／`ⱁ`（small letter onu、U+2C41）／`ⱂ`（small letter pokoji、U
++2C42）／`ⱃ`（small letter ritsi、U+2C43）／`ⱄ`（small letter slovo、U+2
+C44）／`ⱅ`（small letter tvrido、U+2C45）／`ⱆ`（small letter uku、U+2C46
+）／`ⱇ`（small letter fritu、U+2C47）／`ⱈ`（small letter heru、U+2C48）
+／`ⱉ`（small letter otu、U+2C49）／`ⱊ`（small letter pe、U+2C4A）／`ⱋ`（
+small letter shta、U+2C4B）／`ⱌ`（small letter tsi、U+2C4C）／`ⱍ`（small
+letter chrivi、U+2C4D）／`ⱎ`（small letter sha、U+2C4E）／`ⱏ`（small let
+ter yeru、U+2C4F）／`ⱐ`（small letter yeri、U+2C50）／`ⱑ`（small letter
+yati、U+2C51）／`ⱒ`（small letter spidery ha、U+2C52）／`ⱓ`（small lette
+r yu、U+2C53）／`ⱔ`（small letter small yus、U+2C54）／`ⱕ`（small letter
+small yus with tail、U+2C55）／`ⱖ`（small letter yo、U+2C56）／`ⱗ`（smal
+l letter iotated small yus、U+2C57）／`ⱙ`（small letter iotated big yus
+、U+2C59）／`ⱚ`（small letter fita、U+2C5A）／`ⱛ`（small letter izhitsa
+、U+2C5B）／`ⱜ`（small letter shtapic、U+2C5C）／`ⱝ`（small letter troku
+tasti a、U+2C5D）／`ⱞ`（small letter latinate myslite、U+2C5E）／`ⱟ`（sm
+all letter caudate chrivi、U+2C5F） を並べて宣言するとそれぞれのコードポ
+イントへ入ります（実測。89件）。文字列をそのままグリフ名に書いても入らず
+、`Ⰰⰰ`／`ⰰⰀ`／`Ⰳⰳ`／`ⰳⰃ`／`Ⰰ𞀀`／`Ⱄ𞀔`／`ⰰ‍`／`ⰰ‌ⰳ`／`ⰰ́`／`ⰧⰤ`／`ⰤⰥ`／`ⱘⱙ
+`／`ⰊⰉ`／`ⰹⰺ`／`ⰀⰀ`／`ⰰⰰ`／`ⰔⰤ`／`Ⱔⱘ`／`ⰛⰔ`／`ⰃⰔ`／`ⰀⰤⰰ`／`ⰰ𞀀ⰳ`／`𞀀Ⰰ`／`
+ⱘⱔ` は post 名 `_2C00_2C30`／`_2C30_2C00`／`_2C03_2C33`／`_2C33_2C03`／`
+_2C00_1E000`／`_2C14_1E014`／`_2C30_200D`／`_2C30_200C_2C33`／`_2C30_030
+1`／`_2C27_2C24`／`_2C24_2C25`／`_2C58_2C59`／`_2C0A_2C09`／`_2C39_2C3A`
+／`_2C00_2C00`／`_2C30_2C30`／`_2C14_2C24`／`_2C24_2C58`／`_2C1B_2C14`／
+`_2C03_2C14`／`_2C00_2C24_2C30`／`_2C30_1E000_2C33`／`_1E000_2C00`／`_2C
+58_2C54` の死にグリフです（実測）。部品は別々に入ります。`Ⰰⰰ` を `Ⰰ` と
+`ⰰ`、`ⰰⰀ` を `ⰰ` と `Ⰰ`、`Ⰰ𞀀` を `Ⰰ` と `𞀀`、`Ⱄ𞀔` を `Ⱄ` と `𞀔`、`Ⰳⰳ` を
+`Ⰳ` と `ⰳ`、`ⰰ‍` を `ⰰ` と ZWJ の隣に宣言すると文字列名は死んだまま共存
+し、部品がそれぞれのコードポイントへ入ります（実測）。
+
+- **名前の罠は両方向です。** 文字名 `azu`／`buky`／`vede`／`glagoli`／`d
+obro`／`yestu`／`zhivete`／`dzelo`／`zemlja`／`izhe`／`initializhe`／`dj
+ervi`／`kako`／`ljudije`／`myslite`／`nashi`／`onu`／`pokoji`／`ritsi`／
+`slovo`／`tvrido`／`uku`／`fritu`／`heru`／`otu`／`pe`／`shta`／`tsi`／`
+chrivi`／`sha`／`yeru`／`yeri`／`yati`／`spideryha`／`yu`／`smallyus`／`
+bigyus`／`iotatedsmallyus`／`iotatedbigyus`／`fita`／`izhitsa`／`shtapic
+`／`trokutastia`／`latinatemyslite`／`caudatechrivi`／`smallyuswithtail`
+／`yo`、書体・大小・結合名 `glagolitic`／`capitalazu`／`smallazu`／`glag
+oliticcapitalletterazu`／`glagoliticsmallletterazu`／`capital`／`small`
+／`combining`／`combiningazu`／`combiningglagoliticletterazu`／`titlo`／
+`cyrillic`／`oldchurchslavonic`／`slavonic`／`croatian`／`churchslavonic
+`／`numeral`／`ligature`／`ha`／`spidery`／`yus`／`iotated`／`initial`／
+`letter`／`letters`／`glagoliticletters`、複数文字の転写 `zh`／`dz`／`lj
+`／`nj`／`ch`／`sh`／`sht`／`ts`／`kh`、数字・通貨・uni 名 `uni2C00`／`u
+ni2C30`／`uni2C03`／`uni2C33`／`uni2C14`／`uni2C24`／`uni2C58`／`u2c00`
+／`digitone`／`oneglagolitic`／`pound`／`pounds`／`cents`／`dollars`／`l
+ev`／`kuna`／`denar`／`dinar`／`ruble`／`rouble`／`hryvnia`／`zloty`／`k
+oruna`／`leu`／`lek`／`dram`／`lari`／`manat`／`som`／`tenge`／`tugrik`
+は全て cmap に入らない死にグリフです（実測）。一方、1文字の転写 `a`／`b`
+／`v`／`g`／`d`／`e`／`z`／`i`／`j`／`k`／`l`／`m`／`n`／`o`／`p`／`r`／
+`s`／`t`／`u`／`f`／`h`／`c` は ASCII の U+0061／U+0062／U+0076／U+0067
+／U+0064／U+0065／U+007A／U+0069／U+006A／U+006B／U+006C／U+006D／U+006E
+／U+006F／U+0070／U+0072／U+0073／U+0074／U+0075／U+0066／U+0068／U+0063
+へ入り（実測）、大文字の `A`／`B`／`V`／`G`／`D`／`E`／`Z`／`I`／`J`／`K
+`／`L`／`M`／`N`／`O`／`P`／`R`／`S`／`T`／`U`／`F`／`H`／`C` も ASCII
+へ入ります（実測）。行き先はグラゴル文字ではありません。`a` を字面 `Ⰰ`、
+`A` を `Ⰰ`、`a` を `ⰰ`、`g` を `Ⰳ`、`s` を `Ⱄ`、`mu` を `Ɀ`、`alpha` を
+`Ⰰ`、`dollar` を `Ⰱ`、`space` を `Ⰰ` の隣に宣言すると共存し、cmap には U
++0061 と U+2C00、U+0041 と U+2C00、U+0061 と U+2C30、U+0067 と U+2C03、U
++0073 と U+2C14、U+00B5 と U+2C3F、U+03B1 と U+2C00、U+0024 と U+2C01、U
++0020 と U+2C00 が並びます（実測）。ギリシャ名 `alpha`／`beta`／`lambda`
+／`nu`／`pi`／`omega` は U+03B1／U+03B2／U+03BB／U+03BD／U+03C0／U+03C9
+へ入り、`mu` は U+00B5（MICRO SIGN。small letter myslite の行き先ではあ
+りません）、`aleph` は U+2135（ALEF SYMBOL）へ入ります（実測）。数字名 `
+zero`〜`nine` も U+0030〜U+0039 へ入ります。`space`／`period`／`comma`／
+`hyphen`／`asterisk`／`bar`／`slash`／`bracketleft`／`bracketright`／`pa
+renleft`／`parenright`／`backslash`／`ellipsis`／`colon`／`question`／`e
+xclam`／`quotedbl`／`quotesingle`／`quoteleft`／`quoteright`／`semicolon
+`／`underscore`／`plus`／`equal`／`numbersign`／`percent`／`ampersand`／
+`at` は U+0020／U+002E／U+002C／U+002D／U+002A／U+007C／U+002F／U+005B／
+U+005D／U+0028／U+0029／U+005C／U+2026／U+003A／U+003F／U+0021／U+0022／
+U+0027／U+2018／U+2019／U+003B／U+005F／U+002B／U+003D／U+0023／U+0025／
+U+0026／U+0040 へ入ります（実測）。通貨名も死なず他所へ入ります。`dollar
+` は U+0024、`cent` は U+00A2、`sterling` は U+00A3、`Euro` は U+20AC、`
+yen` は U+00A5、`franc` は U+20A3（FRENCH FRANC SIGN）へ入ります（実測。
+`pound`／`lev`／`kuna`／`denar`／`ruble` は入りません）。グラゴル文字の
+コードポイントへ入るのは字面だけで、post 名は `uni2C00`／`uni2C30`／`uni
+2C03`／`uni2C33`／`uni2C14`／`uni2C24`／`uni2C58` になります（読み戻し実
+測）。つまり `uni2C00` は字面 `Ⰰ` の行き先であって宣言して届く名前ではな
+く、`glyph("uni2C00")` と字面 `Ⰰ` の両宣言は post 名の衝突で `TH050` で
+す（実測）。死に名前 `azu`／`glagolitic`／`combiningazu` は字面 `Ⰰ`／`Ⰰ`
+／`𞀀` の隣に警告なしで共存します（実測）。接尾辞付き字面 `Ⰰ.alt`／`ⰰ.alt
+`／`Ⰳ.alt`／`ⰳ.alt`／`Ⱄ.alt`／`Ⱔ.alt`／`ⱘ.alt`／`Ⰰ.init`／`ⰰ.vert` も入
+らず post 名は `_2C00.alt`／`_2C30.alt`／`_2C03.alt`／`_2C33.alt`／`_2C1
+4.alt`／`_2C24.alt`／`_2C58.alt`／`_2C00.init`／`_2C30.vert` です（実測
+）。`ⰰ.vert` は字面 `ⰰ` と共存します（実測）。同じ字面の二重宣言は `TH05
+0` です（実測）。
+
+- **ブロックの残りも字面で入ります。** グラゴル文字ブロック U+2C00〜U+2C
+5F の96件全ては `uniXXXX` の post 名で入ります（1回で実測）。結合グラゴ
+ル文字 U+1E000〜U+1E02A の43件（未割り当ての隙間を含む）は post 名 `u1E0
+00`〜`u1E02A` で Format 12 にだけ入り、Format 4 には入りません（実測）。
+送り幅はコードポイントから自動では付きません。`Ⰰ`／`ⰰ`／`Ⰳ`／`ⰳ`／`Ⱄ`／`
+Ⱔ`／`ⱘ` と結合文字 `𞀀` を `metrics` なしで幅800・lsb 150 の輪郭で宣言す
+ると全て送り幅1100です（実測）。結合文字だからといって送り幅0が自動で付
+くことはなく、変えるなら `metrics` に明示する必要があります。結合の制御
+に使う U+200B（ZWSP）／U+200C（ZWNJ）／U+200D（ZWJ）は字面で入りますが `
+zwsp`／`zwnj`／`zwj` は入りません（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0
+／0 について、分離実測では `Ⰰ` 単独でどちらも0（`ⰰ`・`Ⰳ`・`ⰳ`・`Ⱄ`・`Ⱔ`
+・`ⱘ` 単独でも0／0、`alpha` 単独でも0／0）、結合文字 `𞀀` 単独で `ulUnico
+deRange` 0／0x02000000／0／0、`space` 単独で範囲ビット 0x1、ラテン `A`／
+`a` 単独で 0x1 とコードページ 0x20000001 です（実測）。範囲ビットは `spa
+ce` 由来です。グラゴル文字のコードページビットは立ちません。
+
+- **`metrics` 省略は非対称な `ⰳ` だけずれます。** 全て省略しても警告なし
+で生成され、他の送り幅は再現されますが、非対称な `ⰳ`（lsb／rsb 200／240
+）だけ送り幅が1200から1160へ落ちます（実測）。`ⰳ` の送り幅4096は `TH202`
+、700は `TH201`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ⰰ`／`Ⰳ`／`
+ⰳ`／`Ⱄ`／`Ⱔ`／`ⱘ` で受け付けられ（6種とも `Contour[0].Extremes.Bottom`
+の代替可。左部が y = 300 止まりの `Ⰳ` でも右縦棒が y = 0 に届くため可、
+中央が −340 まで下りる `ⱘ` でも両側の縦棒が y = 0 で終わるため可）、下端
+320で吊り下がる `Ⰰ` では `TH004` です（実測）。`CapHeight` は上端1720が
+`head.yMax` になる `ⰰ` だけ受け付け（`Contour[0].Extremes.Top` の代替可
+。大文字 `Ⰰ`／`Ⰳ` でも上端1560のため不可）、上端1560の他は `TH004` で、`
+sCapHeight` は0のままです。`XHeight`／`Descender` は7種全て `TH004` です
+（`Descender` は −340 の `ⱘ` でも）。`HorizontalBar.Middle` は `ⰳ`／`ⱘ`
+で可（`Contour[0].Extremes.Bottom` の代替可）で、`Ⰰ`／`ⰰ`／`Ⰳ` は `TH068
+`、`Ⱄ`／`Ⱔ` は `TH004`、`VerticalPair.Leftmost` は7種全てで可で `Contour
+[0].Extremes.Left` の代替にもなります（実測）。例では全輪郭を `Extremes`
+の Left／Bottom／Top で拘束して扱いを揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef', 'uni2C00', 'uni2C30', 'uni
+2C03', 'uni2C33', 'uni2C14', 'uni2C24', 'uni2C58', 'space']`、cmap は Fo
+rmat 4／12 とも U+0020 とグラゴル7件の8件、外接矩形は `Ⰰ` (200, 320, 100
+0, 1560)、`ⰰ` (200, 0, 1000, 1720)、`Ⰳ` (200, 0, 1000, 1560)、`ⰳ` (200,
+0, 960, 1560)、`Ⱄ` (200, 0, 1000, 1560)、`Ⱔ` (200, 0, 1000, 1560)、`ⱘ` (
+200, −340, 1000, 1560)、命令長はグリフ順に14／26／26／14／26／14／14バイ
+ト、`hmtx` は7グリフとも (1200, 200)、`space` (512, 0) です。`head` 矩形
+は (100, −340, 1000, 1720)（xMin は `.notdef`、yMin は `ⱘ`、xMax は幅100
+0のグリフ、yMax は `ⰰ` 由来）、`hhea` の ascent／descent 1720／−340、`ad
+vanceWidthMax` 1200、`OS/2` の `sTypoAscender`／`sTypoDescender` 1720／−
+340、`usWinAscent`／`usWinDescent` 1720／340で、`sxHeight` と `sCapHeigh
+t` はどちらも0です。出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルはありま
+せん。全体チェックサムは `0xB1B0AFBA`（1612バイト）です。実シェーパでの
+大文字・小文字変換、結合グラゴル文字の配置、合字のシェーピング、ZWJ／ZWN
+J による制御、結合アクセントの配置、フォールバックと、ラスタライザでの見
+え方は未検証です。
+
 ## 対応範囲の早見
 
 | 入力・操作 | 結果 |

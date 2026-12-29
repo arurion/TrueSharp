@@ -413,9 +413,9 @@ def main():
             "AlignToGrid(); Baseline.AlignToGrid(); "
             "when (ppem) { in 9 // 2..12 => "
             "Baseline.ShiftY(0.5.px); } }\n")
-        check("// when band not hinted",
+        check("// when band hinted (compiler176)",
               rc == 1 and ":1:92: error: TH001" in err
-              and "床除算" not in err, err.strip()[:160])
+              and "when の帯は in 9..12" in err, err.strip()[:160])
 
         # --- judgment: empty / whitespace CLI values ---
         base = ["--no-config", "hello.tsharp", "--check"]

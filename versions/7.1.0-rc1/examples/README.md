@@ -114,4 +114,6 @@ TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
 | `outline-ogham.json` | `ogham-letters.tsharp` 用の輪郭 JSON（オガム7種／`space`） |
 | `tifinagh-letters.tsharp` | ティフィナグ文字: 子音結合子による結合・区切り印の扱い・唇音化記号の配置は GSUB／GPOS なしでは行われず、`ya`／`separatormark`／`consonantjoiner` は入らず `a`／`space`／`colon`／`plus` は他所へ入る名前の罠 |
 | `outline-tifinagh.json` | `tifinagh-letters.tsharp` 用の輪郭 JSON（ティフィナグ7種／`space`） |
+| `glagolitic-letters.tsharp` | グラゴル文字: 大文字・小文字の対応付け・結合グラゴル文字の配置は GSUB／GPOS なしでは行われず、`azu`／`glagolitic`／`combiningazu` は入らず `a`／`A`／`mu`／`dollar` は他所へ入る名前の罠 |
+| `outline-glagolitic.json` | `glagolitic-letters.tsharp` 用の輪郭 JSON（グラゴル7種／`space`） |
 | `truesharp.toml.example` | 設定ファイルの雛形 |

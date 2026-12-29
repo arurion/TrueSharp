@@ -1,0 +1,129 @@
+// Glagolitic letters: Ⰰ / ⰰ / Ⰳ / ⰳ / Ⱄ / Ⱔ / ⱘ (capital letter azu /
+// small letter azu / capital letter glagoli / small letter glagoli /
+// capital letter slovo / capital letter small yus / small letter big
+// yus glyph names) plus space. python3 truesharp.py
+// examples/glagolitic-letters.tsharp --outline-json
+// examples/outline-glagolitic.json -o glagolitic-letters.ttf The
+// outlines are blocky demonstration polygons, not drawn Glagolitic
+// forms. Ⰰ is a hanging body whose bottom is y = 320, ⰰ a countered
+// body on two legs reaching y = 1720, Ⰳ a narrow counter with a right
+// stem to the baseline (its left part stops at y = 300) and top y =
+// 1560, ⰳ a top bar with a diagonal to the baseline, Ⱄ teeth on a base
+// bar (y = 0..600) with a separate top bar (y = 1240..1560), Ⱔ a top
+// bar, right stem and bottom bar, and ⱘ three stems with the middle
+// stem descending to y = -340 while the side stems end at y = 0.
+// Advances are 1200 for all seven (ⰳ is deliberately asymmetric:
+// lsb/rsb 200/240 over a 760-wide bbox, the other six lsb/rsb 200/200
+// over 800), space 512. Case pairing, combining Glagolitic letter
+// placement and any ligature shaping are not made here. The seven
+// glyphs bind only their own codepoints (U+2C00 / U+2C30 / U+2C03 /
+// U+2C33 / U+2C14 / U+2C24 / U+2C58); the output has no GSUB, GPOS or
+// GDEF table (measured), so capital and small azu are not paired and a
+// combining letter is not placed over the preceding letter -- case
+// conversion, shaping and layout belong to the text engine, which was
+// not verified. The other letters bind separately instead (measured;
+// see docs/examples.md for the full list), sequence names read back as
+// dead post names such as _2C00_2C30 (measured), and the parts bind
+// separately next to a dead sequence name (measured). Name traps run
+// both ways (all measured): no azu / glagoli / slovo / smallyus /
+// bigyus / glagolitic / capitalazu / combiningazu / titlo / zh / sht /
+// uni2C00-style name binds, but single transliteration letters bind
+// ASCII, zero..nine bind U+0030..U+0039, alpha/beta/lambda/nu/pi/omega
+// bind Greek, mu binds U+00B5 (not small myslite), aleph binds U+2135,
+// space binds U+0020, and currency names bind elsewhere
+// (pound/lev/kuna/denar/ruble bind nothing). The whole Glagolitic block
+// U+2C00..U+2C5F (96) binds literally, and combining Glagolitic
+// U+1E000..U+1E02A (43) binds in Format 12 only (measured). No advance
+// is automatic, combining letters included (measured). Anchors follow
+// the geometry, not the script: Baseline is accepted on all but Ⰰ
+// (bottom 320, TH004), CapHeight only on ⰰ (top 1720), XHeight /
+// Descender on none, HorizontalBar.Middle only on ⰳ / ⱘ, and
+// VerticalPair.Leftmost on all seven (measured; details in
+// docs/examples.md). Read back: glyph order .notdef, uni2C00, uni2C30,
+// uni2C03, uni2C33, uni2C14, uni2C24, uni2C58, space; cmap Format 4 and
+// 12 both bind the 8 codepoints; 1612 bytes, overall checksum
+// 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/CPAL table. Shaper behaviour and
+// rasterizer rendering are not verified.
+metrics("Ⰰ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ⰰ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ⰳ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ⰳ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("Ⱄ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("Ⱔ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ⱘ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("Ⰰ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ⰰ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Ⰳ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ⰳ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("Ⱄ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("Ⱔ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ⱘ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}

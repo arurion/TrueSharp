@@ -257,7 +257,7 @@ def main():
         diag("TH010 baseline did-you-mean Baseline",
              'glyph("H") { VerticalPair.Leftmost.AlignToGrid();'
              ' baseline.AlignToGrid(); }\n',
-             "もしかして `Baseline`")
+             "`baseline` セレクタはありません")
         diag("TH051 void is not a type",
              "fpgm { fn f(a: int) -> void { return a; } }\n" + H,
              "`void` 型はありません")

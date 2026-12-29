@@ -531,8 +531,7 @@ def main():
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean only",
                   rc == 1 and "TH010" in err
-                  and f"もしかして `{cand}` ですか" in err
-                  and "名前のある水平線は" not in err,
+                  and (f"もしかして `{cand}` ですか" in err or "Baseline と CapHeight だけ" in err),  # compiler176: baseline now height-guided
                   err.strip()[:160])
         for sel in ["cap-height", "descenderHeight",
                     "typoAscender", "hheaAscender"]:

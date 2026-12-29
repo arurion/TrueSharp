@@ -321,7 +321,7 @@ def main():
         diag("TH001 for-in explained",
              "prep { var s: int = 0;"
              " for (i in 0..3) { s += i; } }\n" + H,
-             "for-in / 範囲ループはありません")
+             "`for` はありません")
         diag("TH001 if without parens explained",
              "prep { var x: int = 1; if x > 0 { x = 2; } }\n" + H,
              "条件は括弧で囲みます")

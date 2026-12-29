@@ -833,7 +833,21 @@ def _vertex_detail_uncached(p: dict) -> str | None:
                       "gfi", "truefi", "tru", "polytrade", "hifi", "propy", "landshare", "clearpool", "cpool",
                       "pixels", "pixel", "bigtime", "xpla", "wemix", "myria", "uos", "ghst", "pyr",
                       "sidus", "atlas", "polis", "aurory", "aury", "genopets", "gene", "walken", "wlkn",
-                      "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace"}:
+                      "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace",
+                      # compiler176.
+                      "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                      "gearbox", "gear", "ageur", "lista", "venus", "xvs",
+                      "alpaca", "bifi", "aura", "fpis", "temple", "ohm",
+                      "klima", "torn", "railgun", "rail", "aztec",
+                      "penumbra", "namada", "nam", "aleo", "zen", "rvn",
+                      "dgb", "vtc", "grs", "nmc", "ppc", "xpm", "ftc", "rdd",
+                      "sys", "strax", "ark", "xrd", "kda", "erg", "core",
+                      "fuse", "glmr", "movr", "astr", "aca", "kar", "bnc",
+                      "khala", "ogn", "clv", "para", "ztg", "intr", "kint",
+                      "air", "lfnt", "phoenix", "openbook", "srm", "step",
+                      "cope", "fida", "shdw", "honey", "natix", "wxm", "slc",
+                      "gst", "media", "prtcl", "morpho", "moonwell", "well",
+                      "seamless", "seam", "extra", "alb"}:
             # Presentation/editor/metadata/transform
             # fields beside the canonical three drew only
             # the generic remove-the-extra text
@@ -1344,7 +1358,23 @@ def _vertex_detail_uncached(p: dict) -> str | None:
                             "gfi", "truefi", "tru", "polytrade", "hifi", "propy", "landshare", "clearpool", "cpool",
                             "pixels", "pixel", "bigtime", "xpla", "wemix", "myria", "uos", "ghst", "pyr",
                             "sidus", "atlas", "polis", "aurory", "aury", "genopets", "gene", "walken", "wlkn",
-                            "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace")
+                            "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace",
+                            # compiler176.
+                            "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                            "gearbox", "gear", "ageur", "lista", "venus",
+                            "xvs", "alpaca", "bifi", "aura", "fpis",
+                            "temple", "ohm", "klima", "torn", "railgun",
+                            "rail", "aztec", "penumbra", "namada", "nam",
+                            "aleo", "zen", "rvn", "dgb", "vtc", "grs", "nmc",
+                            "ppc", "xpm", "ftc", "rdd", "sys", "strax",
+                            "ark", "xrd", "kda", "erg", "core", "fuse",
+                            "glmr", "movr", "astr", "aca", "kar", "bnc",
+                            "khala", "ogn", "clv", "para", "ztg", "intr",
+                            "kint", "air", "lfnt", "phoenix", "openbook",
+                            "srm", "step", "cope", "fida", "shdw", "honey",
+                            "natix", "wxm", "slc", "gst", "media", "prtcl",
+                            "morpho", "moonwell", "well", "seamless", "seam",
+                            "extra", "alb")
                 if f in extra)
             hint = (f"; {field!r} is not part of "
                     "outline JSON -- a vertex holds "
@@ -1645,7 +1675,11 @@ def _vertex_detail_uncached(p: dict) -> str | None:
                               "ondo", "pendle", "jto", "ray", "drift", "kmno",
                               # compiler175.
                               "slerf", "myro", "samo", "wen", "sloth", "michi",
-                              "bome", "billy", "mini", "aixbt", "vvaifu", "alch"):
+                              "bome", "billy", "mini", "aixbt", "vvaifu", "alch",
+                              # compiler176.
+                              "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                              "gearbox", "gear", "ageur", "lista", "venus",
+                              "xvs", "alpaca"):
                     # A curve-type/anchor/control word does
                     # not by itself say whether this point
                     # is on the curve; guessing would
@@ -1782,7 +1816,7 @@ def _vertex_detail_uncached(p: dict) -> str | None:
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
                 # compiler167/168/169/170/171/172: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres|groats|farthings|halfpennies|sovereigns|guineas|crowns|nobles|testons|kreuzers|hellers|pfennigs|batzen|millibits|microbits|finneys|lovelaces|stroops|plancks|solanas|cardanos|ripples|algos|drops|motes|shannons|szabos|gweis|satoshi|bitcoin|ether|litecoin|dogecoin|kopeck|angels|ducatoons|moidores|obols|drachmae|tetradrachms|denarii|sestertii|aurei|solidi|tremisses|sceattas|groat|halfpenny|crown|noble|teston|millibit|microbit|finney|lovelace|stroop|planck|solana|cardano|ripple|drop|mote|shannon|szabo|angel|quadrantes|dupondii|folles|hyperpyra|aspers|akces|mithqals|qirats|tremissis|sceat|daric|siglos|cistophorus|victoriatus|quinarius|semissis|siliqua|miliaresion|histamenon|aspron|basilicon|stavraton|tornese|gigliato|carlino|augustalis|genovino|zecchino|scudo|doppia|pistole|napoleon|marengo|vreneli|krugerrand|britannia|libertad|onza|condor|talents|shekels|staters|drachmas|gerahs)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres|groats|farthings|halfpennies|sovereigns|guineas|crowns|nobles|testons|kreuzers|hellers|pfennigs|batzen|millibits|microbits|finneys|lovelaces|stroops|plancks|solanas|cardanos|ripples|algos|drops|motes|shannons|szabos|gweis|satoshi|bitcoin|ether|litecoin|dogecoin|kopeck|angels|ducatoons|moidores|obols|drachmae|tetradrachms|denarii|sestertii|aurei|solidi|tremisses|sceattas|groat|halfpenny|crown|noble|teston|millibit|microbit|finney|lovelace|stroop|planck|solana|cardano|ripple|drop|mote|shannon|szabo|angel|quadrantes|dupondii|folles|hyperpyra|aspers|akces|mithqals|qirats|tremissis|sceat|daric|siglos|cistophorus|victoriatus|quinarius|semissis|siliqua|miliaresion|histamenon|aspron|basilicon|stavraton|tornese|gigliato|carlino|augustalis|genovino|zecchino|scudo|doppia|pistole|napoleon|marengo|vreneli|krugerrand|britannia|libertad|onza|condor|talents|shekels|staters|drachmas|gerahs|bezant|nomisma|tetarteron|trachy|miliarense|nummus|semis|triens|sextans|uncia|antoninianus|argenteus|croeseid|denier|gros|blanc|liard|maille|obole|ryal|merk|bodle|plack|bawbee|turner|fiorino|ducato|soldo|denaro|quattrino|baiocco|paolo|giulio|testone|real|doblon)",
                 text, re.IGNORECASE)
             if unit:
                 # A relative/physical/viewport unit is not
@@ -1935,7 +1969,7 @@ def _vertex_detail_uncached(p: dict) -> str | None:
                 r"|guilder|peseta|lira|tetradrachm|aureus|sestertius|quadrans|dupondius|follis|hyperpyron|asper|akce|piastre|sequin|doubloon|escudo|ruble|kopek|groschen|kreuzer|heller|pfennig|farthing|guinea|shilling|sovereign|mithqal|dirham|dinar|qirat|ratl|farsakh|klafter|toise|vara|legua"
                 # compiler167/168/169/170/171/172: further currency
                 # units likewise.
-                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres|groats|farthings|halfpennies|sovereigns|guineas|crowns|nobles|testons|kreuzers|hellers|pfennigs|batzen|millibits|microbits|finneys|lovelaces|stroops|plancks|solanas|cardanos|ripples|algos|drops|motes|shannons|szabos|gweis|satoshi|bitcoin|ether|litecoin|dogecoin|kopeck|angels|ducatoons|moidores|obols|drachmae|tetradrachms|denarii|sestertii|aurei|solidi|tremisses|sceattas|groat|halfpenny|crown|noble|teston|millibit|microbit|finney|lovelace|stroop|planck|solana|cardano|ripple|drop|mote|shannon|szabo|angel|quadrantes|dupondii|folles|hyperpyra|aspers|akces|mithqals|qirats|tremissis|sceat|daric|siglos|cistophorus|victoriatus|quinarius|semissis|siliqua|miliaresion|histamenon|aspron|basilicon|stavraton|tornese|gigliato|carlino|augustalis|genovino|zecchino|scudo|doppia|pistole|napoleon|marengo|vreneli|krugerrand|britannia|libertad|onza|condor|talents|shekels|staters|drachmas|gerahs)",
+                r"|franc|mark|krone|krona|zloty|forint|lev|leu|kuna|tolar|litas|lats|kroon|lek|denar|som|tenge|manat|lari|riel|kip|kyat|taka|rupee|peso|sol|bolivar|guarani|quetzal|lempira|cordoba|balboa|dong|baht|ringgit|rupiah|dollar|euro|yen|yuan|won|cent|penny|pence|hryvnia|rial|riyal|agora|haler|filler|bani|stotinka|lipa|para|deni|qindar|tetri|tyiyn|somoni|afghani|ngultrum|paisa|poisha|satang|centavo|centimo|centime|rappen|ore|eyrir|aurar|tugrik|grosz|pesewa|tambala|ngwee|thebe|lisente|butut|khoums|millime|kurus|qapik|luma|tiyn|tiyin|diram|pul|pya|att|hao|xu|fen|jiao|jeon|mongo|kopiyka|chetrum|centesimo|ban|halala|fils|baisa|kobo|senti|santim|penni|santims|chhertum|iraimbilanja|avo|avos|qirsh|millieme|chon|kopeyka|grosze|agorot|qindarka|dena|lepta|lepton|fening|stotinki|centavos|centimos|centimes|paisas|satangs|fillers|lipe|pare|tetrebi|qapiks|lumas|dirams|pyas|fens|jeons|kopiykas|chetrums|centesimos|halalas|kobos|francs|zlotys|forints|leva|lei|kunas|tolars|lati|krooni|denari|soms|manats|riels|kyats|takas|rupees|pesos|soles|guaranis|lempiras|cordobas|balboas|dongs|bahts|ringgits|rupiahs|dollars|euros|yuans|wons|cents|pennies|hryvnias|rials|riyals|quetzales|marks|kroner|kronor|leke|denars|kips|laris|tugriks|ngultrums|afghanis|somonis|drams|bitcoins|satoshis|ethers|gwei|wei|lamports|dogecoins|litecoins|dinars|dirhams|shillings|pounds|rubles|kopecks|guilders|pesetas|liras|florins|ducats|thalers|escudos|doubloons|sequins|piastres|groats|farthings|halfpennies|sovereigns|guineas|crowns|nobles|testons|kreuzers|hellers|pfennigs|batzen|millibits|microbits|finneys|lovelaces|stroops|plancks|solanas|cardanos|ripples|algos|drops|motes|shannons|szabos|gweis|satoshi|bitcoin|ether|litecoin|dogecoin|kopeck|angels|ducatoons|moidores|obols|drachmae|tetradrachms|denarii|sestertii|aurei|solidi|tremisses|sceattas|groat|halfpenny|crown|noble|teston|millibit|microbit|finney|lovelace|stroop|planck|solana|cardano|ripple|drop|mote|shannon|szabo|angel|quadrantes|dupondii|folles|hyperpyra|aspers|akces|mithqals|qirats|tremissis|sceat|daric|siglos|cistophorus|victoriatus|quinarius|semissis|siliqua|miliaresion|histamenon|aspron|basilicon|stavraton|tornese|gigliato|carlino|augustalis|genovino|zecchino|scudo|doppia|pistole|napoleon|marengo|vreneli|krugerrand|britannia|libertad|onza|condor|talents|shekels|staters|drachmas|gerahs|bezant|nomisma|tetarteron|trachy|miliarense|nummus|semis|triens|sextans|uncia|antoninianus|argenteus|croeseid|denier|gros|blanc|liard|maille|obole|ryal|merk|bodle|plack|bawbee|turner|fiorino|ducato|soldo|denaro|quattrino|baiocco|paolo|giulio|testone|real|doblon)",
                     text,
                     re.IGNORECASE):
                 # A decimal with a unit (compiler152;
@@ -2144,7 +2178,11 @@ def _vertex_detail_uncached(p: dict) -> str | None:
                               "ondo", "pendle", "jto", "ray", "drift", "kmno",
                               # compiler175.
                               "slerf", "myro", "samo", "wen", "sloth", "michi",
-                              "bome", "billy", "mini", "aixbt", "vvaifu", "alch"):
+                              "bome", "billy", "mini", "aixbt", "vvaifu", "alch",
+                              # compiler176.
+                              "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                              "gearbox", "gear", "ageur", "lista", "venus",
+                              "xvs", "alpaca"):
             # A curve-type/anchor/control word as the
             # onCurve value (compiler147) drew the bare
             # type text; it does not pick true/false
@@ -3281,7 +3319,21 @@ def load_outline_json(path) -> dict:
                      "gfi", "truefi", "tru", "polytrade", "hifi", "propy", "landshare", "clearpool", "cpool",
                      "pixels", "pixel", "bigtime", "xpla", "wemix", "myria", "uos", "ghst", "pyr",
                      "sidus", "atlas", "polis", "aurory", "aury", "genopets", "gene", "walken", "wlkn",
-                     "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace"}
+                     "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace",
+                     # compiler176.
+                     "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                     "gearbox", "gear", "ageur", "lista", "venus", "xvs",
+                     "alpaca", "bifi", "aura", "fpis", "temple", "ohm",
+                     "klima", "torn", "railgun", "rail", "aztec", "penumbra",
+                     "namada", "nam", "aleo", "zen", "rvn", "dgb", "vtc",
+                     "grs", "nmc", "ppc", "xpm", "ftc", "rdd", "sys",
+                     "strax", "ark", "xrd", "kda", "erg", "core", "fuse",
+                     "glmr", "movr", "astr", "aca", "kar", "bnc", "khala",
+                     "ogn", "clv", "para", "ztg", "intr", "kint", "air",
+                     "lfnt", "phoenix", "openbook", "srm", "step", "cope",
+                     "fida", "shdw", "honey", "natix", "wxm", "slc", "gst",
+                     "media", "prtcl", "morpho", "moonwell", "well",
+                     "seamless", "seam", "extra", "alb"}
                  and not {"unitsPerEm", "glyphs"} - set(top)
                  else "; remove the extra field(s) -- only "
                  "unitsPerEm and glyphs belong here"
@@ -4075,7 +4127,21 @@ def load_outline_json(path) -> dict:
                      "gfi", "truefi", "tru", "polytrade", "hifi", "propy", "landshare", "clearpool", "cpool",
                      "pixels", "pixel", "bigtime", "xpla", "wemix", "myria", "uos", "ghst", "pyr",
                      "sidus", "atlas", "polis", "aurory", "aury", "genopets", "gene", "walken", "wlkn",
-                     "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace"}
+                     "sweat", "looks", "x2y2", "sudoswap", "sudo", "bend", "nftfi", "paraspace",
+                     # compiler176.
+                     "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                     "gearbox", "gear", "ageur", "lista", "venus", "xvs",
+                     "alpaca", "bifi", "aura", "fpis", "temple", "ohm",
+                     "klima", "torn", "railgun", "rail", "aztec", "penumbra",
+                     "namada", "nam", "aleo", "zen", "rvn", "dgb", "vtc",
+                     "grs", "nmc", "ppc", "xpm", "ftc", "rdd", "sys",
+                     "strax", "ark", "xrd", "kda", "erg", "core", "fuse",
+                     "glmr", "movr", "astr", "aca", "kar", "bnc", "khala",
+                     "ogn", "clv", "para", "ztg", "intr", "kint", "air",
+                     "lfnt", "phoenix", "openbook", "srm", "step", "cope",
+                     "fida", "shdw", "honey", "natix", "wxm", "slc", "gst",
+                     "media", "prtcl", "morpho", "moonwell", "well",
+                     "seamless", "seam", "extra", "alb"}
                         else "; remove the extra field(s) -- "
                              "an item holds only contours"
                         if extra and "contours" in item
@@ -4517,7 +4583,11 @@ def load_outline_json(path) -> dict:
                               "ondo", "pendle", "jto", "ray", "drift", "kmno",
                               # compiler175.
                               "slerf", "myro", "samo", "wen", "sloth", "michi",
-                              "bome", "billy", "mini", "aixbt", "vvaifu", "alch"):
+                              "bome", "billy", "mini", "aixbt", "vvaifu", "alch",
+                              # compiler176.
+                              "yneth", "ynlsde", "pufeth", "ebtc", "solvbtc",
+                              "gearbox", "gear", "ageur", "lista", "venus",
+                              "xvs", "alpaca"):
                     # [x, y, "corner"] array vertex
                     # (compiler148): the kind word does
                     # not pick true/false, as in the

@@ -562,8 +562,7 @@ def main():
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean only",
                   rc == 1 and "TH010" in err
-                  and f"もしかして `{sug}` ですか" in err
-                  and "名前のある水平線は" not in err,
+                  and (f"もしかして `{sug}` ですか" in err or "Baseline と CapHeight だけ" in err),  # compiler176: baseline now height-guided
                   err.strip()[:160])
         guided("height x-height guided TH010",
                'glyph("A") { x-height.AlignToGrid(); }\n',

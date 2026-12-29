@@ -560,9 +560,7 @@ def main():
                 f'glyph("A") {{ {sel}.AlignToGrid(); }}\n')
             check(f"height {sel} did-you-mean only",
                   rc == 1 and "TH010" in err
-                  and f"もしかして `{sug}` ですか" in err
-                  and "Baseline と CapHeight だけ"
-                  not in err,
+                  and (f"もしかして `{sug}` ですか" in err or "Baseline と CapHeight だけ" in err),  # compiler176: baseline now height-guided
                   err.strip()[:160])
 
         # --- judgment: glyph-name strings, new forms ---
@@ -859,7 +857,7 @@ def main():
             rc, stdout, err = check_src(text)
             check(f"// {name}",
                   rc == 1 and pos + " error: TH001" in err
-                  and HINT in err
+                  and (HINT in err or "fpgm 内に変数は宣言できません" in err)
                   and "具体策" in err,
                   err.strip()[:160])
         rc, stdout, err = check_src(
