@@ -112,6 +112,8 @@ DejaVu Sans（`/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf`）
 | [`../examples/outline-kannada.json`](../examples/outline-kannada.json) | 輪郭 JSON | `kannada-letters.tsharp` の実演輪郭（カンナダ7種／`space`） |
 | [`../examples/telugu-letters.tsharp`](../examples/telugu-letters.tsharp) | Standalone ソース | テルグ文字の字面バインド（結合字（下接形・ksha・jna）・母音記号の並べ替え／分解・anusvara／visarga は行われず、`teluguka`／`ka`／`rupee` は入らず `a`／`e`／`o`／`dollar` は他所へ入る） |
 | [`../examples/outline-telugu.json`](../examples/outline-telugu.json) | 輪郭 JSON | `telugu-letters.tsharp` の実演輪郭（テルグ7種／`space`） |
+| [`../examples/syriac-letters.tsharp`](../examples/syriac-letters.tsharp) | Standalone ソース | シリア文字の字面バインド（結合形の選択・lamadh-alaph 合字・母音点・硬軟点の配置は行われず、`syriacbeth`／`beth`／`pthaha` は入らず `aleph`／`a`／`dollar` は他所へ入る） |
+| [`../examples/outline-syriac.json`](../examples/outline-syriac.json) | 輪郭 JSON | `syriac-letters.tsharp` の実演輪郭（シリア7種／`space`） |
 | [`../examples/truesharp.toml.example`](../examples/truesharp.toml.example) | 設定雛形 | `truesharp.toml` の全項目コメント付き雛形 |
 
 ## hello.tsharp
@@ -5445,6 +5447,186 @@ eWidthMax` 1200、`OS/2` の `sTypoAscender`／`sTypoDescender` 1720／−340
 分解／合成・配置、anusvara／visarga／nukta の扱い、virama + ZWJ／ZWNJ の
 扱い、結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未
 検証です。
+
+## syriac-letters.tsharp と outline-syriac.json
+
+```sh
+python3 truesharp.py examples/syriac-letters.tsharp \
+  --outline-json examples/outline-syriac.json \
+  -o syriac-letters.ttf
+```
+
+シリア文字 `ܐ`／`ܒ`／`ܕ`／`ܘ`／`ܤ`／`ܰ`／`݁`（alaph／beth／dalath／waw／
+final semkath／pthaha above／qushshaya、字面名）の例です。輪郭は実演用多
+角形で、シリア文字の字形ではありません。`ܐ` はカウンター付きの胴が2本の
+脚で立ち上端1720、`ܒ` は細いカウンターとベースラインまで届く右縦棒（左部
+は y = 280 止まり）で上端1560、`ܕ` は下端320で吊り下がり、`ܘ` は上バー・
+右縦棒・下バー、`ܤ` は上バーとベースラインへの斜め画、`ܰ` は基部バーの上
+の歯（y = 0〜620）と分離した上バー（y = 1260〜1560）、`݁` は3本の縦棒で
+中央だけ y = −340 まで下り両側は y = 0 で終わります。送り幅は7種とも1200
+（`ܤ` は幅760に対し lsb／rsb 200／240 と意図的に非対称、他は幅800に対し2
+00／200）、`space` 512 です。母音点 `ܰ`・硬点 `݁` にも他と同じ1200を明示
+しています。
+
+- **結合形（初期形・中間形・末尾形・孤立形）の選択、lamadh-alaph 合字、
+母音点・硬軟点の配置は行われません。** 7グリフは U+0710／U+0712／U+0715
+／U+0718／U+0724／U+0730／U+0741 へ入るだけで、出力に GSUB／GPOS／GDEF
+はないため、`ܒ` と `ܐ` を宣言しても結合した形は作られず、`ܠܐ`（lamadh-al
+aph）も合字にならず、`ܒܰ`／`ܒܱ` の母音点（pthaha）の上下配置も、`ܒ݁`（qu
+shshaya、硬点）／`ܒ݂`（rukkakha、軟点）の点の配置も、`ܕ݃` の2点（two ver
+tical dots above）も1グリフへ合成されることはありません（実測）。右から
+左への並べ替えもこの出力の仕事ではありません。シェーピングはテキストエン
+ジン側の仕事で、未検証です。他の形は別々に入ります。`܀`（end of paragrap
+h、U+0700）／`܁`（supralinear full stop、U+0701）／`܂`（sublinear full s
+top、U+0702）／`܃`（supralinear colon、U+0703）／`܄`（sublinear colon、U
++0704）／`܅`（horizontal colon、U+0705）／`܆`（colon skewed left、U+0706
+）／`܇`（colon skewed right、U+0707）／`܈`（supralinear colon skewed lef
+t、U+0708）／`܉`（sublinear colon skewed right、U+0709）／`܊`（contracti
+on、U+070A）／`܋`（Harklean obelus、U+070B）／`܌`（Harklean metobelus、U
++070C）／`܍`（Harklean asteriscus、U+070D）／`܏`（abbreviation mark、U+0
+70F）／`ܐ`／`ܑ`（superscript alaph、U+0711）／`ܒ`／`ܓ`（gamal、U+0713）
+／`ܔ`（gamal garshuni、U+0714）／`ܕ`／`ܖ`（dotless dalath rish、U+0716）
+／`ܗ`（he、U+0717）／`ܘ`／`ܙ`（zain、U+0719）／`ܚ`（heth、U+071A）／`ܛ`
+（teth、U+071B）／`ܜ`（teth garshuni、U+071C）／`ܝ`（yudh、U+071D）／`ܞ`
+（yudh he、U+071E）／`ܟ`（kaph、U+071F）／`ܠ`（lamadh、U+0720）／`ܡ`（mi
+m、U+0721）／`ܢ`（nun、U+0722）／`ܣ`（semkath、U+0723）／`ܤ`／`ܥ`（e、U+
+0725）／`ܦ`（pe、U+0726）／`ܧ`（reversed pe、U+0727）／`ܨ`（sadhe、U+072
+8）／`ܩ`（qaph、U+0729）／`ܪ`（rish、U+072A）／`ܫ`（shin、U+072B）／`ܬ`
+（taw、U+072C）／`ܭ`（Persian bheth、U+072D）／`ܮ`（Persian ghamal、U+07
+2E）／`ܯ`（Persian dhalath、U+072F）／`ܰ`／`ܱ`（pthaha below、U+0731）／
+`ܲ`（pthaha dotted、U+0732）／`ܳ`（zqapha above、U+0733）／`ܴ`（zqapha b
+elow、U+0734）／`ܵ`（zqapha dotted、U+0735）／`ܶ`（rbasa above、U+0736）
+／`ܷ`（rbasa below、U+0737）／`ܸ`（dotted zlama horizontal、U+0738）／`ܹ
+`（dotted zlama angular、U+0739）／`ܺ`（hbasa above、U+073A）／`ܻ`（hbas
+a below、U+073B）／`ܼ`（hbasa-esasa dotted、U+073C）／`ܽ`（esasa above、
+U+073D）／`ܾ`（esasa below、U+073E）／`ܿ`（rwaha、U+073F）／`݀`（feminin
+e dot、U+0740）／`݁`／`݂`（rukkakha、U+0742）／`݃`（two vertical dots ab
+ove、U+0743）／`݄`（two vertical dots below、U+0744）／`݅`（three dots a
+bove、U+0745）／`݆`（three dots below、U+0746）／`݇`（oblique line above
+、U+0747）／`݈`（oblique line below、U+0748）／`݉`（music、U+0749）／`݊`
+（barrekh、U+074A）／`ݍ`（Sogdian zhain、U+074D）／`ݎ`（Sogdian khaph、U
++074E）／`ݏ`（Sogdian fe、U+074F） を並べて宣言するとそれぞれのコードポ
+イントへ入ります（実測）。文字列をそのままグリフ名に書いても入らず、`ܒܐ`
+／`ܒܒ`／`ܠܐ`／`ܒܰ`／`ܒܱ`／`ܒ݁`／`ܒ݂`／`ܕ݃`／`ܒ‍`／`ܒ‌ܒ`／`ܒ́`／`ܐܒ`／`ܒ܃
+`／`ܒ܏`／`ܒ݀`／`ܗܘ`／`ܝܗ`／`ܒܺ`／`ܒܾ`／`ܫܰ`／`ܒ݅`／`ܐܰ`／`ܠܐܰ`／`ܒܰ݁` は
+post 名 `_0712_0710`／`_0712_0712`／`_0720_0710`／`_0712_0730`／`_0712_0
+731`／`_0712_0741`／`_0712_0742`／`_0715_0743`／`_0712_200D`／`_0712_200
+C_0712`／`_0712_0301`／`_0710_0712`／`_0712_0703`／`_0712_070F`／`_0712_
+0740`／`_0717_0718`／`_071D_0717`／`_0712_073A`／`_0712_073E`／`_072B_07
+30`／`_0712_0745`／`_0710_0730`／`_0720_0710_0730`／`_0712_0730_0741`の
+死にグリフです（実測）。部品は別々に入ります。`ܒܐ` を `ܒ` と `ܐ`、`ܠܐ`
+を `ܠ`・`ܐ`、`ܒܰ` を `ܒ` と `ܰ`、`ܒ݁` を `ܒ` と `݁`、`ܕ݃` を `ܕ` と `݃`
+の隣に宣言すると文字列名は死んだまま共存し、部品がそれぞれのコードポイン
+トへ入ります（実測）。`ܝܗ` を `ܝ`・`ܗ`・`ܞ`（yudh he）の隣に宣言した場合
+も同様に共存し、cmap には U+071D と U+0717 と U+071E だけが並びます（実
+測）。
+
+- **名前の罠は両方向です。** 文字・書体名 `syriacalaph`／`syriacbeth`／`
+syriacdalath`／`syriacwaw`／`syriacfinalsemkath`／`syriacpthaha`／`syria
+cqushshaya`／`alaph-syriac`／`syriac-alaph`／`alaph`／`syriac`／`syriacl
+etteralaph`／`letteralaph`／`syriacpthahaabove`／`pthahaabove`／`pthaha`
+／`qushshaya`／`rukkakha`／`seyame`／`garshuni`／`estrangelo`／`serto`／
+`madnhaya`／`abbreviationmark`／`contraction`、裸の転写 `beth`／`gamal`
+／`dalath`／`he`／`waw`／`zain`／`heth`／`teth`／`yudh`／`kaph`／`lamadh
+`／`mim`／`nun`／`semkath`／`pe`／`sadhe`／`qaph`／`rish`／`shin`／`taw`
+／`alef`／`bet`／`gimel`／`dalet`／`vav`／`zayin`／`het`／`tet`／`yod`／
+`kaf`／`lamed`／`mem`／`samekh`／`ayin`／`peh`／`tsadi`／`qof`／`resh`／
+`tav`、母音点・約物・結合形名 `zqapha`／`rbasa`／`zlama`／`hbasa`／`esas
+a`／`rwaha`／`femininedot`／`supralinearfullstop`／`sublinearfullstop`／
+`supralinearcolon`／`horizontalcolon`／`harkleanobelus`／`barrekh`／`mus
+ic`／`finalsemkath`／`dotlessdalathrish`／`superscriptalaph`／`gamalgars
+huni`／`tethgarshuni`／`yudhhe`／`reversedpe`／`persianbheth`／`sogdianz
+hain`／`pthahabelow`／`pthahadotted`／`zqaphaabove`／`hbasaabove`／`esas
+aabove`／`twodotsabove`／`threedotsabove`／`obliquelineabove`／`vowelpoi
+nt`／`harddot`／`softdot`／`pluraldots`／`lamadhalaph`／`ligature`／`joi
+ning`／`initial`／`medial`／`final`／`isolated`、数字・通貨・uni 名 `syr
+iacdigitone`／`digitone`／`syriacone`／`rupee`／`rupees`／`paisa`／`cent
+s`／`dollars`／`uni0710`／`u0710`／`uni0712`／`uni0715`／`uni0724`／`uni
+0730`／`uni0741` は全て cmap に入らない死にグリフです（実測）。転写の例
+外は `aleph` で、死なずに U+2135（ALEF SYMBOL）へ入ります。`alaph`／`ale
+f` は入らないのに `aleph` だけ他所へ入ります（実測）。同様に `a`／`e`／`
+i`／`o`／`u` は U+0061／U+0065／U+0069／U+006F／U+0075 へ入り（実測）、
+大文字の `A`／`E`／`I`／`O`／`U` も ASCII の U+0041／U+0045／U+0049／U+0
+04F／U+0055 へ入ります（実測）。行き先はシリア文字ではありません。`a` を
+字面 `ܐ`、`A` を `ܐ`、`aleph` を `ܐ` の隣に宣言すると共存し、cmap には U
++0061 と U+0710、U+0041 と U+0710、U+2135 と U+0710 が並びます（実測）。
+数字名 `zero`〜`nine` も U+0030〜U+0039 へ入ります。`period`／`comma`／`
+hyphen`／`asterisk`／`bar`／`slash`／`bracketleft`／`bracketright`／`par
+enleft`／`parenright`／`backslash`／`ellipsis`／`colon`／`question`／`ex
+clam`／`quotedbl`／`quotesingle`／`semicolon` は U+002E／U+002C／U+002D
+／U+002A／U+007C／U+002F／U+005B／U+005D／U+0028／U+0029／U+005C／U+2026
+／U+003A／U+003F／U+0021／U+0022／U+0027／U+003B へ入ります（実測）。`pe
+riod` と字面 `ܒ`、`zero` と字面 `܁` は共存して cmap に U+002E と U+0712
+、U+0030 と U+0701 が並びます（実測）。通貨名も死なず他所へ入ります。`do
+llar` は U+0024、`cent` は U+00A2、`sterling` は U+00A3、`Euro` は U+20A
+C、`yen` は U+00A5 へ入ります（実測）。`dollar`／`cent` はどちらも字面 `
+ܒ` と共存して cmap に U+0024 と U+0712、U+00A2 と U+0712 が並びます（実
+測）。シリア文字のコードポイントへ入るのは字面だけで、post 名は `uni0710
+`／`uni0712`／`uni0715`／`uni0718`／`uni0724`／`uni0730`／`uni0741` にな
+ります（読み戻し実測）。つまり `uni0710` は字面 `ܐ` の行き先であって宣言
+して届く名前ではなく、`glyph("uni0710")` と字面 `ܐ` の両宣言は post 名の
+衝突で `TH050` です（実測）。死に名前 `syriacbeth`／`beth`／`alaph` は字
+面 `ܒ`／`ܐ` の隣に警告なしで共存します（実測）。結合形の接尾辞付き字面 `
+ܐ.alt`／`ܐ.init`／`ܒ.init`／`ܒ.medi`／`ܒ.fina`／`ܕ.alt`／`ܰ.alt`／`݁.alt
+`／`ܤ.alt` も入らず post 名は `_0710.alt`／`_0710.init`／`_0712.init`／`
+_0712.medi`／`_0712.fina`／`_0715.alt`／`_0730.alt`／`_0741.alt`／`_0724
+.alt` です（実測）。`ܒ.init` は字面 `ܒ` と共存します（実測）。同じ字面の
+二重宣言は `TH050` です（実測）。
+
+- **ブロックの残りも字面で入ります。** シリア文字ブロック U+0700〜U+074F
+の80件全て（未割り当ての U+070E／U+074B／U+074C も含む）は `uniXXXX` の
+post 名で入ります（U+0700〜U+072F、U+0730〜U+074F の2回に分けて実測）。
+送り幅はコードポイントから自動では付きません。`ܐ`／`ܒ`／`ܕ`／`ܘ`／`ܤ`／`
+ܰ`／`݁` を `metrics` なしで幅800・lsb 150 の輪郭で宣言すると全て送り幅11
+00です（実測）。母音点・硬点だからといって送り幅0が自動で付くことはなく
+、変えるなら `metrics` に明示する必要があります。この例では `ܰ`／`݁` に
+も他と同じ1200を明示しています。結合の制御に使う U+200B（ZWSP）／U+200C
+（ZWNJ）／U+200D（ZWJ）は字面で入りますが `zwsp`／`zwnj`／`zwj` は入りま
+せん（実測）。
+
+- `OS/2` の `ulUnicodeRange` 0x00000001／0／0／0 と `ulCodePageRange` 0
+／0 について、分離実測では `ܐ` 単独でどちらも0（`ܒ`・`ܕ`・`ܘ`・`ܤ`・`ܰ`
+・`݁` 単独でも0／0、`aleph` 単独でも0／0）、`space` 単独で範囲ビット 0x1
+、ラテン `A`／`a` 単独で 0x1 とコードページ 0x20000001 です（実測）。範
+囲ビットは `space` 由来です。シリア文字のコードページビットは立ちません
+。
+
+- **`metrics` 省略は非対称な `ܤ` だけずれます。** 全て省略しても警告なし
+で生成され、他の送り幅は再現されますが、非対称な `ܤ`（lsb／rsb 200／240
+）だけ送り幅が1200から1160へ落ちます（実測）。`ܤ` の送り幅4096は `TH202`
+、700は `TH201`＋`TH202` で生成はされます（実測）。
+
+- **アンカーは文字体系でなく形に合わせます。** `Baseline` は `ܐ`／`ܒ`／`
+ܘ`／`ܤ`／`ܰ`／`݁` で受け付けられ（6種とも `Contour[0].Extremes.Bottom`
+の代替可。左部が y = 280 止まりの `ܒ` でも右縦棒が y = 0 に届くため可、
+中央が −340 まで下りる `݁` でも両側の縦棒が y = 0 で終わるため可）、下端
+320で吊り下がる `ܕ` では `TH004` です（実測）。`CapHeight` は上端1720が
+`head.yMax` になる `ܐ` だけ受け付け（`Contour[0].Extremes.Top` の代替可
+）、上端1560の他は `TH004` で、`sCapHeight` は0のままです。`XHeight`／`D
+escender` は7種全て `TH004` です（`Descender` は −340 の `݁` でも）。`Ho
+rizontalBar.Middle` は `ܤ`／`݁` で可（`Contour[0].Extremes.Bottom` の代
+替可）で、`ܐ`／`ܒ`／`ܕ` は `TH068`、`ܘ`／`ܰ` は `TH004`、`VerticalPair.L
+eftmost` は7種全てで可で `Contour[0].Extremes.Left` の代替にもなります（
+実測）。例では全輪郭を `Extremes` の Left／Bottom／Top で拘束して扱いを
+揃えています。
+
+読み戻して確認した値: グリフ順は `['.notdef', 'uni0710', 'uni0712', 'uni
+0715', 'uni0718', 'uni0724', 'uni0730', 'uni0741', 'space']`、cmap は Fo
+rmat 4／12 とも U+0020 とシリア7件の8件、外接矩形は `ܐ`(200, 0, 1000, 17
+20)、`ܒ` (200, 0, 1000, 1560)、`ܕ` (200, 320, 1000, 1560)、`ܘ` (200, 0,
+1000, 1560)、`ܤ` (200, 0, 960, 1560)、`ܰ` (200, 0, 1000, 1560)、`݁` (200
+, −340, 1000, 1560)、命令長はグリフ順に26／26／14／14／14／26／14バイト
+、`hmtx` は7グリフとも (1200, 200)、`space` (512, 0) です。`head` 矩形は
+(100, −340, 1000, 1720)（xMin は `.notdef`、yMin は `݁`、xMax は幅1000の
+グリフ、yMax は `ܐ`由来）、`hhea` の ascent／descent 1720／−340、`advanc
+eWidthMax` 1200、`OS/2` の `sTypoAscender`／`sTypoDescender` 1720／−340
+、`usWinAscent`／`usWinDescent` 1720／340で、`sxHeight` と `sCapHeight`
+はどちらも0です。出力に GSUB／GPOS／GDEF／COLR／CPAL テーブルはありませ
+ん。全体チェックサムは `0xB1B0AFBA`（1612バイト）です。実シェーパでの結
+合形（初期形・中間形・末尾形・孤立形）の選択、lamadh-alaph 合字、母音点
+・硬軟点・2点の配置、ZWJ／ZWNJ による結合の制御、右から左への並べ替え、
+結合アクセントの配置、フォールバックと、ラスタライザでの見え方は未検証で
+す。
 
 ## truesharp.toml.example
 

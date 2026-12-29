@@ -498,7 +498,7 @@ def main():
         for sel in ["OS2TypoAscender", "WinAscender",
                     "WinDescender", "HheaAscent",
                     "HheaDescent", "Ascent", "Descent",
-                    "BASE_LINE", "CAPHEIGHTLINE", "TypoLine",
+                    "CAPHEIGHTLINE", "TypoLine",
                     "WinLine", "HheaLine", "AscenderPx",
                     "Mean", "FigureHeight", "LowercaseHeight",
                     "UppercaseHeight"]:
@@ -509,6 +509,14 @@ def main():
                   and "Baseline と CapHeight だけ" not in err
                   and "もしかして" not in err,
                   err.strip()[:200])
+        # compiler171: BASE_LINE now gets the height guidance
+        # (display-friction fix, acceptance unchanged).
+        rc, stdout, err = check_src(
+            'glyph("A") { BASE_LINE.AlignToGrid(); }\n')
+        check("height BASE_LINE height guidance (compiler171)",
+              rc == 1 and "TH004" in err
+              and "Baseline と CapHeight だけ" in err,
+              err.strip()[:200])
 
         # --- judgment: glyph-name strings, new forms ---
         def glyph_def(name_src):

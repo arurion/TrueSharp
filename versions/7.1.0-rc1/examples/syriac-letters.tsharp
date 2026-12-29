@@ -1,0 +1,133 @@
+// Syriac letters: ܐ / ܒ / ܕ / ܘ / ܤ / ܰ / ݁
+// (literal alaph / beth / dalath / waw / final semkath /
+// pthaha above / qushshaya glyph names) plus space.
+//   python3 truesharp.py examples/syriac-letters.tsharp \
+//     --outline-json examples/outline-syriac.json \
+//     -o syriac-letters.ttf
+// The outlines are blocky demonstration polygons, not drawn Syriac
+// forms. ܐ is a countered body on two legs reaching y = 1720, ܒ a
+// narrow counter with a right stem to the baseline (its left part
+// stops at y = 280) and top y = 1560, ܕ a hanging body whose bottom
+// is y = 320, ܘ a top bar, right stem and bottom bar, ܤ a top bar
+// with a diagonal to the baseline, ܰ teeth on a base bar
+// (y = 0..620) with a separate top bar (y = 1260..1560), and ݁
+// three stems with the middle stem descending to y = -340 while the
+// side stems end at y = 0. Advances are 1200 for all seven (ܤ is
+// deliberately asymmetric: lsb/rsb 200/240 over a 760-wide bbox, the
+// other six lsb/rsb 200/200 over 800), space 512. The vowel point ܰ
+// and the hard dot ݁ get the same 1200 advance as the letters
+// here: no zero or reduced advance is attached from the codepoint
+// (measured below), so a real font must write the advance it wants
+// in metrics() explicitly.
+// Joining-form selection (initial/medial/final/isolated), the
+// lamadh-alaph ligature, and vowel-point / hard-dot / soft-dot
+// placement are not made here. The seven glyphs bind only their own
+// codepoints (U+0710 / U+0712 / U+0715 / U+0718 / U+0724 / U+0730 /
+// U+0741); the output has no GSUB, GPOS or GDEF table (measured),
+// so declaring ܒ and ܐ does not make a joined form, ܠܐ is not
+// turned into a ligature, the pthaha in ܒܰ / ܒܱ is not placed
+// above or below, and ܒ݁ / ܒ݂ are not composed into one glyph
+// -- shaping belongs to the text engine, which was not verified.
+// The other forms bind separately instead (measured; see
+// docs/examples.md for the full list), sequence names read back as
+// dead post names such as _0712_0710 (measured), and the parts
+// bind separately next to a dead sequence name (measured).
+// Name traps run both ways (all measured): no syriacbeth / beth /
+// alaph / pthaha / qushshaya / seyame / uni0710-style name binds,
+// but aleph binds U+2135, a/e/i/o/u and A/E/I/O/U bind ASCII,
+// zero..nine bind U+0030..U+0039, and dollar/cent/sterling/Euro/yen
+// bind elsewhere. The whole Syriac block U+0700..U+074F (80,
+// unassigned gaps included) binds literally (measured in two runs).
+// Anchors follow the geometry, not the script: Baseline is
+// accepted on all but ܕ (bottom 320, TH004), CapHeight only on ܐ
+// (top 1720), XHeight / Descender on none, HorizontalBar.Middle
+// only on ܤ / ݁, and VerticalPair.Leftmost on all seven
+// (measured; details in docs/examples.md). Read back: glyph order
+// .notdef, uni0710, uni0712, uni0715, uni0718, uni0724, uni0730,
+// uni0741, space; cmap Format 4 and 12 both bind the 8 codepoints;
+// 1612 bytes, overall checksum 0xB1B0AFBA; no GSUB/GPOS/GDEF/COLR/
+// CPAL table. Shaper behaviour and rasterizer rendering are not
+// verified.
+metrics("ܐ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ܒ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ܕ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ܘ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("ܤ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 240.funits;
+}
+metrics("ܰ") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("݁") {
+  advance = 1200.funits;
+  lsb = 200.funits;
+  rsb = 200.funits;
+}
+metrics("space") {
+  advance = 512.funits;
+}
+glyph("ܐ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ܒ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("ܕ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ܘ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ܤ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("ܰ") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+  Contour[1].Extremes.Left.AlignToGrid();
+  Contour[1].Extremes.Bottom.AlignToGrid();
+  Contour[1].Extremes.Top.AlignToGrid();
+}
+glyph("݁") {
+  Contour[0].Extremes.Left.AlignToGrid();
+  Contour[0].Extremes.Bottom.AlignToGrid();
+  Contour[0].Extremes.Top.AlignToGrid();
+}
+glyph("space") {}
