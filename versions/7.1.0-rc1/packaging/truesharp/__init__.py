@@ -1,12 +1,14 @@
-"""TrueSharp 7.1.0 RC2 reference compiler package (release
-candidate; formal completion not yet declared).
+"""TrueSharp 7.1.0 reference compiler package (formal
+completion declared 2026-12-30; scope limited to the current
+glyf/CLI).
 
-Private, pre-release packaging of the working-tree compiler; this
-is not a GA / freeze / completion declaration.  Known limits are
-recorded in the source tree's STATUS.md.
+Private packaging of the working-tree compiler; do not upload to
+PyPI or any public index.  Known limits are recorded in the
+source tree's STATUS.md / LIMITATIONS.md and are not removed by
+the formal declaration.
 
 Public surface is deliberately small:
-  __version__     "7.1.0rc2"
+  __version__     "7.1.0"
   compile_entry   the existing single entry point
                   (kit/patched/fullpath.compile_entry), loaded lazily
   compile_entry_unified
@@ -23,7 +25,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-__version__ = "7.1.0rc2"
+__version__ = "7.1.0"
 __all__ = ["__version__", "compile_entry",
            "compile_entry_unified", "main"]
 

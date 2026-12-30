@@ -300,8 +300,8 @@ case("packaging-ins-estimate-registered",
      '"ins_estimate"' in (ROOT / 'setup.py').read_text()
      and 'kit/patched/ins_estimate.py'
      in (ROOT / 'MANIFEST.in').read_text())
-case("version-rc1-since-compiler181",
-     'version = "7.1.0rc2"' in (ROOT / 'pyproject.toml').read_text())
+case("version-7.1.0-since-compiler183",
+     'version = "7.1.0"' in (ROOT / 'pyproject.toml').read_text())
 
 print(f"{PASS} PASS / {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

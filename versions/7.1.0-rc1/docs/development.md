@@ -1,7 +1,9 @@
 # 開発者向けメモ
 
-TrueSharp 7.1.0-rc1 作業場の構成・テスト・パッケージの覚書です。
-未凍結ドラフトであり、GA・凍結・完了宣言ではありません。
+TrueSharp 7.1.0（正式版、2026-12-30宣言）の作業場
+（旧作業名 7.1.0-rc1）の構成・テスト・パッケージの覚書です。
+完成後の保守はベストエフォート・不具合修正中心であり、
+次期版の約束はありません。
 現状と残 FAIL の正は [`../STATUS.md`](../STATUS.md)、
 各弾の記録は `../reports/` です。利用者向けの入口は
 [`../README.md`](../README.md) と [`tutorial.md`](tutorial.md) です。
@@ -14,7 +16,7 @@ TrueSharp 7.1.0-rc1 作業場の構成・テスト・パッケージの覚書で
 | `cli_config.py` | `truesharp.toml` の読み取り・検証・マージ |
 | `diag_catalog.py` | 診断コードの説明・修正提案・具体策 |
 | `outline_input.py` | Standalone 輪郭入力（JSON／フォント借用） |
-| `spec/` | 言語仕様ドラフト |
+| `spec/` | 言語仕様（正式版 7.1.0） |
 | `kit/` | 検証キット（`kit/patched/` が参照実装本体、`kit/harness/` が受け入れ） |
 | `modify/` | Modify Profile の実装とテスト |
 | `ga-lean/` | Lean 形式化ドラフトと K08 検査 |
@@ -25,8 +27,8 @@ TrueSharp 7.1.0-rc1 作業場の構成・テスト・パッケージの覚書で
 | `packaging/` | パッケージ staging の置き場 |
 | `test_*.py`（ルート） | CLI・輪郭入力・各弾のテスト |
 
-前版 7.0.0-rc64 は安全中核仕様として限定凍結済み（GA では
-ない）で、凍結版 ZIP SHA-256 は
+前版 7.0.0-rc64 は安全中核仕様として限定凍結済みで、
+凍結版 ZIP SHA-256 は
 `95c88a35ea3f1e526e7ba6e181e6588dc59f48083ce1c338f073126cfdb26574`
 です。凍結版は変更せず、7.1.0-rc1 の変更はこの作業場でのみ
 行います。キックオフ計画は goals files の
@@ -70,7 +72,7 @@ K05/K04 の再掲）を逐次実行し、`kit/results/acceptance.{json,md}`
 システムフォント）が欠ければ該当ケースは FAIL として記録
 されます。ZIP 同梱物は ELF を除外するため、ZIP 単体では
 PASS まで実行できません。結果は31ケースの範囲の主張であり、
-GA・凍結・完了の宣言ではありません。記録は
+それを超える主張ではありません。記録は
 `reports/round11-acceptance.md` です。
 
 ### 回帰からの除外
@@ -87,13 +89,13 @@ GA・凍結・完了の宣言ではありません。記録は
 GA/Lean 対応検査が必要になれば K08 で 7.1 入力に対して
 新規に書きます。
 
-## パッケージ（private、未凍結）
+## パッケージ（GitHub Release のみ）
 
 `pyproject.toml`／`setup.py`／`MANIFEST.in`／
 `packaging/truesharp/` で wheel/sdist をローカルビルド
-できます（version `7.1.0rc2`、console script `truesharp`、
-`Private :: Do Not Upload`。PyPI 等へ公開しません。
-ライセンス未宣言で private 前提です）。
+できます（version `7.1.0`、console script `truesharp`、
+`Private :: Do Not Upload`。PyPI 等へは公開せず、配布は
+タグ `v7.1.0` の GitHub Release のみです）。
 
 作業場レイアウトを単一の真実とし、ビルド時に明示 allowlist
 （CLI 本体・`diag_catalog.py`・`cli_config.py`・
@@ -138,7 +140,7 @@ wheel/sdist を作業場外の venv へ入れて console script
 
 ## ドキュメントを書くときの約束
 
-- 誇張しない。GA・凍結・完了を宣言しない。未実装・未検証・
+- 誇張しない。主張は証拠の範囲内に置く。未実装・未検証・
   FAIL はそのまま書く。
 - テスト件数は分母を明示し、他スイートと合算しない。
 - 「説明がある」「列挙できる」と「保証されている」を

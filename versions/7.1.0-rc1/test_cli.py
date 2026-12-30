@@ -64,7 +64,7 @@ def main():
     check("config without tomllib -> explicit 3.11+/--no-config error",
           "3.11" in toml_msg and "--no-config" in toml_msg, toml_msg)
     rc, out, _ = run(["--version"])
-    check("version RC2 not yet declared", rc == 0 and "7.1.0 RC2" in out and "release candidate" in out and "not yet declared" in out, out.strip())
+    check("version 7.1.0 formal declared 2026-12-30 glyf/CLI scope", rc == 0 and "TrueSharp 7.1.0" in out and "formal completion declared 2026-12-30" in out and "scope limited to current glyf/CLI" in out and "RC2" not in out and "not yet declared" not in out, out.strip())
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

@@ -51,8 +51,7 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-STATE = ("7.1.0 RC2（正式版候補）。正式完成宣言は本人の"
-         "承認待ちであり、宣言ではない")
+STATE = "TrueSharp 7.1.0（正式版、2026-12-30宣言）"
 MAINT = ("完成後の保守はベストエフォートであり、不具合修正"
          "中心です。次期版の約束はありません。")
 OLD_SPEC = "truesharp-spec-7.1.0-rc1-draft.md"
@@ -64,12 +63,11 @@ check(not (ROOT / "spec" / OLD_SPEC).exists(), "old draft spec absent")
 spec = read(f"spec/{NEW_SPEC}")
 head = "\n".join(spec.splitlines()[:10])
 for phrase in [
-    "正式版仕様として固定",
-    "RC1時点",
-    "7.1.0rc2",
-    "7.1.0 RC2（正式版候補）",
-    "正式完成宣言は本人の承認待ちであり、宣言ではない",
-    "GA宣言でもない",
+    "正式版7.1.0仕様として固定",
+    "7.1.0（正式版、2026-12-30宣言",
+    "対応範囲は現行の単一 `glyf`／CLI／Standalone UPEM 2048 に限定",
+    "正式完成宣言",
+    "2026-12-30",
     "診断コードIDの意味",
     "終了コード",
     "単一エラー時の発火条件",
@@ -111,20 +109,20 @@ DOCS = ["README.md", "docs/tutorial.md", "docs/faq.md",
         "LIMITATIONS.md", "docs/release-notes.md",
         "docs/compatibility.md", "docs/cli-reference.md",
         "docs/examples.md", "examples/README.md"]
-FORBIDDEN = ["正式完成しました", "正式完成を宣言します",
-             "GAを宣言します", "GA です", "完全版です"]
+FORBIDDEN = ["GAを宣言します", "GA です", "完全版です",
+             "PyPI に公開しています"]
 for rel in DOCS:
     text = read(rel)
     flat = re.sub(r"\s+", "", text)
-    check(f"{rel} states RC1 status",
+    check(f"{rel} states formal status",
           re.sub(r"\s+", "", STATE) in flat)
     check(f"{rel} states maintenance policy",
           re.sub(r"\s+", "", MAINT) in flat)
     for phrase in FORBIDDEN:
         check(f"{rel} no declaration wording {phrase}",
               phrase not in text)
-check("README title is RC1",
-      read("README.md").startswith("# TrueSharp 7.1.0 RC2（正式版候補）"))
+check("README title is formal 7.1.0",
+      read("README.md").startswith("# TrueSharp 7.1.0（正式版）"))
 check("LIMITATIONS is scope/guarantee document",
       read("LIMITATIONS.md").startswith(
           "# TrueSharp 対応範囲と保証範囲（LIMITATIONS）"))

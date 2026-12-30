@@ -332,8 +332,8 @@ for font_path in (
          f"max={max(ratios):.3f} unknown_hi={unknown_n} "
          f"actual_max={max(actual)}")
 
-case("version-rc1-since-compiler181",
-     'version = "7.1.0rc2"' in (ROOT / 'pyproject.toml').read_text())
+case("version-7.1.0-since-compiler183",
+     'version = "7.1.0"' in (ROOT / 'pyproject.toml').read_text())
 
 print(f"{PASS} PASS / {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

@@ -59,7 +59,7 @@ def spec_allows(spec, version):
 pyproject = read('pyproject.toml')
 
 m = re.search(r'^version = "([^"]+)"', pyproject, re.M)
-check('version RC2 since compiler182', bool(m) and m.group(1) == '7.1.0rc2',
+check('version 7.1.0 since compiler183', bool(m) and m.group(1) == '7.1.0',
       m.group(1) if m else 'missing')
 
 m = re.search(r'^requires-python = "([^"]+)"', pyproject, re.M)
@@ -85,9 +85,9 @@ check('tomli condition kept for Python 3.10',
 # --- compatibility document invariants -------------------------------
 doc = read('docs', 'compatibility.md')
 for needle in [
-        '正式完成宣言は本人の承認待ちであり、宣言ではない。GA 宣言でもありません。',
-        'beta 期間中と RC 期間中は互換性を保証しません。',
-        '互換性の約束は正式版宣言時点から効きます。',
+        '**状態: TrueSharp 7.1.0（正式版、2026-12-30宣言）。**',
+        'beta 期間中と RC 期間中は互換性を保証していませんでした。',
+        '互換性の約束は宣言時点（2026-12-30）から効きます。',
         '正式版 `7.1.0`',
         'ソース言語',
         'CLI',
@@ -137,7 +137,7 @@ for row in ['| 3.10.22 | 4.46.0 | 10/10 |',
 # no wider claim sneaks in
 for bad in ['3.14 以降も対応', '全組合せで実測済み',
             'すべての組合せを実測済み',
-            '互換性を保証します', '正式完成を宣言します']:
+            '互換性を保証します', 'PyPI に公開しています']:
     check(f'compatibility.md does not claim {bad!r}', bad not in doc)
 
 # --- measurement report invariants -----------------------------------

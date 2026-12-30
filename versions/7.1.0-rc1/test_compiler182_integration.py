@@ -15,12 +15,12 @@ def read(p):
     with open(os.path.join(ROOT, p), encoding='utf-8') as f:
         return f.read()
 pyproject = read('pyproject.toml')
-check('version = "7.1.0rc2"' in pyproject, 'pyproject RC2 version')
+check('version = "7.1.0"' in pyproject, 'pyproject 7.1.0 version')
 cli = read('truesharp.py')
-check('TrueSharp 7.1.0 RC2' in cli and 'not yet declared' in cli,
-      'CLI RC2 state')
+check('TrueSharp 7.1.0' in cli and 'formal completion declared 2026-12-30' in cli,
+      'CLI formal state')
 init = read('packaging/truesharp/__init__.py')
-check('__version__ = "7.1.0rc2"' in init, 'package __version__ RC2')
+check('__version__ = "7.1.0"' in init, 'package __version__ 7.1.0')
 ext = read('kit/patched/extraction.py')
 check('polygonal coverage exact scanline' in ext
       and '64 * len(segs)' in ext, 'AT-20 exact scanline charge')
@@ -29,7 +29,8 @@ check(os.path.exists(os.path.join(
     'Gemini verification record imported')
 for name in ('README.md', 'LIMITATIONS.md', 'docs/compatibility.md',
              'docs/formal-acceptance.md'):
-    check('7.1.0 RC2' in read(name), f'{name} RC2 state')
+    check('7.1.0（正式版、2026-12-30宣言）' in read(name)
+          or '正式完成宣言' in read(name), f'{name} formal state')
 lim = read('LIMITATIONS.md')
 check('Linux x86_64' in lim, 'measured OS stated')
 check('内部API・信頼境界外' in lim, 'tz/256 boundary stated')

@@ -1,4 +1,32 @@
-# TrueSharp 7.1.0-beta2 リリースノート
+# TrueSharp リリースノート
+
+## 7.1.0（正式版、2026-12-30宣言）
+
+状態: TrueSharp 7.1.0（正式版、2026-12-30宣言）。
+パッケージ版は `7.1.0` です。2026-12-30 に本人が
+正式完成宣言と 7.1.0 公開を承認しました。配布は
+タグ `v7.1.0` の GitHub Release のみであり、PyPI 等の
+公開インデックスへは出していません。
+
+宣言の意味は正式完成基準
+（[`formal-completion-criteria.md`](formal-completion-criteria.md)）
+どおり、対応範囲（単一 `glyf`／CLI／Standalone
+UPEM 2048）内で既知 FAIL がなく、範囲外は診断で
+安全に止まり、主張は証拠の範囲内にあることです。
+ゲート F1〜F10 の判定は
+[`formal-acceptance.md`](formal-acceptance.md) にあります
+（回帰スイート数は compiler183 時点で本体405スイート
+全 exit 0）。RC2 で固定した
+対応範囲・診断契約面を引き継ぎます。残る制限は
+[`../LIMITATIONS.md`](../LIMITATIONS.md) のとおりであり、
+消していません。完成後の保守はベストエフォートであり、
+不具合修正中心です。次期版の約束はありません。
+
+以下の RC2・RC1・beta2 の節は当時の記録であり、
+現在の状態は本節が正です。歴史的記述として
+書き換えていません。
+
+## 7.1.0-beta2（2026-12-25宣言、歴史的記録）
 
 2026-12-25、完成基準
 （[`beta2-completion-criteria.md`](beta2-completion-criteria.md)）
@@ -15,11 +43,11 @@ G1〜G6 の完了をもって **7.1.0-beta2（実用完成ベータ／
 チェックサムは `SHA256SUMS.txt` に記録します。
 
 > 追記（2026-12-30）: 正式完成基準（修正条項込み）を採用し、
-> 正式完成Trackへ移行しました。本書は beta2 宣言時点の記録
-> として残し、現状は [`../README.md`](../README.md)、
+> 正式完成Trackを経て、同日に正式完成宣言に至りました。
+> 現状は冒頭の 7.1.0 節と [`../README.md`](../README.md)、
 > [`formal-completion-criteria.md`](formal-completion-criteria.md)、
 > [`compatibility.md`](compatibility.md) を参照してください。
-> 正式完成の宣言ではありません。
+> 以下は beta2 宣言時点の記録として残します。
 
 ## 追記: 7.1.0 RC2（正式版候補、2026-12-30）
 
@@ -187,11 +215,8 @@ beta2 以後の主な変更（詳細は各弾報告と
 
 ## 未決定事項
 
-- 正式完成の基準は2026-12-30に確定し、正式完成Trackで
-  進めています（`docs/formal-completion-criteria.md`）。
-  正式版の版番号は `7.1.0`、RC はパッケージ版 `7.1.0rc1`・
-  表示「7.1.0 RC1（正式版候補）」と決定済みです
-  （`docs/formal-completion-decisions.md`）。正式完成宣言・
-  タグ・GitHub Release は本人の承認待ちであり、
-  まだ行っていません。
+- 正式完成の基準は2026-12-30に確定し、正式完成Trackを
+  経て、同日に本人が正式完成宣言と 7.1.0 公開を
+  承認しました（冒頭の 7.1.0 節）。配布はタグ `v7.1.0` の
+  GitHub Release のみです。
 - beta2 の GitHub Release は公開済みです（歴史的記録）。

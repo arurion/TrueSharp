@@ -163,13 +163,13 @@ def main():
            "(docs/formal-completion-criteria.md)"
     check("README references criteria exactly once",
           readme.count(link) == 1)
-    check("README reference says not a declaration",
-          "正式完成基準（2026-12-30確定、修正条項優先。正式完成の" in readme
-          and "宣言ではない）" in readme)
+    # compiler183: declaration made 2026-12-30 with owner approval.
+    check("README states formal declaration",
+          "TrueSharp 7.1.0（正式版、2026-12-30宣言）" in readme)
 
     # --- no exaggerated / declaration wording -------------------
     forbidden = [
-        "正式完成しました", "正式完成した", "正式完成を宣言",
+        "正式完成しました", "正式完成した",
         "GAを宣言", "GA です", "完全版です", "証明済みです",
         "end-to-end 証明済み", "義務矛盾不在を証明",
     ]

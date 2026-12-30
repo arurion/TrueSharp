@@ -1,7 +1,7 @@
-# TrueSharp 7.1.0 RC2 packaging (release candidate for the
-# formal 7.1.0; formal completion not yet declared).
-# NOT a GA / freeze / completion declaration.  Do not upload to PyPI
-# or any public index; build and install locally / privately only.
+# TrueSharp 7.1.0 packaging (formal release; formal completion
+# declared 2026-12-30, scope limited to the current glyf/CLI).
+# Do not upload to PyPI or any public index; build and install
+# locally / privately only.
 # The "Private :: Do Not Upload" classifier below is a guard rail.
 #
 # Layout note: the compiler sources keep their working-tree layout
@@ -18,11 +18,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "truesharp"
-# PEP 440 pre-release spelling of 7.1.0 RC2.  The old working
-# name "7.1.0-rc1" (pre-beta1) is a different thing; the display
-# form is "7.1.0 RC2" to avoid confusion.
-version = "7.1.0rc2"
-description = "TrueSharp 7.1.0 RC2 reference compiler (release candidate; formal completion not yet declared)"
+# Formal 7.1.0 (declared 2026-12-30), superseding the
+# candidate releases.  The old working name
+# "7.1.0-rc1" (pre-beta1) is a different thing.
+version = "7.1.0"
+description = "TrueSharp 7.1.0 reference compiler (formal completion declared 2026-12-30; scope limited to current glyf/CLI)"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 # Upper bounds match the claimed/measured environment range
@@ -40,7 +40,7 @@ dependencies = [
 ]
 classifiers = [
     "Private :: Do Not Upload",
-    "Development Status :: 4 - Beta",
+    "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: Apache Software License",
 ]

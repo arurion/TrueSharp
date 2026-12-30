@@ -17,7 +17,7 @@ for s in ["正式版の版番号は **`7.1.0`**", "1.0.0` へは落とさない"
           "Python: 3.10〜3.12", "義務矛盾の不在は**主張しない**",
           "隔離・凍結", "高さセレクタ", "文字列リテラル",
           "台帳総数21件", "strict_types` は既定化しない",
-          "正式完成の\n宣言ではない"]:
+          "正式完成宣言（compiler183、2026-12-30）"]:
     check(s in dec, f"decisions contains {s!r}")
 for s in ["正式完成しました", "GA宣言", "全FAIL解消"]:
     check(s not in dec, f"decisions lacks {s!r}")

@@ -6,15 +6,19 @@ hinting with runtime bytecode generation.
 
 ## Status
 
-**TrueSharp 7.1.0-beta2 is a practical beta (declared 2026-12-25 as a
-practical-completion beta / maintenance transition point). It is not GA,
-not frozen, and not a complete-version declaration.** The project is now
-in maintenance mode: proactive FAIL hunting has stopped and only real
-bugs found in actual use are fixed.
+**TrueSharp 7.1.0 is the formal release, declared 2026-12-30.**
+The declaration means: within the supported scope (single TrueType
+`glyf` fonts, the CLI, Standalone with UPEM 2048 outlines) there are
+no known FAILs, out-of-scope inputs stop with diagnostics instead of
+silently producing broken output, and claims stay within the measured
+evidence. Known limitations remain and are listed in
+`versions/7.1.0-rc1/LIMITATIONS.md`. Post-release maintenance is
+best-effort and bug-fix centered; no next version is promised.
+Distribution is the GitHub Release for tag `v7.1.0` only (not PyPI).
 
 - A reference compiler CLI is included under `versions/7.1.0-rc1/`
   (working name 7.1.0-rc1; 7.1.0-beta1 on 2026-12-20,
-  7.1.0-beta2 on 2026-12-25).
+  7.1.0-beta2 on 2026-12-25, formal 7.1.0 on 2026-12-30).
   Start with its `README.md` and `docs/release-notes.md`, which list
   the supported scope and known limitations.
 - The historical archive ends at TrueSharp 7.0.0-rc63.
@@ -22,7 +26,6 @@ bugs found in actual use are fixed.
   specification (not GA), is imported under `versions/7.0.0-rc64/`.
 - Residual FAIL items are explicitly marked in
   `versions/7.1.0-rc1/STATUS.md`; they are not hidden.
-- No GA or completion claim is made here.
 
 ## Repository layout
 
@@ -34,7 +37,7 @@ bugs found in actual use are fixed.
   repository paths, sizes, and SHA-256 hashes
 - [`versions/7.0.0-rc64/`](versions/7.0.0-rc64/) — limited-frozen rc64
   safe-core specification and verification assets (see its `IMPORT.md`)
-- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — 7.1.0-beta2 practical beta (see its `IMPORT.md`)
+- [`versions/7.1.0-rc1/`](versions/7.1.0-rc1/) — formal 7.1.0 (working-name directory; see its `IMPORT.md`)
 - [`STATUS.md`](STATUS.md) — import scope and current limitations
 
 ## Archive provenance

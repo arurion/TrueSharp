@@ -103,12 +103,12 @@ def check_identity(label, msg):
     check(f"{label} identity fields intact",
           msg["Metadata-Version"] == "2.1"
           and msg["Name"] == "truesharp"
-          and msg["Version"] == "7.1.0rc2"
+          and msg["Version"] == "7.1.0"
           and set(msg["Requires-Python"].split(","))
           == {">=3.10", "<3.14"}
           and "Private :: Do Not Upload" in classifiers
           and msg["Description-Content-Type"] == "text/markdown"
-          and payload.lstrip().startswith("# TrueSharp 7.1.0 RC2（正式版候補）"),
+          and payload.lstrip().startswith("# TrueSharp 7.1.0（正式版）"),
           f"Metadata-Version={msg['Metadata-Version']} "
           f"Name={msg['Name']} Version={msg['Version']} "
           f"Requires-Python={msg['Requires-Python']}")
@@ -208,7 +208,7 @@ def main():
             check(f"{label} builds offline from tree copy",
                   r.returncode == 0 and len(found) == 1
                   and found[0].name
-                  == "truesharp-7.1.0rc2.tar.gz",
+                  == "truesharp-7.1.0.tar.gz",
                   f"rc={r.returncode} "
                   f"files={[p.name for p in found]}"
                   + ("" if r.returncode == 0

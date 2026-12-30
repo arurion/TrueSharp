@@ -33,10 +33,11 @@ for token in ["TH070", "TH067", "TH032", "TH073", "TH238",
               "性能保証はありません"]:
     check(f"B3 README head lists {token}", token in head)
 
-# B4: beta, not GA; spec may change; proof incompleteness stated
-for token in ["7.1.0 RC2（正式版候補）",
-              "正式完成宣言は本人の承認待ちであり、宣言ではない",
-              "GA ではありません", "診断契約面",
+# B4: formal 7.1.0 declared 2026-12-30, scope limited to the
+# current glyf/CLI; proof incompleteness still stated
+for token in ["7.1.0（正式版）",
+              "TrueSharp 7.1.0（正式版、2026-12-30宣言）",
+              "対応範囲は現行 `glyf`／CLI 限定", "診断契約面",
               "破壊的に変更しません",
               "義務矛盾の不在は未証明", "end-to-end 証明は未完",
               "次期版の約束はありません"]:

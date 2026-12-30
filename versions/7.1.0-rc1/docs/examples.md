@@ -5,8 +5,7 @@
 `truesharp` に読み替え）。手順の解説は
 [`tutorial.md`](tutorial.md)、オプションの詳細は
 [`cli-reference.md`](cli-reference.md) を参照してください。
-TrueSharp 7.1.0 RC2（正式版候補）。正式完成宣言は本人の承認待ちであり、宣言ではない。
-GA 宣言でもありません。対応範囲は現行の単一 `glyf`／CLI／Standalone UPEM 2048 に限定し、新機能は追加しません。
+TrueSharp 7.1.0（正式版、2026-12-30宣言）。対応範囲内で既知 FAIL はなく、範囲外は診断で安全に止まります。主張は証拠の範囲内です。対応範囲は現行の単一 `glyf`／CLI／Standalone UPEM 2048 に限定し、新機能は追加しません。
 完成後の保守はベストエフォートであり、不具合修正中心です。次期版の約束はありません。制限は
 [`../LIMITATIONS.md`](../LIMITATIONS.md) を参照してください。
 

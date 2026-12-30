@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""TrueSharp 7.1.0 RC2 reference compiler CLI (release
-candidate for the formal 7.1.0; formal completion not yet
-declared).
+"""TrueSharp 7.1.0 reference compiler CLI (formal completion
+declared 2026-12-30; scope limited to the current glyf/CLI).
 
 Convenience front end over the existing single entry point
 kit/patched/fullpath.compile_entry:
@@ -11,7 +10,8 @@ kit/patched/fullpath.compile_entry:
               the reference-model placeholder contour is used
   modify:     source + existing TrueType font -> modified .ttf
 
-This is not a GA / freeze / completion declaration.  Known limits
+The formal declaration covers the current glyf/CLI scope only
+and does not remove known limits.  Known limits
 (UNINTEGRATED is now 0 items as of compiler127 -- type checking
 closed on the safe side with documented limitations in spec 3.9,
 the stab total-instruction cap documented as out of guarantee,
@@ -50,7 +50,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PATCHED = ROOT / "kit" / "patched"
 MODIFY = ROOT / "modify"
-VERSION = "TrueSharp 7.1.0 RC2 (reference compiler; release candidate, formal completion not yet declared)"
+VERSION = "TrueSharp 7.1.0 (reference compiler; formal completion declared 2026-12-30, scope limited to current glyf/CLI)"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -13293,8 +13293,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = _Parser(
         prog="truesharp",
         description=(
-            "TrueSharp 7.1.0 RC2 reference compiler (release "
-            "candidate; formal completion not yet declared). Compile a .tsharp / .trs source to a TrueType font, either "
+            "TrueSharp 7.1.0 reference compiler (formal completion "
+            "declared 2026-12-30; scope limited to current glyf/CLI). Compile a .tsharp / .trs source to a TrueType font, either "
             "standalone (synthesized font) or modify (hint an existing "
             "TrueType font). See STATUS.md for known FAIL / limits."),
         epilog=(

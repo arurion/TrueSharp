@@ -24,13 +24,13 @@ for f in ["test_compiler181_f9_a.py", "test_compiler181_f10_b.py"]:
     check((ROOT / f).exists(), f"test {f}")
 
 pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-check('version = "7.1.0rc2"' in pyproject, "pyproject RC2 version")
+check('version = "7.1.0"' in pyproject, "pyproject 7.1.0 version")
 check("7.1.0b2" not in pyproject, "pyproject no beta2 version")
 cli = (ROOT / "truesharp.py").read_text(encoding="utf-8")
-check("TrueSharp 7.1.0 RC2" in cli and "not yet declared" in cli,
-      "CLI version RC2 not yet declared")
+check("TrueSharp 7.1.0" in cli and "formal completion declared 2026-12-30" in cli,
+      "CLI version 7.1.0 formal declared")
 init = (ROOT / "packaging/truesharp/__init__.py").read_text(encoding="utf-8")
-check('__version__ = "7.1.0rc2"' in init, "package __version__ RC2")
+check('__version__ = "7.1.0"' in init, "package __version__ 7.1.0")
 
 check((ROOT / "spec/truesharp-spec-7.1.0.md").exists(), "spec renamed")
 check(not (ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md").exists(),
@@ -38,13 +38,13 @@ check(not (ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md").exists(),
 spec_head = (ROOT / "spec/truesharp-spec-7.1.0.md").read_text(
     encoding="utf-8")[:6000]
 check("正式版7.1.0仕様として固定" in spec_head, "spec fixed wording")
-check("承認待ち" in spec_head, "spec declaration pending")
+check("7.1.0（正式版、2026-12-30宣言" in spec_head, "spec declaration date")
 
 accept = (ROOT / "docs/formal-acceptance.md").read_text(encoding="utf-8")
 check("F1〜F10" in accept and "分母" in accept, "formal acceptance doc")
-check("| F9 配布と文書 | **未了** |" in accept, "F9 still open")
-check("| F10 独立検証とリリース判定 | **未了** |" in accept,
-      "F10 still open")
+check("| F9 配布と文書 | **閉じた** |" in accept, "F9 closed")
+check("| F10 独立検証とリリース判定 | **閉じた** |" in accept,
+      "F10 closed")
 check("| F2 仕様判断の決着 | **閉じた** |" in accept, "F2 closed")
 manifest = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
 check("docs/formal-acceptance.md" in manifest, "MANIFEST acceptance")
@@ -56,8 +56,8 @@ check("7.1.0rc2" in decisions, "RC version decision recorded")
 
 for name in ["README.md", "LIMITATIONS.md", "docs/release-notes.md"]:
     text = (ROOT / name).read_text(encoding="utf-8")
-    check("7.1.0 RC2" in text, f"{name} RC1 state")
-    check("正式完成しました" not in text, f"{name} no declaration")
+    check("7.1.0（正式版、2026-12-30宣言）" in text, f"{name} formal state")
+    check("正式完成宣言" in text, f"{name} declaration wording")
     check("ベストエフォート" in text, f"{name} maintenance policy")
 
 print(f"{count-len(fails)}/{count} PASS")
