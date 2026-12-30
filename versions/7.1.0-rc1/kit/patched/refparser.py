@@ -21,14 +21,16 @@ for _c in ["TH001", "TH029", "TH034"]:
     CODE_PHASE[_c] = "lexical"
 for _c in ["TH005", "TH010", "TH011", "TH018", "TH028", "TH033", "TH042", "TH050", "TH051", "TH057"]:
     CODE_PHASE[_c] = "name"
-for _c in ["TH002", "TH004", "TH055", "TH062", "TH064", "TH067", "TH068"]:
+for _c in ["TH002", "TH004", "TH055", "TH062", "TH064", "TH067", "TH068",
+           "TH075"]:  # TH075 registered in compiler179 (spec 3.6.1 item 11)
     CODE_PHASE[_c] = "geometry"
 for _c in ["TH063", "TH101", "TH102", "TH105", "TH108", "TH109", "TH110", "TH111", "TH112", "TH115", "TH116"]:
     CODE_PHASE[_c] = "resource"
 for _c in ["TH070", "TH071", "TH072", "TH073", "TH113"]:
     CODE_PHASE[_c] = "profile"
 for _c in ["TH201", "TH202", "TH203", "TH206", "TH235", "TH237",
-           "TH238"]:  # TH238 registered in 7.1 (spec 5.6.2(3)/7.1)
+           "TH238",  # TH238 registered in 7.1 (spec 5.6.2(3)/7.1)
+           "TH239"]:  # TH239 aggregate cap risk (compiler179, F5)
     CODE_PHASE[_c] = "warning"
 # Everything else registered defaults to type/static-semantics phase.
 for _n in range(1, 240):

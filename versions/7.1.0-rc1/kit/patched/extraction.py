@@ -69,15 +69,21 @@ projection [lo, hi]; those pieces contribute only crits outside
 margin verdicts and extracted pairs are identical (the crit list
 loses only out-of-range crits).  See reports/round10-k04.md.
 
-Safety cap (compiler178, F4): selector extraction now carries a
-deterministic work budget (WORK_LIMIT units per public extraction
-call, VERTEX_LIMIT vertices; see _WorkBudget below).  This
-supersedes the "no cap" notes above for pathological outlines
-only: below the cap every result is identical, and explicit
-specification (extreme / curve_extreme) stays uncapped.  It is a
-runaway guard, not a performance guarantee.  Calibration,
-measured headroom and the pending diagnostic-code / spec
-3.6.1 item 11 revision are in reports/compiler178-d.md.
+Safety cap (compiler178, F4; diagnostic code decided in
+compiler179): selector extraction carries a deterministic work
+budget (WORK_LIMIT units per public extraction call,
+VERTEX_LIMIT vertices; see _WorkBudget below), reported as
+TH075 ExtractionWorkLimitExceeded.  This supersedes the
+"no cap" notes above for pathological outlines only: below the
+cap every result is identical, and explicit specification
+(extreme / curve_extreme) stays uncapped.  It is a runaway
+guard, not a performance guarantee, and it is per extraction
+call only: there is deliberately no whole-font / whole-compile
+aggregate cap (compiler179 decision, reports/compiler179-b.md),
+so total time for many glyphs is the sum over glyphs and is
+not guaranteed.  Calibration and measured headroom are in
+reports/compiler178-d.md; the normative text is spec 3.6.1
+item 11.
 
 Round 2 (K04 residual): coord/lo/hi/ov are exact Fractions (curve
 projection extrema included), so ordering/tie/overlap decisions
@@ -129,12 +135,20 @@ class MalformedOutline(ExtractionError):
 
 
 class ExtractionWorkLimit(ExtractionError):
-    # compiler178 (F4): 暴走防止の安全上限。既存診断コードに
-    # 作業量上限専用のものが無いため暫定で TH070 を使う
-    # (reports/compiler178-d.md: 専用コード新設と仕様3.6.1節
-    # 11項の改訂は統合・裁定待ち。TH070 の意味拡張を正式版の
-    # 契約にはしない)。
-    code = 'TH070'
+    # compiler178 (F4) safety cap; code decided in compiler179:
+    # dedicated TH075 ExtractionWorkLimitExceeded.  The
+    # provisional TH070 (UnsupportedFontProfile: unsupported
+    # font format / outline schema violation) was rejected
+    # because a supported font with a complex glyph is not an
+    # unsupported profile, its hint steers to changing the font
+    # format, and widening TH070 would break the formal 7.1.0
+    # condition that existing code meanings do not change
+    # (docs/formal-completion-decisions.md).  TH075 was unused
+    # and is the next number after TH074 in the TH001-TH099
+    # fatal range; beta still allows this change, the formal
+    # version freezes code-ID meanings.  See
+    # reports/compiler179-b.md.
+    code = 'TH075'
 
 
 # --- compiler178 (F4): deterministic work budget ---------------------
@@ -154,10 +168,16 @@ class ExtractionWorkLimit(ExtractionError):
 # curve_extreme, i.e. Contour[i].Extremes and raw_pt) are O(V)
 # and deliberately uncapped, so the diagnostic can always steer
 # to them.  Calibration and measured headroom over real fonts:
-# reports/compiler178-d.md.  Spec 3.6.1 item 11 (no normative
-# cap) is superseded for the formal track by amendment clause 3
-# of docs/formal-completion-criteria.md; the spec text revision
-# itself is pending integration (see the report).
+# reports/compiler178-d.md.  Spec 3.6.1 item 11 now states this
+# cap normatively (compiler179, per amendment clause 3 of
+# docs/formal-completion-criteria.md): the limit values, the
+# per-public-call scope, determinism and the TH075 diagnostic
+# are normative; the exact charge weights below are the shipped
+# implementation's, and a compatible release must not change
+# them so as to newly reject previously accepted input.  There
+# is no aggregate whole-font cap: each public call gets its own
+# budget, so batch/total time is unbounded by this guard (it
+# only bounds one extraction call).
 WORK_LIMIT = 80000000
 VERTEX_LIMIT = 16384
 

@@ -147,7 +147,7 @@ for name, contours in (('star straight 200', star(200)),
         ex.WORK_LIMIT = saved
     check(f'work limit trips {name}', tripped is not None)
     if tripped is not None:
-        check(f'work limit code {name}', tripped.code == 'TH070',
+        check(f'work limit code {name}', tripped.code == 'TH075',
               tripped.code)
         check(f'work limit guidance {name}',
               'Extremes' in tripped.msg and 'raw_pt' in tripped.msg,

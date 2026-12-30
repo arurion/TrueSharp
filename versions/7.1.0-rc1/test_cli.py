@@ -38,7 +38,7 @@ def main():
           and "--config" in out and "--no-config" in out)
 
     # diagnostic catalog: spec 7.1 table == embedded names == hints,
-    # mechanically (92 codes; TH114 reserved, range endpoints excluded)
+    # mechanically (94 codes; TH114 reserved, range endpoints excluded)
     import re as _re
     sys.path.insert(0, str(ROOT))
     import cli_config, diag_catalog
@@ -47,8 +47,8 @@ def main():
                        spec.read_text(encoding="utf-8"), _re.M)
     spec_codes = {c for c, _, _ in rows}
     msgs = diag_catalog.load_messages(spec)
-    check("diag catalog covers all 92 spec codes (message+hint)",
-          len(rows) == 92 and spec_codes == set(diag_catalog.ENTRIES)
+    check("diag catalog covers all 94 spec codes (message+hint)",
+          len(rows) == 94 and spec_codes == set(diag_catalog.ENTRIES)
           and spec_codes == set(msgs) and "TH114" not in spec_codes
           and all(msgs[c] and diag_catalog.ENTRIES[c][1] for c in spec_codes)
           and all(diag_catalog.ENTRIES[c][0] == n for c, n, _ in rows),

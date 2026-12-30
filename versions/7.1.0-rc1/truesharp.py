@@ -2474,6 +2474,46 @@ def _summary_config_glyphs(config_glyphs) -> list:
     return echoed
 
 
+def _instruction_estimate_summary(report) -> dict | None:
+    """Compact CLI view of the per-execution-unit instruction
+    estimate (F5, compiler179).
+
+    The full per-unit table stays in the internal API report;
+    the CLI summary carries the worst unit, the over-cap /
+    risk-over-cap / upper-unknown unit names (capped lists with
+    counts, so a many-glyph Modify run stays readable), and the
+    explicit no-completion-guarantee flag.  Warnings TH238 /
+    TH239 themselves travel as ordinary diagnostics and never
+    change the exit code.
+    """
+    if not isinstance(report, dict) or not report.get("units"):
+        return None
+    def capped(names):
+        names = list(names or [])
+        return names[:20], len(names)
+    over, over_n = capped(report.get("over_cap_units"))
+    risk, risk_n = capped(report.get("risk_over_cap_units"))
+    unknown, unknown_n = capped(report.get("unknown_units"))
+    worst = report.get("worst_unit")
+    worst_est = (report.get("units") or {}).get(worst) or {}
+    return {
+        "cap": report.get("cap"),
+        "worst_unit": worst,
+        "worst_known": report.get("worst_known"),
+        "worst_known_risk": report.get("worst_known_risk"),
+        "worst_unknown": list(worst_est.get("unknown") or []),
+        "over_cap_units": over,
+        "over_cap_count": over_n,
+        "risk_over_cap_units": risk,
+        "risk_over_cap_count": risk_n,
+        "unknown_units": unknown,
+        "unknown_count": unknown_n,
+        "all_glyphs_once_known":
+            report.get("all_glyphs_once_known"),
+        "completion_guaranteed": False,
+    }
+
+
 def _summary_path(path: Path) -> str:
     """Resolved path for the JSON summary, never raising.
 
@@ -13689,6 +13729,11 @@ def main(argv: list[str] | None = None) -> int:
                 return emit(1)
             summary["glyphs"] = sorted(result.bytecode)
             summary["bytes"] = len(result.font_bytes)
+            _est = _instruction_estimate_summary(
+                (getattr(result, "resource", None) or {})
+                .get("instruction_estimate"))
+            if _est is not None:
+                summary["instruction_estimate"] = _est
             if out_path is not None:
                 _atomic_write(out_path, result.font_bytes)
         else:
@@ -13754,6 +13799,10 @@ def main(argv: list[str] | None = None) -> int:
                     summary["auto_removed_count"] = len(auto_removed)
                 summary["helpers"] = list(getattr(gen, "helpers", []) or [])
                 summary["bytes"] = target.stat().st_size
+                _est = _instruction_estimate_summary(
+                    getattr(gen, "instruction_estimate", None))
+                if _est is not None:
+                    summary["instruction_estimate"] = _est
                 if out_path is not None:
                     os.chmod(out_path, 0o644)
             finally:
@@ -14045,6 +14094,18 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(f"ok: {src_name} -> {out_path} "
                   f"({profile}, {summary.get('bytes', 0)} bytes)")
+        _est = summary.get("instruction_estimate")
+        if _est:
+            print(
+                "instruction estimate: worst unit "
+                f"{_est['worst_unit']} known={_est['worst_known']} "
+                f"risk={_est['worst_known_risk']} "
+                f"cap={_est['cap']} per execution unit "
+                "(FreeType; no completion guarantee"
+                + (f"; upper bound unknown: "
+                   f"{', '.join(_est['worst_unknown'])}"
+                   if _est["worst_unknown"] else "")
+                + ")")
         if summary.get("auto_removed_count"):
             print(f"note: auto-removed existing instructions of "
                   f"{summary['auto_removed_count']} referencing "

@@ -118,8 +118,10 @@ UNINTEGRATED = [
     # FreeType implementation limit and the estimate is
     # approximate).  compiler178 (F5) added per-execution-unit
     # aggregate estimation (ins_estimate: align/when/compute/
-    # IUP, Modify kept instructions, other glyphs) and TH238
-    # on aggregate over-cap for stab All glyphs; spec 7.2(2)
+    # IUP, Modify kept instructions, other glyphs); compiler179
+    # (F5) registered TH239 for aggregate over-cap units and
+    # restored TH238 to the stab fragment alone, so the existing
+    # code's meaning does not change; spec 7.2(2)
     # still states completion is not guaranteed (error band,
     # unknown loop/call upper bounds), and runtime truncation
     # (silent partial displacement under FT_LOAD_DEFAULT,
@@ -2513,7 +2515,9 @@ class Compiler:
             'TH049', 'TH106', 'TH061', 'TH051', 'TH005', 'TH104',
             'TH023', 'TH038', 'TH024', 'TH059', 'TH016', 'TH057',
             'TH058', 'TH065', 'TH066', 'TH022', 'TH014', 'TH044',
-            'TH031'}
+            'TH031', 'TH010'}  # compiler179: provisional TH010
+            # from .length on a tape whose registry did not exist
+            # at parse time is replaced by revalidation
         earlier = set()
         for idx, (span, tpos) in enumerate(spans):
             name = span['name_tok'].text
@@ -3608,9 +3612,44 @@ class Compiler:
                     nxt(); _istart = idx[0]
                     ity, _iz = or_expr()
                     idx_toks = toks[_istart:idx[0]]
-                    if peek() and peek().text == ']':
+                    _closed = bool(peek()
+                                   and peek().text == ']')
+                    if _closed:
                         nxt()
                     if name == 'Contour':
+                        if not _closed:
+                            # compiler179 F3: the index
+                            # expression itself carries the
+                            # error (Contour[arr()[0]] TH065,
+                            # Contour[fv()()] TH104,
+                            # Contour[e.AlignToGrid()()]
+                            # TH104): its trailing continuation
+                            # stopped the index parse before
+                            # ']', and reading that continuation
+                            # as a call/member on the Contour
+                            # chain masked the index error with
+                            # TH014 in the Contour[] context
+                            # alone.  Skip to the matching ']'
+                            # and let index validation own it.
+                            _depth = 0
+                            while peek():
+                                _x = nxt()
+                                if _x.text in '([{':
+                                    _depth += 1
+                                elif _x.text in ')]}':
+                                    if _depth == 0 and \
+                                            _x.text == ']':
+                                        break
+                                    _depth -= 1
+                            _members = consume_members()
+                            if _members and _members[-1] in \
+                                    GEO_METHODS and peek() \
+                                    and peek().text == '(':
+                                consume_call()
+                                return 'void', False
+                            if peek() and peek().text == '(':
+                                consume_call()
+                            return 'PointRef', False
                         # Contour[i].Extremes.<dir> is a PointRef
                         # subexpression and a geometric method
                         # call on it is void, mirroring the
@@ -5958,7 +5997,19 @@ class Compiler:
                             if decl_type in GEO_TYPES and not index_bad:
                                 emit('TH104', pos)
                         elif h['kind'] in ('intermediate', 'width'):
-                            emit('TH014', pos)
+                            # compiler179 F3: when the RHS index
+                            # itself already diagnosed
+                            # (Contour[arr()[0]] / Contour[fv()()]
+                            # / Contour[e.AlignToGrid()()]), that
+                            # index error (TH065/TH104/TH022)
+                            # owns the construct; the chain
+                            # handle is only intermediate because
+                            # the index text is not a plain chain,
+                            # and its TH014 at the declaration
+                            # position masked the index error in
+                            # the Contour[] context alone.
+                            if not index_bad:
+                                emit('TH014', pos)
                         elif t.text == 'var':
                             emit('TH104' if decl_type in KNOWN_TYPES
                                  else 'TH054', pos)
@@ -6256,6 +6307,54 @@ class Compiler:
                     raise Bad(err)
                 out.append((v, ty, c))
             return out
+        def validate_geo_args(method, slices, arg_vals, tenv):
+            # compiler179 F3: argument count/type of a geometric
+            # method call in a ConstExpr context.  Typing the
+            # call void without checking its arguments turned
+            # e.AlignToGrid(1) / e.ShiftX() / e.ShiftX(1) /
+            # vp.Width.ConstrainTo() into the constancy
+            # violation TH044 (tape/Contour/raw_pt) or the
+            # void-use TH104 of the wrapping cast (when/stab),
+            # masking the value-context TH016/TH104.  Argument
+            # internal errors already raised in eval_inner, in
+            # source order, and keep priority (e.AlignToGrid(zz)
+            # is TH010, as in a value context).
+            if method in ('AlignToGrid', 'Touch'):
+                if slices:
+                    raise Bad('TH016')
+            elif method in ('Shift', 'ShiftX', 'ShiftY'):
+                if len(slices) != 1:
+                    raise Bad('TH016')
+                aty = arg_vals[0][1]
+                if aty is not None and aty != 'px':
+                    raise Bad('TH104')
+            elif method == 'ConstrainTo':
+                if len(slices) != 1:
+                    raise Bad('TH016')
+                arg = [x.text for x in slices[0]]
+                while len(arg) >= 2 and arg[0] == '(' \
+                        and arg[-1] == ')':
+                    arg = arg[1:-1]
+                if len(arg) == 3 and arg[0] == 'Tokens' \
+                        and arg[1] == '.':
+                    d = self.token_defs.get(arg[2])
+                    if d is None:
+                        raise Bad('TH005')
+                    if d['kind'] == 'const':
+                        raise Bad('TH036')
+                elif len(arg) == 1 and (arg[0] in tenv or
+                        self._var_type_at(
+                            arg[0], slices[0][0].pos)
+                        == 'TokenRef'):
+                    pass
+                else:
+                    raise Bad('TH104')
+            elif method == 'InterpolateBetween':
+                if len(slices) != 2:
+                    raise Bad('TH016')
+                for _v, aty, _c in arg_vals:
+                    if aty is not None and aty != 'PointRef':
+                        raise Bad('TH104')
         def primary():
             # Postfix continuation on a completed primary in a
             # ConstExpr context (compiler126 residual B): a
@@ -6334,7 +6433,8 @@ class Compiler:
                     if mm:
                         members.append(mm.text)
                 if peek() and peek().text == '(':
-                    eval_inner(arg_slices('(', ')'))
+                    _slices = arg_slices('(', ')')
+                    _avals = eval_inner(_slices)
                     if members and members[-1] in GEO_METHODS:
                         _rh, _rerr = self._apply_geo_members(
                             self._handle(ty, ty, None,
@@ -6345,6 +6445,13 @@ class Compiler:
                                 self._geo_method_ok(
                                     _rh, members[-1]):
                             raise Bad('TH014')
+                        _head = self._geo_alias_chain_head(
+                            toks[_start:_base_end])
+                        _genv, _tenv = self._geo_env_at(
+                            _head.pos if _head
+                            else toks[_start].pos)
+                        validate_geo_args(members[-1], _slices,
+                                          _avals, _tenv)
                         v, ty, c = 0, 'void', False
                         continue
                     raise Bad('TH014')
@@ -6410,8 +6517,14 @@ class Compiler:
             if t.text == 'ppem':
                 return 0, 'int', False
             if t.text == 'Tokens':
-                if not peek() or nxt().text != '.':
-                    raise Bad('TH001')
+                if not peek() or peek().text != '.':
+                    # compiler179 F3: bare Tokens (Tokens() /
+                    # Tokens[0] / Tokens alone) is the
+                    # undefined-name TH010 of the value context,
+                    # not the syntax TH001 the when/stab/
+                    # Contour/raw_pt contexts reported.
+                    raise Bad('TH010')
+                nxt()
                 name_tok = nxt()
                 name = name_tok.text if name_tok else ''
                 d = self.token_defs.get(name)
@@ -6547,7 +6660,27 @@ class Compiler:
                                 if dpos < t.pos < until]
                         if cand:
                             return cand[-1], 'int', True
-                        return 0, 'int', False
+                        if self._tape_elem_type(
+                                t.text, t.pos) is not None:
+                            # forward global tape .length keeps
+                            # the dynamic TH044 boundary
+                            return 0, 'int', False
+                        # compiler179 F3: .length on a known
+                        # non-tape head is the internal member
+                        # error of the value context (geometric /
+                        # TokenRef alias TH014, scalar TH059,
+                        # unknown name TH010), not a dynamic int
+                        # that surfaced as TH044 in every
+                        # ConstExpr context (e.length / vp.length
+                        # / t.length / xi.length).
+                        _sty = self._var_type_at(t.text, t.pos)
+                        _genv, _tenv = self._geo_env_at(t.pos)
+                        if _sty in GEO_TYPES or t.text in _genv \
+                                or t.text in _tenv:
+                            raise Bad('TH014')
+                        if _sty in KNOWN_TYPES:
+                            raise Bad('TH059')
+                        raise Bad('TH010')
                     if self._tape_elem_type(t.text, t.pos) \
                             is not None or \
                             self._var_type_at(t.text, t.pos) \
@@ -6559,7 +6692,8 @@ class Compiler:
                         if mm:
                             members.append(mm.text)
                     if peek() and peek().text == '(':
-                        eval_inner(arg_slices('(', ')'))
+                        _slices = arg_slices('(', ')')
+                        _avals = eval_inner(_slices)
                         # compiler178 F3: an unparenthesized
                         # geometric member call in a ConstExpr
                         # context.  Returning an unknown dynamic
@@ -6574,12 +6708,11 @@ class Compiler:
                         # legitimate geometric method call is
                         # typed void, as for a void fn result;
                         # the bare call stays a dynamic operand
-                        # (tape length TH044).  An unresolved
-                        # head (unknown name, or alias bindings
-                        # not yet recorded at tape-length
-                        # validation) keeps the unknown dynamic
-                        # result: name resolution / a later
-                        # re-evaluation owns its diagnosis.
+                        # (tape length TH044).  Alias bindings not
+                        # yet recorded at tape-length validation
+                        # still resolve through the scoped type
+                        # table (_sty); a head that resolves to
+                        # nothing is TH010 (compiler179, below).
                         _genv, _tenv = self._geo_env_at(t.pos)
                         _sty = self._var_type_at(t.text, t.pos)
                         if t.text in _genv or t.text in _tenv \
@@ -6605,8 +6738,21 @@ class Compiler:
                                     or not self._geo_method_ok(
                                         _rh, members[-1]):
                                 raise Bad('TH014')
+                            validate_geo_args(
+                                members[-1], _slices, _avals,
+                                _tenv)
                             return 0, 'void', False
-                        return 0, None, False
+                        # compiler179 F3: a member call on a head
+                        # that resolves to nothing (not a fn, tape,
+                        # scalar, or geometric/TokenRef alias in
+                        # the scoped tables) is the undefined-name
+                        # TH010 of the value context.  Returning
+                        # an unknown dynamic value left a trailing
+                        # continuation unconsumed, so
+                        # zz.AlignToGrid().Foo surfaced as the
+                        # leftover TH001 in when/stab/Contour/
+                        # raw_pt contexts (178-b residual).
+                        raise Bad('TH010')
                     # A geometric alias member chain as a value:
                     # a valid handle is a dynamic operand of its
                     # static type (p.Outer == p.Outer in a tape
@@ -6882,7 +7028,7 @@ class Compiler:
         if err in ('TH022', 'TH005', 'TH051', 'TH049', 'TH106', 'TH061',
                    'TH001', 'TH104', 'TH023', 'TH038', 'TH024',
                    'TH059', 'TH016', 'TH057', 'TH058', 'TH065',
-                   'TH066', 'TH014', 'TH010'):
+                   'TH066', 'TH014', 'TH010', 'TH036'):
             self.diag(err, pos, glyph=glyph)
             return None
         if c and ty == 'int' and v == 0 and refparser.is_zero_polymorphic(
@@ -7888,11 +8034,21 @@ class Compiler:
         # non-literal bounds are TH001) and displacement constancy,
         # checked here so syntax/constancy diagnostics are not masked
         # by later geometry diagnostics or skipped generation.
+        # compiler179 F3: the arm action may contain commas inside
+        # parentheses (ShiftX(cast<px>(e.AlignToGrid(1, 2)))); the
+        # plain [^;,}]+ action truncated at the first such comma
+        # and the leftover reported TH001, masking the argument
+        # count TH016.  Allow parenthesized groups (five levels:
+        # ShiftX(cast<px>(cast<int>(e.AlignToGrid())))) inside
+        # the action; a bare comma still terminates it.
         _int = r'(0[xX][0-9a-fA-F]+|\d+)'
+        _paren = r'\([^()]*\)'
+        for _ in range(4):
+            _paren = r'\((?:[^()]|' + _paren + r')*\)'
         arm_re = re.compile(
             r'(?:in\s+' + _int + r'\s*\.\.\s*' + _int +
             r'|(<|<=|>|>=|==)\s*' + _int + r')'
-            r'\s*=>\s*(\{[^}]*\}|[^;,}]+)[;,]?')
+            r'\s*=>\s*(\{[^}]*\}|(?:[^;,()]|' + _paren + r')+)[;,]?')
         for gi, (_name, _body, text, gpos) in enumerate(self.glyphs):
             text = strip_comments_preserve(text)
             for m in re.finditer(r'when\s*\(\s*ppem\s*\)\s*\{', text):
@@ -18082,7 +18238,12 @@ class Compiler:
                 if _phase == 7 and name in self._stab_ins:
                     _parts.append(_ins.point_estimate(
                         self._stab_ins[name],
-                        unknown=('stab-coefficient-fit',)))
+                        unknown=('stab-coefficient-fit',),
+                        risk_factor=(
+                            _ins.STAB_ALL_CONTINUOUS_RISK_FACTOR
+                            if _sinfo.get('stepping') == 'Continuous'
+                            and (_sinfo.get('interval') or 1) >= 2
+                            else 1.0)))
                 elif _frag:
                     _parts.append(_ins.estimate_code(
                         _frag, _ins_funcs, _cache=_ins_cache,
@@ -18090,18 +18251,28 @@ class Compiler:
             _agg = _ins.combine_estimates(*_parts)
             if name in self._stab_ins:
                 _agg['stab_fragment_known'] = self._stab_ins[name]
+            if _sinfo.get('select') == 'RandomSinglePoint' \
+                    and _sinfo.get('stepping') == 'Continuous' \
+                    and (_sinfo.get('interval') or 1) >= 2:
+                # Branch-average counting halves the always-run
+                # lerp32 calls; risk estimate counts them fully
+                # (measured ratio 0.743 at large k, compiler178).
+                _agg['known_risk'] += _ins.rsp_continuous_risk_extra(
+                    _sinfo['interval'])
             self._glyph_ins[name] = _agg
-            # F5: TH238 also fires when the aggregate (stab All
-            # fragment + align/when/compute/IUP etc. in the same
-            # glyph execution unit) is estimated over the cap,
-            # even if the fragment alone is under it.  Warning
-            # only; output is still generated.
-            if name in self._stab_ins \
-                    and _agg['known'] > STAB_ALL_INS_CAP \
+            # F5 (compiler179): aggregate over-cap is TH239, not
+            # TH238.  TH238 keeps its registered meaning (stab
+            # All fragment alone over the cap, emitted where the
+            # fragment is generated); TH239 covers the aggregate
+            # execution unit (align/when/compute/IUP/kept code
+            # included, risk-corrected known) for any glyph.
+            # Warning only; output is still generated, and a
+            # glyph already warned by TH238 is not warned twice.
+            if _agg['known_risk'] > STAB_ALL_INS_CAP \
                     and not any(d.code == 'TH238' and d.glyph == gi
                                 for d in self.diags):
                 self.diags.append(Diagnostic(
-                    'TH238', 0, phase='warning', glyph=gi))
+                    'TH239', 0, phase='warning', glyph=gi))
             result.bytecode[name] = b''.join(f for _p, _i, f, _m in ops)
             result.phase_trace[name] = [p for p, _i, _f, _m in ops]
             if len(result.bytecode[name]) > 65535:
@@ -18142,6 +18313,13 @@ class Compiler:
                 _name, _ins.point_estimate(0))
         result.resource['instruction_estimate'] = \
             _ins.aggregate_report(_units)
+        # F5 (compiler179): prep/fpgm execution units over the
+        # cap on the risk estimate warn TH239 once each (glyph
+        # units warn where their aggregate is computed above).
+        for _unit in ('fpgm', 'prep'):
+            if _units[_unit]['known_risk'] > STAB_ALL_INS_CAP:
+                self.diags.append(Diagnostic(
+                    'TH239', 0, phase='warning'))
         result.resource.update(
             helper_slots=helper_slots,
             generated_storage=generated_storage,

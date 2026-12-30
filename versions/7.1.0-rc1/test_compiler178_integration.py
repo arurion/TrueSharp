@@ -22,7 +22,7 @@ check("include kit/patched/ins_estimate.py" in man, "MANIFEST ins_estimate")
 
 spec = (ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md").read_text(
     encoding="utf-8")
-check("合算推定（compiler178）" in spec, "spec aggregate estimate")
+check("合算推定（compiler178" in spec, "spec aggregate estimate")  # compiler179: TH239 wording
 check("完走保証" in spec, "spec no completion guarantee wording")
 lim = (ROOT / "LIMITATIONS.md").read_text(encoding="utf-8")
 check("unsafe" in lim, "LIMITATIONS unsafe boundary")

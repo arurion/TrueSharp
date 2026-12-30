@@ -5468,7 +5468,7 @@ bad.tsharp:1:14: error: TH004 UndefinedSelector [geometry]
 python3 truesharp.py --no-config --format json bad.tsharp -o bad.ttf
 ```
 
-よく出るコードだけ先に挙げます（全92コードの説明は CLI が
+よく出るコードだけ先に挙げます（全94コードの説明は CLI が
 表示します）。
 
 | コード | 意味 | まず見ること |

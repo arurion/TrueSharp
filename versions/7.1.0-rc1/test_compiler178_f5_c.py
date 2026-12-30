@@ -8,7 +8,8 @@
   合計 all_glyphs_once_known は参考値で上限とは比較しない。
 - stab All 断片単独が上限以下でも、同一グリフ他コード /
   Modify Keep+Append 既存分との合算 known が上限を超えれば
-  TH238 警告 (出力は生成する)。受理範囲は狭めない。
+  合算警告 (compiler179 で TH239 として登録。TH238 は断片
+  単独の意味のまま)。出力は生成し受理範囲は狭めない。
 - ループ・未知呼出は hi=None + unknown 理由。無警告は完走
   保証ではない (completion_guaranteed=False)。
 - FreeType 前提 (検証範囲 2.12.1/2.13.2、他ラスタライザ
@@ -143,7 +144,7 @@ _comp = (" compute { var a: int = 1000000000; "
 r = compile_source(src(STAB + _comp), {"A": subdiv(180)})
 _u = r.resource['instruction_estimate']['units']['glyph:A']
 case("standalone-aggregate-over-warns",
-     r.ok and r.codes == ['TH238']
+     r.ok and r.codes == ['TH239']
      and _u['stab_fragment_known'] == 977_600 <= ie.INS_CAP
      and _u['known'] > ie.INS_CAP and len(r.font_bytes) > 0,
      f"known={_u['known']} codes={r.codes}")
@@ -160,14 +161,16 @@ _u = r.resource['instruction_estimate']['units']['glyph:A']
 case("standalone-rsp-estimate-interval",
      r.codes == [] and _u['lo'] < 11_912 < _u['known'] < _u['hi'],
      f"lo={_u['lo']} known={_u['known']} hi={_u['hi']}")
-# 重いループ: hi 不明、無警告でも完走保証なし
+# 重い定数境界ループ: compiler179 で反復回数を静的に求めて
+# 合算し TH239。呼出越しスロット仮定のため hi は不明のまま
 _heavy = (STAB + " compute { var i: int = 0; var s: int = 0; "
           "while (i < 200000) { s = s + i % 7; i = i + 1; } }")
 r = compile_source(src(_heavy), {"A": subdiv(120)})
 _u = r.resource['instruction_estimate']['units']['glyph:A']
 case("standalone-heavy-loop-unknown",
-     r.ok and 'TH238' not in r.codes and _u['hi'] is None
-     and 'loop-backjump' in _u['unknown']
+     r.ok and r.codes == ['TH239'] and _u['hi'] is None
+     and 'loop-call-slot-assumption' in _u['unknown']
+     and _u['known'] > ie.INS_CAP
      and r.resource['instruction_estimate']
      ['completion_guaranteed'] is False,
      f"known={_u['known']} unknown={_u['unknown']}")
@@ -228,7 +231,7 @@ with tempfile.TemporaryDirectory() as td:
     td = Path(td)
     for mode, warn, glyph_known in (
             ('replace', [], 977_607),
-            ('keep-append', ['TH238'], 1_007_636)):
+            ('keep-append', ['TH239'], 1_007_636)):
         inp = td / f'in-{mode}.ttf'
         build_outline_font(
             str(inp), subdiv(180), op('SVTCA0') * 30000,
@@ -289,9 +292,10 @@ case("docs-aggregate-freetype-scope",
      '実行単位' in _lim and '2.12.1' in _lim and '2.13.2' in _lim
      and '完走保証はありません' in _lim
      and '合算' in _readme and '完走保証は行いません' in _readme
-     and '合算推定（compiler178）' in _spec
+     and '合算推定（compiler178、警告コード確定は compiler179）' in _spec
      and '他ラスタライザの同一挙動は主張しない' in _spec
-     and '実行単位ごとの合算' in _hint)
+     and 'stab All断片単独' in _hint
+     and 'TH239' in diag_catalog.ENTRIES)
 case("packaging-ins-estimate-registered",
      '"ins_estimate"' in (ROOT / 'setup.py').read_text()
      and 'kit/patched/ins_estimate.py'

@@ -134,7 +134,7 @@ def main() -> int:
             ('when ShiftX(zz).Foo;',
              when(I + '.ShiftX(zz).Foo;'), 'TH010'),
             ('when ShiftX(1.px, 2.px).Foo;',
-             when(I + '.ShiftX(1.px, 2.px).Foo;'), 'TH001'),
+             when(I + '.ShiftX(1.px, 2.px).Foo;'), 'TH014')  # compiler179 F3: was TH001 garbling,
             ('when 不適合 Shift.Foo;',
              when('VerticalPair.Leftmost.ShiftX(1.px).Foo;'),
              'TH014'),

@@ -28,6 +28,23 @@ FDEF 本体 (定義時) は数えず、CALL は本体+ENDF、LOOPCALL は
   known が上限以下でも完走保証にはならない (分岐の最悪側・
   ループ反復・stab 係数誤差で超え得る)。
 
+定数境界ループ (compiler179): 初期値・境界・刻みがすべて定数で、
+反復変数 (Storage スロット) への書込みが刻み1件だけと証明できる
+後方ジャンプループは、反復回数を静的に求めて本体推定をその
+回数分合算する (hi も有限になる)。証明できないループは従来どおり
+hi=None + unknown='loop-backjump' であり、known は1回分である。
+
+警告判定用の risk 推定 known_risk (compiler179): known に、実測で
+危険側 (過小) と分かった成分への補正だけを加えた値である。
+stab All Continuous 断片は固定係数式の +1% (大 k 実測比 0.994)、
+RandomSinglePoint Continuous 断片は分岐平均で半分に数えた
+lerp32 呼出の残り半分 (大 k 実測比 0.743) を呼出側が加える。
+それ以外の成分は known と同値であり、一律の安全係数は掛けない
+(Discrete 系は実測で安全側のため、境界近傍の誤警告を増やさない)。
+known_risk が上限を超えた実行単位は合算警告 TH239 の対象であり、
+stab All 断片単独の超過は従来どおり TH238 である (TH238 の意味は
+断片単独のまま変えない)。known_risk 以下でも完走保証ではない。
+
 stab select=All 断片は実行命令数が頂点数に比例し静的走査では
 16倍アンロール1回分しか数えられないため、呼出側が固定係数式
 (stab_all_estimate, 仕様5.6.2節3項) の値へ置換して合算する。
@@ -43,6 +60,9 @@ from __future__ import annotations
 
 __all__ = [
     "INS_CAP",
+    "ESTIMATE_SATURATION",
+    "STAB_ALL_CONTINUOUS_RISK_FACTOR",
+    "rsp_continuous_risk_extra",
     "FREETYPE_VERIFIED",
     "HELPER_KNOWN_COSTS",
     "lerp32_known_cost",
@@ -56,6 +76,27 @@ __all__ = [
 
 #: FreeType TT_RunIns 総命令数上限 (実行単位ごと)。
 INS_CAP = 1_000_000
+
+#: 推定値の飽和上限。定数境界ループの入れ子乗算で桁数が爆発
+#: しないための頭打ちであり、上限判定 (1,000,000) には影響しない。
+ESTIMATE_SATURATION = 10 ** 15
+
+#: stab All Continuous 断片の risk 補正係数 (compiler178 実測:
+#: k=10^9+7 で推定/実測 0.994。+1% で危険側を覆う)。
+STAB_ALL_CONTINUOUS_RISK_FACTOR = 1.01
+
+
+def rsp_continuous_risk_extra(interval: int) -> int:
+    """RandomSinglePoint Continuous 断片の risk 補正分。
+
+    静的推定の分岐平均は、実際には毎回実行される lerp32 呼出
+    4件を実効2件分に数えるため、大 k で推定/実測 0.743 まで
+    過小になる (compiler178 実測、compiler179 再測でも同傾向)。
+    残り2件分を risk 推定へ加える。k が小さい間は known 自体が
+    安全側 (実測比 1.35〜1.53) であり、この補正で誤警告が
+    増えるのは上限近傍の数%帯だけである。
+    """
+    return 2 * lerp32_known_cost(interval)
 
 #: 上限を実測した FreeType の範囲。これ以外は主張しない。
 FREETYPE_VERIFIED = (
@@ -115,6 +156,14 @@ _IDEF = 0x89
 _ENDF = 0x2D
 _NPUSHB = 0x40
 _NPUSHW = 0x41
+_WS = 0x42
+_RS = 0x43
+_LT, _LTEQ, _GT, _GTEQ, _EQ, _NEQ = 0x50, 0x51, 0x52, 0x53, 0x54, 0x55
+_ADD, _SUB = 0x60, 0x61
+_CMP_SWAP = {_LT: _GT, _GT: _LT, _LTEQ: _GTEQ, _GTEQ: _LTEQ,
+             _EQ: _EQ, _NEQ: _NEQ}
+_CMP_NEGATE = {_LT: _GTEQ, _GTEQ: _LT, _LTEQ: _GT, _GT: _LTEQ,
+               _EQ: _NEQ, _NEQ: _EQ}
 
 # 未定義 opcode (IDEF で定義され得るものを含む)。実行されれば
 # 本体分が不明なため unknown として扱う。
@@ -199,20 +248,23 @@ def _is_push(opc):
 def extract_functions(fpgm_code: bytes) -> dict:
     """fpgm バイトコードから {fid: 本体バイトコード} を取り出す。
 
-    fid は FDEF 直前の単一値 push から読む。読めない定義は
-    飛ばす (呼出側では未知 fid として unknown になる)。
-    同一 fid の再定義は後の定義が勝つ (FreeType の挙動)。
+    fid は FDEF 直前の定数 push 列の最上位から読む (実フォントの
+    PUSHB[n] で fid 列を積んで FDEF を並べる形を含む。compiler179)。
+    読めない定義は飛ばす (呼出側では未知 fid として unknown に
+    なる)。同一 fid の再定義は後の定義が勝つ (FreeType の挙動)。
     """
     instrs, _trunc = decode_instructions(fpgm_code)
     funcs = {}
+    push_stack: list[int] = []
     i = 0
     while i < len(instrs):
         pc, opc, _vals, size = instrs[i]
+        if _is_push(opc):
+            push_stack.extend(_vals)
+            i += 1
+            continue
         if opc in (_FDEF, _IDEF):
-            fid = None
-            if i > 0 and _is_push(instrs[i - 1][1]) \
-                    and len(instrs[i - 1][2]) == 1:
-                fid = instrs[i - 1][2][0]
+            fid = push_stack.pop() if push_stack else None
             depth = 1
             j = i + 1
             while j < len(instrs) and depth:
@@ -227,13 +279,15 @@ def extract_functions(fpgm_code: bytes) -> dict:
                 funcs[fid] = fpgm_code[body_start:body_end]
             i = j
         else:
+            # 定数でない命令はスタック内容を証明できなくする。
+            push_stack = []
             i += 1
     return funcs
 
 
 def _empty():
-    return {"lo": 0, "hi": 0, "known": 0, "unknown": [],
-            "static": 0}
+    return {"lo": 0, "hi": 0, "known": 0, "known_risk": 0,
+            "unknown": [], "static": 0}
 
 
 def _add_unknown(est, reason):
@@ -244,6 +298,7 @@ def _add_unknown(est, reason):
 def _merge_into(acc, est):
     acc["lo"] += est["lo"]
     acc["known"] += est["known"]
+    acc["known_risk"] += est.get("known_risk", est["known"])
     acc["hi"] = None if acc["hi"] is None or est["hi"] is None \
         else acc["hi"] + est["hi"]
     acc["static"] += est["static"]
@@ -255,7 +310,15 @@ def _finish(est):
     # known は分岐平均の点推定 (下記 _parse_block)。hi は分岐
     # 最悪側の上限だが、算術ヘルパのビット判定 IF では到達不能
     # な組合せまで数えて大きく過大になるため、警告判定には
-    # known を使い、hi は区間として報告に残す。
+    # known_risk (known + 実測で危険側の成分の補正) を使い、
+    # hi は区間として報告に残す。
+    for key in ("lo", "known", "known_risk"):
+        if est[key] > ESTIMATE_SATURATION:
+            est[key] = ESTIMATE_SATURATION
+    if est["hi"] is not None and est["hi"] > ESTIMATE_SATURATION:
+        est["hi"] = ESTIMATE_SATURATION
+    if est["known_risk"] < est["known"]:
+        est["known_risk"] = est["known"]
     return est
 
 
@@ -292,6 +355,242 @@ def _estimate_range(instrs, start, end, functions, call_stack, cache,
     return _finish(est)
 
 
+def _single_push(instr):
+    return instr[2][0] if _is_push(instr[1]) and len(instr[2]) == 1 \
+        else None
+
+
+def _loop_trips(init, bound, cmp_op, step):
+    """継続条件 cmp(i, bound) の反復回数。証明不能・無限は None。"""
+    if step == 0:
+        return None
+    def holds(v):
+        return {_LT: v < bound, _LTEQ: v <= bound, _GT: v > bound,
+                _GTEQ: v >= bound, _EQ: v == bound,
+                _NEQ: v != bound}[cmp_op]
+    if not holds(init):
+        return 0
+    if cmp_op == _EQ:
+        return 1
+    if cmp_op == _NEQ:
+        diff = bound - init
+        if diff % step == 0 and diff // step > 0:
+            return diff // step
+        return None
+    if step > 0:
+        if cmp_op == _LT:
+            return -(-(bound - init) // step)
+        if cmp_op == _LTEQ:
+            return (bound - init) // step + 1
+        return None  # GT/GTEQ で刻み正は止まらない
+    if cmp_op == _GT:
+        return -(-(init - bound) // -step)
+    if cmp_op == _GTEQ:
+        return (init - bound) // -step + 1
+    return None
+
+
+def _body_writes_slot(instrs, start, end, slot, functions,
+                      depth=0, seen=()):
+    """本体 [start, end) が反復スロットへ刻み以外で書く可能性。
+
+    保守的な形照合であり、疑わしければ True (定数境界として
+    扱わず上限不明へ倒す)。刻み形そのものは呼出側で除く。
+    """
+    k = start
+    while k < end:
+        opc = instrs[k][1]
+        if opc == _WS:
+            # 直前8命令内に「push slot の後に RS が続かない」
+            # 形があれば、その WS はスロット書込みの疑い。
+            window = range(max(start, k - 8), k)
+            if not any(_is_push(instrs[m][1]) for m in window):
+                return True  # スロットが定数 push で証明できない
+            for m in window:
+                if _single_push(instrs[m]) == slot and \
+                        instrs[m + 1][1] != _RS:
+                    return True
+        elif opc in (_CALL, _LOOPCALL):
+            # fid は直前の定数 push 列の最上位。既知関数の呼出は
+            # 反復スロットを書かないと仮定する (コンパイラ生成
+            # ヘルパは割当スロットが分離している。既存フォントの
+            # 関数では仮定が崩れ得るため、呼出側が hi を上限不明
+            # にして理由を残す)。未知 fid は証明できない。
+            fid = None
+            m = k - 1
+            while m >= start and _is_push(instrs[m][1]):
+                if fid is None and instrs[m][2]:
+                    fid = instrs[m][2][-1]
+                m -= 1
+            if fid is None or fid not in functions:
+                return True
+        k += 1
+    return False
+
+
+def _match_constant_loop(instrs, i, end, functions, call_stack,
+                         cache, function_known):
+    """定数境界ループ形なら (est, 次 index)、でなければ None。
+
+    形 (コンパイラ生成の for/while と同形):
+      push exit_off; push slot; RS; 定数式 bound; CMP; JROF/JROT
+      本体 (刻み push slot; push slot; RS; push step; ADD/SUB; WS
+      をちょうど1件含む)
+      push back_off; JMPR   (head へ戻る)
+    初期値は head 直前の push slot; push init; WS (間に書込み・
+    呼出・ジャンプを挟まない範囲で遡る)。証明できない形は
+    None を返し、通常の上限不明推定へ倒す。
+    """
+    if i + 6 > end:
+        return None
+    exit_off = _single_push(instrs[i])
+    if exit_off is None:
+        return None
+    slot = bound = cmp_op = jump_at = None
+    # push slot; RS; 定数式 / 定数式; push slot; RS の2形。
+    # 定数式は push と四則演算だけの列 (大きな境界は 26.6
+    # 固定小数点の MUL 列で生成される)。
+    def const_expr(start):
+        stack = []
+        k = start
+        while k < end and k - start <= 32:
+            opc = instrs[k][1]
+            if _is_push(opc):
+                stack.extend(instrs[k][2])
+            elif opc in (_ADD, _SUB, 0x62, 0x63) and len(stack) >= 2:
+                b, a = stack.pop(), stack.pop()
+                if opc == _ADD:
+                    stack.append(a + b)
+                elif opc == _SUB:
+                    stack.append(a - b)
+                elif opc == 0x63:  # MUL: (a*b)/64、割り切れる形のみ
+                    if (a * b) % 64:
+                        return None
+                    stack.append(a * b // 64)
+                else:  # DIV: (a*64)/b、割り切れる形のみ
+                    if b == 0 or (a * 64) % b:
+                        return None
+                    stack.append(a * 64 // b)
+            elif opc in (0x64, 0x65) and stack:  # ABS / NEG
+                stack.append(abs(stack.pop()) if opc == 0x64
+                             else -stack.pop())
+            else:
+                break
+            k += 1
+        if len(stack) == 1 and k < end:
+            return stack[0], k
+        return None
+
+    if i + 2 < end and instrs[i + 2][1] == _RS \
+            and _single_push(instrs[i + 1]) is not None:
+        slot = _single_push(instrs[i + 1])
+        parsed = const_expr(i + 3)
+        if parsed is not None:
+            bound, cmp_at = parsed
+            cmp_op = instrs[cmp_at][1]
+            jump_at = cmp_at + 1
+    else:
+        parsed = const_expr(i + 1)
+        if parsed is not None:
+            bound, rs_at = parsed
+            if rs_at + 2 < end and instrs[rs_at + 1][1] == _RS \
+                    and _single_push(instrs[rs_at]) is not None:
+                slot = _single_push(instrs[rs_at])
+                cmp_op = _CMP_SWAP.get(instrs[rs_at + 2][1])
+                jump_at = rs_at + 3
+    if slot is None or bound is None or cmp_op not in _CMP_SWAP \
+            or jump_at is None or jump_at >= end:
+        return None
+    jump_op = instrs[jump_at][1]
+    if jump_op not in (_JROF, _JROT):
+        return None
+    if jump_op == _JROT:
+        cmp_op = _CMP_NEGATE[cmp_op]
+    head_pc = instrs[i][0]
+    exit_pc = instrs[jump_at][0] + exit_off
+    # 後方 JMPR (head へ戻る) を探す。複数あれば continue 等の
+    # 疑いで保守的に諦める。
+    backs = []
+    for j in range(jump_at + 2, end):
+        if instrs[j][1] == _JMPR:
+            off = _single_push(instrs[j - 1])
+            if off is not None and instrs[j][0] + off == head_pc:
+                backs.append(j)
+    if len(backs) != 1:
+        return None
+    j = backs[0]
+    after_pc = instrs[j + 1][0] if j + 1 < len(instrs) else \
+        instrs[j][0] + instrs[j][3]
+    if exit_pc != after_pc:
+        return None
+    # 初期値: 直前の push slot; push init; WS を遡って探す。
+    init = None
+    for k in range(i - 1, max(-1, i - 129), -1):
+        opc = instrs[k][1]
+        if opc == _WS:
+            if k >= 2 and _single_push(instrs[k - 2]) is not None \
+                    and _single_push(instrs[k - 1]) is not None:
+                if _single_push(instrs[k - 2]) == slot:
+                    init = _single_push(instrs[k - 1])
+                    break
+                continue  # 他スロットへの定数書込みは跨いでよい
+            break
+        if opc in (_JMPR, _JROT, _JROF, _CALL, _LOOPCALL, _IF,
+                   _ELSE, _EIF, _FDEF, _IDEF, _ENDF):
+            break
+    if init is None:
+        return None
+    # 刻み形をちょうど1件探す。
+    body_start, body_end = jump_at + 1, j - 1  # push back_off の手前
+    steps = []
+    for k in range(body_start, body_end - 5):
+        if _single_push(instrs[k]) == slot \
+                and _single_push(instrs[k + 1]) == slot \
+                and instrs[k + 2][1] == _RS \
+                and _single_push(instrs[k + 3]) is not None \
+                and instrs[k + 4][1] in (_ADD, _SUB) \
+                and instrs[k + 5][1] == _WS:
+            v = _single_push(instrs[k + 3])
+            steps.append((k, v if instrs[k + 4][1] == _ADD else -v))
+    if len(steps) != 1:
+        return None
+    step_at, step = steps[0]
+    trips = _loop_trips(init, bound, cmp_op, step)
+    if trips is None:
+        return None
+    # 刻み以外のスロット書込み・呼出越し書込みの疑いを除く。
+    for seg_start, seg_end in ((body_start, step_at),
+                               (step_at + 6, body_end)):
+        if _body_writes_slot(instrs, seg_start, seg_end, slot,
+                             functions):
+            return None
+    body, _next, term = _parse_block(
+        instrs, body_start, body_end, functions, call_stack, cache,
+        function_known)
+    if term is not None or any(
+            r in body["unknown"] for r in
+            ("loop-backjump", "dynamic-jump", "jump-target-unknown",
+             "unbalanced-if", "unbalanced-fdef")):
+        return None
+    head_cost = jump_at - i + 1
+    est = _empty()
+    est["lo"] = head_cost * (trips + 1) + trips * (body["lo"] + 2)
+    est["known"] = head_cost * (trips + 1) \
+        + trips * (body["known"] + 2)
+    est["known_risk"] = head_cost * (trips + 1) + trips * (
+        max(body["known_risk"], body["known"]) + 2)
+    has_call = any(instrs[k][1] in (_CALL, _LOOPCALL)
+                   for k in range(body_start, body_end))
+    est["hi"] = None if body["hi"] is None or has_call else \
+        head_cost * (trips + 1) + trips * (body["hi"] + 2)
+    if has_call:
+        _add_unknown(est, "loop-call-slot-assumption")
+    est["static"] = head_cost + body["static"] + 2
+    for r in body["unknown"]:
+        _add_unknown(est, r)
+    return _finish(est), j + 1
+
+
 def _parse_block(instrs, i, end, functions, call_stack, cache,
                  function_known):
     """ELSE/EIF/ENDF または end までを数え (est, index, term)。"""
@@ -303,16 +602,24 @@ def _parse_block(instrs, i, end, functions, call_stack, cache,
         pc, opc, vals, size = instrs[i]
         if opc in (_ELSE, _EIF, _ENDF):
             return acc, i, opc
+        if _is_push(opc):
+            loop = _match_constant_loop(
+                instrs, i, end, functions, call_stack, cache,
+                function_known)
+            if loop is not None:
+                loop_est, i = loop
+                _merge_into(acc, loop_est)
+                recent_pushes = []
+                continue
         acc["static"] += 1
         if _is_push(opc):
             acc["lo"] += 1
             acc["known"] += 1
             if acc["hi"] is not None:
                 acc["hi"] += 1
-            if len(vals) == 1:
-                recent_pushes.append(vals[0])
-            else:
-                recent_pushes = []
+            # 多値 push の末尾が CALL の fid / LOOPCALL の
+            # (回数, fid) になる実フォント形を含む (compiler179)。
+            recent_pushes.extend(vals)
             i += 1
             continue
         if opc == _IF:
@@ -501,11 +808,19 @@ def _count_call(acc, fid, count, functions, call_stack, cache,
         _add_unknown(acc, r)
 
 
-def point_estimate(value: int, unknown=()) -> dict:
-    """固定係数式など点推定値を推定 dict 形にする。"""
-    est = {"lo": int(value), "hi": int(value), "known": int(value),
+def point_estimate(value: int, unknown=(), risk_extra: int = 0,
+                   risk_factor: float = 1.0) -> dict:
+    """固定係数式など点推定値を推定 dict 形にする。
+
+    risk_extra / risk_factor は known_risk への補正 (実測で
+    危険側の成分のみ。モジュール冒頭の説明参照)。
+    """
+    value = int(value)
+    risk = round(value * risk_factor) + int(risk_extra)
+    est = {"lo": value, "hi": value, "known": value,
+           "known_risk": max(value, risk),
            "unknown": list(unknown), "static": 0}
-    return est
+    return _finish(est)
 
 
 def combine_estimates(*ests) -> dict:
@@ -520,18 +835,27 @@ def aggregate_report(units: dict) -> dict:
     """実行単位 dict {名前: est} から合算報告を作る。
 
     units のキーは 'fpgm' / 'prep' / 'glyph:<名前>' 等。
-    worst は known 最大の単位、over_cap は known が上限を
-    超えた単位名、all_glyphs_once はグリフ単位 known の合計
-    (参考値。上限は単位ごとのため比較しない)。
+    worst は known 最大の単位、over_cap_units は known が上限を
+    超えた単位名、risk_over_cap_units は known_risk (危険側補正
+    込み) が上限を超えた単位名で合算警告 TH239 の対象、
+    unknown_units は hi が上限不明の単位名。all_glyphs_once は
+    グリフ単位 known の合計 (参考値。上限は単位ごとのため
+    比較しない)。
     """
-    worst_name, worst_known = None, -1
-    over = []
+    worst_name, worst_known, worst_risk = None, -1, 0
+    over, risk_over, unknown_units = [], [], []
     glyph_total = 0
     for name, est in units.items():
+        risk = est.get("known_risk", est["known"])
         if est["known"] > worst_known:
-            worst_name, worst_known = name, est["known"]
+            worst_name, worst_known, worst_risk = \
+                name, est["known"], risk
         if est["known"] > INS_CAP:
             over.append(name)
+        if risk > INS_CAP:
+            risk_over.append(name)
+        if est["hi"] is None:
+            unknown_units.append(name)
         if name.startswith("glyph:"):
             glyph_total += est["known"]
     return {
@@ -540,7 +864,10 @@ def aggregate_report(units: dict) -> dict:
         "units": units,
         "worst_unit": worst_name,
         "worst_known": worst_known if worst_name else 0,
+        "worst_known_risk": worst_risk if worst_name else 0,
         "over_cap_units": over,
+        "risk_over_cap_units": risk_over,
+        "unknown_units": unknown_units,
         "all_glyphs_once_known": glyph_total,
         "completion_guaranteed": False,
     }

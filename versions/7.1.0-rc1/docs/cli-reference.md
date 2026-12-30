@@ -428,6 +428,7 @@ name = ".notdef"
 | `references`／`reference_count`／`glyphs_snippet` | 孤立参照がある場合 |
 | `glyph_reference_count`／`removable_reference_count`／`not_removable_reference_count` | 孤立参照の内訳（`--list-references` では参照なしでも 0 で出る） |
 | `bytes` | 出力バイト数（`--check` では書かれるはずだった数） |
+| `instruction_estimate` | 成功時。実行単位ごとの総命令数合算推定の要約（`cap`／最悪単位 `worst_unit`・`worst_known`・`worst_known_risk`・`worst_unknown`、上限超過・risk超過・上限不明の単位名と件数、`completion_guaranteed: false`）。テキスト成功要約にも1行出る。`TH238`／`TH239` 警告で終了コードは変わらない |
 | `error` | 使用法エラー・内部エラーの理由 |
 
 診断1件のフィールドは次のとおりです。
@@ -447,7 +448,7 @@ name = ".notdef"
 | `selector_band` | Baseline／CapHeight 帯域外の `TH004` の場合（帯域・中心の由来・最も近い水平候補辺の平均Y・グリフY範囲。位置なしで候補が複数ある場合は `ambiguous: true`・`candidate_count`・`candidates`（候補ごとの同項目）） |
 | `cli_note` | 軸の紛らわしい `TH002`（`Baseline.ShiftX` 等）と輪郭入力なし Standalone の compute のみ／空本体 `TH002` の理由説明、`//` 床除算形で診断位置を寄せた旨と元の報告位置（ある場合） |
 
-診断コードは仕様 7.1 節の全92コード分の説明・提案を同梱し、
+診断コードは仕様 7.1 節の全94コード分の説明・提案を同梱し、
 網羅をテストで機械確認しています。ただし全診断の発火条件の
 完全性は保証範囲外です。
 

@@ -170,7 +170,7 @@ desc = diag_catalog.Catalog(
 ).describe("TH238")
 case("diag-catalog-message",
      desc["name"] == "StabAllInstructionCapRisk"
-     and "合算推定" in desc["message"], desc["message"][:80])
+     and "断片単独" in desc["message"], desc["message"][:80])
 case("diag-hint-wording",
      "RandomSinglePoint" in hint and "合算" in hint
      and "intervalを見直" not in hint, hint)

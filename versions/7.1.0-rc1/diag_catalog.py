@@ -7,7 +7,7 @@ so the CLI text cannot silently drift from the spec draft in this
 workspace.  Fix suggestions (hints) are authored here, one per
 registered code; test_cli.py mechanically checks that the spec
 table, the embedded name table below, and the hints all cover
-exactly the same code set (92 codes at the time of writing).
+exactly the same code set (94 codes at the time of writing).
 
 TH114 is reserved/unregistered in the spec and must not be emitted;
 range endpoints such as TH099/TH100/TH199/TH200/TH299 are not codes.
@@ -95,6 +95,7 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH072": ("AmbiguousGlyphMapping", "対象グリフ指定を一意に定まるよう、指定方法間の不一致・重複を解消してください。"),
     "TH073": ("ModifyProfileConflict", "Modifyのモード/オプション競合を解消してください（replace時の孤立参照、Storage[0]/stab共存、asm絶対参照など。詳細メッセージ参照）。"),
     "TH074": ("StaticPpemOutOfRange", "PPEM前提を1〜65535の範囲に収めるか、castの前提条件を見直してください。"),
+    "TH075": ("ExtractionWorkLimitExceeded", "輪郭を単純化・分割するか、Contour[i].Extremes または unsafe(RawPoints) の raw_pt(...) による明示指定へ切り替えてください（対応フォント形式でも複雑なグリフで出ます。フォント形式の非対応ではありません）。"),
     "TH101": ("StorageOverflow", "Storage使用量（tape/var等）を減らすか分割し、総量65535以内に収めてください。"),
     "TH102": ("StackDepthExceeded", "式のネスト/ループ内スタック使用を減らし、中間結果を変数へ退避してください。"),
     "TH103": ("InvalidTapeElementType", "tape要素型をサポートされるスカラ型（int/px/funits/bool等）にしてください。"),
@@ -116,7 +117,8 @@ ENTRIES: dict[str, tuple[str, str]] = {
     "TH206": ("DeltaBandExceeded", "delta適用帯域（PPEM 9〜56）外でも問題ないか確認し、必要ならwhenで分岐してください。"),
     "TH235": ("DeadWhenArm", "実行されないwhenアームを削除するか、区間が先行アームと重ならないよう直してください。"),
     "TH237": ("DeltaValuePromotedToShpix", "変位をDELTAPで表せる刻みに合わせるか、SHPIX昇格を許容してください（警告のみ、出力は生成されます）。"),
-    "TH238": ("StabAllInstructionCapRisk", "頂点数を減らすかselect=RandomSinglePointへ切り替えてください（警告のみで出力は生成されますが、FreeTypeでは途中打ち切り／err=139の恐れがあります。推定は実行単位ごとの合算ですが誤差帯と上限不明が残るため、無警告でも上限を超え得ます）。"),
+    "TH238": ("StabAllInstructionCapRisk", "頂点数を減らすかselect=RandomSinglePointへ切り替えてください（警告のみで出力は生成されますが、FreeTypeでは途中打ち切り／err=139の恐れがあります。stab All断片単独の推定であり、無警告でも合算・誤差帯・上限不明により上限を超え得ます）。"),
+    "TH239": ("InstructionCapRiskAggregate", "実行単位（prep/fpgm/グリフ）ごとの合算推定がFreeType総命令数上限を超えています。対象グリフの処理・ループ反復・保持する既存命令を減らしてください（警告のみで出力は生成され終了コードは変わりませんが、FreeTypeでは途中打ち切り／err=139の恐れがあります。無警告でも誤差帯と上限不明により上限を超え得ます）。"),
 }
 
 _ROW = re.compile(

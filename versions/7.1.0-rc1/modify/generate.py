@@ -10322,7 +10322,10 @@ def _instruction_estimate(font, modes, payload, ins_parts,
     推定し最悪単位を報告する (グリフ同士の合計には上限は
     課されない)。stab select=All 断片は固定係数式の点推定、
     それ以外はバイトコード静的推定 (ins_estimate)。
-    戻り値: (aggregate_report, TH238 が必要な対象グリフ数)。
+    戻り値: (aggregate_report, TH238 が必要な対象グリフ数,
+    TH239 が必要な実行単位数)。TH238 は stab All 断片単独の
+    超過 (従来の意味のまま)、TH239 は合算 risk 推定の超過で
+    あり、TH238 のグリフは二重に数えない (compiler179)。
     完走保証ではない。
     """
     def existing_table(tag):
@@ -10363,12 +10366,18 @@ def _instruction_estimate(font, modes, payload, ins_parts,
         return _ins.estimate_code(code, functions, _cache=cache,
                                   function_known=fk or base_fk)
 
-    def est_parts(parts, fk):
+    def est_parts(parts, fk, info=None):
         ests = []
         for kind, val in parts:
             if kind == "stab_all":
+                continuous = bool(info) and \
+                    info.get("stepping") == "Continuous" and \
+                    (info.get("interval") or 1) >= 2
                 ests.append(_ins.point_estimate(
-                    val, unknown=("stab-coefficient-fit",)))
+                    val, unknown=("stab-coefficient-fit",),
+                    risk_factor=(
+                        _ins.STAB_ALL_CONTINUOUS_RISK_FACTOR
+                        if continuous else 1.0)))
             elif val:
                 ests.append(est_code(val, fk))
         return _ins.combine_estimates(*ests)
@@ -10400,6 +10409,10 @@ def _instruction_estimate(font, modes, payload, ins_parts,
             except Exception:
                 pass
     th238_needed = 0
+    th239_needed = 0
+    for unit_name in ("fpgm", "prep"):
+        if units[unit_name]["known_risk"] > _ins.INS_CAP:
+            th239_needed += 1
     target_gids = set(payload.glyph_instr)
     for gid, parts in ins_parts.items():
         fk = dict(base_fk)
@@ -10409,7 +10422,7 @@ def _instruction_estimate(font, modes, payload, ins_parts,
                 and "lerp32" in helpers:
             fk[base_fdef + helpers.index("lerp32")] = \
                 _ins.lerp32_known_cost(info["interval"])
-        generated = est_parts(parts, fk)
+        generated = est_parts(parts, fk, stab_interval.get(gid))
         has_stab_all = any(k == "stab_all" for k, _v in parts)
         if has_stab_all:
             generated["stab_fragment_known"] = next(
@@ -10430,10 +10443,20 @@ def _instruction_estimate(font, modes, payload, ins_parts,
             if has_stab_all:
                 unit["stab_fragment_known"] = \
                     generated["stab_fragment_known"]
+        info = stab_interval.get(gid) or {}
+        if info.get("select") == "RandomSinglePoint" and \
+                info.get("stepping") == "Continuous" and \
+                (info.get("interval") or 1) >= 2:
+            unit["known_risk"] += _ins.rsp_continuous_risk_extra(
+                info["interval"])
         name = order[gid] if 0 <= gid < len(order) else str(gid)
         units[f"glyph:{name}"] = unit
-        if has_stab_all and unit["known"] > _ins.INS_CAP:
+        fragment_over = has_stab_all and \
+            unit.get("stab_fragment_known", 0) > _ins.INS_CAP
+        if fragment_over:
             th238_needed += 1
+        elif unit["known_risk"] > _ins.INS_CAP:
+            th239_needed += 1
     # 対象外グリフ (既存命令がそのまま実行される単位)
     for gid, name in enumerate(order):
         if gid in target_gids or f"glyph:{name}" in units:
@@ -10441,7 +10464,9 @@ def _instruction_estimate(font, modes, payload, ins_parts,
         code = existing_glyph(gid)
         if code:
             units[f"glyph:{name}"] = est_code(code)
-    return _ins.aggregate_report(units), th238_needed
+            if units[f"glyph:{name}"]["known_risk"] > _ins.INS_CAP:
+                th239_needed += 1
+    return _ins.aggregate_report(units), th238_needed, th239_needed
 
 
 def generate_payload(font, config: mp.ModifyConfig,
@@ -10668,16 +10693,19 @@ def _generate_payload_inner(font, config: mp.ModifyConfig,
             mp.TH073, "資源申告と実生成が食い違う "
                       f"(申告 st={splan.new_storage}, "
                       f"実 st={payload.new_storage})")
-    # F5: 合算推定と TH238 警告条件の改善。stab All 対象グリフで
-    # 合算 known が上限を超えれば、断片単独が上限以下でも
-    # TH238 をグリフごとに1件出す (警告のみ、出力は生成する)。
-    # 既存警告 (断片単独・ソース検証段) と重複させない。
-    ins_report, th238_needed = _instruction_estimate(
+    # F5: 合算推定の警告 (compiler179)。TH238 は stab All
+    # 断片単独の超過のまま (既存警告と重複させない)、合算
+    # risk 推定の超過は新規 TH239 を実行単位ごとに1件出す。
+    # いずれも警告のみで出力は生成する。
+    ins_report, th238_needed, th239_needed = _instruction_estimate(
         font, modes, payload, ins_parts, program, helpers,
         bases.base_fdef)
     missing = th238_needed - warnings.count('TH238')
     if missing > 0:
-        warnings = sorted(warnings + ['TH238'] * missing)
+        warnings = warnings + ['TH238'] * missing
+    if th239_needed:
+        warnings = warnings + ['TH239'] * th239_needed
+    warnings = sorted(warnings)
     plan = mp.make_plan(font, config, payload)
     if (plan.base_fdef, plan.base_cvt, plan.base_storage, plan.stab_slot) \
             != (bases.base_fdef, bases.base_cvt, bases.base_storage,
