@@ -26,17 +26,23 @@ cfg_example = (ROOT / "examples/truesharp.toml.example").read_text(encoding="utf
 
 # B3: limitation summary near README head (before install section)
 head = readme.split("## インストール")[0]
-check("B3 README head has beta/limitations summary section",
-      "## 実用ベータとしての位置づけと制限（要約）" in head)
+check("B3 README head has scope/limitations summary section",
+      "## 対応・保証範囲と制限（要約）" in head)
 for token in ["TH070", "TH067", "TH032", "TH073", "TH238",
               "DSIG", "暗号検証はしません", "プレースホルダ",
               "性能保証はありません"]:
     check(f"B3 README head lists {token}", token in head)
 
 # B4: beta, not GA; spec may change; proof incompleteness stated
+for token in ["7.1.0 RC1（正式版候補）",
+              "正式完成宣言は本人の承認待ちであり、宣言ではない",
+              "GA ではありません", "診断契約面",
+              "破壊的に変更しません",
+              "義務矛盾の不在は未証明", "end-to-end 証明は未完",
+              "次期版の約束はありません"]:
+    check(f"B4 README head states {token}", token in head)
 for token in ["実用ベータ", "GA ではありません", "破壊的変更",
               "義務矛盾の不在は未証明", "end-to-end 証明は未完"]:
-    check(f"B4 README head states {token}", token in head)
     check(f"B4 release-notes states {token}", token in notes)
 check("B4 release-notes exists and is linked from README",
       notes_path.exists() and "docs/release-notes.md" in readme)

@@ -15,12 +15,13 @@ include test_compiler9_sdist.py test_compiler10_sdist_venv.py
 include test_compiler11_pkginfo.py
 include cli_config.py diag_catalog.py outline_input.py
 include packaging/truesharp/__init__.py packaging/truesharp/__main__.py
-include spec/truesharp-spec-7.1.0-rc1-draft.md
+include spec/truesharp-spec-7.1.0.md
 include docs/tutorial.md docs/cli-reference.md docs/examples.md docs/faq.md
 include docs/development.md docs/release-notes.md
 include docs/beta2-completion-criteria.md docs/beta2-decisions.md
 include docs/formal-completion-criteria.md
 include docs/formal-completion-decisions.md
+include docs/formal-acceptance.md
 include docs/f7-font-fuzz-corpus.md
 include docs/compatibility.md
 include examples/README.md

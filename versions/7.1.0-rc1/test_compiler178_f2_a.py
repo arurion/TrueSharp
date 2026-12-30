@@ -386,7 +386,7 @@ for name, src, want in [
 
 # ---- documents ----------------------------------------------
 spec = (ROOT / "spec"
-        / "truesharp-spec-7.1.0-rc1-draft.md").read_text()
+        / "truesharp-spec-7.1.0.md").read_text()
 faq = (ROOT / "docs" / "faq.md").read_text()
 check("spec: height selectors closed",
       "名前のある水平線は `Baseline` と `CapHeight` のみ"

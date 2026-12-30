@@ -20,7 +20,7 @@ check((ROOT / "kit/patched/ins_estimate.py").exists(), "ins_estimate")
 man = (ROOT / "MANIFEST.in").read_text(encoding="utf-8")
 check("include kit/patched/ins_estimate.py" in man, "MANIFEST ins_estimate")
 
-spec = (ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md").read_text(
+spec = (ROOT / "spec/truesharp-spec-7.1.0.md").read_text(
     encoding="utf-8")
 check("合算推定（compiler178" in spec, "spec aggregate estimate")  # compiler179: TH239 wording
 check("完走保証" in spec, "spec no completion guarantee wording")

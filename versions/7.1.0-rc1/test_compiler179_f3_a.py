@@ -758,8 +758,8 @@ def main() -> int:
         flags += use_flags
 
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-    if not readme.startswith('# TrueSharp 7.1.0-beta2'):
-        flags.append(('version', 'README', 'not 7.1.0-beta2'))
+    if not readme.startswith('# TrueSharp 7.1.0 RC1（正式版候補）'):
+        flags.append(('version', 'README', 'not 7.1.0 RC1'))
 
     by_kind = Counter(k for k, _i, _d in flags)
     print(f'flags: {dict(by_kind)} total={len(flags)}')

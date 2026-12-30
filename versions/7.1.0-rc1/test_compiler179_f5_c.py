@@ -15,7 +15,7 @@
 - CLI テキスト／JSON 要約へ推定を露出し、警告で終了コード
   は変えない。完走保証の宣言ではない。
 
-Exit 0 iff all pass. 版番号は 7.1.0-beta2 のまま。
+Exit 0 iff all pass. 版番号は当時 7.1.0-beta2 のまま（compiler181でRC1へ）。
 """
 from __future__ import annotations
 
@@ -101,7 +101,7 @@ def inscnt(r, contours, t=0):
 
 
 # --- 登録表: TH239 新設、TH238 の意味不変、TH075 と別 ---
-_spec = (ROOT / 'spec' / 'truesharp-spec-7.1.0-rc1-draft.md'
+_spec = (ROOT / 'spec' / 'truesharp-spec-7.1.0.md'
          ).read_text()
 case("registry-th239",
      diag_catalog.ENTRIES['TH239'][0]
@@ -332,9 +332,8 @@ for font_path in (
          f"max={max(ratios):.3f} unknown_hi={unknown_n} "
          f"actual_max={max(actual)}")
 
-case("version-still-beta2",
-     '7.1.0-beta2' in (ROOT / 'pyproject.toml').read_text()
-     or '7.1.0b2' in (ROOT / 'pyproject.toml').read_text())
+case("version-rc1-since-compiler181",
+     'version = "7.1.0rc1"' in (ROOT / 'pyproject.toml').read_text())
 
 print(f"{PASS} PASS / {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

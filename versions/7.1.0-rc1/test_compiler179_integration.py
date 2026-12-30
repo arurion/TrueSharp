@@ -21,7 +21,7 @@ f7 = (ROOT / "docs/f7-font-fuzz-corpus.md").read_text(encoding="utf-8")
 check("2026123007" in f7, "F7 fixed seed")
 check("1,200" in f7, "F7 fixed count")
 
-spec = (ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md").read_text(
+spec = (ROOT / "spec/truesharp-spec-7.1.0.md").read_text(
     encoding="utf-8")
 check("TH075" in spec and "ExtractionWorkLimitExceeded" in spec,
       "spec TH075")

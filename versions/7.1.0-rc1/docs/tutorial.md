@@ -1,10 +1,11 @@
 # TrueSharp チュートリアル
 
-TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
-完了宣言ではない）の参照コンパイラを、同梱の `examples/` で
-一通り動かす入門です。
+TrueSharp 7.1.0 RC1（正式版候補）。正式完成宣言は本人の承認待ちであり、宣言ではない。
+GA 宣言でもありません。その参照コンパイラを、同梱の
+`examples/` で一通り動かす入門です。対応範囲は現行の単一 `glyf`／CLI／Standalone UPEM 2048 に限定し、新機能は追加しません。
+完成後の保守はベストエフォートであり、不具合修正中心です。次期版の約束はありません。
 言語の全仕様は
-[`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)、
+[`../spec/truesharp-spec-7.1.0.md`](../spec/truesharp-spec-7.1.0.md)、
 CLI の全項目は [`cli-reference.md`](cli-reference.md)、
 制限の一覧は [`../LIMITATIONS.md`](../LIMITATIONS.md)、
 残 FAIL の台帳は [`../STATUS.md`](../STATUS.md) を参照してください。
@@ -5509,8 +5510,9 @@ cat examples/hello.tsharp | \
 #  "glyphs": ["A"], "bytes": 968}
 ```
 
-バイト数は入力と版で変わります。JSON スキーマ自体の
-安定性はベータ期間中は保証しません（項目一覧は
+バイト数は入力と版で変わります。JSON スキーマの項目細部は
+診断契約面の凍結外であり、互換版で変わり得ます
+（終了コードと診断コードIDの意味は凍結範囲です。項目一覧は
 [`cli-reference.md`](cli-reference.md)）。意図しない
 `truesharp.toml` を拾っていないかは `config` フィールドで
 確認でき、切り分けには `--no-config` を使います。
@@ -5520,8 +5522,9 @@ cat examples/hello.tsharp | \
 - [`cli-reference.md`](cli-reference.md) — 全オプションと設定項目
 - [`examples.md`](examples.md) — 各 example の説明と確認範囲
 - [`../LIMITATIONS.md`](../LIMITATIONS.md) — 制限の網羅一覧
-- [`../spec/truesharp-spec-7.1.0-rc1-draft.md`](../spec/truesharp-spec-7.1.0-rc1-draft.md)
-  — 言語仕様ドラフト（未凍結。保証範囲と保証外範囲の明記あり）
+- [`../spec/truesharp-spec-7.1.0.md`](../spec/truesharp-spec-7.1.0.md)
+  — 言語仕様（正式版 7.1.0 として固定、RC1 時点。
+  保証範囲と保証外範囲の明記あり）
 - [`../STATUS.md`](../STATUS.md) — 残 FAIL の台帳。
   「できそうに見える」ことと「保証されている」ことの区別は
   ここが正です

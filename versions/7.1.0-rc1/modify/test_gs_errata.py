@@ -21,7 +21,7 @@ check("SCVTCI=68", bytes([0xB0, 68, 0x1D]) in mp.GS_INIT)
 check("SSWCI=0", bytes([0xB0, 0, 0x1E]) in mp.GS_INIT)
 check("no PUSHW opcode 0xB8", 0xB8 not in mp.GS_INIT)
 spec = (Path(__file__).parent.parent / "spec" /
-        "truesharp-spec-7.1.0-rc1-draft.md").read_text()
+        "truesharp-spec-7.1.0.md").read_text()
 prof = (Path(__file__).parent / "modify-profile.md").read_text()
 for name, text in (("spec", spec), ("profile", prof)):
     check(f"{name} table RTG", "| `RTG[]` |" in text)

@@ -150,7 +150,7 @@ check('refparser phase geometry',
       str(refparser.CODE_PHASE.get('TH075')))
 
 # --- registry: 94 codes (TH075 + TH239), spec == catalog, TH075 present -------------
-spec_path = ROOT / 'spec/truesharp-spec-7.1.0-rc1-draft.md'
+spec_path = ROOT / 'spec/truesharp-spec-7.1.0.md'
 spec = spec_path.read_text(encoding='utf-8')
 rows = re.findall(
     r'^\| \*\*`(TH\d{3})`\*\* \| ([A-Za-z][A-Za-z0-9]*) \| (.*?) \|$',

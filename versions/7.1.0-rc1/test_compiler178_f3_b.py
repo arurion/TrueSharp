@@ -306,7 +306,7 @@ def main() -> int:
     limitations = (ROOT / "LIMITATIONS.md").read_text(
         encoding="utf-8")
     spec = (ROOT / "spec" /
-            "truesharp-spec-7.1.0-rc1-draft.md").read_text(
+            "truesharp-spec-7.1.0.md").read_text(
                 encoding="utf-8")
     cliref = (ROOT / "docs" / "cli-reference.md").read_text(
         encoding="utf-8")
@@ -332,8 +332,8 @@ def main() -> int:
         for phrase in phrases:
             check(f"文書 {name} 「{phrase[:24]}」",
                   phrase in doc)
-    check("版番号 7.1.0-beta2 のまま",
-          readme.startswith("# TrueSharp 7.1.0-beta2"))
+    check("版表示 7.1.0 RC1（正式版候補）",
+          readme.startswith("# TrueSharp 7.1.0 RC1（正式版候補）"))
 
     passed = sum(1 for _n, ok, _d in RESULTS if ok)
     print(f"{passed}/{len(RESULTS)} PASS")

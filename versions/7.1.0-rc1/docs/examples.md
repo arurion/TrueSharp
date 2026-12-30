@@ -5,8 +5,9 @@
 `truesharp` に読み替え）。手順の解説は
 [`tutorial.md`](tutorial.md)、オプションの詳細は
 [`cli-reference.md`](cli-reference.md) を参照してください。
-TrueSharp 7.1.0-beta2 は実用完成ベータ／保守移行点であり、
-GA・凍結・完了宣言ではありません。制限は
+TrueSharp 7.1.0 RC1（正式版候補）。正式完成宣言は本人の承認待ちであり、宣言ではない。
+GA 宣言でもありません。対応範囲は現行の単一 `glyf`／CLI／Standalone UPEM 2048 に限定し、新機能は追加しません。
+完成後の保守はベストエフォートであり、不具合修正中心です。次期版の約束はありません。制限は
 [`../LIMITATIONS.md`](../LIMITATIONS.md) を参照してください。
 
 必須用途3つ（1. チューリング完全で遊ぶ、2. ヒンティングを

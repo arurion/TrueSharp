@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Build staging for the TrueSharp 7.1.0-beta2 package (beta2 in
-preparation, not yet declared; unfrozen draft).
+"""Build staging for the TrueSharp 7.1.0 RC1 package (release
+candidate; formal completion not yet declared).
 
 Metadata lives in pyproject.toml; this file only stages sources.
 
@@ -16,7 +16,7 @@ installed package, preserving relative paths:
     truesharp/outline_input.py           (standalone outline input)
     truesharp/kit/patched/<module>.py    (import closure of fullpath)
     truesharp/modify/<module>.py         (Modify profile modules)
-    truesharp/spec/truesharp-spec-7.1.0-rc1-draft.md
+    truesharp/spec/truesharp-spec-7.1.0.md
     truesharp/examples/*                 (.tsharp/.trs/.json/.toml.example)
 
 so the existing relative-path logic in truesharp.py,
@@ -129,7 +129,7 @@ EXAMPLES = [
     "tifinagh-letters.tsharp", "outline-tifinagh.json",
     "glagolitic-letters.tsharp", "outline-glagolitic.json",
 ]
-SPEC = "spec/truesharp-spec-7.1.0-rc1-draft.md"
+SPEC = "spec/truesharp-spec-7.1.0.md"
 # CLI support modules imported by truesharp.py from its own
 # directory (ROOT is inserted into sys.path), so they stage at the
 # package root next to cli.py.

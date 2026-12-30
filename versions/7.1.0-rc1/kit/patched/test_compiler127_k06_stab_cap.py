@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory() as td:
              f"warn={g2.warnings}")
 
 # --- wording: spec / diag hint / docs / UNINTEGRATED ---
-spec = (_ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md"
+spec = (_ROOT / "spec" / "truesharp-spec-7.1.0.md"
         ).read_text()
 case("spec-closure-wording",
      # compiler178 F5: aggregate estimate implemented; completion
@@ -166,7 +166,7 @@ case("spec-closure-wording",
      and "完走保証" in spec)
 hint = diag_catalog.ENTRIES["TH238"][1]
 desc = diag_catalog.Catalog(
-    _ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md"
+    _ROOT / "spec" / "truesharp-spec-7.1.0.md"
 ).describe("TH238")
 case("diag-catalog-message",
      desc["name"] == "StabAllInstructionCapRisk"

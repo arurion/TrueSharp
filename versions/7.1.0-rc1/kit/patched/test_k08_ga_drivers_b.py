@@ -25,7 +25,7 @@
 既存資産の活用: fullpath.compile_source (単一入口)、
 test_d03_e03_shadow.py の連結模擬手法、test_k06_stab.py の
 Discrete参照モデル、tsdrive.py + ftruncnt、refparser.py、
-spec/truesharp-spec-7.1.0-rc1-draft.md。
+spec/truesharp-spec-7.1.0.md。
 一時ファイルは NamedTemporaryFile / vtlib.temp_ttf (mkstemp) のみ。
 tsdrive が作る t_fz_<pid>.ttf は実行後に削除する。
 GA・完了・凍結の宣言ではない。
@@ -40,7 +40,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-SPEC = ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md"
+SPEC = ROOT / "spec" / "truesharp-spec-7.1.0.md"
 sys.path.insert(0, str(HERE))
 os.chdir(HERE)
 

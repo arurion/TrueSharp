@@ -42,7 +42,7 @@ def main():
     import re as _re
     sys.path.insert(0, str(ROOT))
     import cli_config, diag_catalog
-    spec = ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md"
+    spec = ROOT / "spec/truesharp-spec-7.1.0.md"
     rows = _re.findall(r"^\| \*\*`(TH\d{3})`\*\* \| ([A-Za-z0-9]+) \| (.*?) \|$",
                        spec.read_text(encoding="utf-8"), _re.M)
     spec_codes = {c for c, _, _ in rows}
@@ -64,7 +64,7 @@ def main():
     check("config without tomllib -> explicit 3.11+/--no-config error",
           "3.11" in toml_msg and "--no-config" in toml_msg, toml_msg)
     rc, out, _ = run(["--version"])
-    check("version practical beta not GA", rc == 0 and "7.1.0-beta2" in out and "maintenance mode" in out and "not GA" in out, out.strip())
+    check("version RC1 not yet declared", rc == 0 and "7.1.0 RC1" in out and "release candidate" in out and "not yet declared" in out, out.strip())
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

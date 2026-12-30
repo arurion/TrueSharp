@@ -247,7 +247,7 @@ for name, src in (
     case(f'p0-{name}-th069', r.codes == ['TH069'],
          f'codes={r.codes}')
 spec = (Path(_BASE).parent.parent / 'spec'
-        / 'truesharp-spec-7.1.0-rc1-draft.md').read_text()
+        / 'truesharp-spec-7.1.0.md').read_text()
 case('spec-p0-dead-clauses-removed',
      '$P == 0$ 時' not in spec
      and '空グリフではスキップ' not in spec

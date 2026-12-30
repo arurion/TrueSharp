@@ -96,7 +96,7 @@ def run_ft(font_bytes, flags, gids=(1,), ppem=16):
     return out
 
 spec = open(os.path.join(_BASE, '..', '..', 'spec',
-                         'truesharp-spec-7.1.0-rc1-draft.md')).read()
+                         'truesharp-spec-7.1.0.md')).read()
 
 # ================= D05: termination / static / VM limits =================
 case('D05-spec-text',

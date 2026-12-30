@@ -285,7 +285,7 @@ with tempfile.TemporaryDirectory() as td:
 # --- 文書・仕様・配布の一致 ---
 _lim = (ROOT / 'LIMITATIONS.md').read_text()
 _readme = (ROOT / 'README.md').read_text()
-_spec = (ROOT / 'spec' / 'truesharp-spec-7.1.0-rc1-draft.md'
+_spec = (ROOT / 'spec' / 'truesharp-spec-7.1.0.md'
          ).read_text()
 _hint = diag_catalog.ENTRIES['TH238'][1]
 case("docs-aggregate-freetype-scope",
@@ -300,9 +300,8 @@ case("packaging-ins-estimate-registered",
      '"ins_estimate"' in (ROOT / 'setup.py').read_text()
      and 'kit/patched/ins_estimate.py'
      in (ROOT / 'MANIFEST.in').read_text())
-case("version-still-beta2",
-     '7.1.0-beta2' in (ROOT / 'pyproject.toml').read_text()
-     or '7.1.0b2' in (ROOT / 'pyproject.toml').read_text())
+case("version-rc1-since-compiler181",
+     'version = "7.1.0rc1"' in (ROOT / 'pyproject.toml').read_text())
 
 print(f"{PASS} PASS / {FAIL} FAIL")
 sys.exit(1 if FAIL else 0)

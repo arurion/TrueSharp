@@ -229,7 +229,7 @@ def main():
           lazy._catalog is None)
     described = lazy.describe("TH002")
     eager = diag_catalog.Catalog(
-        ROOT / "spec" / "truesharp-spec-7.1.0-rc1-draft.md")
+        ROOT / "spec" / "truesharp-spec-7.1.0.md")
     check("lazy catalog describe equals eager",
           lazy._catalog is not None
           and described == eager.describe("TH002")

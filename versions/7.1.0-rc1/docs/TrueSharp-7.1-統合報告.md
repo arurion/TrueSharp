@@ -3344,3 +3344,31 @@ SHA-256 33a637b6…4380）。beta2成果物・rc64凍結ZIP
 不変。正式完成・GA・凍結の宣言なし。
 詳細 reports/compiler180.md。
 次は第3段階: 文書凍結・RC・独立検証1回。
+
+## 第3段階（compiler181、2026-12-30）
+
+文書凍結と RC 準備。仕様を
+`spec/truesharp-spec-7.1.0.md` へ改名して正式版7.1.0
+仕様として固定し（RC1時点、正式完成宣言は本人の
+承認待ち）、診断契約面の凍結と凍結外を明記した。
+README・tutorial・faq・LIMITATIONS・release-notes・
+compatibility・cli-reference・examples を対応・保証
+範囲＋完成後保守方針（ベストエフォート、不具合修正
+中心、次期版の約束なし）で最終同期し、例54/54の
+機械照合と警告なし生成を確認した。正式版受け入れ
+条件を `docs/formal-acceptance.md` に定義し、既存
+31件とは分母を分けて主分母44件＋実フォント2件を
+実行して全 PASS。F1〜F10 ゲート判定は、F1・F2 が
+閉じ、F3〜F8 が主張を絞って閉じ、F9・F10 が未了
+（タグ・GitHub Release・独立検証1回・最終宣言が
+残る）。RC 版番号は `7.1.0rc1`（表示「7.1.0 RC1」）
+と決めて版上げし、RC 成果物（ZIP／wheel／sdist／
+SHA256SUMS-rc1）を作成、成果物のみからクリーン環境
+でインストール→必須3用途を実測した（wheel・sdist
+両経路、hello 出力バイト同一）。本体回帰401スイート
+（初回 FAIL 1件はピンを新文面へ追随させ個別再実行で
+全 PASS、ga-lean 290件は分母分離）、受け入れ
+PASS 31/FAIL 0。beta2 成果物・rc64 凍結ZIP 不変。
+タグ・Release・正式完成宣言は本人の承認待ちであり、
+行っていない。詳細 reports/compiler181.md。
+次は独立検証1回と、その結果を受けた最終判定。

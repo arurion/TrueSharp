@@ -98,7 +98,7 @@ def main():
         )
         dist = tmp / "dist"
         env = dict(os.environ, PIP_NO_INDEX="1",
-                   SETUPTOOLS_SCM_PRETEND_VERSION="7.1.0b2")
+                   SETUPTOOLS_SCM_PRETEND_VERSION="7.1.0rc1")
         r = subprocess.run(
             [sys.executable, "setup.py", "sdist",
              "--dist-dir", str(dist)],
@@ -185,7 +185,7 @@ def main():
                   "truesharp/cli.py" in names
                   and "truesharp/__main__.py" in names
                   and "truesharp/spec/"
-                      "truesharp-spec-7.1.0-rc1-draft.md" in names,
+                      "truesharp-spec-7.1.0.md" in names,
                   f"{len(names)} files")
             leaked = [n for n in names
                       if n.startswith("docs/")

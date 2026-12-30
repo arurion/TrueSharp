@@ -23,7 +23,7 @@ import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
+SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0.md")
 GA = os.path.join(ROOT, "ga-lean", "GA-readiness-report-7.1.0-rc1-draft.md")
 LEAN = os.path.join(ROOT, "ga-lean", "truesharp-7.1.0-rc1-lean4-all-draft.lean")
 

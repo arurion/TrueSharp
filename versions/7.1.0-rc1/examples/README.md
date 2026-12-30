@@ -1,7 +1,8 @@
 # examples
 
-TrueSharp 7.1.0-beta2（実用完成ベータ／保守移行点。GA・凍結・
-完了宣言ではない）の使用例です。
+TrueSharp 7.1.0 RC1（正式版候補）。正式完成宣言は本人の承認待ちであり、宣言ではない。
+GA 宣言でもありません。その使用例です。対応範囲は現行の単一 `glyf`／CLI／Standalone UPEM 2048 に限定し、新機能は追加しません。
+完成後の保守はベストエフォートであり、不具合修正中心です。次期版の約束はありません。
 各ファイルの説明と実行コマンドは
 [`../docs/examples.md`](../docs/examples.md)、
 手順の解説は [`../docs/tutorial.md`](../docs/tutorial.md) を

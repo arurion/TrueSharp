@@ -59,7 +59,7 @@ def spec_allows(spec, version):
 pyproject = read('pyproject.toml')
 
 m = re.search(r'^version = "([^"]+)"', pyproject, re.M)
-check('version unchanged 7.1.0b2', bool(m) and m.group(1) == '7.1.0b2',
+check('version RC1 since compiler181', bool(m) and m.group(1) == '7.1.0rc1',
       m.group(1) if m else 'missing')
 
 m = re.search(r'^requires-python = "([^"]+)"', pyproject, re.M)
@@ -85,8 +85,9 @@ check('tomli condition kept for Python 3.10',
 # --- compatibility document invariants -------------------------------
 doc = read('docs', 'compatibility.md')
 for needle in [
-        '正式完成・GA・凍結の宣言ではありません',
-        'beta 期間中は互換性を\n保証しません',
+        '正式完成宣言は本人の承認待ちであり、宣言ではない。GA 宣言でもありません。',
+        'beta 期間中と RC 期間中は互換性を保証しません。',
+        '互換性の約束は正式版宣言時点から効きます。',
         '正式版 `7.1.0`',
         'ソース言語',
         'CLI',

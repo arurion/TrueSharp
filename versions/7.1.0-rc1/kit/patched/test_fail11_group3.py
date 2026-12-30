@@ -33,7 +33,7 @@ if os.environ.get("TS_RUN_RC64_GROUP3") != "1":
     sys.exit(0)
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0-rc1-draft.md")
+SPEC = os.path.join(ROOT, "spec", "truesharp-spec-7.1.0.md")
 GA = os.path.join(ROOT, "ga-lean", "GA-readiness-report-rc64-draft.md")
 LEAN = os.path.join(ROOT, "ga-lean", "truesharp-rc64-lean4-all-draft.lean")
 KIT = os.path.join(ROOT, "kit", "patched")

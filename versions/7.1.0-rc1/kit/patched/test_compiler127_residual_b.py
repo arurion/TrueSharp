@@ -215,7 +215,7 @@ check('既知制限に strict_types / TH116 / 未証明を明記',
       and 'not proven' in lim)
 spec = open(os.path.join(
     _BASE, '..', '..', 'spec',
-    'truesharp-spec-7.1.0-rc1-draft.md'),
+    'truesharp-spec-7.1.0.md'),
     encoding='utf-8').read()
 check('仕様3.9節と5.7.6.4既知制限',
       '<h3>3.9 型検査の保証範囲と既知制限' in spec
