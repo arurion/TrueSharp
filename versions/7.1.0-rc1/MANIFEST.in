@@ -22,6 +22,7 @@ include docs/beta2-completion-criteria.md docs/beta2-decisions.md
 include docs/formal-completion-criteria.md
 include docs/formal-completion-decisions.md
 include docs/f7-font-fuzz-corpus.md
+include docs/compatibility.md
 include examples/README.md
 include examples/compute.trs examples/hello.tsharp examples/hint-H.tsharp
 include examples/outline-H.json examples/standalone-H.tsharp

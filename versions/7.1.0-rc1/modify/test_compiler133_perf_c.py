@@ -620,8 +620,16 @@ def test_name_helpers_and_post():
         extra = list(post.extraNames)
         check("post content: real font passes",
               _post_error(font) is None)
+        # compiler180 (F7): 追加名=標準名 ("A") は名前保存的
+        # 正規化として受理される。
+        post.extraNames = extra + ["A"]
+        try:
+            err = _post_error(font)
+        finally:
+            post.extraNames = extra
+        check("post content: standard extra name accepted",
+              err is None, str(err))
         for appended, needle in (
-                (["A"], "標準名と重なり"),
                 (["x" * 256], "255文字以下"),
                 (["漢字"], "latin-1 で書けず"),
                 (["ZZZunused133"], "末尾の追加名")):

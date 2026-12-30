@@ -223,12 +223,15 @@ def main() -> int:
         bad = write_bad(td, build_custom, lambda d: patch_table(
             d, 'post',
             writes_bytes=[(40, b'\x01H\x04fooo\x03bar')]))
-        expect_th070('ファイル post追加名が標準名H '
+        # compiler180 (F7): 追加名=標準名は名前保存的正規化として
+        # 受理へ変更 (IPA フォント誤拒否)。この構築形は末尾余分
+        # バイトのため引き続き TH070 である。
+        expect_th070('ファイル post追加名が標準名H+末尾余分 '
                      '-> modify_file TH070',
                      lambda: mp.modify_file(
                          bad, str(Path(td) / 'o.ttf'),
                          mp.ModifyConfig(), mp.Payload()),
-                     'post', '標準名')
+                     'post', '末尾余分')
     with tempfile.TemporaryDirectory() as td:
         bad = write_bad(td, build_custom, lambda d: patch_table(
             d, 'post', writes=[(36, '>H', 43), (38, '>H', 36)]))
@@ -304,8 +307,7 @@ def main() -> int:
                          ('非文字列要素', [123]),
                          ('空文字列要素', ['']),
                          ('256文字', ['x' * 256, 'foo']),
-                         ('latin-1外', ['あ']),
-                         ('標準名', ['H', 'foo'])):
+                         ('latin-1外', ['あ'])):
         with tempfile.TemporaryDirectory() as td:
             font = direct_font(td)
             font['post'].extraNames = value

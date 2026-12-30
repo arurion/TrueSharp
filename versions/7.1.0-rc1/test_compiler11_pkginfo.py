@@ -47,6 +47,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import re
 import tempfile
 import zipfile
 from email.parser import Parser
@@ -59,7 +60,7 @@ RESULTS = []
 # pyproject cross-check below fails if the two drift apart, so
 # updating one without the other is a deliberate, visible act.
 EXPECTED_REQUIRES_DIST = {
-    "fonttools>=4.46",
+    "fonttools<4.70,>=4.46",  # normalize_requirement sorted form
     'tomli>=2.0;python_version<"3.11"',
 }
 
@@ -73,6 +74,11 @@ def normalize_requirement(text: str) -> str:
     """Semantic normal form: no spaces, double-quoted markers."""
     base, _, marker = text.partition(";")
     base = "".join(base.split()).lower()
+    # sort version-specifier clauses: setuptools may reorder them
+    m = re.match(r"^([a-z0-9_.-]+)(.*)$", base)
+    if m and "," in m.group(2):
+        clauses = sorted(c for c in m.group(2).split(",") if c)
+        base = m.group(1) + ",".join(clauses)
     marker = "".join(marker.split()).replace("'", '"')
     return f"{base};{marker}" if marker else base
 
@@ -98,7 +104,8 @@ def check_identity(label, msg):
           msg["Metadata-Version"] == "2.1"
           and msg["Name"] == "truesharp"
           and msg["Version"] == "7.1.0b2"
-          and msg["Requires-Python"] == ">=3.10"
+          and set(msg["Requires-Python"].split(","))
+          == {">=3.10", "<3.14"}
           and "Private :: Do Not Upload" in classifiers
           and msg["Description-Content-Type"] == "text/markdown"
           and payload.lstrip().startswith("# TrueSharp 7.1.0-beta2"),

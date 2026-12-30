@@ -59,7 +59,8 @@ check("B5 development doc states public API boundary",
       "公開 API は CLI とソース言語のみ" in development)
 
 # B1: measured Python range; no stale unverified claims
-check("B1 requires-python >=3.10 kept", 'requires-python = ">=3.10"' in pyproject)
+check("B1 requires-python >=3.10,<3.14 (F8 compiler180)",
+      'requires-python = ">=3.10,<3.14"' in pyproject)
 for doc_name, doc in [("README", readme), ("tutorial", tutorial),
                       ("cli-reference", cli_ref),
                       ("development", development),
@@ -72,8 +73,10 @@ for doc_name, doc in [("README", readme), ("tutorial", tutorial),
           and "tomli 経路も未実測" not in doc)
 check("B1 config example no longer claims Python 3.11+ required",
       "Requires Python 3.11+" not in cfg_example and "tomli" in cfg_example)
-check("B1 3.14+ unverified is stated, not silently claimed",
-      "3.14 以降は未検証" in readme and "3.14 以降は未検証" in notes)
+check("B1 3.14+ outside claim is stated, not silently claimed",
+      "3.14 以降は主張外" in readme
+      and ("3.14 以降は未検証" in notes
+           or "3.14 以降は主張外" in notes))
 
 print(f"== {sum(RESULTS)}/{len(RESULTS)} PASS")
 raise SystemExit(0 if all(RESULTS) else 1)

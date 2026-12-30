@@ -4828,9 +4828,26 @@ def load_outline_font(path, declared) -> dict:
     if head not in (b"\x00\x01\x00\x00", b"true", b"typ1"):
         raise OutlineError("TH070", "outline font is not a TrueType "
                                     f"font (sfnt version {head!r})")
+    # compiler180 (F7): the outline font is a file/CLI input inside
+    # the same trust boundary as Modify, so it goes through the
+    # Modify structural gate (directory/checksums, required tables,
+    # DSIG/variable-font rejection, head/maxp/cmap/post/glyph
+    # structure) instead of a bare TTFont open.  Before this, most
+    # structural corruption in tables unrelated to the borrowed
+    # glyph was silently accepted and several shapes crashed with
+    # uncaught exceptions (fixed corpus layer A, outline path).
+    # Borrowing itself is unchanged: only declared glyphs' outlines
+    # are taken, metrics/kerning are not.
+    _modify_dir = str(ROOT / "modify")
+    if _modify_dir not in sys.path:
+        sys.path.insert(0, _modify_dir)
+    import modify_proto as _mp
     try:
-        from fontTools.ttLib import TTFont
-        font = TTFont(str(path))
+        font = _mp.open_input(path)
+    except _mp.ModifyError as e:
+        raise OutlineError(
+            e.code if e.code in _NAMES else "TH070",
+            f"outline font is structurally invalid: {e.message}")
     except Exception as e:
         raise OutlineError("TH070",
                            f"outline font cannot be read: {e}")
@@ -4941,6 +4958,15 @@ def load_outline_font(path, declared) -> dict:
                 _check_counts(name, contours)
             out[name] = contours
         return out
+    except OutlineError:
+        raise
+    except Exception as e:
+        # compiler180 (F7): corruption that only surfaces while
+        # borrowing (cmap/glyf decompile, composite expansion) is a
+        # structural diagnostic, never an uncaught exception.
+        raise OutlineError(
+            "TH070",
+            f"outline font cannot be read: {type(e).__name__}: {e}")
     finally:
         font.close()
 

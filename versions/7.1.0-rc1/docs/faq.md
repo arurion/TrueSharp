@@ -89,10 +89,12 @@ python3 -m venv .venv && . .venv/bin/activate && pip install .
 truesharp --help                # venv を有効化したシェルでのみ使えます
 ```
 
-要件は Python 3.10 以上と `fonttools>=4.46` です（Python 3.10 では
-設定ファイル用に `tomli` も必要で、パッケージ依存として宣言済み）。
-実測範囲は Python 3.10.22／3.11.18／3.12.3 が中心で、3.13.18 は
-Modify 1ケースのみ、3.14 以降と fontTools 4.46 未満は未検証です。
+要件は Python 3.10〜3.13 と `fonttools>=4.46,<4.70` です
+（Python 3.10 では設定ファイル用に `tomli` も必要で、
+パッケージ依存として宣言済み）。6組合せでクリーン環境実測済み
+で、3.14 以降と fontTools 4.46 未満・4.70 以降は主張外です。
+詳細は [`compatibility.md`](compatibility.md) を参照して
+ください。
 `ModuleNotFoundError: fontTools` が出たら、実行している Python と
 fontTools を入れた Python が同じか確認してください
 （`python3 -m pip show fonttools`）。

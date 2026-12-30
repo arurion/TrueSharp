@@ -30,8 +30,9 @@ generate_payload・program_from_source) 共通に行い、
 make_plan 後破壊・make_plan 迂回でも部分変更前に止める。
 lazy 入力は cmap・post を実体化しない。gid=0・.notdef
 対応、空 cmap・空辞書、重複記録・同一形式の辞書共有、
-形式6末尾余分、版数等の参照先と無関係な欄、サロゲート
-範囲コードは既存受理として維持する。正常入力の生成
+形式6末尾余分、reserved 等の参照先と無関係な欄、
+サロゲート範囲コードは既存受理として維持する
+(cmap 版数非0は compiler180 F7 で TH070 化)。正常入力の生成
 バイトは不変である。
 
 残FAIL: loca の値自体、実体化済み post での numGlyphs 欄
@@ -686,12 +687,15 @@ def main() -> int:
         check('形式6末尾余分バイト -> 受理',
               TTFont(out).getBestCmap() == {0x41: 'A', 0x48: 'H'})
     with tempfile.TemporaryDirectory() as td:
+        # compiler180 (F7): cmap 版数非0は出力へ不正版数が保持
+        # されるため TH070 化 (compiler80 の既存受理維持を変更)。
         path = write_patched(td, lambda d: patch_table(
             d, 'cmap', writes=[(0, '>H', 1)]))
         out = str(Path(td) / 'o.ttf')
-        mp.modify_file(path, out, mp.ModifyConfig(), mp.Payload())
-        check('cmap版数1 -> 受理 (既存受理維持)',
-              TTFont(out).getBestCmap() == {0x41: 'A', 0x48: 'H'})
+        expect_th070('cmap版数1 -> TH070 (compiler180 F7)',
+                     lambda: mp.modify_file(
+                         path, out, mp.ModifyConfig(), mp.Payload()),
+                     'cmap 版数')
     with tempfile.TemporaryDirectory() as td:
         font = direct_font(td)
         font['cmap'].tables[1].cmap[0xD800] = 'H'

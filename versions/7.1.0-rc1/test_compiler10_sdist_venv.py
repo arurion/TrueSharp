@@ -159,9 +159,9 @@ def build_sdist(tmp: Path):
     # verification in test_compiler11_pkginfo.py).
     requires_dist = [line for line in pkg_info.splitlines()
                      if line.startswith("Requires-Dist:")]
-    check("sdist pyproject.toml declares fonttools>=4.46 and "
+    check("sdist pyproject.toml declares fonttools>=4.46,<4.70 and "
           "PKG-INFO carries Requires-Dist",
-          '"fonttools>=4.46"' in pyproject
+          '"fonttools>=4.46,<4.70"' in pyproject
           and len(requires_dist) == 2
           and any("fonttools" in line and ">=4.46" in line
                   for line in requires_dist)

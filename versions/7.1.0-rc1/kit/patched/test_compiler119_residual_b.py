@@ -149,9 +149,9 @@ def main() -> int:
             ('when zz(1).ShiftX;', when('zz(1).ShiftX(1.px);'),
              'TH057'),
             ('when f(1,2).ShiftX;', when('f(1,2).ShiftX(1.px);'),
-             'TH016')  # compiler179 F3: was TH001 garbling,
+             'TH016'),  # compiler179 F3: was TH001 garbling
             ('when f(1).ShiftX(2引数);',
-             when('f(1).ShiftX(1.px, 2.px);'), 'TH014')  # compiler179 F3,
+             when('f(1).ShiftX(1.px, 2.px);'), 'TH014'),  # compiler179 F3
             ('when fv().ShiftX;', when('fv().ShiftX(1.px);'),
              'TH014'),
             ('when f(1).Align;', when('f(1).AlignToGrid();'),

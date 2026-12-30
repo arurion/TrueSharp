@@ -23,11 +23,16 @@ version = "7.1.0b2"
 description = "TrueSharp 7.1.0-beta2 reference compiler (practical beta, maintenance mode; not GA)"
 readme = "README.md"
 license = {text = "Apache-2.0"}
-requires-python = ">=3.10"
+# Upper bounds match the claimed/measured environment range
+# (compiler180, docs/compatibility.md): Python 3.10-3.13 measured
+# in clean venvs, 3.14+ outside the claim; fontTools measured
+# points 4.46.0/4.65.0/4.69.1, <4.46 and >=4.70 outside the claim.
+# The bounds are an envelope that mechanically rejects
+# out-of-claim versions; they do not claim every version or
+# combination inside the envelope was measured.
+requires-python = ">=3.10,<3.14"
 dependencies = [
-    # Lower bound is the oldest measured version (4.46.0); older
-    # fontTools are unverified.  See reports/compiler5-packaging.md.
-    "fonttools>=4.46",
+    "fonttools>=4.46,<4.70",
     # tomllib backport so config files work on Python 3.10.
     "tomli>=2.0; python_version < \"3.11\"",
 ]

@@ -109,9 +109,11 @@ editable install（`pip install -e .`）は対応済みで、同じ
 allowlist を `packaging/truesharp/` へ symlink（不可なら
 コピー）で staging し、作業場ソースの編集がそのまま効きます。
 staging 生成物は gitignore 済みで、コミット・同梱しません。
-依存は `fonttools>=4.46`（実測済み下限。それ未満は未検証）と
-`tomli>=2.0; python_version < "3.11"`、`requires-python >=3.10`
-です。
+依存は `fonttools>=4.46,<4.70`（実測点 4.46.0／4.65.0／
+4.69.1。範囲外は主張外）と
+`tomli>=2.0; python_version < "3.11"`、
+`requires-python >=3.10,<3.14` です。対応環境の主張範囲は
+[`compatibility.md`](compatibility.md) が正です。
 
 別 venv へのインストール実測は 2026-12-19 に実施済みです
 （`reports/compiler3-venv.md`、`reports/compiler5-packaging.md`）。
@@ -124,8 +126,12 @@ wheel/sdist を作業場外の venv へ入れて console script
 素の venv へ wheel を依存込みで入れて examples・Modify・
 設定ファイル（3.10 は tomli 経路）・終了コードまで実測し、
 出力が3版でバイト同一であることを確認しました。sdist は
-3.10.22 で確認、3.13.18 は Modify 1ケースのみ確認、
-3.14 以降は未検証です（`reports/compiler60-beta.md`）。
+3.10.22 で確認しました（`reports/compiler60-beta.md`）。
+2026-12-30 には6組合せ（Python 3.10.22／3.11.18／3.12.3／
+3.13.18 × fontTools 4.46.0／4.65.0／4.69.1 の決定済み
+組合せ）でクリーン環境実測し、代表実行10件が全組合せで
+通り出力はバイト同一でした（`reports/compiler180-b.md`）。
+3.14 以降は主張外です。
 公開 API は CLI とソース言語のみで、Modify 直接
 `generate.Program` API 等の Python 内部モジュールは内部 API
 です（`strict_types=True` は実験的扱い）。

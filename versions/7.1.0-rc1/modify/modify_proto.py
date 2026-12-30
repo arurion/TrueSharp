@@ -347,6 +347,25 @@ def checksum_mismatches(data: bytes) -> list[str]:
     num_tables = struct.unpack(">H", data[4:6])[0]
     if num_tables == 0 or 12 + 16 * num_tables > len(data):
         raise ModifyError(TH070, "テーブルディレクトリがファイル範囲外")
+    # compiler180 (F7): sfnt ヘッダの searchRange/entrySelector/
+    # rangeShift は numTables から一意に定まる固定値であり、
+    # 矛盾する形はディレクトリ構造不正として止める (固定
+    # コーパス M05 実測。層B母集団1,870件は全件整合)。
+    _search_range, _entry_selector, _range_shift = struct.unpack(
+        ">HHH", data[6:12])
+    _max_pow = 1
+    _selector = 0
+    while _max_pow * 2 <= num_tables:
+        _max_pow *= 2
+        _selector += 1
+    if (_search_range, _entry_selector, _range_shift) != (
+            _max_pow * 16, _selector, num_tables * 16 - _max_pow * 16):
+        raise ModifyError(
+            TH070,
+            f"sfnt ヘッダの searchRange={_search_range} "
+            f"entrySelector={_entry_selector} "
+            f"rangeShift={_range_shift} が numTables={num_tables} "
+            "と矛盾し構造として読めない")
     seen: set[str] = set()
     mismatched: list[str] = []
     for i in range(num_tables):
@@ -4064,6 +4083,18 @@ def _check_table_versions(font: TTFont) -> None:
     if "maxp" not in font:
         raise ModifyError(TH070, "必須テーブル maxp がない")
     missing = object()
+    # compiler180 (F7): 生 maxp 版数が 0x00010000 でない形は、
+    # 実体化すると fontTools の展開 assert (版数0.5で欄構成が
+    # 違い余分バイトで AssertionError) が未捕捉例外になるため、
+    # 実体化前に生バイト列で止める (固定コーパス M08 実測)。
+    _maxp_table, _maxp_raw = _table_state(font, "maxp")
+    if _maxp_raw is not None and len(_maxp_raw) >= 4:
+        _raw_maxp_version = struct.unpack(">I", _maxp_raw[:4])[0]
+        if _raw_maxp_version != 0x00010000:
+            raise ModifyError(
+                TH070,
+                f"maxp.tableVersion={_raw_maxp_version:#010x} が不正 "
+                "(0x00010000 でなければならない)")
     head_version = getattr(font["head"], "tableVersion", missing)
     if head_version is missing:
         raise ModifyError(
@@ -5778,6 +5809,8 @@ def _cmap_min_codes_raw(raw, num_glyphs: int, min_codes) -> bool:
     if len(raw) < 4:
         return False
     _version, n_tables = struct.unpack(">HH", raw[:4])
+    if _version != 0:
+        return False    # compiler180 (F7): 版数不正は TH070 側へ
     if 4 + 8 * n_tables > len(raw):
         return False
     for i in range(n_tables):
@@ -5824,8 +5857,8 @@ def _cmap_min_codes_materialized(table, order, min_codes) -> bool:
     version = table_dict.get("tableVersion", missing)
     if isinstance(version, bool) \
             or not isinstance(version, int) \
-            or not (0 <= version <= 0xFFFF):
-        return False
+            or version != 0:
+        return False    # compiler180 (F7): 版数不正は TH070 側へ
     subtables = table_dict.get("tables", missing)
     if not isinstance(subtables, list):
         return False
@@ -6292,12 +6325,13 @@ def _check_post_content(font: TTFont) -> None:
                     TH070,
                     "post 形式2.0 の追加名が空でグリフ名が"
                     "黙って化けるため構造として読めない")
-            if name in _POST_STANDARD_NAMES:
-                raise ModifyError(
-                    TH070,
-                    f"post 形式2.0 の追加名 {name!r} が標準名と"
-                    "重なり保存時に黙って正規化され構造として"
-                    "読めない")
+            # compiler180 (F7): 追加名が標準名と同名の形は、保存時に
+            # 標準索引へ正規化されてもグリフ名自体は同一に保たれる
+            # (IPA フォント ipag/ipagp の '.null'/'CR' が実在し、
+            # 層Bスイープで誤拒否となった)。名前が化ける形では
+            # ないため既存受理へ改める (compiler62 の宣言修復と
+            # 同型の名前保存的正規化)。重複名自体は glyphOrder
+            # 検査が別途止める。
         if pos != len(raw):
             raise ModifyError(
                 TH070,
@@ -6426,18 +6460,12 @@ def _check_post_content(font: TTFont) -> None:
             "なく構造として読めない")
     # compiler133 系統C: 正常形は一括判定し、外れたら従来
     # ループが最初の不正と文面を決める。
+    # compiler180 (F7): extraNames の標準名は名前保存的正規化
+    # として受理する (生形式と同一境界)。
     if not (_names_latin1_short(extra_names)
-            and "" not in extra_names
-            and set(extra_names).isdisjoint(
-                _POST_STANDARD_NAMES)):
+            and "" not in extra_names):
         for name in extra_names:
             check_name("post.extraNames", name)
-            if name in _POST_STANDARD_NAMES:
-                raise ModifyError(
-                    TH070,
-                    f"post.extraNames のグリフ名 {name!r} が標準名と"
-                    "重なり保存時に黙って正規化され構造として"
-                    "読めない")
     mapping = getattr(table, "mapping", missing)
     if mapping is missing:
         raise ModifyError(
@@ -6713,12 +6741,8 @@ def _check_post_raw_reader(font: TTFont) -> None:
                 TH070,
                 "post 形式2.0 の追加名が空でグリフ名が"
                 "黙って化けるため構造として読めない")
-        if name in _POST_STANDARD_NAMES:
-            raise ModifyError(
-                TH070,
-                f"post 形式2.0 の追加名 {name!r} が標準名と"
-                "重なり保存時に黙って正規化され構造として"
-                "読めない")
+        # compiler180 (F7): 追加名=標準名は名前保存的正規化として
+        # 受理する (_check_post_content と同一境界)。
     if pos != len(raw):
         raise ModifyError(
             TH070,
@@ -7097,6 +7121,16 @@ def _check_cmap_raw(raw, num_glyphs: int) -> None:
             f"cmap テーブル長 {len(raw)}B が切断され構造として"
             "読めない")
     _version, n_tables = struct.unpack(">HH", raw[:4])
+    # compiler180 (F7): cmap 版数は OpenType 仕様で 0 固定であり、
+    # 非0のまま保持すると出力 cmap も非0の不正形になる (固定
+    # コーパス M12/M24 で黙った破損出力として実測)。参照先と
+    # 無関係な欄として既存受理を維持していた compiler80 の
+    # 境界をここだけ改め、構造として読めない入力として止める。
+    if _version != 0:
+        raise ModifyError(
+            TH070,
+            f"cmap 版数 {_version} が不正 (0 でなければならない) "
+            "で構造として読めない")
     if 4 + 8 * n_tables > len(raw):
         raise ModifyError(
             TH070,
@@ -7247,13 +7281,14 @@ def _check_cmap_materialized(font: TTFont, table, order) -> None:
             "cmap.data がサブテーブル列と併存し保存時に黙って"
             "無視され構造として読めない")
     version = table_dict.get("tableVersion", missing)
+    # compiler180 (F7): 実体化形も版数0固定 (生形式と同一境界)。
     if isinstance(version, bool) or not isinstance(version, int) \
-            or not (0 <= version <= 0xFFFF):
+            or version != 0:
         raise ModifyError(
             TH070,
             f"cmap.tableVersion="
             f"{'なし' if version is missing else repr(version)} "
-            "が不正で構造として"
+            "が不正 (0 でなければならない) で構造として"
             "読めない")
     subtables = table_dict.get("tables", missing)
     if not isinstance(subtables, list):
@@ -7475,9 +7510,10 @@ def _check_cmap_references(font: TTFont, order) -> None:
     順を導出して確かめる (cmap 実体化済みのためバイト保持
     の対象外)。一方、gid=0・.notdef への対応、空の cmap・
     空辞書、重複した記録・同一形式の辞書共有、形式6の
-    末尾余分バイト、cmap 版数・reserved・searchRange 等の
+    末尾余分バイト、cmap reserved・searchRange 等の
     参照先と無関係な欄、サロゲート範囲のコードは既存受理
-    として維持する。正常入力の生成バイトは不変である
+    として維持する (cmap 版数非0は compiler180 F7 で
+    TH070 化。出力へ不正版数が保持されるため)。正常入力の生成バイトは不変である
     (システムの glyf フォント1,844件は生 cmap の全参照
     gid・セグメント/グループ構造が本判定を通る)。
     Unicode cmap を持たない形 (空 cmap・Mac/symbol 等の
