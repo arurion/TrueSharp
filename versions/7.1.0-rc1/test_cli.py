@@ -64,7 +64,7 @@ def main():
     check("config without tomllib -> explicit 3.11+/--no-config error",
           "3.11" in toml_msg and "--no-config" in toml_msg, toml_msg)
     rc, out, _ = run(["--version"])
-    check("version RC1 not yet declared", rc == 0 and "7.1.0 RC1" in out and "release candidate" in out and "not yet declared" in out, out.strip())
+    check("version RC2 not yet declared", rc == 0 and "7.1.0 RC2" in out and "release candidate" in out and "not yet declared" in out, out.strip())
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)

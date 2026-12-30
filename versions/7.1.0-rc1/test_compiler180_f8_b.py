@@ -59,7 +59,7 @@ def spec_allows(spec, version):
 pyproject = read('pyproject.toml')
 
 m = re.search(r'^version = "([^"]+)"', pyproject, re.M)
-check('version RC1 since compiler181', bool(m) and m.group(1) == '7.1.0rc1',
+check('version RC2 since compiler182', bool(m) and m.group(1) == '7.1.0rc2',
       m.group(1) if m else 'missing')
 
 m = re.search(r'^requires-python = "([^"]+)"', pyproject, re.M)
@@ -92,7 +92,7 @@ for needle in [
         'ソース言語',
         'CLI',
         '設定ファイル',
-        '診断コード ID（`THxxx`）の意味、終了コード',
+        '診断コード ID（`THxxx`、RC2 時点で全94コード）',
         '単一エラー時の発火条件',
         '生成意味論',
         'バイト同一性は保証しません',

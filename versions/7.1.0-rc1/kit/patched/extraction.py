@@ -3008,6 +3008,17 @@ def _coverage_exact(contours, a, b, axis, decision=False,
             aa * uf + ab, ba * uf + bb, lines, cross_cache,
             line_keys, seg_line_keys)
         if ok is None:
+            # compiler182 (AT-20): the exact Fraction scanline
+            # fallback is O(len(segs)) with a large constant
+            # (measured ~59ms at 4000 segments, ~36 budget
+            # units per segment at the compiler178-d heavy-call
+            # calibration of ~2.44M units/s) and was previously
+            # uncharged, so a dense zigzag outline (every
+            # interval falling back to exact) ran for >360s
+            # without tripping TH075.  Charge it per segment;
+            # float-settled outlines are unaffected.
+            _charge(64 * len(segs),
+                    'polygonal coverage exact scanline')
             u = (u_lo + u_hi) / 2
             va, vb = _edge_v_at(a, axis, u), _edge_v_at(b, axis, u)
             ok = _scanline_ok(segs, u, va, vb)

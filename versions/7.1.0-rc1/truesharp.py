@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""TrueSharp 7.1.0 RC1 reference compiler CLI (release
+"""TrueSharp 7.1.0 RC2 reference compiler CLI (release
 candidate for the formal 7.1.0; formal completion not yet
 declared).
 
@@ -50,7 +50,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 PATCHED = ROOT / "kit" / "patched"
 MODIFY = ROOT / "modify"
-VERSION = "TrueSharp 7.1.0 RC1 (reference compiler; release candidate, formal completion not yet declared)"
+VERSION = "TrueSharp 7.1.0 RC2 (reference compiler; release candidate, formal completion not yet declared)"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -13293,7 +13293,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = _Parser(
         prog="truesharp",
         description=(
-            "TrueSharp 7.1.0 RC1 reference compiler (release "
+            "TrueSharp 7.1.0 RC2 reference compiler (release "
             "candidate; formal completion not yet declared). Compile a .tsharp / .trs source to a TrueType font, either "
             "standalone (synthesized font) or modify (hint an existing "
             "TrueType font). See STATUS.md for known FAIL / limits."),

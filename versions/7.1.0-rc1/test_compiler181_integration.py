@@ -24,13 +24,13 @@ for f in ["test_compiler181_f9_a.py", "test_compiler181_f10_b.py"]:
     check((ROOT / f).exists(), f"test {f}")
 
 pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-check('version = "7.1.0rc1"' in pyproject, "pyproject RC1 version")
+check('version = "7.1.0rc2"' in pyproject, "pyproject RC2 version")
 check("7.1.0b2" not in pyproject, "pyproject no beta2 version")
 cli = (ROOT / "truesharp.py").read_text(encoding="utf-8")
-check("TrueSharp 7.1.0 RC1" in cli and "not yet declared" in cli,
-      "CLI version RC1 not yet declared")
+check("TrueSharp 7.1.0 RC2" in cli and "not yet declared" in cli,
+      "CLI version RC2 not yet declared")
 init = (ROOT / "packaging/truesharp/__init__.py").read_text(encoding="utf-8")
-check('__version__ = "7.1.0rc1"' in init, "package __version__ RC1")
+check('__version__ = "7.1.0rc2"' in init, "package __version__ RC2")
 
 check((ROOT / "spec/truesharp-spec-7.1.0.md").exists(), "spec renamed")
 check(not (ROOT / "spec/truesharp-spec-7.1.0-rc1-draft.md").exists(),
@@ -52,11 +52,11 @@ check("spec/truesharp-spec-7.1.0.md" in manifest, "MANIFEST spec name")
 
 decisions = (ROOT / "docs/formal-completion-decisions.md").read_text(
     encoding="utf-8")
-check("7.1.0rc1" in decisions, "RC version decision recorded")
+check("7.1.0rc2" in decisions, "RC version decision recorded")
 
 for name in ["README.md", "LIMITATIONS.md", "docs/release-notes.md"]:
     text = (ROOT / name).read_text(encoding="utf-8")
-    check("7.1.0 RC1" in text, f"{name} RC1 state")
+    check("7.1.0 RC2" in text, f"{name} RC1 state")
     check("正式完成しました" not in text, f"{name} no declaration")
     check("ベストエフォート" in text, f"{name} maintenance policy")
 

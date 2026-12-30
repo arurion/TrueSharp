@@ -332,8 +332,8 @@ def main() -> int:
         for phrase in phrases:
             check(f"文書 {name} 「{phrase[:24]}」",
                   phrase in doc)
-    check("版表示 7.1.0 RC1（正式版候補）",
-          readme.startswith("# TrueSharp 7.1.0 RC1（正式版候補）"))
+    check("版表示 7.1.0 RC2（正式版候補）",
+          readme.startswith("# TrueSharp 7.1.0 RC2（正式版候補）"))
 
     passed = sum(1 for _n, ok, _d in RESULTS if ok)
     print(f"{passed}/{len(RESULTS)} PASS")

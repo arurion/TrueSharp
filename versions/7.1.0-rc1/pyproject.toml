@@ -1,4 +1,4 @@
-# TrueSharp 7.1.0 RC1 packaging (release candidate for the
+# TrueSharp 7.1.0 RC2 packaging (release candidate for the
 # formal 7.1.0; formal completion not yet declared).
 # NOT a GA / freeze / completion declaration.  Do not upload to PyPI
 # or any public index; build and install locally / privately only.
@@ -18,11 +18,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "truesharp"
-# PEP 440 pre-release spelling of 7.1.0 RC1.  The old working
+# PEP 440 pre-release spelling of 7.1.0 RC2.  The old working
 # name "7.1.0-rc1" (pre-beta1) is a different thing; the display
-# form is "7.1.0 RC1" to avoid confusion.
-version = "7.1.0rc1"
-description = "TrueSharp 7.1.0 RC1 reference compiler (release candidate; formal completion not yet declared)"
+# form is "7.1.0 RC2" to avoid confusion.
+version = "7.1.0rc2"
+description = "TrueSharp 7.1.0 RC2 reference compiler (release candidate; formal completion not yet declared)"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 # Upper bounds match the claimed/measured environment range

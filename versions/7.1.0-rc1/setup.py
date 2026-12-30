@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build staging for the TrueSharp 7.1.0 RC1 package (release
+"""Build staging for the TrueSharp 7.1.0 RC2 package (release
 candidate; formal completion not yet declared).
 
 Metadata lives in pyproject.toml; this file only stages sources.

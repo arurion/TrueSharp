@@ -34,7 +34,7 @@ for token in ["TH070", "TH067", "TH032", "TH073", "TH238",
     check(f"B3 README head lists {token}", token in head)
 
 # B4: beta, not GA; spec may change; proof incompleteness stated
-for token in ["7.1.0 RC1（正式版候補）",
+for token in ["7.1.0 RC2（正式版候補）",
               "正式完成宣言は本人の承認待ちであり、宣言ではない",
               "GA ではありません", "診断契約面",
               "破壊的に変更しません",

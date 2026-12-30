@@ -91,7 +91,7 @@ GA/Lean 対応検査が必要になれば K08 で 7.1 入力に対して
 
 `pyproject.toml`／`setup.py`／`MANIFEST.in`／
 `packaging/truesharp/` で wheel/sdist をローカルビルド
-できます（version `7.1.0rc1`、console script `truesharp`、
+できます（version `7.1.0rc2`、console script `truesharp`、
 `Private :: Do Not Upload`。PyPI 等へ公開しません。
 ライセンス未宣言で private 前提です）。
 

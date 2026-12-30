@@ -7,7 +7,7 @@ Mechanical checks only:
   frozen (wording / composite-error priority / position detail /
   CLI abbreviations outside the freeze), changelog compiler181
   entry including the compiler180 post additional-name boundary.
-- user docs state "7.1.0 RC1（正式版候補）。正式完成宣言は
+- user docs state "7.1.0 RC2（正式版候補）。正式完成宣言は
   本人の承認待ちであり、宣言ではない" and the best-effort
   maintenance policy; no completion/GA declaration wording;
   beta2 historical records kept.
@@ -51,7 +51,7 @@ def read(rel: str) -> str:
     return (ROOT / rel).read_text(encoding="utf-8")
 
 
-STATE = ("7.1.0 RC1（正式版候補）。正式完成宣言は本人の"
+STATE = ("7.1.0 RC2（正式版候補）。正式完成宣言は本人の"
          "承認待ちであり、宣言ではない")
 MAINT = ("完成後の保守はベストエフォートであり、不具合修正"
          "中心です。次期版の約束はありません。")
@@ -66,8 +66,8 @@ head = "\n".join(spec.splitlines()[:10])
 for phrase in [
     "正式版仕様として固定",
     "RC1時点",
-    "7.1.0rc1",
-    "7.1.0 RC1（正式版候補）",
+    "7.1.0rc2",
+    "7.1.0 RC2（正式版候補）",
     "正式完成宣言は本人の承認待ちであり、宣言ではない",
     "GA宣言でもない",
     "診断コードIDの意味",
@@ -124,7 +124,7 @@ for rel in DOCS:
         check(f"{rel} no declaration wording {phrase}",
               phrase not in text)
 check("README title is RC1",
-      read("README.md").startswith("# TrueSharp 7.1.0 RC1（正式版候補）"))
+      read("README.md").startswith("# TrueSharp 7.1.0 RC2（正式版候補）"))
 check("LIMITATIONS is scope/guarantee document",
       read("LIMITATIONS.md").startswith(
           "# TrueSharp 対応範囲と保証範囲（LIMITATIONS）"))
